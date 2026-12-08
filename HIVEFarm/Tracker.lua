@@ -820,7 +820,7 @@ function Tracker.OnMoneyChanged()
                     -- Covers both RepairAllItems with delayed GetRepairAllCost and single-item repairs
                     -- where UPDATE_INVENTORY_DURABILITY fired just before PLAYER_MONEY.
                     Tracker.AddRepairCost(pendingRepairAmount)
-                    lastRepairEstimate = newRep
+                    lastRepairEstimate = math.min(newRep, lastRepairEstimate)
                     pendingRepairAmount = 0
                     lastMerchantSpend = 0
                 else
@@ -1261,7 +1261,9 @@ ns.On("LOGIN_DATA", function()
             if inMerchant and not useGuild then
                 local cost = readRepairCost()
                 if cost <= 0 then cost = lastRepairEstimate end
-                if cost > 0 then
+                local okM, money = true, nil
+                if type(GetMoney) == "function" then okM, money = pcall(GetMoney) end
+                if cost > 0 and (not okM or not ns.PlainNum(money) or money >= cost) then
                     pendingRepairAmount = cost
                     pendingRepairAt = monoNow()
                     lastRepairEstimate = 0
