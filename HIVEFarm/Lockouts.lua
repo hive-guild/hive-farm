@@ -7,6 +7,8 @@ ns.Lockouts = Lockouts
 
 local CAP = ns.FOREVER_CAP or 5
 local WINDOW = ns.LOCKOUT_WINDOW or 3600
+local ADDON_PREFIX = "HIVEFarm"
+local RESET_MSG = "RESET"
 
 local function escapeGlobalPattern(globalStr)
     if not ns.PlainStr(globalStr) or globalStr == "" then return nil end
@@ -222,6 +224,74 @@ function Lockouts.OnActivity()
     end
 end
 
+local function applyResetSuccess(now)
+    if ns.db then
+        setLastResetAt(now)
+        local cur = getActive()
+        if cur and cur.dirty and not cur.counted then
+            cur.counted = true
+            Lockouts.RecordSlot(cur.name, cur.instanceID, cur.enteredAt)
+        end
+        setActive(nil)
+    end
+    ns.Emit("INSTANCES_RESET", now)
+    ns.Emit("LOCKOUTS_CHANGED")
+end
+
+local function broadcastLeaderReset()
+    if type(IsInGroup) ~= "function" or not IsInGroup() then return end
+    if type(UnitIsGroupLeader) == "function" and not UnitIsGroupLeader("player") then return end
+    if C_ChatInfo and type(C_ChatInfo.SendAddonMessage) == "function" then
+        local chan = (type(IsInRaid) == "function" and IsInRaid()) and "RAID" or "PARTY"
+        pcall(C_ChatInfo.SendAddonMessage, ADDON_PREFIX, RESET_MSG, chan)
+    end
+end
+
+local function unitMatchesSender(unit, sender)
+    if type(UnitName) ~= "function" or not ns.PlainStr(sender) or sender == "" then return false end
+    local okN, uName, uRealm = pcall(UnitName, unit)
+    if not okN or not ns.PlainStr(uName) or uName == "" then return false end
+    local myRealm = (type(GetRealmName) == "function" and GetRealmName()) or ""
+    if not ns.PlainStr(myRealm) then myRealm = "" end
+    local realm = (ns.PlainStr(uRealm) and uRealm ~= "") and uRealm or myRealm
+    local full = (realm ~= "") and (uName .. "-" .. realm:gsub("%s+", "")) or uName
+    if sender == full or sender == uName then return true end
+    return sender:gsub("%s+", "") == full
+end
+
+local function isSenderGroupLeader(sender)
+    if type(IsInGroup) ~= "function" or not IsInGroup() then return false end
+    if type(UnitIsGroupLeader) ~= "function" then return false end
+    -- Ignore own echo (leader already handled INSTANCE_RESET_SUCCESS locally)
+    if unitMatchesSender("player", sender) then return false end
+    local inRaid = type(IsInRaid) == "function" and IsInRaid()
+    local prefix = inRaid and "raid" or "party"
+    local count = inRaid and 40 or 4
+    if type(GetNumGroupMembers) == "function" then
+        local okC, n = pcall(GetNumGroupMembers)
+        if okC and ns.PlainNum(n) and n > 0 then
+            count = inRaid and n or math.min(4, n)
+        end
+    end
+    for i = 1, count do
+        local unit = prefix .. i
+        if unitMatchesSender(unit, sender) then
+            local okL, isLead = pcall(UnitIsGroupLeader, unit)
+            return okL and isLead == true
+        end
+    end
+    return false
+end
+
+function Lockouts.OnAddonMessage(prefix, msg, channel, sender)
+    if not ns.PlainStr(prefix) or prefix ~= ADDON_PREFIX then return end
+    if not ns.PlainStr(msg) or msg ~= RESET_MSG then return end
+    if not ns.PlainStr(channel) or (channel ~= "PARTY" and channel ~= "RAID") then return end
+    if not ns.PlainStr(sender) or isFarmInstance() then return end
+    if not isSenderGroupLeader(sender) then return end
+    applyResetSuccess(ns.Now())
+end
+
 function Lockouts.OnSystemMessage(msg)
     if not ns.PlainStr(msg) then return end
     local now = ns.Now()
@@ -246,20 +316,11 @@ function Lockouts.OnSystemMessage(msg)
         end
     end
 
-    -- Only genuine INSTANCE_RESET_SUCCESS clears this character's activeInstance
+    -- Only genuine INSTANCE_RESET_SUCCESS clears this character's activeInstance and syncs party
     local patOk = escapeGlobalPattern(INSTANCE_RESET_SUCCESS)
     if patOk and msg:match(patOk) then
-        if ns.db then
-            setLastResetAt(now)
-            local cur = getActive()
-            if cur and cur.dirty and not cur.counted then
-                cur.counted = true
-                Lockouts.RecordSlot(cur.name, cur.instanceID, cur.enteredAt)
-            end
-            setActive(nil)
-        end
-        ns.Emit("INSTANCES_RESET", now)
-        ns.Emit("LOCKOUTS_CHANGED")
+        applyResetSuccess(now)
+        broadcastLeaderReset()
     end
 end
 
@@ -343,12 +404,18 @@ function Lockouts.ClearAll()
 end
 
 ns.On("LOGIN", function()
+    if C_ChatInfo and type(C_ChatInfo.RegisterAddonMessagePrefix) == "function" then
+        pcall(C_ChatInfo.RegisterAddonMessagePrefix, ADDON_PREFIX)
+    end
     ns.RegisterEvent("PLAYER_ENTERING_WORLD", function() Lockouts.OnZoneCheck() end)
     ns.RegisterEvent("ZONE_CHANGED_NEW_AREA", function() Lockouts.OnZoneCheck() end)
     ns.RegisterEvent("PLAYER_REGEN_DISABLED", function() Lockouts.OnActivity() end)
     ns.RegisterEvent("LOOT_OPENED", function() Lockouts.OnActivity() end)
     ns.RegisterEvent("ENCOUNTER_END", function() Lockouts.OnActivity() end)
     ns.RegisterEvent("CHAT_MSG_SYSTEM", function(_, msg) Lockouts.OnSystemMessage(msg) end)
+    ns.RegisterEvent("CHAT_MSG_ADDON", function(_, prefix, msg, channel, sender)
+        Lockouts.OnAddonMessage(prefix, msg, channel, sender)
+    end)
     ns.RegisterEvent("PLAYER_LOGOUT", function()
         local cur = getActive()
         if cur and cur.inside then cur.loggedOutAt = ns.Now() end

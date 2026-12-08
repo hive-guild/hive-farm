@@ -184,6 +184,9 @@ function M.CreateEnv(opts)
         zoneName = "Winterspring",
         inGroup = false,
         isLeader = true,
+        partyUnits = {},
+        addonPrefixes = {},
+        addonMessages = {},
         shiftDown = false,
         enchanter = opts.enchanter and true or false,
         resetCalls = 0,
@@ -273,7 +276,13 @@ function M.CreateEnv(opts)
     env.GetTime = function() return state.now - 1700000000 end
     env.GetPhysicalScreenSize = function() return 1920, 1080 end
     env.GetCursorPosition = function() return 550, 550 end
-    env.UnitName = function() return opts.charName or "Vexmage" end
+    env.UnitName = function(unit)
+        if unit and unit ~= "player" and state.partyUnits[unit] then
+            local u = state.partyUnits[unit]
+            return u.name, u.realm
+        end
+        return opts.charName or "Vexmage"
+    end
     env.GetRealmName = function() return opts.realm or "ForeverEU" end
     env.UnitClass = function() return "Mage", opts.class or "MAGE" end
     env.GetMoney = function() return state.money end
@@ -288,7 +297,23 @@ function M.CreateEnv(opts)
     env.GetZoneText = function() return state.zoneName end
     env.IsInGroup = function() return state.inGroup end
     env.IsInRaid = function() return false end
-    env.UnitIsGroupLeader = function() return state.isLeader end
+    env.GetNumGroupMembers = function() return state.inGroup and 3 or 0 end
+    env.UnitIsGroupLeader = function(unit)
+        if unit and unit ~= "player" and state.partyUnits[unit] then
+            return state.partyUnits[unit].isLeader and true or false
+        end
+        return state.isLeader
+    end
+    env.C_ChatInfo = {
+        RegisterAddonMessagePrefix = function(prefix)
+            state.addonPrefixes[prefix] = true
+            return true
+        end,
+        SendAddonMessage = function(prefix, msg, chan)
+            state.addonMessages[#state.addonMessages + 1] = { prefix = prefix, msg = msg, channel = chan }
+            return true
+        end,
+    }
     env.IsShiftKeyDown = function() return state.shiftDown end
     env.ResetInstances = function() state.resetCalls = state.resetCalls + 1 end
     env.GetRepairAllCost = function() return state.repairCost, state.repairCost > 0 end

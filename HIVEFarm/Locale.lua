@@ -49,7 +49,7 @@ local EN = {
     TIP_RESET_OK = "Click to reset your instances.",
     TIP_RESET_COMBAT = "Finish combat first before resetting.",
     TIP_RESET_INSIDE = "Step outside the instance to reset.",
-    TIP_RESET_LEADER = "Only the group leader can reset.",
+    TIP_RESET_LEADER = "Only the group leader can reset. If they also use HIVE Farm, their reset syncs to you automatically.",
     TIP_RESET_CAPPED = "All 5 hourly slots are used (next free in %s). Hold Shift + click to try anyway.",
 
     -- Session window
@@ -206,7 +206,7 @@ local DE = {
     TIP_RESET_OK = "Klick resettet deine Instanzen.",
     TIP_RESET_COMBAT = "Erst aus dem Kampf kommen, dann resetten.",
     TIP_RESET_INSIDE = "Geh kurz aus der Instanz raus zum Resetten.",
-    TIP_RESET_LEADER = "Nur der Gruppenleiter kann resetten.",
+    TIP_RESET_LEADER = "Nur der Gruppenleiter kann resetten. Nutzt er auch HIVE Farm, wird sein Reset automatisch mit dir synchronisiert.",
     TIP_RESET_CAPPED = "Alle 5 Stunden-Slots sind voll (nächster frei in %s). Mit Shift+Klick trotzdem versuchen.",
 
     KPI_GPH = "Gold / Stunde",

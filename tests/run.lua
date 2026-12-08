@@ -557,6 +557,37 @@ test("5/h Forever lockouts, rolling window and reset guards", function()
     envB2.FireEvent("PLAYER_REGEN_DISABLED")
     eq(select(2, nsB2.Lockouts.GetSlots()), 3, "non-leader offline group logout-reset counts slot 3 cleanly")
 
+    -- Group leader reset broadcast + online non-leader sync via CHAT_MSG_ADDON (zero false positives!)
+    local envLead = boot({ now = 1700001000, charName = "LeadChar" })
+    envLead.state.inGroup = true
+    envLead.state.isLeader = true
+    assert(envLead.state.addonPrefixes.HIVEFarm, "HIVEFarm addon prefix registered on login")
+    envLead.FireEvent("CHAT_MSG_SYSTEM", "Dire Maul has been reset.")
+    eq(#envLead.state.addonMessages, 1, "leader broadcasts RESET over PARTY addon channel")
+    eq(envLead.state.addonMessages[1].msg, "RESET", "broadcast payload is RESET")
+    eq(envLead.state.addonMessages[1].channel, "PARTY", "broadcast channel is PARTY")
+
+    -- Online non-leader standing outside receives leader's RESET addon message -> clears activeInstance & counts next run
+    envB2.state.now = envB2.state.now + 120
+    envB2.state.inInstance = false
+    envB2.state.instanceType = "none"
+    envB2.state.partyUnits.party1 = { name = "LeadChar", realm = "ForeverEU", isLeader = true }
+    envB2.state.partyUnits.party2 = { name = "RandomGuy", realm = "ForeverEU", isLeader = false }
+    envB2.FireEvent("ZONE_CHANGED_NEW_AREA") -- standing online outside
+
+    -- Spoofed RESET from non-leader party member MUST be ignored
+    envB2.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", "RESET", "PARTY", "RandomGuy-ForeverEU")
+    assert(nsB2.db.activeInstances[nsB2.CharKey()] ~= nil, "spoofed non-leader RESET ignored")
+
+    -- Genuine RESET from group leader clears activeInstance -> re-entering burns slot 4 & starts fresh run!
+    envB2.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", "RESET", "PARTY", "LeadChar-ForeverEU")
+    eq(nsB2.db.activeInstances[nsB2.CharKey()], nil, "leader addon RESET clears non-leader activeInstance")
+    envB2.state.inInstance = true
+    envB2.state.instanceType = "party"
+    envB2.FireEvent("ZONE_CHANGED_NEW_AREA")
+    envB2.FireEvent("PLAYER_REGEN_DISABLED")
+    eq(select(2, nsB2.Lockouts.GetSlots()), 4, "online non-leader counts slot 4 cleanly after leader addon RESET")
+
     env.state.combat = true
     okR, reason = ns.Lockouts.CanReset(false)
     eq(okR, false, "combat blocks reset")
