@@ -41,9 +41,31 @@ local function isDeadOrGhost()
 end
 
 local function getActive()
-    if not ns.db then return nil end
-    if type(ns.db.activeInstance) ~= "table" then return nil end
-    return ns.db.activeInstance
+    if not ns.db or type(ns.db.activeInstances) ~= "table" then return nil end
+    local ck = ns.CharKey()
+    local cur = ns.db.activeInstances[ck]
+    return type(cur) == "table" and cur or nil
+end
+
+local function setActive(val)
+    if not ns.db then return end
+    if type(ns.db.activeInstances) ~= "table" then ns.db.activeInstances = {} end
+    local ck = ns.CharKey()
+    ns.db.activeInstances[ck] = val
+end
+
+local function getLastResetAt()
+    if not ns.db or type(ns.db.lastResetAtByChar) ~= "table" then return 0 end
+    local ck = ns.CharKey()
+    local t = ns.db.lastResetAtByChar[ck]
+    return ns.PlainNum(t) and t or 0
+end
+
+local function setLastResetAt(now)
+    if not ns.db then return end
+    if type(ns.db.lastResetAtByChar) ~= "table" then ns.db.lastResetAtByChar = {} end
+    local ck = ns.CharKey()
+    ns.db.lastResetAtByChar[ck] = now
 end
 
 function Lockouts.Prune(now)
@@ -127,11 +149,11 @@ function Lockouts.OnZoneCheck()
     local now = ns.Now()
     Lockouts.Prune(now)
     local cur = getActive()
-    local resetAt = (ns.db and ns.PlainNum(ns.db.lastResetAt)) and ns.db.lastResetAt or 0
+    local resetAt = getLastResetAt()
 
     if isFarmInstance() then
         local instID, name = getInstanceMeta()
-        -- Same unreset instance (e.g. /reload, DC, or walking back in after corpse-run/vendor)
+        -- Same unreset instance for THIS character (/reload, DC, or walking back in after corpse-run/vendor)
         local isSameUnreset = cur and cur.instanceID == instID
             and ns.PlainNum(cur.enteredAt) and cur.enteredAt >= resetAt
             and (now - cur.enteredAt) < WINDOW
@@ -144,14 +166,14 @@ function Lockouts.OnZoneCheck()
                 ns.Emit("INSTANCE_REENTERED", instID, name, now)
             end
         else
-            ns.db.activeInstance = {
+            setActive({
                 instanceID = instID,
                 name = name,
                 enteredAt = now,
                 dirty = false,
                 counted = false,
                 inside = true,
-            }
+            })
             ns.Emit("INSTANCE_ENTERED", instID, name, now)
         end
     else
@@ -188,17 +210,27 @@ function Lockouts.OnSystemMessage(msg)
         return
     end
 
-    -- Only genuine INSTANCE_RESET_SUCCESS clears activeInstance; failed resets leave it intact
+    -- Failed resets leave activeInstance intact (e.g. party member still inside)
+    local failGlobals = { INSTANCE_RESET_FAILED, INSTANCE_RESET_FAILED_OFFLINE, INSTANCE_RESET_FAILED_ZONING }
+    for i = 1, #failGlobals do
+        local patFail = escapeGlobalPattern(failGlobals[i])
+        if patFail and msg:match(patFail) then
+            ns.Emit("LOCKOUTS_CHANGED")
+            return
+        end
+    end
+
+    -- Only genuine INSTANCE_RESET_SUCCESS clears this character's activeInstance
     local patOk = escapeGlobalPattern(INSTANCE_RESET_SUCCESS)
     if patOk and msg:match(patOk) then
         if ns.db then
-            ns.db.lastResetAt = now
+            setLastResetAt(now)
             local cur = getActive()
             if cur and cur.dirty and not cur.counted then
                 cur.counted = true
                 Lockouts.RecordSlot(cur.name, cur.instanceID, cur.enteredAt)
             end
-            ns.db.activeInstance = nil
+            setActive(nil)
         end
         ns.Emit("INSTANCES_RESET", now)
         ns.Emit("LOCKOUTS_CHANGED")
@@ -268,13 +300,8 @@ function Lockouts.TriggerReset(allowCapOverride)
     if type(ResetInstances) == "function" then
         local called = pcall(ResetInstances)
         if called then
-            local now = ns.Now()
-            if ns.db then
-                ns.db.lastResetAt = now
-                ns.db.activeInstance = nil
-            end
-            ns.Emit("INSTANCES_RESET", now)
-            ns.Emit("LOCKOUTS_CHANGED")
+            -- Wait for genuine CHAT_MSG_SYSTEM (INSTANCE_RESET_SUCCESS) before clearing activeInstance
+            -- so failed group resets ("players still inside") never cause duplicate lockout counts.
             return true, "ok"
         end
     end
@@ -284,7 +311,8 @@ end
 function Lockouts.ClearAll()
     if not ns.db then return end
     ns.db.lockouts = {}
-    ns.db.activeInstance = nil
+    ns.db.activeInstances = {}
+    ns.db.lastResetAtByChar = {}
     ns.Emit("LOCKOUTS_CHANGED")
 end
 

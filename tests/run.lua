@@ -128,6 +128,16 @@ test("price priority cascade and BoP / AH cut protection", function()
     eq(fsrc, "TSM", "pcall fallback to TSM when Auctionator errors")
     eq(fv, 285000, "TSM fallback value")
 
+    -- Auctionator Disenchant ID fallback when GetDisenchantPriceByItemLink returns nil
+    env.Auctionator.API.v1.GetDisenchantPriceByItemLink = function() return nil end
+    env.Auctionator.API.v1.GetDisenchantPriceByItemID = function(_, id)
+        if id == 18377 then return 80000 end
+        return nil
+    end
+    local deVal, deSrc = ns.Prices.GetDisenchantValue(bopLink, 18377)
+    eq(deSrc, "ATR-DE", "DE falls back to GetDisenchantPriceByItemID when Link returns nil")
+    eq(deVal, 76000, "ID fallback DE value with 5% AH cut")
+
     assert(type(atrCallback) == "function", "RegisterForDBUpdate wired")
     atrCallback()
 end)
@@ -186,18 +196,35 @@ test("CHAT_MSG_LOOT / CHAT_MSG_MONEY parsing, idle gear safety, 60s ramp and rep
     env.state.now = env.state.now + 1780
     eq(ns.Tracker.GetStats().gph, 600000, "60g/h after 30 min")
 
-    -- Merchant repair tracked cleanly; vendor sale never inflates raw gold
+    -- Merchant repair tracked cleanly; vendor purchases (LOOT_ITEM_PUSHED_SELF) & sales MUST NOT inflate loot!
+    local waterLink = "|cffffffff|Hitem:8766::::::::60:::::::|h[Morgentauwasser]|h|r"
+    env.state.items[8766] = { name = "Morgentauwasser", link = waterLink, quality = 1, icon = 132794, sellPrice = 400, bindType = 0 }
     env.state.repairCost = 30000
     env.FireEvent("MERCHANT_SHOW")
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Gegenstand: " .. waterLink .. " x20.")
     env.RepairAllItems(false)
     env.FireEvent("PLAYER_MONEY")
     env.state.money = env.state.money + 50000 -- selling vendor trash
     env.FireEvent("PLAYER_MONEY")
     env.FireEvent("MERCHANT_CLOSED")
+    -- Also test 1s post-close grace window for delayed pushed message
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Gegenstand: " .. waterLink .. " x5.")
     st = ns.Tracker.GetStats()
     eq(st.repairCopper, 30000, "3g repair deducted")
     eq(st.net, 270000, "27g net after repair")
     eq(st.rawCopper, 200000, "vendor sale does not double-count raw gold")
+    eq(st.itemCopper, 100000, "vendor water purchase ignored (not counted as loot)")
+
+    -- Late GetRepairAllCost update fallback via hooked RepairAllItems
+    env.state.now = env.state.now + 5
+    env.state.repairCost = 20000
+    env.FireEvent("MERCHANT_SHOW")
+    -- Simulate server updating PLAYER_MONEY before GetRepairAllCost drops to 0
+    if env.state.hooks.RepairAllItems then env.state.hooks.RepairAllItems(false) end
+    env.state.money = env.state.money - 20000
+    env.FireEvent("PLAYER_MONEY")
+    env.FireEvent("MERCHANT_CLOSED")
+    eq(ns.Tracker.GetStats().repairCopper, 50000, "late-updating repair cost still caught via RepairAllItems hook")
 
     -- Force vendor override on shard -> survives re-drop!
     local shardKey = ns.Tracker.ItemKey(shardLink, 14344)
@@ -436,8 +463,44 @@ test("5/h Forever lockouts, rolling window and reset guards", function()
     env.state.instanceType = "none"
     env.FireEvent("ZONE_CHANGED_NEW_AREA")
     local okCall = ns.Lockouts.TriggerReset(false)
-    eq(okCall, true, "reset succeeds outside")
+    eq(okCall, true, "reset call dispatched outside")
     eq(env.state.resetCalls, 1, "ResetInstances called once")
+
+    -- Failed group reset ("players still inside") MUST keep activeInstance intact (no duplicate slot on re-enter!)
+    env.FireEvent("CHAT_MSG_SYSTEM", "Cannot reset Dire Maul. There are players still inside the instance.")
+    env.state.inInstance = true
+    env.state.instanceType = "party"
+    env.FireEvent("ZONE_CHANGED_NEW_AREA")
+    env.FireEvent("PLAYER_REGEN_DISABLED")
+    eq(select(2, ns.Lockouts.GetSlots()), 1, "failed reset does not cause duplicate lockout on re-enter")
+
+    -- Step out again and receive genuine INSTANCE_RESET_SUCCESS -> clears activeInstance cleanly
+    env.state.inInstance = false
+    env.state.instanceType = "none"
+    env.FireEvent("ZONE_CHANGED_NEW_AREA")
+    ns.Lockouts.TriggerReset(false)
+    env.FireEvent("CHAT_MSG_SYSTEM", "Dire Maul has been reset.")
+    eq(ns.db.activeInstances[ns.CharKey()], nil, "genuine reset clears character activeInstance")
+
+    -- Per-character activeInstances: Char A enters Dire Maul (slot 1), switches to Char B without reset -> slot 2!
+    local envA, nsA = boot({ now = 1700000000, charName = "CharA" })
+    envA.state.inInstance = true
+    envA.state.instanceType = "party"
+    envA.state.instanceID = 429
+    envA.state.instanceName = "Dire Maul"
+    envA.FireEvent("ZONE_CHANGED_NEW_AREA")
+    envA.FireEvent("PLAYER_REGEN_DISABLED")
+    eq(select(2, nsA.Lockouts.GetSlots()), 1, "CharA burns slot 1")
+    local sharedDB = envA.HIVEFarmDB
+
+    local envB, nsB = boot({ now = 1700000120, charName = "CharB", savedDB = sharedDB, skipWorld = true })
+    envB.state.inInstance = true
+    envB.state.instanceType = "party"
+    envB.state.instanceID = 429
+    envB.state.instanceName = "Dire Maul"
+    envB.FireEvent("PLAYER_ENTERING_WORLD")
+    envB.FireEvent("PLAYER_REGEN_DISABLED")
+    eq(select(2, nsB.Lockouts.GetSlots()), 2, "CharB entering same instance without reset burns slot 2")
 
     env.state.combat = true
     okR, reason = ns.Lockouts.CanReset(false)
@@ -495,6 +558,7 @@ test("instance run timer, personal best comparison and group logout-reset", func
     eq(bests[1].bestSec, 480, "PB is 480s")
 
     ns.Lockouts.TriggerReset(false)
+    env.FireEvent("CHAT_MSG_SYSTEM", "Dire Maul has been reset.")
     env.state.now = 1700000500
     env.state.inInstance = true
     env.state.instanceType = "party"

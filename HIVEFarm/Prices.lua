@@ -185,7 +185,8 @@ local function queryDisenchant(itemLink, itemID)
         if itemLink and type(v1.GetDisenchantPriceByItemLink) == "function" then
             local ok, v = pcall(v1.GetDisenchantPriceByItemLink, CALLER_ID, itemLink)
             if ok and safeNum(v) then return safeNum(v), "ATR-DE" end
-        elseif type(itemID) == "number" and type(v1.GetDisenchantPriceByItemID) == "function" then
+        end
+        if type(itemID) == "number" and type(v1.GetDisenchantPriceByItemID) == "function" then
             local ok, v = pcall(v1.GetDisenchantPriceByItemID, CALLER_ID, itemID)
             if ok and safeNum(v) then return safeNum(v), "ATR-DE" end
         end

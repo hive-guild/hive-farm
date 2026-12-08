@@ -50,18 +50,19 @@ end
 local function build()
     if button or type(CreateFrame) ~= "function" or not Minimap then return end
     button = CreateFrame("Button", "HIVEFarmMinimapButton", Minimap)
-    button:SetSize(28, 28)
+    button:SetSize(32, 32)
     button:SetFrameStrata("MEDIUM")
     button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     button:RegisterForDrag("LeftButton")
 
     local bg = button:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints(button)
-    UI.SetColor(bg, C.void, 0.95)
-    local border = UI.Border(button, C.edge2, 1)
+    UI.SetColor(bg, C.void, 0.96)
+    local border = UI.Border(button, C.edge2, 0.85)
+    UI.OuterKeyline(button, 0.85)
 
     local icon = UI.Unsnap(button:CreateTexture(nil, "ARTWORK"))
-    icon:SetSize(20, 20)
+    icon:SetSize(24, 24)
     icon:SetPoint("CENTER", 0, 0)
     icon:SetTexture(ns.Media.ICON)
     button.icon = icon

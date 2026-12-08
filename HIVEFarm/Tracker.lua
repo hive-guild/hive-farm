@@ -12,7 +12,14 @@ local MAX_RECENT = 8
 local freeBagSlots = nil
 local lastMoney = nil
 local lastRepairEstimate = 0
+local pendingRepairAmount = 0
+local pendingRepairAt = 0
 local inMerchant = false
+local inTrade = false
+local inMail = false
+local inBank = false
+local inAuction = false
+local blockPushedUntil = 0
 local pendingLogout = false
 local pendingItemLoads = {}
 local pbFlashUntil = 0
@@ -63,15 +70,15 @@ local function ensureLootPatterns()
     if lootPatterns then return lootPatterns end
     lootPatterns = {}
     local defs = {
-        { fmt = LOOT_ITEM_SELF_MULTIPLE,        multi = true },
-        { fmt = LOOT_ITEM_PUSHED_SELF_MULTIPLE, multi = true },
-        { fmt = LOOT_ITEM_SELF,                 multi = false },
-        { fmt = LOOT_ITEM_PUSHED_SELF,          multi = false },
+        { fmt = LOOT_ITEM_SELF_MULTIPLE,        multi = true,  pushed = false },
+        { fmt = LOOT_ITEM_PUSHED_SELF_MULTIPLE, multi = true,  pushed = true },
+        { fmt = LOOT_ITEM_SELF,                 multi = false, pushed = false },
+        { fmt = LOOT_ITEM_PUSHED_SELF,          multi = false, pushed = true },
     }
     for i = 1, #defs do
         local p = buildGlobalPattern(defs[i].fmt, true, defs[i].multi)
         if p then
-            lootPatterns[#lootPatterns + 1] = { pat = p, multi = defs[i].multi }
+            lootPatterns[#lootPatterns + 1] = { pat = p, multi = defs[i].multi, pushed = defs[i].pushed }
         end
     end
     return lootPatterns
@@ -102,7 +109,7 @@ function Tracker.ResetPatterns()
 end
 
 function Tracker.ParseSelfLoot(msg)
-    if not ns.PlainStr(msg) then return nil, nil, nil end
+    if not ns.PlainStr(msg) then return nil, nil, nil, false end
     local pats = ensureLootPatterns()
     for i = 1, #pats do
         local entry = pats[i]
@@ -110,17 +117,17 @@ function Tracker.ParseSelfLoot(msg)
             local link, qtyStr = msg:match(entry.pat)
             if link then
                 local id = tonumber(link:match("item:(%d+)"))
-                return link, id, tonumber(qtyStr) or 1
+                return link, id, tonumber(qtyStr) or 1, entry.pushed
             end
         else
             local link = msg:match(entry.pat)
             if link then
                 local id = tonumber(link:match("item:(%d+)"))
-                return link, id, 1
+                return link, id, 1, entry.pushed
             end
         end
     end
-    return nil, nil, nil
+    return nil, nil, nil, false
 end
 
 function Tracker.ParseLootMoney(msg)
@@ -735,10 +742,17 @@ function Tracker.AddLootedItem(itemLink, itemID, qty)
     ns.Emit("TRACKER_UPDATED")
 end
 
+local function isNonFarmUIActive(now)
+    return inMerchant or inTrade or inMail or inBank or inAuction or (now < blockPushedUntil)
+end
+
 function Tracker.OnChatLoot(msg)
     local s = ensureSession()
     if not s.running then return end
-    local link, id, qty = Tracker.ParseSelfLoot(msg)
+    local link, id, qty, isPushed = Tracker.ParseSelfLoot(msg)
+    if isPushed and isNonFarmUIActive(ns.Now()) then
+        return
+    end
     if link and qty and qty > 0 then
         Tracker.AddLootedItem(link, id, qty)
     end
@@ -786,10 +800,19 @@ function Tracker.OnMoneyChanged()
             if canRep then
                 local newRep = readRepairCost()
                 local paidRepair = lastRepairEstimate - newRep
+                local now = ns.Now()
                 if paidRepair > 0 and paidRepair <= -delta then
                     Tracker.AddRepairCost(paidRepair)
+                    lastRepairEstimate = newRep
+                    pendingRepairAmount = 0
+                elseif pendingRepairAmount > 0 and (now - pendingRepairAt) <= 3 and -delta == pendingRepairAmount then
+                    -- Handles client ordering where PLAYER_MONEY fires 1 frame before GetRepairAllCost updates
+                    Tracker.AddRepairCost(pendingRepairAmount)
+                    lastRepairEstimate = 0
+                    pendingRepairAmount = 0
+                else
+                    lastRepairEstimate = newRep
                 end
-                lastRepairEstimate = newRep
             end
         end
     end
@@ -994,6 +1017,10 @@ function Tracker.FinishRun(now, forceIfActivity)
     return true
 end
 
+function Tracker.HasPBFlash()
+    return pbFlashUntil > 0 and ns.Now() < pbFlashUntil
+end
+
 function Tracker.GetRunState(now)
     local t = now or ns.Now()
     local run = ns.db and ns.db.run
@@ -1171,16 +1198,40 @@ ns.On("LOGIN_DATA", function()
     ns.RegisterEvent("MERCHANT_SHOW", function()
         inMerchant = true
         lastRepairEstimate = readRepairCost()
+        pendingRepairAmount = 0
     end)
     ns.RegisterEvent("MERCHANT_CLOSED", function()
         inMerchant = false
         lastRepairEstimate = 0
+        pendingRepairAmount = 0
+        blockPushedUntil = ns.Now() + 1
     end)
+    ns.RegisterEvent("UPDATE_INVENTORY_DURABILITY", function()
+        if inMerchant then lastRepairEstimate = readRepairCost() end
+    end)
+    ns.RegisterEvent("TRADE_SHOW", function() inTrade = true end)
+    ns.RegisterEvent("TRADE_CLOSED", function() inTrade = false; blockPushedUntil = ns.Now() + 1 end)
+    ns.RegisterEvent("MAIL_SHOW", function() inMail = true end)
+    ns.RegisterEvent("MAIL_CLOSED", function() inMail = false; blockPushedUntil = ns.Now() + 1 end)
+    ns.RegisterEvent("BANKFRAME_OPENED", function() inBank = true end)
+    ns.RegisterEvent("BANKFRAME_CLOSED", function() inBank = false; blockPushedUntil = ns.Now() + 1 end)
+    ns.RegisterEvent("AUCTION_HOUSE_SHOW", function() inAuction = true end)
+    ns.RegisterEvent("AUCTION_HOUSE_CLOSED", function() inAuction = false; blockPushedUntil = ns.Now() + 1 end)
 
     if type(hooksecurefunc) == "function" then
         pcall(hooksecurefunc, "Logout", function() pendingLogout = true end)
         pcall(hooksecurefunc, "Quit", function() pendingLogout = true end)
         pcall(hooksecurefunc, "CancelLogout", function() pendingLogout = false end)
+        pcall(hooksecurefunc, "RepairAllItems", function(useGuild)
+            if inMerchant and not useGuild then
+                local cost = readRepairCost()
+                if cost <= 0 then cost = lastRepairEstimate end
+                if cost > 0 then
+                    pendingRepairAmount = cost
+                    pendingRepairAt = ns.Now()
+                end
+            end
+        end)
     end
 
     Tracker.OnLogin()

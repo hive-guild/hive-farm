@@ -230,6 +230,8 @@ function M.CreateEnv(opts)
     env.ERR_TOO_MANY_INSTANCES = "You have entered too many instances recently."
     env.INSTANCE_RESET_SUCCESS = "%s has been reset."
     env.INSTANCE_RESET_FAILED = "Cannot reset %s. There are players still inside the instance."
+    env.INSTANCE_RESET_FAILED_OFFLINE = "Cannot reset %s. There are players offline in your party."
+    env.INSTANCE_RESET_FAILED_ZONING = "Cannot reset %s. There are players zoning in to the instance."
 
     if loc == "deDE" then
         env.LOOT_ITEM_SELF = "Ihr erhaltet Beute: %s."

@@ -30,17 +30,16 @@ function Media.Icon(name)
 end
 
 -- style: "body" (default) | "strong" | "num" | "caps" | "cond"
+-- Uses crisp Inter-SemiBold for small caps/labels (12-14px) so headings never blur on WoW UI scales.
 function Media.SetFont(fs, size, style, flags)
     if not fs or not fs.SetFont then return end
-    local face = Media.FONT_BODY
-    if style == true or style == "num" or style == "strong" then
-        face = Media.FONT_STRONG
-    elseif style == "caps" then
-        face = Media.FONT_CAPS
-    elseif style == "cond" then
-        face = Media.FONT_COND
-    end
     local sz = math.max(12, size or 13)
+    local face = Media.FONT_BODY
+    if style == true or style == "num" or style == "strong" or style == "caps" then
+        face = Media.FONT_STRONG
+    elseif style == "cond" then
+        face = sz >= 16 and Media.FONT_COND or Media.FONT_STRONG
+    end
     local ok = pcall(fs.SetFont, fs, face, sz, flags or "")
     if not ok then
         local fallback = _G.GameFontNormal and _G.GameFontNormal:GetFont()

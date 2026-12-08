@@ -3,7 +3,7 @@
 1. Crops Christian's chosen logo (docs/art/logo-2c-ohne-text-ecke.png) tightly to its
    rounded obsidian card with silky alpha corners -> docs/art/logo-512.png & HIVEFarm/Media/Brand/icon.tga
 2. Renders crisp 32x32 white-alpha vector UI icons (tinted in WoW via SetVertexColor) into
-   HIVEFarm/Media/Icons/*.tga: play, pause, reset, clear, collapse, expand, menu, close, disenchant, dungeon, world
+   HIVEFarm/Media/Icons/*.tga: play, pause, reset, clear, collapse, expand, gear, close, disenchant, dungeon, world
 3. Generates a subtle 64x32 obsidian top-sheen gradient -> HIVEFarm/Media/Shapes/sheen.tga
 
 usage: python3 -I tools/build_media.py
@@ -44,17 +44,29 @@ ICONS = {
         'stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>'
     ),
     "collapse": (
-        '<path d="M6 12 H18" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round"/>'
+        '<rect x="4.5" y="9.2" width="15" height="5.6" rx="1.6" fill="none" stroke="#ffffff" stroke-width="1.9"/>'
+        '<line x1="7.5" y1="12" x2="12.5" y2="12" stroke="#ffffff" stroke-width="1.9" stroke-linecap="round"/>'
     ),
     "expand": (
-        '<path d="M14.5 5.5 H18.5 V9.5 M9.5 18.5 H5.5 V14.5 M18.3 5.7 L13.5 10.5 M5.7 18.3 L10.5 13.5" '
-        'fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>'
+        '<rect x="4.5" y="5" width="15" height="14" rx="1.8" fill="none" stroke="#ffffff" stroke-width="1.8"/>'
+        '<line x1="4.5" y1="9.5" x2="19.5" y2="9.5" stroke="#ffffff" stroke-width="1.6"/>'
+        '<line x1="8" y1="13.8" x2="14" y2="13.8" stroke="#ffffff" stroke-width="1.8" stroke-linecap="round"/>'
     ),
-    "menu": (
-        '<path d="M5 7 H19 M5 12 H19 M5 17 H19" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>'
+    "gear": (
+        '<path fill="#ffffff" fill-rule="evenodd" d="'
+        'M10.2 2.4 H13.8 L14.4 5.2 C15.2 5.4 16 5.8 16.7 6.2 L19.2 4.7 L21.7 7.2 L20.2 9.7 '
+        'C20.6 10.4 21 11.2 21.2 12 L24 12.6 V16.2 L21.2 16.8 '
+        'C21 17.6 20.6 18.4 20.2 19.1 L21.7 21.6 L19.2 24.1 L16.7 22.6 '
+        'C16 23 15.2 23.4 14.4 23.6 L13.8 26.4 H10.2 L9.6 23.6 '
+        'C8.8 23.4 8 23 7.3 22.6 L4.8 24.1 L2.3 21.6 L3.8 19.1 '
+        'C3.4 18.4 3 17.6 2.8 16.8 L0 16.2 V12.6 L2.8 12 '
+        'C3 11.2 3.4 10.4 3.8 9.7 L2.3 7.2 L4.8 4.7 L7.3 6.2 '
+        'C8 5.8 8.8 5.4 9.6 5.2 Z '
+        'M12 10.4 A4 4 0 1 0 12 18.4 A4 4 0 1 0 12 10.4 Z'
+        '" transform="translate(1.2, -1.2) scale(0.9)"/>'
     ),
     "close": (
-        '<path d="M6.5 6.5 L17.5 17.5 M17.5 6.5 L6.5 17.5" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>'
+        '<path d="M7 7 L17 17 M17 7 L7 17" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>'
     ),
     "disenchant": (
         '<path d="M12 3 L14.4 9.6 L21 12 L14.4 14.4 L12 21 L9.6 14.4 L3 12 L9.6 9.6 Z" '
@@ -118,9 +130,9 @@ def build_logo():
     png512.putalpha(round_mask(512, 28))
     png512.save(OUT_PNG, format="PNG", optimize=False)
 
-    tga64 = cropped.resize((64, 64), Image.Resampling.LANCZOS)
-    tga64.putalpha(round_mask(64, 5))
-    tga64.save(OUT_TGA, format="TGA")
+    tga128 = cropped.resize((128, 128), Image.Resampling.LANCZOS)
+    tga128.putalpha(round_mask(128, 9))
+    tga128.save(OUT_TGA, format="TGA")
     return box
 
 
@@ -128,11 +140,11 @@ def build_icons():
     os.makedirs(ICON_DIR, exist_ok=True)
     for name, body in ICONS.items():
         svg = (
-            '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24">'
+            '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24">'
             f"{body}</svg>"
         )
         png = subprocess.run(
-            ["rsvg-convert", "-w", "32", "-h", "32"],
+            ["rsvg-convert", "-w", "64", "-h", "64"],
             input=svg.encode(), check=True, capture_output=True,
         ).stdout
         im = Image.open(io.BytesIO(png)).convert("RGBA")

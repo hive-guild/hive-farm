@@ -890,6 +890,7 @@ local function build()
     frame:SetFrameStrata("DIALOG")
     frame:Hide()
     UI.Slab(frame, C.night, 0.97, C.edge)
+    UI.OuterKeyline(frame, 0.85)
     UI.MakeDraggable(frame, nil, function()
         Window.Refresh()
     end, function()
@@ -918,8 +919,8 @@ local function build()
     UI.SetColor(topDiv, C.edge, 1)
 
     local icon = UI.Unsnap(top:CreateTexture(nil, "ARTWORK"))
-    icon:SetSize(20, 20)
-    icon:SetPoint("LEFT", 14, 0)
+    icon:SetSize(26, 26)
+    icon:SetPoint("LEFT", 12, 0)
     icon:SetTexture(ns.Media.ICON)
 
     local wm = UI.Unsnap(top:CreateTexture(nil, "ARTWORK"))
@@ -929,11 +930,11 @@ local function build()
     wm:SetTexCoord(unpack(ns.Media.WORDMARK_COORDS))
 
     local sub = UI.Text(top, 12, C.text3, "caps")
-    sub:SetPoint("LEFT", wm, "RIGHT", 8, 0)
+    sub:SetPoint("LEFT", wm, "RIGHT", 7, 0)
     sub:SetText(L.ADDON_SUB)
 
-    local close = UI.IconButton(top, 24, "close", C.text2, C.emberRim, function() frame:Hide() end)
-    close:SetPoint("RIGHT", -12, 0)
+    local close = UI.IconButton(top, 26, "close", C.text2, C.emberRim, function() frame:Hide() end, true)
+    close:SetPoint("RIGHT", -10, 0)
 
     -- 4 clean tabs (Session / Stats / Prices / HUD)
     tabButtons = {}

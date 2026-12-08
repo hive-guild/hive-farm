@@ -119,40 +119,83 @@ end
 function UI.VRule(parent, height)
     local t = parent:CreateTexture(nil, "ARTWORK")
     t:SetSize(1, height or 16)
-    UI.SetColor(t, COLOR.edge, 0.9)
+    UI.SetColor(t, COLOR.edge, 0.55)
     return t
 end
 
-function UI.IconButton(parent, size, iconName, tint, hoverTint, onClick)
+-- Crisp 1px outer black keyline around obsidian cards for high contrast against any game backdrop
+function UI.OuterKeyline(parent, alpha)
+    local px = UI.Pixel(parent)
+    local a = alpha or 0.85
+    local k = {}
+    local function edge()
+        local t = parent:CreateTexture(nil, "BACKGROUND", nil, -2)
+        t:SetColorTexture(0, 0, 0, a)
+        return t
+    end
+    k.top = edge()
+    k.top:SetPoint("BOTTOMLEFT", parent, "TOPLEFT", -px, 0)
+    k.top:SetPoint("BOTTOMRIGHT", parent, "TOPRIGHT", px, 0)
+    k.top:SetHeight(px)
+
+    k.bottom = edge()
+    k.bottom:SetPoint("TOPLEFT", parent, "BOTTOMLEFT", -px, 0)
+    k.bottom:SetPoint("TOPRIGHT", parent, "BOTTOMRIGHT", px, 0)
+    k.bottom:SetHeight(px)
+
+    k.left = edge()
+    k.left:SetPoint("TOPRIGHT", parent, "TOPLEFT", 0, 0)
+    k.left:SetPoint("BOTTOMRIGHT", parent, "BOTTOMLEFT", 0, 0)
+    k.left:SetWidth(px)
+
+    k.right = edge()
+    k.right:SetPoint("TOPLEFT", parent, "TOPRIGHT", 0, 0)
+    k.right:SetPoint("BOTTOMLEFT", parent, "BOTTOMRIGHT", 0, 0)
+    k.right:SetWidth(px)
+
+    function k:SetShown(shown)
+        self.top:SetShown(shown)
+        self.bottom:SetShown(shown)
+        self.left:SetShown(shown)
+        self.right:SetShown(shown)
+    end
+    return k
+end
+
+function UI.IconButton(parent, size, iconName, tint, hoverTint, onClick, ghost)
     local b = CreateFrame("Button", nil, parent)
     b:SetSize(size, size)
     b.bg = b:CreateTexture(nil, "BACKGROUND")
     b.bg:SetAllPoints(b)
-    UI.SetColor(b.bg, COLOR.stone2, 0.72)
-    b.border = UI.Border(b, COLOR.edge, 1)
+    b.border = UI.Border(b, COLOR.edge, ghost and 0 or 0.75)
 
     b.ico = UI.Unsnap(b:CreateTexture(nil, "ARTWORK"))
-    local icoSz = math.max(11, math.floor(size * 0.56 + 0.5))
+    local icoSz = math.max(12, math.floor(size * (ghost and 0.60 or 0.56) + 0.5))
     b.ico:SetSize(icoSz, icoSz)
     b.ico:SetPoint("CENTER", 0, 0)
     b.ico:SetTexture(ns.Media.Icon(iconName))
 
+    b._ghost = ghost and true or false
     b._tint = tint or COLOR.text2
     b._hoverTint = hoverTint or COLOR.white
     b._borderCol = COLOR.edge
+    b._borderAlpha = ghost and 0 or 0.75
     b._hoverBorder = COLOR.edge2
+    b._hoverBorderAlpha = ghost and 0.45 or 0.95
     b._bgCol = COLOR.stone2
-    b._bgAlpha = 0.72
+    b._bgAlpha = ghost and 0 or 0.78
+    b._hoverBgCol = COLOR.stone3
+    b._hoverBgAlpha = ghost and 0.80 or 0.96
     b._disabled = false
 
     local function paint(hover)
         if b._disabled then
-            UI.SetColor(b.bg, COLOR.void, 0.65)
-            b.border:SetColor(COLOR.edge, 0.65)
-            b.ico:SetVertexColor(COLOR.text3[1], COLOR.text3[2], COLOR.text3[3], 0.45)
+            UI.SetColor(b.bg, COLOR.void, b._ghost and 0 or 0.55)
+            b.border:SetColor(COLOR.edge, b._ghost and 0 or 0.45)
+            b.ico:SetVertexColor(COLOR.text3[1], COLOR.text3[2], COLOR.text3[3], 0.38)
         else
-            UI.SetColor(b.bg, hover and COLOR.stone3 or b._bgCol, hover and 0.96 or b._bgAlpha)
-            b.border:SetColor(hover and b._hoverBorder or b._borderCol, 1)
+            UI.SetColor(b.bg, hover and b._hoverBgCol or b._bgCol, hover and b._hoverBgAlpha or b._bgAlpha)
+            b.border:SetColor(hover and b._hoverBorder or b._borderCol, hover and b._hoverBorderAlpha or b._borderAlpha)
             local tc = hover and b._hoverTint or b._tint
             b.ico:SetVertexColor(tc[1], tc[2], tc[3], 1)
         end
@@ -160,10 +203,11 @@ function UI.IconButton(parent, size, iconName, tint, hoverTint, onClick)
     paint(false)
 
     function b:SetIcon(name) self.ico:SetTexture(ns.Media.Icon(name)) end
-    function b:SetPalette(bgCol, bgAlpha, borderCol, hoverBorder, icoCol, hoverIco)
+    function b:SetPalette(bgCol, bgAlpha, borderCol, hoverBorder, icoCol, hoverIco, borderAlpha)
         self._bgCol = bgCol or COLOR.stone2
-        self._bgAlpha = bgAlpha ~= nil and bgAlpha or 0.72
+        self._bgAlpha = bgAlpha ~= nil and bgAlpha or (self._ghost and 0 or 0.78)
         self._borderCol = borderCol or COLOR.edge
+        self._borderAlpha = borderAlpha ~= nil and borderAlpha or (self._ghost and 0 or 0.75)
         self._hoverBorder = hoverBorder or COLOR.edge2
         self._tint = icoCol or COLOR.text2
         self._hoverTint = hoverIco or COLOR.white
@@ -212,23 +256,26 @@ function UI.ActionButton(parent, width, height, iconName, label, style, onClick)
 
     b._bgCol = style == "ember" and COLOR.emberSol or COLOR.stone2
     b._hoverBg = style == "ember" and COLOR.ember or COLOR.stone3
-    b._borderCol = style == "ember" and COLOR.emberRim or COLOR.edge2
-    b._hoverBorder = style == "ember" and COLOR.emberRim or COLOR.text3
+    b._borderCol = style == "ember" and COLOR.emberRim or COLOR.edge
+    b._borderAlpha = style == "ember" and 0.95 or 0.80
+    b._hoverBorder = style == "ember" and COLOR.emberRim or COLOR.edge2
     b._textCol = style == "ember" and COLOR.white or COLOR.text
+    b._icoCol = nil
     b._disabled = false
 
     local function paint(hover)
         if b._disabled then
             UI.SetColor(b.bg, COLOR.void, 0.72)
-            b.border:SetColor(COLOR.edge, 0.75)
-            b.label:SetTextColor(COLOR.text3[1], COLOR.text3[2], COLOR.text3[3], 0.55)
-            b.ico:SetVertexColor(COLOR.text3[1], COLOR.text3[2], COLOR.text3[3], 0.55)
+            b.border:SetColor(COLOR.edge, 0.55)
+            b.label:SetTextColor(COLOR.text3[1], COLOR.text3[2], COLOR.text3[3], 0.50)
+            b.ico:SetVertexColor(COLOR.text3[1], COLOR.text3[2], COLOR.text3[3], 0.50)
         else
             UI.SetColor(b.bg, hover and b._hoverBg or b._bgCol, 1)
-            b.border:SetColor(hover and b._hoverBorder or b._borderCol, 1)
+            b.border:SetColor(hover and b._hoverBorder or b._borderCol, hover and 0.95 or b._borderAlpha)
             local tc = hover and COLOR.white or b._textCol
+            local ic = hover and COLOR.white or (b._icoCol or b._textCol)
             b.label:SetTextColor(tc[1], tc[2], tc[3], 1)
-            b.ico:SetVertexColor(tc[1], tc[2], tc[3], 1)
+            b.ico:SetVertexColor(ic[1], ic[2], ic[3], 1)
         end
     end
 
@@ -237,12 +284,14 @@ function UI.ActionButton(parent, width, height, iconName, label, style, onClick)
         if newLabel ~= nil then self.label:SetText(newLabel) end
         layoutContent()
     end
-    function b:SetPalette(bgCol, hoverBg, borderCol, hoverBorder, textCol)
+    function b:SetPalette(bgCol, hoverBg, borderCol, hoverBorder, textCol, icoCol, borderAlpha)
         self._bgCol = bgCol or COLOR.stone2
         self._hoverBg = hoverBg or COLOR.stone3
-        self._borderCol = borderCol or COLOR.edge2
-        self._hoverBorder = hoverBorder or COLOR.text3
+        self._borderCol = borderCol or COLOR.edge
+        self._borderAlpha = borderAlpha ~= nil and borderAlpha or 0.80
+        self._hoverBorder = hoverBorder or COLOR.edge2
         self._textCol = textCol or COLOR.text
+        self._icoCol = icoCol
         paint(false)
     end
     function b:SetSoftDisabled(dis)

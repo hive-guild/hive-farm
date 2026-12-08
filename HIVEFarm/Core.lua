@@ -165,7 +165,8 @@ local DEFAULTS = {
     session = nil,
     lifetime = nil,
     lockouts = nil,
-    activeInstance = nil,
+    activeInstances = nil,
+    lastResetAtByChar = nil,
     run = nil,
     bestRuns = nil,
 }
@@ -230,6 +231,10 @@ function ns.InitDB()
     local dg = tonumber(HIVEFarmDB.hud.dropAlertGold) or 20
     HIVEFarmDB.hud.dropAlertGold = max(1, math.min(10000, floor(dg + 0.5)))
     if type(HIVEFarmDB.lockouts) ~= "table" then HIVEFarmDB.lockouts = {} end
+    if type(HIVEFarmDB.activeInstances) ~= "table" then HIVEFarmDB.activeInstances = {} end
+    if type(HIVEFarmDB.lastResetAtByChar) ~= "table" then HIVEFarmDB.lastResetAtByChar = {} end
+    HIVEFarmDB.activeInstance = nil
+    HIVEFarmDB.lastResetAt = nil
     if type(HIVEFarmDB.bestRuns) ~= "table" then HIVEFarmDB.bestRuns = {} end
     if type(HIVEFarmDB.lifetime) ~= "table" then
         HIVEFarmDB.lifetime = {
