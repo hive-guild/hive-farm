@@ -381,7 +381,8 @@ local function buildCompact(parent)
         f.pips[i] = fill
     end
 
-    f.resetBtn = UI.ActionButton(f.lockBlock, 90, 24, "reset", L.RESET_BTN, "stone", function()
+    -- 104px: fits the capped countdown label ("Warte 07:30" / "Wait 59:59") inside the tile
+    f.resetBtn = UI.ActionButton(f.lockBlock, 104, 24, "reset", L.RESET_BTN, "stone", function()
         ns.Lockouts.TriggerReset(false)
     end)
     f.resetBtn:SetPoint("TOPRIGHT", 0, -23)
@@ -458,8 +459,9 @@ local function buildMicro(parent)
     f.total:SetJustifyH("LEFT")
 
     f.runFs = UI.Text(f, 12, C.okText, "num")
-    f.runFs:SetWidth(46)
+    f.runFs:SetWidth(54)
     f.runFs:SetJustifyH("LEFT")
+    f.runFs:SetWordWrap(false)
 
     f.bagIco = UI.Unsnap(f:CreateTexture(nil, "ARTWORK"))
     f.bagIco:SetSize(12, 12)
@@ -1107,7 +1109,7 @@ local function layoutMicro(stats, run, lockCount)
         f.runFs:SetTextColor(rc[1], rc[2], rc[3], 1)
         f.runFs:ClearAllPoints()
         f.runFs:SetPoint("LEFT", f, "LEFT", x, 0)
-        x = x + 50
+        x = x + 58
     end
 
     local lowBags = ns.PlainNum(stats.freeBagSlots) and stats.freeBagSlots <= 6

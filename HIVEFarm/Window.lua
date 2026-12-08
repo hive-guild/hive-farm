@@ -1019,6 +1019,9 @@ local function buildPricesTab(parent)
             local r = p.srcRows[i]
             local key = prio[i]
             r._key = key
+            -- list ends: the move that would do nothing is visibly dimmed
+            r.upBtn:SetSoftDisabled(i == 1)
+            r.downBtn:SetSoftDisabled(i == #prio)
             local avail = ns.Prices.IsAvailable(key)
             local on = (key == "vendor") or (ns.db.prices.enabled[key] ~= false)
             r.rank:SetText(tostring(i))
