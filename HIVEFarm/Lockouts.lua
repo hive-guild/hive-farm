@@ -10,6 +10,37 @@ local WINDOW = ns.LOCKOUT_WINDOW or 3600
 local ADDON_PREFIX = "HIVEFarm"
 local RESET_MSG = "RESET"
 
+-- Classic / WoW Forever MapID lookup (EN + deDE) so even a fresh reset-alt without activeInstance
+-- resolves the language-independent instanceID for cross-locale group reset sync.
+local KNOWN_INSTANCE_IDS = {
+    ["Ragefire Chasm"] = 38, ["Der Flammenschlund"] = 38,
+    ["Wailing Caverns"] = 43, ["Die Höhlen des Wehklagens"] = 43,
+    ["The Deadmines"] = 36, ["Deadmines"] = 36, ["Die Todesminen"] = 36,
+    ["Shadowfang Keep"] = 33, ["Burg Schattenfang"] = 33,
+    ["Blackfathom Deeps"] = 48, ["Tiefschwarze Grotte"] = 48,
+    ["The Stockade"] = 34, ["Stormwind Stockade"] = 34, ["Das Verlies"] = 34,
+    ["Gnomeregan"] = 90,
+    ["Razorfen Kraul"] = 47, ["Kral der Klingenhauer"] = 47,
+    ["Scarlet Monastery"] = 189, ["Das Scharlachrote Kloster"] = 189,
+    ["Razorfen Downs"] = 129, ["Hügel der Klingenhauer"] = 129,
+    ["Uldaman"] = 70,
+    ["Zul'Farrak"] = 209,
+    ["Maraudon"] = 349,
+    ["The Temple of Atal'Hakkar"] = 109, ["Sunken Temple"] = 109, ["Der Tempel von Atal'Hakkar"] = 109,
+    ["Blackrock Depths"] = 230, ["Schwarzfelstiefen"] = 230,
+    ["Blackrock Spire"] = 229, ["Schwarzfelsspitze"] = 229,
+    ["Dire Maul"] = 429, ["Düsterbruch"] = 429,
+    ["Scholomance"] = 289,
+    ["Stratholme"] = 329,
+    ["Onyxia's Lair"] = 249, ["Onyxias Hort"] = 249,
+    ["Molten Core"] = 409, ["Geschmolzener Kern"] = 409,
+    ["Blackwing Lair"] = 469, ["Pechschwingenhort"] = 469,
+    ["Zul'Gurub"] = 309,
+    ["Ruins of Ahn'Qiraj"] = 509, ["Ruinen von Ahn'Qiraj"] = 509,
+    ["Temple of Ahn'Qiraj"] = 531, ["Ahn'Qiraj"] = 531, ["Tempel von Ahn'Qiraj"] = 531,
+    ["Naxxramas"] = 533,
+}
+
 local function escapeGlobalPattern(globalStr)
     if not ns.PlainStr(globalStr) or globalStr == "" then return nil end
     local p = globalStr:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1")
@@ -224,6 +255,32 @@ function Lockouts.OnActivity()
     end
 end
 
+local function resolveInstanceID(name, active)
+    if not ns.PlainStr(name) or name == "" then return 0 end
+    if active and active.name == name and ns.PlainNum(active.instanceID) and active.instanceID > 0 then
+        return active.instanceID
+    end
+    if ns.db then
+        if type(ns.db.lockouts) == "table" then
+            for i = #ns.db.lockouts, 1, -1 do
+                local e = ns.db.lockouts[i]
+                if type(e) == "table" and e.name == name and ns.PlainNum(e.instanceID) and e.instanceID > 0 then
+                    return e.instanceID
+                end
+            end
+        end
+        if type(ns.db.bestRuns) == "table" then
+            for _, rec in pairs(ns.db.bestRuns) do
+                if type(rec) == "table" and rec.name == name then
+                    local id = tonumber(rec.key)
+                    if id and id > 0 then return id end
+                end
+            end
+        end
+    end
+    return KNOWN_INSTANCE_IDS[name] or 0
+end
+
 local function applyResetSuccess(now)
     if ns.db then
         setLastResetAt(now)
@@ -295,6 +352,9 @@ function Lockouts.OnAddonMessage(prefix, msg, channel, sender)
     if not isSenderGroupLeader(sender) then return end
 
     local sentID = tonumber(idStr) or 0
+    if sentID == 0 and sentName ~= "" then
+        sentID = resolveInstanceID(sentName, nil)
+    end
     local cur = getActive()
     if cur then
         local idMatch = (sentID > 0 and cur.instanceID == sentID)
@@ -337,8 +397,11 @@ function Lockouts.OnSystemMessage(msg)
         local resetName = msg:match(patOk)
         if resetName then
             local cur = getActive()
-            local matchesCur = (not cur) or (resetName == "") or (cur.name == resetName)
-            local resetID = (cur and matchesCur and ns.PlainNum(cur.instanceID)) and cur.instanceID or 0
+            local resetID = resolveInstanceID(resetName, cur)
+            local matchesCur = (not cur)
+                or (resetID > 0 and cur.instanceID == resetID)
+                or (resetName == "")
+                or (cur.name == resetName)
             if matchesCur then
                 applyResetSuccess(now)
             end

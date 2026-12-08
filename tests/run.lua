@@ -575,7 +575,7 @@ test("5/h Forever lockouts, rolling window and reset guards", function()
     -- Leader resets a DIFFERENT old instance (Stratholme) while activeInstance is Dire Maul -> Dire Maul stays intact!
     envLead.FireEvent("CHAT_MSG_SYSTEM", "Stratholme has been reset.")
     assert(nsLead.db.activeInstances[nsLead.CharKey()] ~= nil, "leader reset of other instance X keeps active Y")
-    eq(envLead.state.addonMessages[1].msg, "RESET:0:Stratholme", "broadcast carries reset instance name")
+    eq(envLead.state.addonMessages[1].msg, "RESET:329:Stratholme", "broadcast resolves known instanceID even for non-active X")
 
     -- Leader resets actual Dire Maul -> clears leader activeInstance and sends ID + name!
     envLead.FireEvent("CHAT_MSG_SYSTEM", "Dire Maul has been reset.")
@@ -630,6 +630,44 @@ test("5/h Forever lockouts, rolling window and reset guards", function()
     envB2.FireEvent("ZONE_CHANGED_NEW_AREA")
     envB2.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", "RESET:429:Dire Maul", "RAID", "RaidLead-ForeverEU")
     eq(nsB2.db.activeInstances[nsB2.CharKey()], nil, "RAID channel leader RESET clears activeInstance")
+
+    -- Fresh reset-alt leader (NO activeInstance, enUS client) resetting Dire Maul -> resolves 429 -> clears deDE teammate!
+    local envAlt = boot({ now = 1700001500, charName = "ResetAlt", locale = "enUS" })
+    envAlt.state.inGroup = true
+    envAlt.state.isLeader = true
+    envAlt.FireEvent("CHAT_MSG_SYSTEM", "Dire Maul has been reset.")
+    eq(envAlt.state.addonMessages[1].msg, "RESET:429:Dire Maul", "reset-alt without activeInstance resolves Dire Maul ID 429")
+
+    local envDE, nsDE = boot({ now = 1700001500, charName = "DeMate", locale = "deDE" })
+    envDE.state.inGroup = true
+    envDE.state.isLeader = false
+    envDE.state.partyUnits.party1 = { name = "ResetAlt", realm = "ForeverEU", isLeader = true }
+    envDE.state.inInstance = true
+    envDE.state.instanceType = "party"
+    envDE.state.instanceID = 429
+    envDE.state.instanceName = "Düsterbruch"
+    envDE.FireEvent("ZONE_CHANGED_NEW_AREA")
+    envDE.FireEvent("PLAYER_REGEN_DISABLED")
+    envDE.state.inInstance = false
+    envDE.state.instanceType = "none"
+    envDE.FireEvent("ZONE_CHANGED_NEW_AREA")
+    envDE.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", envAlt.state.addonMessages[1].msg, "PARTY", "ResetAlt-ForeverEU")
+    eq(nsDE.db.activeInstances[nsDE.CharKey()], nil, "deDE teammate clears Düsterbruch from enUS reset-alt broadcast")
+
+    -- Name-only fallback when sentID == 0 (unknown custom instance): matching name clears, different name preserves
+    envDE.state.inInstance = true
+    envDE.state.instanceType = "party"
+    envDE.state.instanceID = 9999
+    envDE.state.instanceName = "Karazhan Crypt"
+    envDE.FireEvent("ZONE_CHANGED_NEW_AREA")
+    envDE.FireEvent("PLAYER_REGEN_DISABLED")
+    envDE.state.inInstance = false
+    envDE.state.instanceType = "none"
+    envDE.FireEvent("ZONE_CHANGED_NEW_AREA")
+    envDE.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", "RESET:0:Other Crypt", "PARTY", "ResetAlt-ForeverEU")
+    assert(nsDE.db.activeInstances[nsDE.CharKey()] ~= nil, "ID 0 with mismatched name keeps activeInstance")
+    envDE.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", "RESET:0:Karazhan Crypt", "PARTY", "ResetAlt-ForeverEU")
+    eq(nsDE.db.activeInstances[nsDE.CharKey()], nil, "ID 0 with matching name clears activeInstance")
 
     env.state.combat = true
     okR, reason = ns.Lockouts.CanReset(false)
