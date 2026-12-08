@@ -742,15 +742,23 @@ function Tracker.AddLootedItem(itemLink, itemID, qty)
     ns.Emit("TRACKER_UPDATED")
 end
 
-local function isNonFarmUIActive(now)
-    return inMerchant or inTrade or inMail or inBank or inAuction or (now < blockPushedUntil)
+local function monoNow()
+    if type(GetTime) == "function" then
+        local ok, t = pcall(GetTime)
+        if ok and ns.PlainNum(t) then return t end
+    end
+    return ns.Now()
+end
+
+local function isNonFarmUIActive()
+    return inMerchant or inTrade or inMail or inBank or inAuction or (monoNow() < blockPushedUntil)
 end
 
 function Tracker.OnChatLoot(msg)
     local s = ensureSession()
     if not s.running then return end
     local link, id, qty, isPushed = Tracker.ParseSelfLoot(msg)
-    if isPushed and isNonFarmUIActive(ns.Now()) then
+    if isPushed and isNonFarmUIActive() then
         return
     end
     if link and qty and qty > 0 then
@@ -800,15 +808,16 @@ function Tracker.OnMoneyChanged()
             if canRep then
                 local newRep = readRepairCost()
                 local paidRepair = lastRepairEstimate - newRep
-                local now = ns.Now()
+                local now = monoNow()
                 if paidRepair > 0 and paidRepair <= -delta then
                     Tracker.AddRepairCost(paidRepair)
                     lastRepairEstimate = newRep
-                    pendingRepairAmount = 0
+                    pendingRepairAmount = math.max(0, pendingRepairAmount - paidRepair)
                 elseif pendingRepairAmount > 0 and (now - pendingRepairAt) <= 3 and -delta == pendingRepairAmount then
-                    -- Handles client ordering where PLAYER_MONEY fires 1 frame before GetRepairAllCost updates
+                    -- Covers both RepairAllItems with delayed GetRepairAllCost and single-item repairs
+                    -- where UPDATE_INVENTORY_DURABILITY fired just before PLAYER_MONEY.
                     Tracker.AddRepairCost(pendingRepairAmount)
-                    lastRepairEstimate = 0
+                    lastRepairEstimate = newRep
                     pendingRepairAmount = 0
                 else
                     lastRepairEstimate = newRep
@@ -1204,19 +1213,27 @@ ns.On("LOGIN_DATA", function()
         inMerchant = false
         lastRepairEstimate = 0
         pendingRepairAmount = 0
-        blockPushedUntil = ns.Now() + 1
+        blockPushedUntil = monoNow() + 1.5
     end)
     ns.RegisterEvent("UPDATE_INVENTORY_DURABILITY", function()
-        if inMerchant then lastRepairEstimate = readRepairCost() end
+        if not inMerchant then return end
+        local newRep = readRepairCost()
+        if newRep < lastRepairEstimate then
+            pendingRepairAmount = pendingRepairAmount + (lastRepairEstimate - newRep)
+            pendingRepairAt = monoNow()
+            lastRepairEstimate = newRep
+        elseif newRep > lastRepairEstimate then
+            lastRepairEstimate = newRep
+        end
     end)
     ns.RegisterEvent("TRADE_SHOW", function() inTrade = true end)
-    ns.RegisterEvent("TRADE_CLOSED", function() inTrade = false; blockPushedUntil = ns.Now() + 1 end)
+    ns.RegisterEvent("TRADE_CLOSED", function() inTrade = false; blockPushedUntil = monoNow() + 1.5 end)
     ns.RegisterEvent("MAIL_SHOW", function() inMail = true end)
-    ns.RegisterEvent("MAIL_CLOSED", function() inMail = false; blockPushedUntil = ns.Now() + 1 end)
+    ns.RegisterEvent("MAIL_CLOSED", function() inMail = false; blockPushedUntil = monoNow() + 1.5 end)
     ns.RegisterEvent("BANKFRAME_OPENED", function() inBank = true end)
-    ns.RegisterEvent("BANKFRAME_CLOSED", function() inBank = false; blockPushedUntil = ns.Now() + 1 end)
+    ns.RegisterEvent("BANKFRAME_CLOSED", function() inBank = false; blockPushedUntil = monoNow() + 1.5 end)
     ns.RegisterEvent("AUCTION_HOUSE_SHOW", function() inAuction = true end)
-    ns.RegisterEvent("AUCTION_HOUSE_CLOSED", function() inAuction = false; blockPushedUntil = ns.Now() + 1 end)
+    ns.RegisterEvent("AUCTION_HOUSE_CLOSED", function() inAuction = false; blockPushedUntil = monoNow() + 1.5 end)
 
     if type(hooksecurefunc) == "function" then
         pcall(hooksecurefunc, "Logout", function() pendingLogout = true end)
@@ -1228,7 +1245,8 @@ ns.On("LOGIN_DATA", function()
                 if cost <= 0 then cost = lastRepairEstimate end
                 if cost > 0 then
                     pendingRepairAmount = cost
-                    pendingRepairAt = ns.Now()
+                    pendingRepairAt = monoNow()
+                    lastRepairEstimate = 0
                 end
             end
         end)

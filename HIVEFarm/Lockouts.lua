@@ -145,6 +145,14 @@ function Lockouts.GetCurrentInstance()
     return (cur and cur.inside) and cur or nil
 end
 
+local function isNonLeaderInGroup()
+    if type(IsInGroup) ~= "function" or not IsInGroup() then return false end
+    if type(UnitIsGroupLeader) == "function" then
+        return not UnitIsGroupLeader("player")
+    end
+    return false
+end
+
 function Lockouts.OnZoneCheck()
     local now = ns.Now()
     Lockouts.Prune(now)
@@ -153,14 +161,22 @@ function Lockouts.OnZoneCheck()
 
     if isFarmInstance() then
         local instID, name = getInstanceMeta()
-        -- Same unreset instance for THIS character (/reload, DC, or walking back in after corpse-run/vendor)
+        -- Same unreset instance for THIS character (/reload, DC, or walking back in after corpse-run/vendor).
+        -- Note: non-leaders don't always receive the leader's INSTANCE_RESET_SUCCESS chat line; if they exited
+        -- alive after a dirty run and re-enter >= 5s later as a non-leader, treat it as a fresh reset instance.
+        local likelyLeaderReset = cur and not cur.inside and cur.dirty and not cur.wasDeadExit
+            and isNonLeaderInGroup() and ns.PlainNum(cur.exitedAt) and (now - cur.exitedAt) >= 5
         local isSameUnreset = cur and cur.instanceID == instID
             and ns.PlainNum(cur.enteredAt) and cur.enteredAt >= resetAt
             and (now - cur.enteredAt) < WINDOW
+            and not likelyLeaderReset
 
         if isSameUnreset then
             local wasOutside = not cur.inside
             cur.inside = true
+            cur.exitedAt = nil
+            cur.loggedOutAt = nil
+            cur.wasDeadExit = false
             cur.name = name
             if wasOutside then
                 ns.Emit("INSTANCE_REENTERED", instID, name, now)
@@ -173,6 +189,8 @@ function Lockouts.OnZoneCheck()
                 dirty = false,
                 counted = false,
                 inside = true,
+                exitedAt = nil,
+                wasDeadExit = false,
             })
             ns.Emit("INSTANCE_ENTERED", instID, name, now)
         end
@@ -180,6 +198,9 @@ function Lockouts.OnZoneCheck()
         if cur and cur.inside then
             cur.inside = false
             local dead = isDeadOrGhost()
+            cur.exitedAt = ns.PlainNum(cur.loggedOutAt) and cur.loggedOutAt or now
+            cur.loggedOutAt = nil
+            cur.wasDeadExit = dead
             ns.Emit("INSTANCE_EXITED", cur.instanceID, cur.name, cur.dirty, now, dead)
         end
     end
@@ -323,5 +344,9 @@ ns.On("LOGIN", function()
     ns.RegisterEvent("LOOT_OPENED", function() Lockouts.OnActivity() end)
     ns.RegisterEvent("ENCOUNTER_END", function() Lockouts.OnActivity() end)
     ns.RegisterEvent("CHAT_MSG_SYSTEM", function(_, msg) Lockouts.OnSystemMessage(msg) end)
+    ns.RegisterEvent("PLAYER_LOGOUT", function()
+        local cur = getActive()
+        if cur and cur.inside then cur.loggedOutAt = ns.Now() end
+    end)
     Lockouts.OnZoneCheck()
 end)

@@ -226,6 +226,17 @@ test("CHAT_MSG_LOOT / CHAT_MSG_MONEY parsing, idle gear safety, 60s ramp and rep
     env.FireEvent("MERCHANT_CLOSED")
     eq(ns.Tracker.GetStats().repairCopper, 50000, "late-updating repair cost still caught via RepairAllItems hook")
 
+    -- Single-item repair (no RepairAllItems call) where UPDATE_INVENTORY_DURABILITY fires BEFORE PLAYER_MONEY
+    env.state.now = env.state.now + 5
+    env.state.repairCost = 15000
+    env.FireEvent("MERCHANT_SHOW")
+    env.state.repairCost = 5000 -- repaired one 1g item with cursor
+    env.FireEvent("UPDATE_INVENTORY_DURABILITY")
+    env.state.money = env.state.money - 10000
+    env.FireEvent("PLAYER_MONEY")
+    env.FireEvent("MERCHANT_CLOSED")
+    eq(ns.Tracker.GetStats().repairCopper, 60000, "single-item repair caught even when durability event precedes PLAYER_MONEY")
+
     -- Force vendor override on shard -> survives re-drop!
     local shardKey = ns.Tracker.ItemKey(shardLink, 14344)
     ns.Tracker.ForceVendorItem(shardKey)
@@ -501,6 +512,34 @@ test("5/h Forever lockouts, rolling window and reset guards", function()
     envB.FireEvent("PLAYER_ENTERING_WORLD")
     envB.FireEvent("PLAYER_REGEN_DISABLED")
     eq(select(2, nsB.Lockouts.GetSlots()), 2, "CharB entering same instance without reset burns slot 2")
+
+    -- Non-leader in group: exiting alive after dirty run & re-entering >= 5s later (leader reset, no system msg) counts new slot,
+    -- while a non-leader corpse-run (exiting dead) MUST NOT burn a duplicate slot!
+    envB.state.inGroup = true
+    envB.state.isLeader = false
+    envB.state.now = envB.state.now + 120
+    envB.state.deadOrGhost = true
+    envB.state.inInstance = false
+    envB.state.instanceType = "none"
+    envB.FireEvent("ZONE_CHANGED_NEW_AREA") -- corpse-run exit
+    envB.state.now = envB.state.now + 30
+    envB.state.deadOrGhost = false
+    envB.state.inInstance = true
+    envB.state.instanceType = "party"
+    envB.FireEvent("ZONE_CHANGED_NEW_AREA")
+    envB.FireEvent("PLAYER_REGEN_DISABLED")
+    eq(select(2, nsB.Lockouts.GetSlots()), 2, "non-leader corpse-run burns no duplicate slot")
+
+    envB.state.now = envB.state.now + 180
+    envB.state.inInstance = false
+    envB.state.instanceType = "none"
+    envB.FireEvent("ZONE_CHANGED_NEW_AREA") -- exited alive after dirty run; leader resets silently
+    envB.state.now = envB.state.now + 10
+    envB.state.inInstance = true
+    envB.state.instanceType = "party"
+    envB.FireEvent("ZONE_CHANGED_NEW_AREA")
+    envB.FireEvent("PLAYER_REGEN_DISABLED")
+    eq(select(2, nsB.Lockouts.GetSlots()), 3, "non-leader re-entering after leader reset burns slot 3")
 
     env.state.combat = true
     okR, reason = ns.Lockouts.CanReset(false)

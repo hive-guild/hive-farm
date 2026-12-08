@@ -11,7 +11,7 @@ Schlanker, ruhiger Gold-pro-Stunde-Tracker, Instanz-Run-Timer mit Bestzeiten, 5/
 - **Gesamt- & Instanz-Statistik (auf Abruf im Menü):** Der Tab **Statistik** zeigt Account-weit, wie viel Gold insgesamt gefarmt wurde und wie es sich auf Instanzen (mit Portal-Icon & Runs) und Open-World-Gebiete verteilt — ehrlich getrennt in sicheres Gold (Rohgold + Händler) und geschätzten AH-/Entzauber-Wert* (erst nach Verkauf realisiert).
 - **Instanz-Run-Timer, 5/Std.-Lockouts & 1-Klick-Reset:** Stoppt deine Zeit pro Instanz gegen deine Bestzeit, behält das feste WoW-Forever-Limit (5 Instanzen pro Stunde) Account-weit im Blick und blendet die Instanz-Leiste im Modus `Auto` beim Open-World-Farmen komplett aus.
 - **Stille Persistenz:** Einmal gestartet, läuft deine Session über Logout, Gruppen-Reset, kurzen Charakterwechsel und `/reload` einfach weiter.
-- **Ruhiger, gestochen scharfer HUD:** Inter & Barlow Condensed (OFL 1.1, mindestens 12px), eigene Vektor-Icons, feste Breiten ohne Zappeln, direkter Wechsel zwischen Kompakt-Kachel und 1-Zeilen-Micro-Leiste sowie direkter Ausblend-Knopf (`×`) direkt am HUD. Alles wirkt sofort ohne `/reload`.
+- **Ruhiger, gestochen scharfer HUD:** Inter (OFL 1.1, mindestens 12px), eigene 64×64-Vektor-Icons inkl. Zahnrad für die Einstellungen, 26×26-Brand-Logo, feste Breiten ohne Zappeln, direkter Wechsel zwischen Kompakt-Kachel und 1-Zeilen-Micro-Leiste sowie direkter Ausblend-Knopf (`×`) direkt am HUD. Alles wirkt sofort ohne `/reload`.
 
 ## Befehle im Spiel
 
