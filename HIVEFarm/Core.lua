@@ -1,0 +1,329 @@
+-- Core.lua: namespace, SavedVariables schema, safe Forever-16001 helpers, event bus and slash commands.
+-- Creates only one tiny hidden event driver at load time; all visible UI builds lazily on PLAYER_LOGIN.
+local ADDON_NAME, ns = ...
+
+ns.NAME = ADDON_NAME or "HIVEFarm"
+ns.TITLE = "HIVE Farm"
+ns.VERSION = "0.1.0"
+ns.FOREVER_CAP = 5
+ns.LOCKOUT_WINDOW = 3600
+
+local floor, abs, max = math.floor, math.abs, math.max
+
+-- ---------------------------------------------------------------------------
+-- Safe Forever-16001 helpers (never crash on secret values or missing APIs)
+-- ---------------------------------------------------------------------------
+function ns.IsSecret(v)
+    if type(issecretvalue) == "function" then
+        local ok, res = pcall(issecretvalue, v)
+        if ok and res == true then return true end
+    end
+    return false
+end
+
+function ns.Plain(v)
+    return v ~= nil and not ns.IsSecret(v)
+end
+
+function ns.PlainNum(v)
+    return type(v) == "number" and not ns.IsSecret(v) and v == v
+end
+
+function ns.PlainStr(v)
+    return type(v) == "string" and not ns.IsSecret(v)
+end
+
+function ns.Now()
+    if type(GetServerTime) == "function" then
+        local ok, t = pcall(GetServerTime)
+        if ok and ns.PlainNum(t) and t > 0 then return t end
+    end
+    if type(time) == "function" then
+        local ok, t = pcall(time)
+        if ok and ns.PlainNum(t) and t > 0 then return t end
+    end
+    return 0
+end
+
+function ns.CharKey()
+    local name = type(UnitName) == "function" and UnitName("player") or "Player"
+    local realm = type(GetRealmName) == "function" and GetRealmName() or "Forever"
+    if not ns.PlainStr(name) then name = "Player" end
+    if not ns.PlainStr(realm) then realm = "Forever" end
+    return name .. "-" .. realm, name
+end
+
+function ns.PlayerClass()
+    if type(UnitClass) == "function" then
+        local ok, _, cls = pcall(UnitClass, "player")
+        if ok and ns.PlainStr(cls) then return cls end
+    end
+    return "WARRIOR"
+end
+
+function ns.Upper(s)
+    if not ns.PlainStr(s) then return "" end
+    return s:upper():gsub("ä", "Ä"):gsub("ö", "Ö"):gsub("ü", "Ü")
+end
+
+function ns.Print(msg)
+    if not msg then return end
+    local frame = _G.DEFAULT_CHAT_FRAME
+    if frame and frame.AddMessage then
+        frame:AddMessage("|cfff02d4bHIVE|r |cff949dacFarm:|r " .. tostring(msg))
+    end
+end
+
+-- ---------------------------------------------------------------------------
+-- Formatting (tabular-friendly gold & durations)
+-- ---------------------------------------------------------------------------
+function ns.FormatGold(copper, compact)
+    if not ns.PlainNum(copper) then return "0g" end
+    local sign = copper < 0 and "-" or ""
+    local c = floor(abs(copper) + 0.5)
+    local g = floor(c / 10000)
+    local s = floor((c % 10000) / 100)
+    local k = c % 100
+    if g >= 1000 then
+        return ("%s%d,%03dg"):format(sign, floor(g / 1000), g % 1000)
+    elseif g >= 100 and compact then
+        return ("%s%dg"):format(sign, g)
+    elseif g > 0 then
+        return ("%s%dg %02ds"):format(sign, g, s)
+    elseif s > 0 then
+        if compact then return ("%s%ds"):format(sign, s) end
+        return ("%s%ds %02dc"):format(sign, s, k)
+    end
+    return ("%s%dc"):format(sign, k)
+end
+
+function ns.FormatDuration(seconds, showHours)
+    if not ns.PlainNum(seconds) or seconds < 0 then seconds = 0 end
+    local s = floor(seconds + 0.5)
+    local h = floor(s / 3600)
+    local m = floor((s % 3600) / 60)
+    local sec = s % 60
+    if h > 0 or showHours then
+        return ("%02d:%02d:%02d"):format(h, m, sec)
+    end
+    return ("%02d:%02d"):format(m, sec)
+end
+
+function ns.FormatDelta(deltaSec)
+    if not ns.PlainNum(deltaSec) then return "" end
+    local sign = deltaSec <= 0 and "-" or "+"
+    local a = floor(abs(deltaSec) + 0.5)
+    local m = floor(a / 60)
+    local s = a % 60
+    return ("%s%d:%02d"):format(sign, m, s)
+end
+
+-- ---------------------------------------------------------------------------
+-- Defaults & Account-Wide SavedVariables (HIVEFarmDB)
+-- ---------------------------------------------------------------------------
+local DEFAULT_PRIORITY = { "tsm", "auctionator", "auctioneer", "aux", "vendor" }
+
+local DEFAULTS = {
+    schema = 1,
+    hud = {
+        shown = true,
+        mode = "compact",        -- "compact" (default) | "micro"
+        locked = false,
+        scale = 1.0,
+        bgAlpha = 0.88,
+        frameless = false,
+        clickThroughCombat = true,
+        showSessionTotal = true,
+        showSplit = true,
+        showRunTimer = true,
+        showLockouts = true,
+        showResetBtn = true,
+        showLootTicker = false,
+        lootLines = 3,
+        point = "RIGHT",
+        relPoint = "RIGHT",
+        x = -36,
+        y = 40,
+    },
+    prices = {
+        priority = DEFAULT_PRIORITY,
+        enabled = { tsm = true, auctionator = true, auctioneer = true, aux = true, vendor = true },
+        tsmSource = "DBMinBuyout",
+        deductAHCut = true,
+        deductRepairs = true,
+        bopUseDisenchant = true,
+        minQuality = 0,          -- 0 = Poor (all), 1 = Common, 2 = Uncommon, 3 = Rare
+        staleDays = 2,
+    },
+    minimap = {
+        show = true,
+        angle = 215,
+    },
+    session = nil,
+    lockouts = nil,
+    activeInstance = nil,
+    run = nil,
+    bestRuns = nil,
+}
+
+local function copyValue(v)
+    if type(v) ~= "table" then return v end
+    local out = {}
+    for k, item in pairs(v) do out[k] = copyValue(item) end
+    return out
+end
+
+local function mergeDefaults(target, defaults)
+    for k, v in pairs(defaults) do
+        if target[k] == nil then
+            target[k] = copyValue(v)
+        elseif type(v) == "table" and type(target[k]) == "table" and #v <= 0 then
+            mergeDefaults(target[k], v)
+        end
+    end
+end
+
+local function sanitizePriority(list)
+    local valid = { tsm = true, auctionator = true, auctioneer = true, aux = true, vendor = true }
+    local seen, clean = {}, {}
+    if type(list) == "table" then
+        for _, key in ipairs(list) do
+            if valid[key] and not seen[key] then
+                seen[key] = true
+                clean[#clean + 1] = key
+            end
+        end
+    end
+    for _, key in ipairs(DEFAULT_PRIORITY) do
+        if not seen[key] then
+            clean[#clean + 1] = key
+        end
+    end
+    return clean
+end
+
+function ns.InitDB()
+    if type(HIVEFarmDB) ~= "table" then HIVEFarmDB = {} end
+    mergeDefaults(HIVEFarmDB, DEFAULTS)
+    HIVEFarmDB.prices.priority = sanitizePriority(HIVEFarmDB.prices.priority)
+    HIVEFarmDB.prices.enabled.vendor = true
+    if HIVEFarmDB.hud.mode ~= "compact" and HIVEFarmDB.hud.mode ~= "micro" then
+        HIVEFarmDB.hud.mode = "compact"
+    end
+    HIVEFarmDB.hud.scale = max(0.70, math.min(1.50, tonumber(HIVEFarmDB.hud.scale) or 1.0))
+    HIVEFarmDB.hud.bgAlpha = max(0.0, math.min(1.0, tonumber(HIVEFarmDB.hud.bgAlpha) or 0.88))
+    if type(HIVEFarmDB.lockouts) ~= "table" then HIVEFarmDB.lockouts = {} end
+    if type(HIVEFarmDB.bestRuns) ~= "table" then HIVEFarmDB.bestRuns = {} end
+    ns.db = HIVEFarmDB
+    return ns.db
+end
+
+-- ---------------------------------------------------------------------------
+-- Simple internal callback bus
+-- ---------------------------------------------------------------------------
+local listeners = {}
+function ns.On(event, fn)
+    if not listeners[event] then listeners[event] = {} end
+    listeners[event][#listeners[event] + 1] = fn
+end
+
+function ns.Emit(event, ...)
+    local list = listeners[event]
+    if not list then return end
+    for i = 1, #list do
+        pcall(list[i], ...)
+    end
+end
+
+-- ---------------------------------------------------------------------------
+-- WoW event hub (single lightweight driver)
+-- ---------------------------------------------------------------------------
+local driver
+local eventHandlers = {}
+
+function ns.RegisterEvent(event, fn)
+    if not eventHandlers[event] then
+        eventHandlers[event] = {}
+        if driver then pcall(driver.RegisterEvent, driver, event) end
+    end
+    eventHandlers[event][#eventHandlers[event] + 1] = fn
+end
+
+local function onEvent(_, event, ...)
+    if event == "ADDON_LOADED" then
+        local loaded = ...
+        if loaded == ns.NAME then
+            ns.InitDB()
+            ns.Emit("DB_READY")
+        elseif ns.Prices and ns.Prices.OnAddonLoaded then
+            ns.Prices.OnAddonLoaded(loaded)
+        end
+    elseif event == "PLAYER_LOGIN" then
+        if not ns.db then ns.InitDB() end
+        ns.loggedIn = true
+        -- Ordered startup so Tracker reconciles persisted runs BEFORE Lockouts checks current zone
+        ns.Emit("LOGIN_DATA")
+        ns.Emit("LOGIN")
+        ns.Emit("LOGIN_UI")
+    end
+    local list = eventHandlers[event]
+    if list then
+        for i = 1, #list do
+            pcall(list[i], event, ...)
+        end
+    end
+end
+
+-- ---------------------------------------------------------------------------
+-- Slash commands: /hf and /hivefarm
+-- ---------------------------------------------------------------------------
+function ns.HandleSlash(raw)
+    local cmd = (raw or ""):lower():match("^%s*(%S*)") or ""
+    local L = ns.L or {}
+    if cmd == "" or cmd == "options" or cmd == "config" or cmd == "window" then
+        if ns.Window and ns.Window.Toggle then ns.Window.Toggle() end
+    elseif cmd == "show" then
+        if ns.HUD then ns.HUD.SetShown(true) end
+    elseif cmd == "hide" then
+        if ns.HUD then ns.HUD.SetShown(false) end
+    elseif cmd == "toggle" then
+        if ns.HUD then ns.HUD.Toggle() end
+    elseif cmd == "micro" then
+        if ns.HUD then ns.HUD.SetMode("micro") end
+    elseif cmd == "compact" then
+        if ns.HUD then ns.HUD.SetMode("compact") end
+    elseif cmd == "swap" then
+        if ns.HUD then ns.HUD.SwapMode() end
+    elseif cmd == "pause" then
+        if ns.Tracker then ns.Tracker.TogglePause() end
+    elseif cmd == "new" or cmd == "clear" then
+        if ns.Tracker then
+            ns.Tracker.ResetSession()
+            ns.Print(L.MSG_SESSION_RESET or "New session started.")
+        end
+    elseif cmd == "reset" then
+        if ns.Lockouts then ns.Lockouts.TriggerReset(true) end
+    elseif cmd == "lock" or cmd == "unlock" then
+        if ns.db then
+            ns.db.hud.locked = (cmd == "lock")
+            ns.Emit("HUD_CHANGED")
+            ns.Print(ns.db.hud.locked and (L.MSG_HUD_LOCKED or "HUD locked.") or (L.MSG_HUD_UNLOCKED or "HUD unlocked."))
+        end
+    else
+        ns.Print(L.SLASH_HELP or "/hf (window) · /hf toggle · /hf swap · /hf new · /hf reset · /hf lock|unlock")
+    end
+end
+
+-- Boot driver (safe in test harness where CreateFrame exists)
+if type(CreateFrame) == "function" then
+    driver = CreateFrame("Frame")
+    driver:RegisterEvent("ADDON_LOADED")
+    driver:RegisterEvent("PLAYER_LOGIN")
+    driver:SetScript("OnEvent", onEvent)
+end
+
+SLASH_HIVEFARM1 = "/hf"
+SLASH_HIVEFARM2 = "/hivefarm"
+if type(SlashCmdList) == "table" then
+    SlashCmdList.HIVEFARM = ns.HandleSlash
+end

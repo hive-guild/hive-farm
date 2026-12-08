@@ -1,0 +1,283 @@
+-- Lockouts.lua: Account-wide 5/hour WoW Forever instance lockout tracker + safe 1-click ResetInstances().
+-- CLEU-free & 16001-safe: persists active instance across /reload and corpse-runs to avoid duplicate slots.
+local _, ns = ...
+
+local Lockouts = {}
+ns.Lockouts = Lockouts
+
+local CAP = ns.FOREVER_CAP or 5
+local WINDOW = ns.LOCKOUT_WINDOW or 3600
+
+local function escapeGlobalPattern(globalStr)
+    if not ns.PlainStr(globalStr) or globalStr == "" then return nil end
+    local p = globalStr:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1")
+    p = p:gsub("%%%%s", "(.+)")
+    p = p:gsub("%%%%d", "(%%d+)")
+    return "^" .. p .. "$"
+end
+
+local function isFarmInstance()
+    if type(IsInInstance) ~= "function" then return false end
+    local ok, inInst, instType = pcall(IsInInstance)
+    if not ok or not inInst then return false end
+    return instType == "party" or instType == "raid"
+end
+
+local function getInstanceMeta()
+    if type(GetInstanceInfo) ~= "function" then return nil, nil, nil end
+    local ok, name, instType, _, _, _, _, _, instanceID = pcall(GetInstanceInfo)
+    if not ok then return nil, nil, nil end
+    if not ns.PlainStr(name) then name = "Instance" end
+    if not ns.PlainNum(instanceID) then instanceID = 0 end
+    return instanceID, name, instType
+end
+
+local function isDeadOrGhost()
+    if type(UnitIsDeadOrGhost) == "function" then
+        local ok, dead = pcall(UnitIsDeadOrGhost, "player")
+        if ok and dead == true then return true end
+    end
+    return false
+end
+
+local function getActive()
+    if not ns.db then return nil end
+    if type(ns.db.activeInstance) ~= "table" then return nil end
+    return ns.db.activeInstance
+end
+
+function Lockouts.Prune(now)
+    if not ns.db or type(ns.db.lockouts) ~= "table" then return {} end
+    local t = now or ns.Now()
+    local list = ns.db.lockouts
+    local out = {}
+    for i = 1, #list do
+        local entry = list[i]
+        if type(entry) == "table" and ns.PlainNum(entry.time) and (t - entry.time) < WINDOW and entry.time <= t + 60 then
+            out[#out + 1] = entry
+        end
+    end
+    table.sort(out, function(a, b) return a.time < b.time end)
+    ns.db.lockouts = out
+    return out
+end
+
+function Lockouts.GetSlots(now)
+    local t = now or ns.Now()
+    local list = Lockouts.Prune(t)
+    local count = #list
+    local free = math.max(0, CAP - count)
+    local nextFreeIn = nil
+    if count > 0 then
+        nextFreeIn = math.max(0, WINDOW - (t - list[1].time))
+    end
+    return list, count, free, nextFreeIn
+end
+
+function Lockouts.RecordSlot(name, instanceID, stamp)
+    if not ns.db then return end
+    local t = stamp or ns.Now()
+    local list = Lockouts.Prune(math.max(ns.Now(), t))
+    local _, charName = ns.CharKey()
+    local cls = ns.PlayerClass()
+    list[#list + 1] = {
+        time = t,
+        name = ns.PlainStr(name) and name or "Instance",
+        instanceID = ns.PlainNum(instanceID) and instanceID or 0,
+        char = charName,
+        class = cls,
+    }
+    table.sort(list, function(a, b) return a.time < b.time end)
+    ns.db.lockouts = list
+    ns.Emit("LOCKOUTS_CHANGED")
+end
+
+local function markCurrentDirty()
+    local cur = getActive()
+    if not cur or not cur.inside then return end
+    cur.dirty = true
+    if not cur.counted then
+        cur.counted = true
+        Lockouts.RecordSlot(cur.name, cur.instanceID, cur.enteredAt)
+    end
+end
+
+function Lockouts.GetCurrentInstance()
+    local cur = getActive()
+    return (cur and cur.inside) and cur or nil
+end
+
+function Lockouts.OnZoneCheck()
+    local now = ns.Now()
+    Lockouts.Prune(now)
+    local cur = getActive()
+    local resetAt = (ns.db and ns.PlainNum(ns.db.lastResetAt)) and ns.db.lastResetAt or 0
+
+    if isFarmInstance() then
+        local instID, name = getInstanceMeta()
+        -- Same unreset instance (e.g. /reload, DC, or walking back in after corpse-run/vendor)
+        local isSameUnreset = cur and cur.instanceID == instID
+            and ns.PlainNum(cur.enteredAt) and cur.enteredAt >= resetAt
+            and (now - cur.enteredAt) < WINDOW
+
+        if isSameUnreset then
+            local wasOutside = not cur.inside
+            cur.inside = true
+            cur.name = name
+            if wasOutside then
+                ns.Emit("INSTANCE_REENTERED", instID, name, now)
+            end
+        else
+            ns.db.activeInstance = {
+                instanceID = instID,
+                name = name,
+                enteredAt = now,
+                dirty = false,
+                counted = false,
+                inside = true,
+            }
+            ns.Emit("INSTANCE_ENTERED", instID, name, now)
+        end
+    else
+        if cur and cur.inside then
+            cur.inside = false
+            local dead = isDeadOrGhost()
+            ns.Emit("INSTANCE_EXITED", cur.instanceID, cur.name, cur.dirty, now, dead)
+        end
+    end
+    ns.Emit("LOCKOUTS_CHANGED")
+end
+
+function Lockouts.OnActivity()
+    local cur = getActive()
+    if cur and cur.inside then
+        markCurrentDirty()
+    elseif isFarmInstance() then
+        Lockouts.OnZoneCheck()
+        markCurrentDirty()
+    end
+end
+
+function Lockouts.OnSystemMessage(msg)
+    if not ns.PlainStr(msg) then return end
+    local now = ns.Now()
+
+    local patTooMany = escapeGlobalPattern(ERR_TOO_MANY_INSTANCES)
+    if (patTooMany and msg:match(patTooMany)) or msg:find("too many instances", 1, true) then
+        local _, _, _, nextIn = Lockouts.GetSlots(now)
+        if nextIn and ns.L and ns.L.MSG_TOO_MANY_INSTANCES then
+            ns.Print(ns.L.MSG_TOO_MANY_INSTANCES:format(ns.FormatDuration(nextIn)))
+        end
+        ns.Emit("LOCKOUTS_CHANGED")
+        return
+    end
+
+    -- Only genuine INSTANCE_RESET_SUCCESS clears activeInstance; failed resets leave it intact
+    local patOk = escapeGlobalPattern(INSTANCE_RESET_SUCCESS)
+    if patOk and msg:match(patOk) then
+        if ns.db then
+            ns.db.lastResetAt = now
+            local cur = getActive()
+            if cur and cur.dirty and not cur.counted then
+                cur.counted = true
+                Lockouts.RecordSlot(cur.name, cur.instanceID, cur.enteredAt)
+            end
+            ns.db.activeInstance = nil
+        end
+        ns.Emit("INSTANCES_RESET", now)
+        ns.Emit("LOCKOUTS_CHANGED")
+    end
+end
+
+-- Returns: canReset (bool), reason ("ok"|"combat"|"inside"|"leader"|"capped"), nextFreeIn
+function Lockouts.CanReset(allowCapOverride)
+    if type(InCombatLockdown) == "function" and InCombatLockdown() then
+        return false, "combat", nil
+    end
+    if isFarmInstance() then
+        return false, "inside", nil
+    end
+    if type(IsInGroup) == "function" and IsInGroup() then
+        if type(UnitIsGroupLeader) == "function" and not UnitIsGroupLeader("player") then
+            return false, "leader", nil
+        end
+    end
+    local _, count, _, nextIn = Lockouts.GetSlots()
+    if count >= CAP and not allowCapOverride then
+        return false, "capped", nextIn
+    end
+    return true, "ok", nextIn
+end
+
+function Lockouts.ResetTooltip(owner)
+    local tip = _G.GameTooltip
+    local L = ns.L
+    local C = ns.UI and ns.UI.COLOR
+    if not tip or not owner or not L or not C then return end
+    local ok, reason, nextIn = Lockouts.CanReset(false)
+    local title, body = L.RESET_BTN, L.TIP_RESET_OK
+    if not ok then
+        if reason == "combat" then body = L.TIP_RESET_COMBAT
+        elseif reason == "inside" then body = L.TIP_RESET_INSIDE
+        elseif reason == "leader" then body = L.TIP_RESET_LEADER
+        elseif reason == "capped" then
+            title = L.LOCKOUTS_FULL
+            body = L.TIP_RESET_CAPPED:format(ns.FormatDuration(nextIn or 0))
+        end
+    end
+    tip:SetOwner(owner, "ANCHOR_TOP")
+    tip:ClearLines()
+    tip:AddLine(title, C.gold[1], C.gold[2], C.gold[3])
+    tip:AddLine(body, C.text2[1], C.text2[2], C.text2[3], true)
+    tip:Show()
+end
+
+-- Must be called from a real user click / slash hardware event.
+function Lockouts.TriggerReset(allowCapOverride)
+    local L = ns.L or {}
+    local shift = type(IsShiftKeyDown) == "function" and IsShiftKeyDown()
+    local ok, reason, nextIn = Lockouts.CanReset(allowCapOverride or shift)
+    if not ok then
+        if reason == "combat" then
+            ns.Print(L.MSG_RESET_BLOCKED_COMBAT)
+        elseif reason == "inside" then
+            ns.Print(L.MSG_RESET_BLOCKED_INSIDE)
+        elseif reason == "leader" then
+            ns.Print(L.MSG_RESET_BLOCKED_LEADER)
+        elseif reason == "capped" then
+            ns.Print((L.MSG_RESET_BLOCKED_CAPPED or "5/5 used (%s)"):format(ns.FormatDuration(nextIn or 0)))
+        end
+        return false, reason
+    end
+    if type(ResetInstances) == "function" then
+        local called = pcall(ResetInstances)
+        if called then
+            local now = ns.Now()
+            if ns.db then
+                ns.db.lastResetAt = now
+                ns.db.activeInstance = nil
+            end
+            ns.Emit("INSTANCES_RESET", now)
+            ns.Emit("LOCKOUTS_CHANGED")
+            return true, "ok"
+        end
+    end
+    return false, "api"
+end
+
+function Lockouts.ClearAll()
+    if not ns.db then return end
+    ns.db.lockouts = {}
+    ns.db.activeInstance = nil
+    ns.Emit("LOCKOUTS_CHANGED")
+end
+
+ns.On("LOGIN", function()
+    ns.RegisterEvent("PLAYER_ENTERING_WORLD", function() Lockouts.OnZoneCheck() end)
+    ns.RegisterEvent("ZONE_CHANGED_NEW_AREA", function() Lockouts.OnZoneCheck() end)
+    ns.RegisterEvent("PLAYER_REGEN_DISABLED", function() Lockouts.OnActivity() end)
+    ns.RegisterEvent("LOOT_OPENED", function() Lockouts.OnActivity() end)
+    ns.RegisterEvent("ENCOUNTER_END", function() Lockouts.OnActivity() end)
+    ns.RegisterEvent("CHAT_MSG_SYSTEM", function(_, msg) Lockouts.OnSystemMessage(msg) end)
+    Lockouts.OnZoneCheck()
+end)

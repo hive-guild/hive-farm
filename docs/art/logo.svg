@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="190 85 760 760">
+  <title>HIVE Farm</title>
+  <defs><clipPath id="plate"><rect x="190" y="85" width="760" height="760" rx="96"/></clipPath></defs>
+  <rect x="190" y="85" width="760" height="760" rx="96" fill="#08090c"/>
+  <g clip-path="url(#plate)"><rect x="190" y="85" width="68" height="760" fill="#3ad078"/></g><g transform="translate(165.5 103.6) scale(0.760)"><path fill="#fff" stroke="#fff" stroke-width="8" stroke-linejoin="round" d="M787 126 877 667C820 684 760 677 691 614L676 561 653 554V825H594V526C549 491 518 439 515 389H572C581 449 631 496 719 509L742 581Q777 605 809 615L744 239 668 301C590 262 506 255 438 292C365 325 313 390 313 466C313 518 333 561 364 593V462H423V629C468 646 518 654 576 654V712C388 712 256 620 256 471C256 301 437 147 661 235Z"/><path fill="#ff174d" d="M724 366 753 459 696 404 721 399Z"/><path fill="#ff174d" d="M356 693Q384 708 415 717V825H356Z"/></g>
+</svg>
