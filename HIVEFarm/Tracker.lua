@@ -14,6 +14,8 @@ local lastMoney = nil
 local lastRepairEstimate = 0
 local pendingRepairAmount = 0
 local pendingRepairAt = 0
+local lastMerchantSpend = 0
+local lastMerchantSpendAt = 0
 local inMerchant = false
 local inTrade = false
 local inMail = false
@@ -812,14 +814,20 @@ function Tracker.OnMoneyChanged()
                 if paidRepair > 0 and paidRepair <= -delta then
                     Tracker.AddRepairCost(paidRepair)
                     lastRepairEstimate = newRep
-                    pendingRepairAmount = math.max(0, pendingRepairAmount - paidRepair)
+                    pendingRepairAmount = 0
+                    lastMerchantSpend = 0
                 elseif pendingRepairAmount > 0 and (now - pendingRepairAt) <= 3 and -delta == pendingRepairAmount then
                     -- Covers both RepairAllItems with delayed GetRepairAllCost and single-item repairs
                     -- where UPDATE_INVENTORY_DURABILITY fired just before PLAYER_MONEY.
                     Tracker.AddRepairCost(pendingRepairAmount)
                     lastRepairEstimate = newRep
                     pendingRepairAmount = 0
+                    lastMerchantSpend = 0
                 else
+                    -- Remember unmatched merchant spend for <= 3s in case single-item repair fires
+                    -- PLAYER_MONEY before UPDATE_INVENTORY_DURABILITY / GetRepairAllCost updates.
+                    lastMerchantSpend = -delta
+                    lastMerchantSpendAt = now
                     lastRepairEstimate = newRep
                 end
             end
@@ -1208,20 +1216,30 @@ ns.On("LOGIN_DATA", function()
         inMerchant = true
         lastRepairEstimate = readRepairCost()
         pendingRepairAmount = 0
+        lastMerchantSpend = 0
     end)
     ns.RegisterEvent("MERCHANT_CLOSED", function()
         inMerchant = false
         lastRepairEstimate = 0
         pendingRepairAmount = 0
+        lastMerchantSpend = 0
         blockPushedUntil = monoNow() + 1.5
     end)
     ns.RegisterEvent("UPDATE_INVENTORY_DURABILITY", function()
         if not inMerchant then return end
         local newRep = readRepairCost()
+        local now = monoNow()
         if newRep < lastRepairEstimate then
-            pendingRepairAmount = pendingRepairAmount + (lastRepairEstimate - newRep)
-            pendingRepairAt = monoNow()
+            local drop = lastRepairEstimate - newRep
             lastRepairEstimate = newRep
+            local s = ensureSession()
+            if s.running and lastMerchantSpend > 0 and (now - lastMerchantSpendAt) <= 3 and drop == lastMerchantSpend then
+                Tracker.AddRepairCost(drop)
+                lastMerchantSpend = 0
+            else
+                pendingRepairAmount = pendingRepairAmount + drop
+                pendingRepairAt = now
+            end
         elseif newRep > lastRepairEstimate then
             lastRepairEstimate = newRep
         end

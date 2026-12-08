@@ -235,7 +235,18 @@ test("CHAT_MSG_LOOT / CHAT_MSG_MONEY parsing, idle gear safety, 60s ramp and rep
     env.state.money = env.state.money - 10000
     env.FireEvent("PLAYER_MONEY")
     env.FireEvent("MERCHANT_CLOSED")
-    eq(ns.Tracker.GetStats().repairCopper, 60000, "single-item repair caught even when durability event precedes PLAYER_MONEY")
+    eq(ns.Tracker.GetStats().repairCopper, 60000, "single-item repair caught when durability event precedes PLAYER_MONEY")
+
+    -- Single-item repair in REVERSE order: PLAYER_MONEY fires BEFORE GetRepairAllCost / UPDATE_INVENTORY_DURABILITY updates!
+    env.state.now = env.state.now + 5
+    env.state.repairCost = 12000
+    env.FireEvent("MERCHANT_SHOW")
+    env.state.money = env.state.money - 4000
+    env.FireEvent("PLAYER_MONEY") -- repairCost still stale (12000)
+    env.state.repairCost = 8000   -- now updates 1 frame later
+    env.FireEvent("UPDATE_INVENTORY_DURABILITY")
+    env.FireEvent("MERCHANT_CLOSED")
+    eq(ns.Tracker.GetStats().repairCopper, 64000, "single-item repair caught when PLAYER_MONEY precedes durability event")
 
     -- Force vendor override on shard -> survives re-drop!
     local shardKey = ns.Tracker.ItemKey(shardLink, 14344)
@@ -513,33 +524,38 @@ test("5/h Forever lockouts, rolling window and reset guards", function()
     envB.FireEvent("PLAYER_REGEN_DISABLED")
     eq(select(2, nsB.Lockouts.GetSlots()), 2, "CharB entering same instance without reset burns slot 2")
 
-    -- Non-leader in group: exiting alive after dirty run & re-entering >= 5s later (leader reset, no system msg) counts new slot,
-    -- while a non-leader corpse-run (exiting dead) MUST NOT burn a duplicate slot!
+    -- Non-leader in group: normal vendor/mail walk-out without reset MUST NOT burn a false lockout slot,
+    -- while an offline group logout-reset (offline >= 10s while leader resets) cleanly counts the new slot!
     envB.state.inGroup = true
     envB.state.isLeader = false
     envB.state.now = envB.state.now + 120
-    envB.state.deadOrGhost = true
     envB.state.inInstance = false
     envB.state.instanceType = "none"
-    envB.FireEvent("ZONE_CHANGED_NEW_AREA") -- corpse-run exit
+    envB.FireEvent("ZONE_CHANGED_NEW_AREA") -- vendor trip outside (no reset!)
     envB.state.now = envB.state.now + 30
-    envB.state.deadOrGhost = false
     envB.state.inInstance = true
     envB.state.instanceType = "party"
     envB.FireEvent("ZONE_CHANGED_NEW_AREA")
     envB.FireEvent("PLAYER_REGEN_DISABLED")
-    eq(select(2, nsB.Lockouts.GetSlots()), 2, "non-leader corpse-run burns no duplicate slot")
+    eq(select(2, nsB.Lockouts.GetSlots()), 2, "non-leader vendor trip burns no false lockout slot")
 
+    -- Group logout-reset while offline >= 10s -> leader resets while non-leader is logged out -> counts slot 3 on re-entry
     envB.state.now = envB.state.now + 180
-    envB.state.inInstance = false
-    envB.state.instanceType = "none"
-    envB.FireEvent("ZONE_CHANGED_NEW_AREA") -- exited alive after dirty run; leader resets silently
-    envB.state.now = envB.state.now + 10
-    envB.state.inInstance = true
-    envB.state.instanceType = "party"
-    envB.FireEvent("ZONE_CHANGED_NEW_AREA")
-    envB.FireEvent("PLAYER_REGEN_DISABLED")
-    eq(select(2, nsB.Lockouts.GetSlots()), 3, "non-leader re-entering after leader reset burns slot 3")
+    envB.FireEvent("PLAYER_LOGOUT")
+    local savedGroupDB = envB.HIVEFarmDB
+    local envB2, nsB2 = boot({ now = envB.state.now + 25, charName = "CharB", savedDB = savedGroupDB, skipWorld = true })
+    envB2.state.inGroup = true
+    envB2.state.isLeader = false
+    envB2.state.inInstance = false
+    envB2.state.instanceType = "none"
+    envB2.FireEvent("PLAYER_ENTERING_WORLD") -- logged back in outside after leader reset
+    envB2.state.inInstance = true
+    envB2.state.instanceType = "party"
+    envB2.state.instanceID = 429
+    envB2.state.instanceName = "Dire Maul"
+    envB2.FireEvent("ZONE_CHANGED_NEW_AREA")
+    envB2.FireEvent("PLAYER_REGEN_DISABLED")
+    eq(select(2, nsB2.Lockouts.GetSlots()), 3, "non-leader offline group logout-reset counts slot 3 cleanly")
 
     env.state.combat = true
     okR, reason = ns.Lockouts.CanReset(false)

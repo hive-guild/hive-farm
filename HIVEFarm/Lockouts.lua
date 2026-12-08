@@ -162,20 +162,21 @@ function Lockouts.OnZoneCheck()
     if isFarmInstance() then
         local instID, name = getInstanceMeta()
         -- Same unreset instance for THIS character (/reload, DC, or walking back in after corpse-run/vendor).
-        -- Note: non-leaders don't always receive the leader's INSTANCE_RESET_SUCCESS chat line; if they exited
-        -- alive after a dirty run and re-enter >= 5s later as a non-leader, treat it as a fresh reset instance.
-        local likelyLeaderReset = cur and not cur.inside and cur.dirty and not cur.wasDeadExit
-            and isNonLeaderInGroup() and ns.PlainNum(cur.exitedAt) and (now - cur.exitedAt) >= 5
+        -- Only treat an unannounced reset as likely when a non-leader logged out offline >= 10s during a
+        -- dirty group run (group logout-reset where CHAT_MSG_SYSTEM cannot be received while offline).
+        local likelyLogoutReset = cur and not cur.inside and cur.dirty and not cur.wasDeadExit
+            and cur.wasOfflineReset and isNonLeaderInGroup()
         local isSameUnreset = cur and cur.instanceID == instID
             and ns.PlainNum(cur.enteredAt) and cur.enteredAt >= resetAt
             and (now - cur.enteredAt) < WINDOW
-            and not likelyLeaderReset
+            and not likelyLogoutReset
 
         if isSameUnreset then
             local wasOutside = not cur.inside
             cur.inside = true
             cur.exitedAt = nil
             cur.loggedOutAt = nil
+            cur.wasOfflineReset = false
             cur.wasDeadExit = false
             cur.name = name
             if wasOutside then
@@ -190,6 +191,8 @@ function Lockouts.OnZoneCheck()
                 counted = false,
                 inside = true,
                 exitedAt = nil,
+                loggedOutAt = nil,
+                wasOfflineReset = false,
                 wasDeadExit = false,
             })
             ns.Emit("INSTANCE_ENTERED", instID, name, now)
@@ -198,6 +201,8 @@ function Lockouts.OnZoneCheck()
         if cur and cur.inside then
             cur.inside = false
             local dead = isDeadOrGhost()
+            local offlineGap = (ns.PlainNum(cur.loggedOutAt) and now >= cur.loggedOutAt) and (now - cur.loggedOutAt) or 0
+            cur.wasOfflineReset = (not dead) and (offlineGap >= 10)
             cur.exitedAt = ns.PlainNum(cur.loggedOutAt) and cur.loggedOutAt or now
             cur.loggedOutAt = nil
             cur.wasDeadExit = dead
