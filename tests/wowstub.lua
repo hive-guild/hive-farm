@@ -183,6 +183,7 @@ function M.CreateEnv(opts)
         instanceName = "",
         zoneName = "Winterspring",
         inGroup = false,
+        inRaid = false,
         isLeader = true,
         partyUnits = {},
         addonPrefixes = {},
@@ -295,9 +296,9 @@ function M.CreateEnv(opts)
     end
     env.GetRealZoneText = function() return state.zoneName end
     env.GetZoneText = function() return state.zoneName end
-    env.IsInGroup = function() return state.inGroup end
-    env.IsInRaid = function() return false end
-    env.GetNumGroupMembers = function() return state.inGroup and 3 or 0 end
+    env.IsInGroup = function() return state.inGroup or state.inRaid end
+    env.IsInRaid = function() return state.inRaid end
+    env.GetNumGroupMembers = function() return (state.inGroup or state.inRaid) and 5 or 0 end
     env.UnitIsGroupLeader = function(unit)
         if unit and unit ~= "player" and state.partyUnits[unit] then
             return state.partyUnits[unit].isLeader and true or false

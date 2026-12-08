@@ -557,36 +557,79 @@ test("5/h Forever lockouts, rolling window and reset guards", function()
     envB2.FireEvent("PLAYER_REGEN_DISABLED")
     eq(select(2, nsB2.Lockouts.GetSlots()), 3, "non-leader offline group logout-reset counts slot 3 cleanly")
 
-    -- Group leader reset broadcast + online non-leader sync via CHAT_MSG_ADDON (zero false positives!)
-    local envLead = boot({ now = 1700001000, charName = "LeadChar" })
+    -- Group leader reset broadcast (instance-scoped) + online non-leader sync via CHAT_MSG_ADDON
+    local envLead, nsLead = boot({ now = 1700001000, charName = "LeadChar" })
     envLead.state.inGroup = true
     envLead.state.isLeader = true
+    envLead.state.inInstance = true
+    envLead.state.instanceType = "party"
+    envLead.state.instanceID = 429
+    envLead.state.instanceName = "Dire Maul"
+    envLead.FireEvent("ZONE_CHANGED_NEW_AREA")
+    envLead.FireEvent("PLAYER_REGEN_DISABLED")
+    envLead.state.inInstance = false
+    envLead.state.instanceType = "none"
+    envLead.FireEvent("ZONE_CHANGED_NEW_AREA")
     assert(envLead.state.addonPrefixes.HIVEFarm, "HIVEFarm addon prefix registered on login")
-    envLead.FireEvent("CHAT_MSG_SYSTEM", "Dire Maul has been reset.")
-    eq(#envLead.state.addonMessages, 1, "leader broadcasts RESET over PARTY addon channel")
-    eq(envLead.state.addonMessages[1].msg, "RESET", "broadcast payload is RESET")
-    eq(envLead.state.addonMessages[1].channel, "PARTY", "broadcast channel is PARTY")
 
-    -- Online non-leader standing outside receives leader's RESET addon message -> clears activeInstance & counts next run
+    -- Leader resets a DIFFERENT old instance (Stratholme) while activeInstance is Dire Maul -> Dire Maul stays intact!
+    envLead.FireEvent("CHAT_MSG_SYSTEM", "Stratholme has been reset.")
+    assert(nsLead.db.activeInstances[nsLead.CharKey()] ~= nil, "leader reset of other instance X keeps active Y")
+    eq(envLead.state.addonMessages[1].msg, "RESET:0:Stratholme", "broadcast carries reset instance name")
+
+    -- Leader resets actual Dire Maul -> clears leader activeInstance and sends ID + name!
+    envLead.FireEvent("CHAT_MSG_SYSTEM", "Dire Maul has been reset.")
+    eq(nsLead.db.activeInstances[nsLead.CharKey()], nil, "leader reset of Dire Maul clears own activeInstance")
+    eq(#envLead.state.addonMessages, 2, "leader broadcasts second RESET over PARTY addon channel")
+    eq(envLead.state.addonMessages[2].msg, "RESET:429:Dire Maul", "broadcast carries instanceID + name")
+    eq(envLead.state.addonMessages[2].channel, "PARTY", "broadcast channel is PARTY")
+
+    -- Leader's own echo MUST be ignored (no double INSTANCES_RESET)
+    local echoFired = 0
+    nsLead.On("INSTANCES_RESET", function() echoFired = echoFired + 1 end)
+    envLead.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", "RESET:429:Dire Maul", "PARTY", "LeadChar-ForeverEU")
+    eq(echoFired, 0, "leader ignores own addon message echo")
+
+    -- Online non-leader standing outside receives leader's RESET addon messages
     envB2.state.now = envB2.state.now + 120
-    envB2.state.inInstance = false
-    envB2.state.instanceType = "none"
     envB2.state.partyUnits.party1 = { name = "LeadChar", realm = "ForeverEU", isLeader = true }
     envB2.state.partyUnits.party2 = { name = "RandomGuy", realm = "ForeverEU", isLeader = false }
-    envB2.FireEvent("ZONE_CHANGED_NEW_AREA") -- standing online outside
+
+    -- While STILL INSIDE Dire Maul, addon RESET MUST be ignored!
+    envB2.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", "RESET:429:Dire Maul", "PARTY", "LeadChar-ForeverEU")
+    assert(nsB2.db.activeInstances[nsB2.CharKey()] ~= nil, "addon RESET ignored while recipient is inside instance")
+
+    -- Step outside
+    envB2.state.inInstance = false
+    envB2.state.instanceType = "none"
+    envB2.FireEvent("ZONE_CHANGED_NEW_AREA")
 
     -- Spoofed RESET from non-leader party member MUST be ignored
-    envB2.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", "RESET", "PARTY", "RandomGuy-ForeverEU")
+    envB2.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", "RESET:429:Dire Maul", "PARTY", "RandomGuy-ForeverEU")
     assert(nsB2.db.activeInstances[nsB2.CharKey()] ~= nil, "spoofed non-leader RESET ignored")
 
-    -- Genuine RESET from group leader clears activeInstance -> re-entering burns slot 4 & starts fresh run!
-    envB2.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", "RESET", "PARTY", "LeadChar-ForeverEU")
-    eq(nsB2.db.activeInstances[nsB2.CharKey()], nil, "leader addon RESET clears non-leader activeInstance")
+    -- Leader resetting DIFFERENT instance X (Stratholme) MUST NOT clear non-leader's active Dire Maul (Y)!
+    envB2.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", "RESET:329:Stratholme", "PARTY", "LeadChar-ForeverEU")
+    assert(nsB2.db.activeInstances[nsB2.CharKey()] ~= nil, "leader reset of instance X preserves active instance Y")
+
+    -- Genuine cross-locale RESET matching instanceID 429 clears activeInstance -> re-entering burns slot 4!
+    envB2.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", "RESET:429:Düsterbruch", "PARTY", "LeadChar-ForeverEU")
+    eq(nsB2.db.activeInstances[nsB2.CharKey()], nil, "leader addon RESET matching instanceID clears non-leader activeInstance")
     envB2.state.inInstance = true
     envB2.state.instanceType = "party"
     envB2.FireEvent("ZONE_CHANGED_NEW_AREA")
     envB2.FireEvent("PLAYER_REGEN_DISABLED")
     eq(select(2, nsB2.Lockouts.GetSlots()), 4, "online non-leader counts slot 4 cleanly after leader addon RESET")
+
+    -- RAID channel with raid1..raidN leader verification
+    envB2.state.inInstance = false
+    envB2.state.instanceType = "none"
+    envB2.state.inGroup = false
+    envB2.state.inRaid = true
+    envB2.state.partyUnits.raid1 = { name = "RaidLead", realm = "ForeverEU", isLeader = true }
+    envB2.FireEvent("ZONE_CHANGED_NEW_AREA")
+    envB2.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", "RESET:429:Dire Maul", "RAID", "RaidLead-ForeverEU")
+    eq(nsB2.db.activeInstances[nsB2.CharKey()], nil, "RAID channel leader RESET clears activeInstance")
 
     env.state.combat = true
     okR, reason = ns.Lockouts.CanReset(false)

@@ -238,12 +238,13 @@ local function applyResetSuccess(now)
     ns.Emit("LOCKOUTS_CHANGED")
 end
 
-local function broadcastLeaderReset()
+local function broadcastLeaderReset(instID, instName)
     if type(IsInGroup) ~= "function" or not IsInGroup() then return end
     if type(UnitIsGroupLeader) == "function" and not UnitIsGroupLeader("player") then return end
     if C_ChatInfo and type(C_ChatInfo.SendAddonMessage) == "function" then
         local chan = (type(IsInRaid) == "function" and IsInRaid()) and "RAID" or "PARTY"
-        pcall(C_ChatInfo.SendAddonMessage, ADDON_PREFIX, RESET_MSG, chan)
+        local payload = ("%s:%d:%s"):format(RESET_MSG, tonumber(instID) or 0, ns.PlainStr(instName) and instName or "")
+        pcall(C_ChatInfo.SendAddonMessage, ADDON_PREFIX, payload, chan)
     end
 end
 
@@ -285,10 +286,24 @@ end
 
 function Lockouts.OnAddonMessage(prefix, msg, channel, sender)
     if not ns.PlainStr(prefix) or prefix ~= ADDON_PREFIX then return end
-    if not ns.PlainStr(msg) or msg ~= RESET_MSG then return end
+    if not ns.PlainStr(msg) then return end
     if not ns.PlainStr(channel) or (channel ~= "PARTY" and channel ~= "RAID") then return end
     if not ns.PlainStr(sender) or isFarmInstance() then return end
+
+    local idStr, sentName = msg:match("^RESET:(%d+):(.*)$")
+    if not idStr then return end
     if not isSenderGroupLeader(sender) then return end
+
+    local sentID = tonumber(idStr) or 0
+    local cur = getActive()
+    if cur then
+        local idMatch = (sentID > 0 and cur.instanceID == sentID)
+        local nameMatch = (sentName ~= "" and cur.name == sentName)
+        if not idMatch and not nameMatch then
+            -- Leader reset a different saved instance X; keep our active instance Y intact!
+            return
+        end
+    end
     applyResetSuccess(ns.Now())
 end
 
@@ -316,11 +331,19 @@ function Lockouts.OnSystemMessage(msg)
         end
     end
 
-    -- Only genuine INSTANCE_RESET_SUCCESS clears this character's activeInstance and syncs party
+    -- Only genuine INSTANCE_RESET_SUCCESS matching our active instance clears it and syncs party
     local patOk = escapeGlobalPattern(INSTANCE_RESET_SUCCESS)
-    if patOk and msg:match(patOk) then
-        applyResetSuccess(now)
-        broadcastLeaderReset()
+    if patOk then
+        local resetName = msg:match(patOk)
+        if resetName then
+            local cur = getActive()
+            local matchesCur = (not cur) or (resetName == "") or (cur.name == resetName)
+            local resetID = (cur and matchesCur and ns.PlainNum(cur.instanceID)) and cur.instanceID or 0
+            if matchesCur then
+                applyResetSuccess(now)
+            end
+            broadcastLeaderReset(resetID, resetName)
+        end
     end
 end
 
