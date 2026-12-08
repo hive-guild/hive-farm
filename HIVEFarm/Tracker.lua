@@ -766,6 +766,7 @@ function Tracker.ForceVendorItem(key)
         end
     end
     recomputeItemTotal(s)
+    ns.Emit("SESSION_ITEMS_CHANGED")
     ns.Emit("TRACKER_UPDATED")
 end
 
@@ -775,7 +776,9 @@ function Tracker.ToggleForceVendorItem(key)
     if not entry then return end
     if entry.forcedVendor then
         entry.forcedVendor = nil
+        entry.source = nil
         Tracker.RevalueAllItems()
+        ns.Emit("SESSION_ITEMS_CHANGED")
     else
         Tracker.ForceVendorItem(key)
     end

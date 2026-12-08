@@ -195,10 +195,14 @@ function BA.ScanMerchant()
                                 local used = usedPerKey[key] or 0
                                 local hasOverride = (vendorOverrides ~= nil and vendorOverrides[info.itemID] == true)
                                 local isEquippable = (classID == 2 or classID == 4)
-                                -- Non-gear (Trade Goods, Consumables, Reagents, Recipes) is only auto-sold when explicitly
-                                -- marked via persistent Shift-click (vendorOverrides); session-only Left-click stays valuation-only.
+                                local isRareBoE = (meta.quality == 3) and (meta.bindType ~= 1) and (not info.isBound)
+                                -- Non-gear is only auto-sold via persistent Shift-click (vendorOverrides).
+                                -- Gear with stale AH fallback or Rare BoEs are never auto-sold unless explicitly marked.
+                                local autoGearVendor = isEquippable and (sessEntry.source == "VND")
+                                    and (not sessEntry.stale) and (not isRareBoE)
                                 local isVendor = hasOverride
-                                    or (isEquippable and (sessEntry.source == "VND" or sessEntry.forcedVendor == true))
+                                    or (isEquippable and sessEntry.forcedVendor == true)
+                                    or autoGearVendor
                                 local isDE = ns.Disenchant and ns.Disenchant.GetCandidate
                                     and (ns.Disenchant.GetCandidate(key) ~= nil)
                                 if isVendor and not isDE and count <= (allowed - used) then

@@ -352,7 +352,7 @@ function Prices.Evaluate(itemLink, itemID)
                 val, src = deVal, deSrc
             end
         end
-        foundVal, foundSrc, isAH, isStale = val, src, false, false
+        foundVal, foundSrc, isAH = val, src, false
     end
 
     -- Never value a tradeable item below its guaranteed vendor floor

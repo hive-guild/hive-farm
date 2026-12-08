@@ -1811,6 +1811,8 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
     local epicLink     = "|cffa335ee|Hitem:20008::::::::60:::::::|h[Epischer Ring]|h|r"
     local questLink    = "|cffffffff|Hitem:20009::::::::60:::::::|h[Brief des Kommandanten]|h|r"
     local zeroLink     = "|cff9d9d9d|Hitem:20010::::::::60:::::::|h[Wertloser Stein]|h|r"
+    local staleBlueBoE = "|cff0070dd|Hitem:20012::::::::60:::::::|h[Blaue BoE-Klinge]|h|r"
+    local staleGrnBoE  = "|cff1eff00|Hitem:20013::::::::60:::::::|h[Grüne Stale-Handschuhe]|h|r"
 
     env.state.items[20001] = { id = 20001, name = "Zerbrochene Klaue", link = grayLink, quality = 0, icon = 134100, sellPrice = 2000, bindType = 0, classID = 15 }
     env.state.items[20002] = { id = 20002, name = "Grauer Quest-Rest", link = grayQuest, quality = 0, icon = 134100, sellPrice = 2000, bindType = 0, classID = 12 }
@@ -1823,6 +1825,8 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
     env.state.items[20008] = { id = 20008, name = "Epischer Ring", link = epicLink, quality = 4, icon = 133345, sellPrice = 15000, bindType = 1, classID = 4 }
     env.state.items[20009] = { id = 20009, name = "Brief des Kommandanten", link = questLink, quality = 1, icon = 134327, sellPrice = 500, bindType = 4, classID = 7 }
     env.state.items[20010] = { id = 20010, name = "Wertloser Stein", link = zeroLink, quality = 0, icon = 134100, sellPrice = 0, bindType = 0, classID = 15 }
+    env.state.items[20012] = { id = 20012, name = "Blaue BoE-Klinge", link = staleBlueBoE, quality = 3, icon = 135320, sellPrice = 30000, bindType = 2, classID = 2 }
+    env.state.items[20013] = { id = 20013, name = "Grüne Stale-Handschuhe", link = staleGrnBoE, quality = 2, icon = 132950, sellPrice = 8000, bindType = 2, classID = 4 }
 
     env.Auctionator = {
         API = {
@@ -1830,7 +1834,13 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
                 GetAuctionPriceByItemLink = function(_, l)
                     if l == forcedLink or l == overrideLink then return 10000 end
                     if l == ahLink then return 900000 end
+                    if l == staleBlueBoE then return 800000 end -- 80g blue BoE with stale scan!
+                    if l == staleGrnBoE then return 120000 end -- 12g green BoE with stale scan!
                     return nil
+                end,
+                GetAuctionAgeByItemLink = function(_, l)
+                    if l == staleBlueBoE or l == staleGrnBoE then return 3 end -- 3 days >= staleDays (2)
+                    return 0
                 end,
                 GetDisenchantPriceByItemLink = function(_, l)
                     if l == deLink then return 40000 end -- 4g DE > 60s vendor
@@ -1873,6 +1883,8 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
     env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. deLink .. " x1.")       -- DE candidate -> keep!
     env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. epicLink .. " x1.")     -- Epic -> NEVER sell!
     env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. questLink .. " x1.")    -- Quest -> NEVER sell!
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. staleBlueBoE .. " x1.") -- Stale blue BoE -> NEVER auto-sell!
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. staleGrnBoE .. " x1.")  -- Stale green BoE -> NEVER auto-sell!
     ns.Tracker.ForceVendorItem(ns.Tracker.ItemKey(forcedLink, 20004))
 
     -- Place looted + edge-case items in bags
@@ -1888,6 +1900,8 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
     env.state.bags[0].items[12] = { itemID = 20010, stackCount = 1, hyperlink = zeroLink }    -- 0c sellPrice -> KEEP!
     env.state.bags[0].items[13] = { itemID = 20001, stackCount = 1, hyperlink = grayLink, isLocked = true } -- locked -> KEEP!
     env.state.bags[0].items[14] = { itemID = 20011, stackCount = 20, hyperlink = tradeVndLink } -- Trade Good w/ VND fallback -> KEEP!
+    env.state.bags[0].items[15] = { itemID = 20012, stackCount = 1, hyperlink = staleBlueBoE }  -- Stale 80g blue BoE -> KEEP!
+    env.state.bags[0].items[16] = { itemID = 20013, stackCount = 1, hyperlink = staleGrnBoE }   -- Stale green BoE -> KEEP!
 
     env.FireEvent("BAG_UPDATE_DELAYED")
 
@@ -1937,6 +1951,24 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
     assert(env.state.bags[0].items[12] ~= nil, "0c item preserved")
     assert(env.state.bags[0].items[13] ~= nil, "locked item preserved")
     assert(env.state.bags[0].items[14] ~= nil, "VND-fallback Trade Good (Runecloth) preserved without explicit override")
+    assert(env.state.bags[0].items[15] ~= nil, "stale 80g Rare BoE preserved from auto-sell")
+    assert(env.state.bags[0].items[16] ~= nil, "stale Uncommon BoE preserved from auto-sell")
+
+    -- Marking stale green BoE explicitly via ForceVendorItem while merchant is OPEN refreshes merchant button live!
+    local staleGrnKey = ns.Tracker.ItemKey(staleGrnBoE, 20013)
+    ns.Tracker.ToggleForceVendorItem(staleGrnKey)
+    eq(btn:IsShown(), true, "merchant sell button appears live after ForceVendorItem on gear")
+    local cLive = ns.BagActions.GetMerchantQueue()
+    eq(#cLive, 1, "explicitly marked stale green BoE now queued for sell")
+    -- Toggling it off (even with unloaded item metadata!) clears source and removes it from merchant button live!
+    local savedMeta20013 = env.state.items[20013]
+    env.state.items[20013] = nil
+    ns.Prices.InvalidateCache()
+    ns.Tracker.ToggleForceVendorItem(staleGrnKey)
+    eq(ns.db.session.items[staleGrnKey].source, nil, "clearing forcedVendor clears VND source even when metadata unloaded")
+    env.state.items[20013] = savedMeta20013
+    ns.Prices.InvalidateCache()
+    eq(btn:IsShown(), false, "merchant sell button hides live after untoggling ForceVendorItem")
 
     -- 12-Item Safety Cap (buyback buffer): put 15 gray items in bag 1
     env.state.soldItems = {}
