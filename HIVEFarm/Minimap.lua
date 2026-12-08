@@ -64,7 +64,7 @@ local function build()
     local icon = UI.Unsnap(button:CreateTexture(nil, "ARTWORK"))
     icon:SetSize(24, 24)
     icon:SetPoint("CENTER", 0, 0)
-    icon:SetTexture(ns.Media.ICON)
+    ns.Media.SetTex(icon, ns.Media.ICON)
     button.icon = icon
 
     button:SetScript("OnClick", function(_, btn) handleClick(btn) end)

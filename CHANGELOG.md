@@ -1,5 +1,11 @@
 # Changelog
 
+## Unveröffentlicht
+
+- **UI/UX-Feinschliff:** Neues, einheitliches Icon-Set (18 Icons, auch bei 12px klar) mit Trilinear-Mipmaps für gestochen scharfe Icons und Logo in jeder UI-Skalierung; HIVE-Wortmarke jetzt auch im HUD; ruhigere Zahlen (Gold/Stunde ab 10g ohne zappelnde Silberstellen, `0g` statt `0c`); Taschen-Symbol statt `4B`; Run-Zeile mit Instanzname; beschnittene Item-Icons mit feiner Kontur; besser lesbare blaue/lila Itemnamen; alle HUD-Texte im Rahmenlos-Modus mit Kontur.
+- **Aufgeräumtes Fenster (680×500):** Einheitliche KPI-Karten und Abschnittskarten, Tabs mit Hover, Schalter statt `ON`/`OFF`-Knöpfen, Pfeil-Icons statt `^`/`v`, Segmente passen sich der Textbreite an, Schalter-Zeilen überlappen nicht mehr und sind komplett klickbar, beschriftete Statistik-Legende, `1 Run` statt `1 Runs`, `Neu` im Fenster jetzt ebenfalls mit `Sicher?`-Rückfrage, Goldziel mit Platzhalter und Hinweis.
+- **Tour & Einblendungen:** Tour-Karte wächst mit ihrem Text (keine Überlappungen mehr), Big-Drop-Einblendung zeigt die Wertbasis in Klartext (`AH-Wert`/`Händler`/`Entzaubern`) statt interner Kürzel.
+
 ## 0.1.0 (2026-12-08)
 
 - Erste vollständige Version von **HIVE Farm** exklusiv für WoW Forever (Interface `16001`).

@@ -51,6 +51,18 @@ function UI.QualityColor(q)
     return c[1], c[2], c[3]
 end
 
+-- Item names as body text: WoW's blue/purple sit near 3.6:1 on obsidian; lift them toward
+-- >= 4.5:1 while keeping the hue players read instantly.
+local QUALITY_TEXT = {
+    [3] = { 0.235, 0.588, 1.000 }, -- #3c96ff
+    [4] = { 0.741, 0.455, 1.000 }, -- #bd74ff
+}
+function UI.QualityTextColor(q)
+    local c = QUALITY_TEXT[q]
+    if c then return c[1], c[2], c[3] end
+    return UI.QualityColor(q)
+end
+
 function UI.Hex(c)
     return ("%02x%02x%02x"):format(
         math.floor(c[1] * 255 + 0.5),
@@ -107,12 +119,25 @@ function UI.SetFloatingLegibility(fs, floating, size, style)
     end
 end
 
+-- Item icon with Blizzard's baked-in bevel trimmed off and a crisp 1px black keyline behind it.
+function UI.ItemIcon(parent, size)
+    local t = UI.Unsnap(parent:CreateTexture(nil, "ARTWORK"))
+    t:SetSize(size, size)
+    t:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    local k = parent:CreateTexture(nil, "BORDER")
+    k:SetPoint("TOPLEFT", t, "TOPLEFT", -1, 1)
+    k:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", 1, -1)
+    k:SetColorTexture(0, 0, 0, 0.9)
+    t.keyline = k
+    return t
+end
+
 function UI.AddSheen(parent, height)
     local s = parent:CreateTexture(nil, "BACKGROUND", nil, 1)
     s:SetPoint("TOPLEFT", parent, "TOPLEFT", 1, -1)
     s:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -1, -1)
     s:SetHeight(height or 26)
-    s:SetTexture(ns.Media.SHEEN)
+    ns.Media.SetTex(s, ns.Media.SHEEN)
     return s
 end
 
@@ -173,7 +198,7 @@ function UI.IconButton(parent, size, iconName, tint, hoverTint, onClick, ghost)
     local icoSz = math.max(12, math.floor(size * (ghost and 0.60 or 0.56) + 0.5))
     b.ico:SetSize(icoSz, icoSz)
     b.ico:SetPoint("CENTER", 0, 0)
-    b.ico:SetTexture(ns.Media.Icon(iconName))
+    ns.Media.SetTex(b.ico, ns.Media.Icon(iconName))
 
     b._ghost = ghost and true or false
     b._tint = tint or COLOR.text2
@@ -202,7 +227,7 @@ function UI.IconButton(parent, size, iconName, tint, hoverTint, onClick, ghost)
     end
     paint(false)
 
-    function b:SetIcon(name) self.ico:SetTexture(ns.Media.Icon(name)) end
+    function b:SetIcon(name) ns.Media.SetTex(self.ico, ns.Media.Icon(name)) end
     function b:SetPalette(bgCol, bgAlpha, borderCol, hoverBorder, icoCol, hoverIco, borderAlpha)
         self._bgCol = bgCol or COLOR.stone2
         self._bgAlpha = bgAlpha ~= nil and bgAlpha or (self._ghost and 0 or 0.78)
@@ -236,7 +261,7 @@ function UI.ActionButton(parent, width, height, iconName, label, style, onClick)
 
     b.ico = UI.Unsnap(b.content:CreateTexture(nil, "ARTWORK"))
     b.ico:SetSize(13, 13)
-    b.ico:SetTexture(ns.Media.Icon(iconName))
+    ns.Media.SetTex(b.ico, ns.Media.Icon(iconName))
 
     b.label = UI.Text(b.content, 13, COLOR.text, "strong")
     b.label:SetText(label or "")
@@ -280,7 +305,7 @@ function UI.ActionButton(parent, width, height, iconName, label, style, onClick)
     end
 
     function b:SetAction(newIcon, newLabel)
-        if newIcon then self.ico:SetTexture(ns.Media.Icon(newIcon)) end
+        if newIcon then ns.Media.SetTex(self.ico, ns.Media.Icon(newIcon)) end
         if newLabel ~= nil then self.label:SetText(newLabel) end
         layoutContent()
     end
@@ -416,25 +441,38 @@ function UI.Button(parent, width, height, label, style, onClick)
     return btn
 end
 
+-- Switch row: the whole row is clickable; label + optional wrapped subtext never overlap
+-- (label is top-anchored with an explicit right inset instead of a vertically-centering RIGHT anchor).
 function UI.Toggle(parent, width, label, subtext, getVal, setVal)
-    local row = CreateFrame("Frame", nil, parent)
-    row:SetSize(width, subtext and 42 or 24)
+    local SW_W, SW_H, INSET = 32, 16, 46
+    local row = CreateFrame("Button", nil, parent)
+    row:SetSize(width, subtext and 44 or 24)
 
     local sw = CreateFrame("Button", nil, row)
-    sw:SetSize(34, 18)
-    sw:SetPoint("RIGHT", 0, 0)
+    sw:SetSize(SW_W, SW_H)
+    if subtext then
+        sw:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, -1)
+    else
+        sw:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+    end
 
     local lbl = UI.Text(row, 13, COLOR.text, "strong")
-    lbl:SetPoint("TOPLEFT", 0, -2)
-    lbl:SetPoint("RIGHT", sw, "LEFT", -10, 0)
+    if subtext then
+        lbl:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
+    else
+        lbl:SetPoint("LEFT", row, "LEFT", 0, 0)
+    end
+    lbl:SetWidth(width - INSET)
     lbl:SetJustifyH("LEFT")
     lbl:SetWordWrap(false)
     lbl:SetText(label)
+    row.label = lbl
     if subtext then
         local sub = UI.Text(row, 12, COLOR.text3, "body")
-        sub:SetPoint("TOPLEFT", lbl, "BOTTOMLEFT", 0, -2)
-        sub:SetPoint("RIGHT", sw, "LEFT", -10, 0)
+        sub:SetPoint("TOPLEFT", lbl, "BOTTOMLEFT", 0, -3)
+        sub:SetWidth(width - INSET)
         sub:SetJustifyH("LEFT")
+        if sub.SetJustifyV then sub:SetJustifyV("TOP") end
         sub:SetWordWrap(true)
         sub:SetText(subtext)
         row.sub = sub
@@ -443,37 +481,49 @@ function UI.Toggle(parent, width, label, subtext, getVal, setVal)
     bg:SetAllPoints(sw)
     local border = UI.Border(sw, COLOR.edge2, 1)
     local knob = sw:CreateTexture(nil, "ARTWORK")
-    knob:SetSize(12, 12)
+    knob:SetSize(10, 10)
 
+    local hovered = false
     local function sync()
         local on = getVal() and true or false
-        UI.SetColor(bg, on and COLOR.ember or COLOR.stone2, 1)
-        border:SetColor(on and COLOR.emberRim or COLOR.edge2, 1)
+        UI.SetColor(bg, on and COLOR.emberSol or COLOR.void, 1)
+        border:SetColor(on and COLOR.emberRim or (hovered and COLOR.text3 or COLOR.edge2), 1)
         knob:ClearAllPoints()
         if on then
             knob:SetPoint("RIGHT", sw, "RIGHT", -3, 0)
             UI.SetColor(knob, COLOR.white, 1)
         else
             knob:SetPoint("LEFT", sw, "LEFT", 3, 0)
-            UI.SetColor(knob, COLOR.text2, 1)
+            UI.SetColor(knob, hovered and COLOR.text2 or COLOR.text3, 1)
         end
+        local lc = hovered and COLOR.white or COLOR.text
+        lbl:SetTextColor(lc[1], lc[2], lc[3], 1)
     end
-    sw:SetScript("OnClick", function()
+    local function flip()
         setVal(not getVal())
         sync()
-    end)
+    end
+    local function enter() hovered = true; sync() end
+    local function leave() hovered = false; sync() end
+    sw:SetScript("OnClick", flip)
+    row:SetScript("OnClick", flip)
+    sw:SetScript("OnEnter", enter)
+    sw:SetScript("OnLeave", leave)
+    row:SetScript("OnEnter", enter)
+    row:SetScript("OnLeave", leave)
     row.Sync = sync
     sync()
     return row
 end
 
+-- Segments are sized by their label width (never clipped), spare space is shared evenly.
 function UI.Segmented(parent, width, height, options, getVal, setVal)
     local box = CreateFrame("Frame", nil, parent)
     box:SetSize(width, height)
     UI.Slab(box, COLOR.void, 1, COLOR.edge2)
     local buttons = {}
     local n = #options
-    local segW = math.floor(width / math.max(1, n))
+    local inner = width - 2
 
     local function sync()
         local cur = getVal()
@@ -481,29 +531,53 @@ function UI.Segmented(parent, width, height, options, getVal, setVal)
             local b = buttons[i]
             local active = (options[i].value == cur)
             UI.SetColor(b.bg, active and COLOR.emberSol or COLOR.void, active and 1 or 0)
-            if active then
-                b.fs:SetTextColor(1, 1, 1, 1)
-            else
-                b.fs:SetTextColor(COLOR.text2[1], COLOR.text2[2], COLOR.text2[3], 1)
-            end
+            local tc = active and COLOR.white or (b._hover and COLOR.text or COLOR.text2)
+            b.fs:SetTextColor(tc[1], tc[2], tc[3], 1)
+            if b.div then b.div:SetShown(i > 1 and not active and options[i - 1].value ~= cur) end
         end
     end
 
+    local natural, total = {}, 0
     for i = 1, n do
         local opt = options[i]
         local b = CreateFrame("Button", nil, box)
-        b:SetSize(i == n and (width - segW * (n - 1)) or segW, height - 2)
-        b:SetPoint("LEFT", box, "LEFT", (i - 1) * segW + (i == 1 and 1 or 0), 0)
         b.bg = b:CreateTexture(nil, "BACKGROUND")
         b.bg:SetAllPoints(b)
         b.fs = UI.Text(b, 13, COLOR.text2, "strong")
         b.fs:SetPoint("CENTER", 0, 0)
         b.fs:SetText(opt.label)
+        if i > 1 then
+            b.div = b:CreateTexture(nil, "ARTWORK")
+            b.div:SetPoint("LEFT", b, "LEFT", 0, 0)
+            b.div:SetSize(1, math.max(8, height - 12))
+            UI.SetColor(b.div, COLOR.edge, 0.9)
+        end
         b:SetScript("OnClick", function()
             setVal(opt.value)
             sync()
         end)
+        b:SetScript("OnEnter", function(self) self._hover = true; sync() end)
+        b:SetScript("OnLeave", function(self) self._hover = false; sync() end)
+        local tw = b.fs.GetStringWidth and b.fs:GetStringWidth() or 0
+        if not ns.PlainNum(tw) or tw <= 0 then tw = #tostring(opt.label or "") * 7 end
+        natural[i] = math.ceil(tw) + 16
+        total = total + natural[i]
         buttons[i] = b
+    end
+
+    local x = 1
+    for i = 1, n do
+        local w
+        if total <= inner then
+            w = natural[i] + math.floor((inner - total) / n)
+        else
+            w = math.floor(natural[i] * inner / total)
+        end
+        if i == n then w = inner - (x - 1) end
+        local b = buttons[i]
+        b:SetSize(w, height - 2)
+        b:SetPoint("LEFT", box, "LEFT", x, 0)
+        x = x + w
     end
     box.Sync = sync
     sync()

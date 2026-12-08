@@ -10,6 +10,7 @@ local UI = ns.UI
 local C = UI.COLOR
 local CAP = ns.FOREVER_CAP or 5
 local TILE_W = 286
+local TOAST_W = 360
 
 local root, compactBox, microBox, deBtn, dropToast
 local built = false
@@ -213,15 +214,18 @@ local function buildCompact(parent)
     f.icon = UI.Unsnap(f.head:CreateTexture(nil, "ARTWORK"))
     f.icon:SetSize(26, 26)
     f.icon:SetPoint("LEFT", f.head, "LEFT", 10, 0)
-    f.icon:SetTexture(ns.Media.ICON)
+    ns.Media.SetTex(f.icon, ns.Media.ICON)
 
-    f.title = UI.Text(f.head, 14, C.text, "strong")
-    f.title:SetPoint("LEFT", f.icon, "RIGHT", 9, 0)
-    f.title:SetText("HIVE")
+    -- Same HIVE wordmark as the window & tour header (brand consistency), crisp via trilinear mips
+    f.title = UI.Unsnap(f.head:CreateTexture(nil, "ARTWORK"))
+    f.title:SetSize(math.floor(14 * ns.Media.WORDMARK_RATIO + 0.5), 14)
+    f.title:SetPoint("LEFT", f.icon, "RIGHT", 8, 0)
+    ns.Media.SetTex(f.title, ns.Media.WORDMARK)
+    f.title:SetTexCoord(unpack(ns.Media.WORDMARK_COORDS))
 
-    f.sub = UI.Text(f.head, 13, C.text3, "strong")
-    f.sub:SetPoint("LEFT", f.title, "RIGHT", 5, 0)
-    f.sub:SetText("FARM")
+    f.sub = UI.Text(f.head, 12, C.text3, "caps")
+    f.sub:SetPoint("LEFT", f.title, "RIGHT", 6, 0)
+    f.sub:SetText(L.ADDON_SUB)
 
     -- 3 sleek borderless ghost buttons: [Compact Bar], [Gear Settings], [× Hide]
     f.closeBtn = UI.IconButton(f.head, 24, "close", C.text3, C.emberRim, function()
@@ -265,9 +269,13 @@ local function buildCompact(parent)
 
     f.bagWarn = UI.Text(f.gphBlock, 12, C.amber, "strong")
     f.bagWarn:SetPoint("TOPRIGHT", -10, -7)
+    f.bagIco = UI.Unsnap(f.gphBlock:CreateTexture(nil, "ARTWORK"))
+    f.bagIco:SetSize(12, 12)
+    f.bagIco:SetPoint("RIGHT", f.bagWarn, "LEFT", -4, 0)
+    ns.Media.SetIcon(f.bagIco, "bag")
 
-    f.gph = UI.Text(f.gphBlock, 23, C.gold, "num")
-    f.gph:SetPoint("TOPLEFT", 10, -27)
+    f.gph = UI.Text(f.gphBlock, 24, C.gold, "num")
+    f.gph:SetPoint("TOPLEFT", 10, -26)
 
     f.totalVal = UI.Text(f.gphBlock, 15, C.text, "num")
     f.totalVal:SetPoint("TOPRIGHT", -10, -27)
@@ -331,8 +339,16 @@ local function buildCompact(parent)
     f.runLine:SetPoint("TOPRIGHT", 0, 0)
     f.runLine:SetHeight(1)
     UI.SetColor(f.runLine, C.edge, 0.50)
+    f.runIco = UI.Unsnap(f.runBlock:CreateTexture(nil, "ARTWORK"))
+    f.runIco:SetSize(12, 12)
+    f.runIco:SetPoint("TOPLEFT", 2, -9)
+    ns.Media.SetIcon(f.runIco, "dungeon")
+    f.runIco:SetVertexColor(C.gold[1], C.gold[2], C.gold[3], 1)
     f.runLeft = UI.Text(f.runBlock, 12, C.text, "strong")
-    f.runLeft:SetPoint("TOPLEFT", 2, -8)
+    f.runLeft:SetPoint("LEFT", f.runIco, "RIGHT", 6, 0)
+    f.runLeft:SetWidth(132)
+    f.runLeft:SetJustifyH("LEFT")
+    f.runLeft:SetWordWrap(false)
     f.runRight = UI.Text(f.runBlock, 12, C.okText, "num")
     f.runRight:SetPoint("TOPRIGHT", -2, -8)
 
@@ -386,12 +402,11 @@ local function buildCompact(parent)
         local r = CreateFrame("Frame", nil, f.lootBlock)
         r:SetSize(TILE_W - 20, 20)
         r:SetPoint("TOPLEFT", 0, -8 - (i - 1) * 22)
-        r.icon = UI.Unsnap(r:CreateTexture(nil, "ARTWORK"))
-        r.icon:SetSize(16, 16)
+        r.icon = UI.ItemIcon(r, 16)
         r.icon:SetPoint("LEFT", 0, 0)
         r.name = UI.Text(r, 12, C.text, "body")
-        r.name:SetPoint("LEFT", r.icon, "RIGHT", 6, 0)
-        r.name:SetWidth(172)
+        r.name:SetPoint("LEFT", r.icon, "RIGHT", 7, 0)
+        r.name:SetWidth(178)
         r.name:SetJustifyH("LEFT")
         r.name:SetWordWrap(false)
         r.val = UI.Text(r, 12, C.goldCoin, "num")
@@ -420,7 +435,7 @@ local function buildMicro(parent)
     f.icon = UI.Unsnap(f:CreateTexture(nil, "ARTWORK"))
     f.icon:SetSize(26, 26)
     f.icon:SetPoint("LEFT", f, "LEFT", 8, 0)
-    f.icon:SetTexture(ns.Media.ICON)
+    ns.Media.SetTex(f.icon, ns.Media.ICON)
 
     f.playBtn = UI.IconButton(f, 24, "play", C.okText, C.white, function()
         ns.Tracker.TogglePause()
@@ -435,7 +450,7 @@ local function buildMicro(parent)
 
     -- Left-aligned fixed slots eliminate empty dead-space next to the divider while preventing width jitter
     f.gph = UI.Text(f, 14, C.gold, "num")
-    f.gph:SetWidth(80)
+    f.gph:SetWidth(76)
     f.gph:SetJustifyH("LEFT")
 
     f.total = UI.Text(f, 13, C.text2, "num")
@@ -446,8 +461,12 @@ local function buildMicro(parent)
     f.runFs:SetWidth(46)
     f.runFs:SetJustifyH("LEFT")
 
+    f.bagIco = UI.Unsnap(f:CreateTexture(nil, "ARTWORK"))
+    f.bagIco:SetSize(12, 12)
+    ns.Media.SetIcon(f.bagIco, "bag")
     f.bagFs = UI.Text(f, 12, C.amber, "strong")
-    f.bagFs:SetWidth(28)
+    f.bagFs:SetPoint("LEFT", f.bagIco, "RIGHT", 4, 0)
+    f.bagFs:SetWidth(18)
     f.bagFs:SetJustifyH("LEFT")
 
     f.sepLock = UI.VRule(f, 18)
@@ -506,7 +525,7 @@ local showNextDrop
 local function buildDropToast()
     if dropToast or type(CreateFrame) ~= "function" then return end
     local t = CreateFrame("Frame", "HIVEFarmDropToast", UIParent)
-    t:SetSize(340, 58)
+    t:SetSize(TOAST_W, 58)
     t:SetPoint("TOP", UIParent, "TOP", 0, -148)
     t:SetFrameStrata("HIGH")
     t:EnableMouse(false)
@@ -533,12 +552,12 @@ local function buildDropToast()
     t.icon:SetPoint("TOPLEFT", 1, -1)
     t.icon:SetPoint("BOTTOMRIGHT", -1, 1)
 
-    t.kicker = UI.Text(t, 12, C.gold, "strong")
-    t.kicker:SetPoint("TOPLEFT", t.iconBox, "TOPRIGHT", 10, -2)
+    t.kicker = UI.Text(t, 12, C.gold, "caps")
+    t.kicker:SetPoint("TOPLEFT", t.iconBox, "TOPRIGHT", 11, -1)
 
     t.name = UI.Text(t, 14, C.text, "strong")
-    t.name:SetPoint("BOTTOMLEFT", t.iconBox, "BOTTOMRIGHT", 10, 2)
-    t.name:SetWidth(186)
+    t.name:SetPoint("BOTTOMLEFT", t.iconBox, "BOTTOMRIGHT", 11, 1)
+    t.name:SetWidth(200)
     t.name:SetJustifyH("LEFT")
     t.name:SetWordWrap(false)
 
@@ -591,24 +610,29 @@ showNextDrop = function()
         local tc = entry.titleColor or C.text
         t.border:SetColor(ac, 0.72)
         UI.SetColor(t.edge, ac, 1)
-        t.icon:SetTexture(entry.icon or (ns.Media and ns.Media.ICON) or 134400)
+        ns.Media.SetTex(t.icon, entry.icon or (ns.Media and ns.Media.ICON) or 134400)
+        t.icon:SetTexCoord(0, 1, 0, 1)
         t.icon:SetVertexColor(1, 1, 1, 1)
         t.iconBorder:SetColor(ac, 0.90)
-        t.kicker:SetText(entry.kicker or ns.TITLE)
+        t.kicker:SetText(ns.Upper(entry.kicker or ns.TITLE))
         t.kicker:SetTextColor(ac[1], ac[2], ac[3], 1)
         t.name:SetText(entry.title or "")
         t.name:SetTextColor(tc[1], tc[2], tc[3], 1)
         t.val:SetText(entry.rightText or "")
         t.val:SetTextColor(ac[1], ac[2], ac[3], 1)
     else
-        local qr, qg, qb = UI.QualityColor(entry.quality)
+        local qr, qg, qb = UI.QualityTextColor(entry.quality)
         t.border:SetColor(C.gold, 0.72)
         UI.SetColor(t.edge, C.gold, 1)
-        t.icon:SetTexture(entry.icon or 134400)
+        ns.Media.SetTex(t.icon, entry.icon or 134400)
+        t.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         t.icon:SetVertexColor(1, 1, 1, 1)
         t.iconBorder:SetColor({ qr, qg, qb }, 0.90)
-        local srcTag = entry.source and (" · " .. entry.source) or ""
-        t.kicker:SetText(L.BIG_DROP_TITLE .. srcTag)
+        -- Plain-language value basis instead of internal source codes (ATR/TSM/VND/DE)
+        local src = entry.source
+        local basis = (src == "VND" and L.TOAST_SRC_VENDOR) or (src == "DE" and L.TOAST_SRC_DE)
+            or (src and L.TOAST_SRC_AH) or nil
+        t.kicker:SetText(ns.Upper(L.BIG_DROP_TITLE) .. (basis and (" · " .. ns.Upper(basis)) or ""))
         t.kicker:SetTextColor(C.gold[1], C.gold[2], C.gold[3], 1)
         local qtyStr = (entry.qty and entry.qty > 1) and (" x" .. entry.qty) or ""
         t.name:SetText((entry.name or "Item") .. qtyStr)
@@ -616,6 +640,11 @@ showNextDrop = function()
         t.val:SetText(ns.FormatGold(entry.totalValue or 0, true))
         t.val:SetTextColor(C.gold[1], C.gold[2], C.gold[3], 1)
     end
+
+    -- Name uses all space left of the value (no early "..." cut-off)
+    local vw = t.val.GetStringWidth and t.val:GetStringWidth() or 0
+    if not ns.PlainNum(vw) or vw <= 0 then vw = 60 end
+    t.name:SetWidth(math.max(120, TOAST_W - 12 - 38 - 11 - math.ceil(vw) - 12 - 12))
 
     dropShowing = true
     t:SetAlpha(1)
@@ -670,10 +699,10 @@ local function applyFloatingLegibility(frameless)
     lastFrameless = frameless
     local cf = compactBox
     if cf then
-        UI.SetFloatingLegibility(cf.title, frameless, 14, "strong")
-        UI.SetFloatingLegibility(cf.sub, frameless, 13, "strong")
+        UI.SetFloatingLegibility(cf.sub, frameless, 12, "caps")
         UI.SetFloatingLegibility(cf.clock, frameless, 12, "num")
-        UI.SetFloatingLegibility(cf.gph, frameless, 23, "num")
+        UI.SetFloatingLegibility(cf.bagWarn, frameless, 12, "strong")
+        UI.SetFloatingLegibility(cf.gph, frameless, 24, "num")
         UI.SetFloatingLegibility(cf.totalVal, frameless, 15, "num")
         UI.SetFloatingLegibility(cf.totalLbl, frameless, 12, "body")
         UI.SetFloatingLegibility(cf.splitFs, frameless, 12, "body")
@@ -681,6 +710,10 @@ local function applyFloatingLegibility(frameless)
         UI.SetFloatingLegibility(cf.runRight, frameless, 12, "num")
         UI.SetFloatingLegibility(cf.lockTitle, frameless, 12, "strong")
         UI.SetFloatingLegibility(cf.lockMeta, frameless, 12, "num")
+        for i = 1, #cf.lootRows do
+            UI.SetFloatingLegibility(cf.lootRows[i].name, frameless, 12, "body")
+            UI.SetFloatingLegibility(cf.lootRows[i].val, frameless, 12, "num")
+        end
     end
     local mf = microBox
     if mf then
@@ -848,7 +881,7 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn)
     f.gphBlock:ClearAllPoints()
     f.gphBlock:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -y)
     local shownGph = useNet and stats.netGph or stats.gph
-    f.gph:SetText(ns.FormatGold(shownGph, true) .. " " .. L.GPH_SUFFIX)
+    f.gph:SetText(ns.FormatGPH(shownGph) .. " " .. L.GPH_SUFFIX)
     if stats.running or stats.hasData then
         f.gph:SetTextColor(C.gold[1], C.gold[2], C.gold[3], 1)
     else
@@ -863,10 +896,12 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn)
 
     local lowBags = ns.PlainNum(stats.freeBagSlots) and stats.freeBagSlots <= 6
     f.bagWarn:SetShown(lowBags)
+    f.bagIco:SetShown(lowBags)
     if lowBags then
         f.bagWarn:SetText(L.BAGS_LOW:format(stats.freeBagSlots))
         local c = stats.freeBagSlots <= 2 and C.emberRim or C.amber
         f.bagWarn:SetTextColor(c[1], c[2], c[3], 1)
+        f.bagIco:SetVertexColor(c[1], c[2], c[3], 1)
     end
 
     f.splitFs:SetShown(cfg.showSplit)
@@ -923,11 +958,14 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn)
         f.runBlock:SetHeight(28)
         f.runLine:SetShown(not cfg.frameless)
         if run.active then
-            f.runLeft:SetText(("%s %s"):format(L.RUN_LABEL, ns.FormatDuration(run.elapsed)))
+            -- "12:34  Stratholme" (live time first, instance name dimmed) | "Bestzeit 13:40  -3:10"
+            local nm = run.name and ("  |cff" .. UI.Hex(C.text3) .. run.name .. "|r") or ""
+            f.runLeft:SetText(ns.FormatDuration(run.elapsed) .. nm)
             f.runLeft:SetTextColor(C.text[1], C.text[2], C.text[3], 1)
             if run.pb then
-                f.runRight:SetText(("%s %s (%s)"):format(L.PB_LABEL, ns.FormatDuration(run.pb), ns.FormatDelta(run.delta)))
                 local rc = run.pace == "ahead" and C.okText or C.amber
+                f.runRight:SetText(("|cff%s%s %s|r  %s"):format(UI.Hex(C.text3), L.PB_LABEL,
+                    ns.FormatDuration(run.pb), ns.FormatDelta(run.delta)))
                 f.runRight:SetTextColor(rc[1], rc[2], rc[3], 1)
             else
                 f.runRight:SetText(L.NO_PB_YET)
@@ -974,10 +1012,10 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn)
             if i <= shown then
                 local it = recent[i]
                 r:Show()
-                r.icon:SetTexture(it.icon or 134400)
+                ns.Media.SetTex(r.icon, it.icon or 134400)
                 local qtyStr = (it.qty and it.qty > 1) and (" x" .. it.qty) or ""
                 r.name:SetText((it.name or "?") .. qtyStr)
-                local qr, qg, qb = UI.QualityColor(it.quality)
+                local qr, qg, qb = UI.QualityTextColor(it.quality)
                 r.name:SetTextColor(qr, qg, qb, 1)
                 r.val:SetText(ns.FormatGold(it.totalValue or 0, true))
             else
@@ -1037,7 +1075,7 @@ local function layoutMicro(stats, run, lockCount)
     local x = 80
     local useNet = ns.db.prices.deductRepairs or ns.db.prices.deductConsumables
     local shownGph = useNet and stats.netGph or stats.gph
-    f.gph:SetText(ns.FormatGold(shownGph, true) .. "/h")
+    f.gph:SetText(ns.FormatGPH(shownGph) .. "/h")
     if stats.running or stats.hasData then
         f.gph:SetTextColor(C.gold[1], C.gold[2], C.gold[3], 1)
     else
@@ -1045,7 +1083,7 @@ local function layoutMicro(stats, run, lockCount)
     end
     f.gph:ClearAllPoints()
     f.gph:SetPoint("LEFT", f, "LEFT", x, 0)
-    x = x + 84
+    x = x + 80
 
     f.total:SetShown(cfg.showSessionTotal)
     if cfg.showSessionTotal then
@@ -1069,11 +1107,15 @@ local function layoutMicro(stats, run, lockCount)
 
     local lowBags = ns.PlainNum(stats.freeBagSlots) and stats.freeBagSlots <= 6
     f.bagFs:SetShown(lowBags)
+    f.bagIco:SetShown(lowBags)
     if lowBags then
-        f.bagFs:SetText(tostring(stats.freeBagSlots) .. "B")
-        f.bagFs:ClearAllPoints()
-        f.bagFs:SetPoint("LEFT", f, "LEFT", x, 0)
-        x = x + 32
+        local bc = stats.freeBagSlots <= 2 and C.emberRim or C.amber
+        f.bagFs:SetText(tostring(stats.freeBagSlots))
+        f.bagFs:SetTextColor(bc[1], bc[2], bc[3], 1)
+        f.bagIco:SetVertexColor(bc[1], bc[2], bc[3], 1)
+        f.bagIco:ClearAllPoints()
+        f.bagIco:SetPoint("LEFT", f, "LEFT", x, 0)
+        x = x + 38
     end
 
     local showInst = shouldShowInstances(lockCount, run)

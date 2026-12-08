@@ -8,7 +8,7 @@ Schlankes Gold-per-Hour-, Run-Timer-, Instanz-Lockout- & Smart-Disenchant-Addon 
 - **Schlank & hochperformant (kein Menü-Bloat):** Keine laufenden `OnUpdate`-Schleifen, Null-Arbeit im 1s-Ticker im Ruhezustand, Zero-Alloc-Fast-Path beim Lockout-Prunen. Kernfunktionen: Live-GPH (`CHAT_MSG_LOOT` + `CHAT_MSG_MONEY`, explizites Start/Pause, niemals bestehendes Gear beim Login), Multi-Preisquellen-Priorität, Auto-5/h-Lockouts + 1-Klick-Reset, stille Session-Persistenz bei laufender Session, Instanz-Run-Timer mit Bestzeiten, Smart-1-Klick-Entzaubern für Verzauberer, ruhige Big-Drop-Einblendung ab 20g, Gesamt- & Instanz-Statistik auf Abruf im Menü (Sicher vs. AH-Wert*), Kompakt-Kachel & Micro-Leiste mit direktem Ausblend-Knopf.
 - **Stille Session-Persistenz:** Frische Sessions starten ruhig im `Bereit`-Zustand (`running = false`). Einmal gestartet, läuft die Session über Logout, kurzen Charakterwechsel (z. B. Gruppen-Reset), `/reload` und Disconnect nahtlos weiter — zurückgesetzt wird erst per ausdrücklichem Klick (`Neu` mit Sicherheits-Rückfrage `Sicher?`).
 - **Textformulierung (Grundregel):** Alle nutzersichtbaren Texte (UI, Tooltips, Chat-Hinweise, Doku, Changelogs) **warm, locker, direkt, nicht technisch und absolut Anti-AI-Slop** — keine Werbefloskeln, keine Deko-Emojis, kein `!!`. Addon zweisprachig **EN + `deDE`**.
-- **Logo & Medien:** Finales 2C-Logo (`docs/art/logo-2c-ohne-text-ecke.png` -> `docs/art/logo-512.png` + 128×128 `HIVEFarm/Media/Brand/icon.tga`), 11 64×64-Vektor-TGAs (inkl. `gear`, `dungeon`, `world`) & Obsidian-Sheen werden über `python3 -I tools/build_media.py` gebaut.
+- **Logo & Medien:** Finales 2C-Logo (`docs/art/logo-2c-ohne-text-ecke.png` -> `docs/art/logo-512.png` + 128×128 `HIVEFarm/Media/Brand/icon.tga`), 18 64×64-Vektor-TGAs (24er-Raster, Strich 2.25, inkl. `gear`, `bag`, `chevron-*`, `target`) & Obsidian-Sheen werden über `python3 -I tools/build_media.py` gebaut. Alle Addon-Texturen laufen über `ns.Media.SetTex`/`SetIcon` (Trilinear-Mipmaps, scharf bei 12–28px).
 - **Optik & Schrift (EULA):** HIVE-Designsprache (`#0b0d11`/`#0e1116` Obsidian, dezenter Außen-Keyline-Rahmen ohne verschachtelte Innenkästen, `#f02d4b` HIVE-Rot, `#ffcf54` Gold, `#3ad078` Smaragd). Nur OFL-1.1-Schrift **Inter** (`Inter-Regular.ttf`, `Inter-SemiBold.ttf`), überall `>= 12px`, schattenfrei auf Obsidian, Outline+Shadow nur rahmenlos, `UI.Unsnap` auf Icons, randlose Ghost-Header-Buttons. **Expressway niemals mitliefern oder ins Repo legen.**
 
 ## WoW-Forever-16001-Sicherheit
@@ -25,6 +25,7 @@ Schlankes Gold-per-Hour-, Run-Timer-, Instanz-Lockout- & Smart-Disenchant-Addon 
 
 - `./tests/run.sh` (Lua 5.1 + Forever-16001-Stub inkl. Combat-Lockdown-Prüfung)
 - `./tools/lint.sh` (`luacheck` + Lua-5.1-Headroom ≤ 185 Slots / ≤ 52 Upvalues)
-- `python3 -I tools/build_media.py` (Logo, 9 Vektor-Icons, Obsidian-Sheen)
+- `python3 -I tools/build_media.py` (Logo, 18 Vektor-Icons, Obsidian-Sheen)
+- `./tools/preview/run.sh [outdir]` (Offline-PNG-Vorschau von HUD, Fenster, Tour, Toast & Händler-Button in 1x/1x-mip/2x; Ausgabe nur außerhalb des Repos) — bei UI-Änderungen ansehen
 - `python3 -I tools/sync_client.py` (verlinkt `HIVEFarm/` in `_forever_/Interface/AddOns/HIVEFarm`)
 - `AI-STATUS.md` bleibt lokal über `.git/info/exclude` und wird nie committet.

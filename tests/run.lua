@@ -2241,6 +2241,59 @@ test("Context Bag Action priority (Junk > DE > Open), safety guards and combat-l
     assert(envEN.HIVEFarmHUDDisenchantBtn.label:GetText():find("Open %(1%)", 1) ~= nil, "enUS Open label")
 end)
 
+-- 20. UI/UX polish: calm number formatting, window "New" needs confirmation, toggle rows clickable
+test("UI polish: GPH/zero formatting, window New confirm, clickable toggle rows, trilinear textures", function()
+    local env, ns = boot()
+    eq(ns.FormatGold(0, true), "0g", "compact zero shows 0g instead of 0c")
+    eq(ns.FormatGold(45, true), "45c", "small non-zero copper keeps copper")
+    eq(ns.FormatGPH(816000), "82g", "GPH >= 10g rounds to whole gold")
+    eq(ns.FormatGPH(95050), "9g 50s", "GPH < 10g keeps silver")
+    eq(ns.FormatGPH(12345678), "1,235g", "GPH thousands separator")
+
+    -- Window "New" (session tab) asks "Sure?" first when there is data
+    ns.Tracker.StartSession()
+    env.FireEvent("CHAT_MSG_MONEY", "Ihr plündert " .. env.GOLD_AMOUNT:format(3) .. ".")
+    ns.Window.Show("session")
+    local sess
+    for i = 1, #env.state.frames do
+        local f = env.state.frames[i]
+        if f.lootRows and f.slotRows then sess = f; break end
+    end
+    assert(sess ~= nil, "session page found")
+    assert(ns.Tracker.GetStats().hasData, "session has data")
+    sess.newBtn:Click()
+    assert(ns.Tracker.GetStats().hasData, "first click on window New does not reset")
+    eq(sess.newBtn.label:GetText(), ns.L.BTN_CONFIRM, "window New shows Sure?")
+    sess.newBtn:Click()
+    eq(ns.Tracker.GetStats().hasData, false, "second click resets the session")
+
+    -- Toggle rows: clicking the label row flips the setting (not only the tiny switch)
+    ns.Window.Show("hud")
+    local hudPage
+    for i = 1, #env.state.frames do
+        local f = env.state.frames[i]
+        if f.tFrame and f.partToggles then hudPage = f; break end
+    end
+    assert(hudPage ~= nil, "hud page found")
+    local before = ns.db.hud.frameless and true or false
+    hudPage.tFrame:Click()
+    eq(ns.db.hud.frameless and true or false, not before, "toggle row click flips frameless")
+    hudPage.tFrame:Click()
+
+    -- Addon icon textures are requested with mipmapped TRILINEAR filtering
+    local seen = {}
+    local origSet
+    local probe = env.CreateFrame("Frame", nil, env.UIParent):CreateTexture()
+    origSet = probe.SetTexture
+    probe.SetTexture = function(self, path, _, _, filter)
+        seen.path, seen.filter = path, filter
+        return origSet(self, path)
+    end
+    ns.Media.SetIcon(probe, "gear")
+    eq(seen.filter, "TRILINEAR", "icons use trilinear filtering")
+    assert(tostring(seen.path):find("Icons\\gear", 1, true), "icon path resolved")
+end)
+
 if failed > 0 then
     io.stderr:write(("\n%d passed, %d FAILED\n"):format(passed, failed))
     os.exit(1)

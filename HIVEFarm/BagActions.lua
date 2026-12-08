@@ -343,7 +343,7 @@ local function ensureMerchantButton()
 
     btn.ico = UI.Unsnap(btn:CreateTexture(nil, "ARTWORK"))
     btn.ico:SetSize(16, 16)
-    btn.ico:SetTexture(ns.Media.ICON)
+    ns.Media.SetTex(btn.ico, ns.Media.ICON)
 
     btn.label = UI.Text(btn, 12, C.gold, "strong")
     btn._width = w

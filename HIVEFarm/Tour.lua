@@ -9,7 +9,7 @@ local UI = ns.UI
 local C = UI.COLOR
 
 local TOTAL_STEPS = 3
-local CARD_W = 436
+local CARD_W = 460
 local CARD_H = 322
 
 local frame
@@ -72,6 +72,19 @@ local function renderStep(step)
     frame.heading:SetText(L[def.title] or "")
     frame.lead:SetText(L[def.lead] or "")
 
+    -- Grow the card with its (wrapped) content so the footer never covers text
+    -- Wrapped height: trust GetStringHeight, but never below lines estimated from the unbounded width
+    local function textH(fs, lineH)
+        local h = fs.GetStringHeight and fs:GetStringHeight() or 0
+        if not ns.PlainNum(h) or h <= 0 then h = lineH end
+        local w = fs.GetWidth and fs:GetWidth() or 0
+        local uw = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or 0
+        if ns.PlainNum(w) and w > 0 and ns.PlainNum(uw) and uw > 0 then
+            h = math.max(h, math.ceil(uw / w) * lineH)
+        end
+        return math.ceil(h)
+    end
+    local contentH = 84 + textH(frame.lead, 17)
     for i = 1, 3 do
         local row = frame.bullets[i]
         local b = def.bullets[i]
@@ -79,10 +92,12 @@ local function renderStep(step)
             row:Show()
             row.key:SetText(L[b[1]] or "")
             row.desc:SetText(L[b[2]] or "")
+            contentH = contentH + (i == 1 and 14 or 10) + textH(row.key, 16) + 3 + textH(row.desc, 15)
         else
             row:Hide()
         end
     end
+    frame:SetHeight(math.max(CARD_H, contentH + 24 + 48))
 
     for i = 1, TOTAL_STEPS do
         local pill = frame.pills[i]
@@ -151,12 +166,12 @@ local function build()
     local icon = UI.Unsnap(head:CreateTexture(nil, "ARTWORK"))
     icon:SetSize(26, 26)
     icon:SetPoint("LEFT", head, "LEFT", 14, 0)
-    icon:SetTexture(ns.Media.ICON)
+    ns.Media.SetTex(icon, ns.Media.ICON)
 
     local wm = UI.Unsnap(head:CreateTexture(nil, "ARTWORK"))
     wm:SetSize(math.floor(15 * ns.Media.WORDMARK_RATIO), 15)
     wm:SetPoint("LEFT", icon, "RIGHT", 8, 0)
-    wm:SetTexture(ns.Media.WORDMARK)
+    ns.Media.SetTex(wm, ns.Media.WORDMARK)
     wm:SetTexCoord(unpack(ns.Media.WORDMARK_COORDS))
 
     local sub = UI.Text(head, 12, C.text3, "caps")
@@ -181,34 +196,41 @@ local function build()
     f.heading:SetJustifyH("LEFT")
 
     f.lead = UI.Text(f, 13, C.text2, "body")
+    if f.lead.SetJustifyV then f.lead:SetJustifyV("TOP") end
     f.lead:SetPoint("TOPLEFT", f, "TOPLEFT", padX, -84)
     f.lead:SetWidth(contentW)
     f.lead:SetJustifyH("LEFT")
     f.lead:SetWordWrap(true)
 
+    -- Bullets flow below the (possibly 2-line) lead and below each other's wrapped text,
+    -- so longer translations never overlap.
     f.bullets = {}
+    local prevAnchor = f.lead
     for i = 1, 3 do
         local row = CreateFrame("Frame", nil, f)
-        row:SetSize(contentW, 42)
-        row:SetPoint("TOPLEFT", f, "TOPLEFT", padX, -130 - (i - 1) * 46)
+        row:SetSize(contentW, 16)
+        -- desc sits 16px right of its row, so step back to keep all bullets on one left edge
+        row:SetPoint("TOPLEFT", prevAnchor, "BOTTOMLEFT", i == 1 and 0 or -16, i == 1 and -14 or -10)
 
         local dot = row:CreateTexture(nil, "ARTWORK")
-        dot:SetSize(5, 5)
-        dot:SetPoint("TOPLEFT", row, "TOPLEFT", 1, -6)
+        dot:SetSize(6, 6)
+        dot:SetPoint("TOPLEFT", row, "TOPLEFT", 1, -5)
         UI.SetColor(dot, DOT_COLORS[i] or C.gold, 1)
 
         row.key = UI.Text(row, 13, C.text, "strong")
-        row.key:SetPoint("TOPLEFT", row, "TOPLEFT", 14, 0)
-        row.key:SetWidth(contentW - 14)
+        row.key:SetPoint("TOPLEFT", row, "TOPLEFT", 16, 0)
+        row.key:SetWidth(contentW - 16)
         row.key:SetJustifyH("LEFT")
 
         row.desc = UI.Text(row, 12, C.text2, "body")
-        row.desc:SetPoint("TOPLEFT", row.key, "BOTTOMLEFT", 0, -2)
-        row.desc:SetWidth(contentW - 14)
+        row.desc:SetPoint("TOPLEFT", row.key, "BOTTOMLEFT", 0, -3)
+        row.desc:SetWidth(contentW - 16)
         row.desc:SetJustifyH("LEFT")
+        if row.desc.SetJustifyV then row.desc:SetJustifyV("TOP") end
         row.desc:SetWordWrap(true)
 
         f.bullets[i] = row
+        prevAnchor = row.desc
     end
 
     -- Calm footer (48px)

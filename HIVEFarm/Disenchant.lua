@@ -356,7 +356,7 @@ function DE.CreateSecureButton(name, width, height)
 
     btn.ico = UI.Unsnap(btn:CreateTexture(nil, "ARTWORK"))
     btn.ico:SetSize(13, 13)
-    btn.ico:SetTexture(ns.Media.Icon(DE_THEME.icon))
+    ns.Media.SetTex(btn.ico, ns.Media.Icon(DE_THEME.icon))
     btn.ico:SetVertexColor(DE_THEME.icoCol[1], DE_THEME.icoCol[2], DE_THEME.icoCol[3], 1)
 
     btn.label = UI.Text(btn, 13, DE_THEME.textCol, "strong")
@@ -385,7 +385,7 @@ function DE.CreateSecureButton(name, width, height)
         self._onTooltip = spec and spec.onTooltip or nil
         UI.SetColor(self.bg, th.bg or DE_THEME.bg, th.bgAlpha or DE_THEME.bgAlpha)
         self.border:SetColor(th.border or DE_THEME.border, th.borderAlpha or DE_THEME.borderAlpha)
-        self.ico:SetTexture(ns.Media.Icon(th.icon or DE_THEME.icon))
+        ns.Media.SetTex(self.ico, ns.Media.Icon(th.icon or DE_THEME.icon))
         local ic = th.icoCol or DE_THEME.icoCol
         self.ico:SetVertexColor(ic[1], ic[2], ic[3], 1)
         local tc = th.textCol or DE_THEME.textCol

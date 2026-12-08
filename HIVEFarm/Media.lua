@@ -27,6 +27,22 @@ function Media.Icon(name)
     return path
 end
 
+-- Crisp minification for every addon texture: 64px icons / 128px logo are drawn at 12-28 UI units,
+-- so sample from mipmaps (TRILINEAR) instead of 4-texel bilinear taps that alias thin strokes.
+-- Falls back to the plain call if the client rejects the extended signature.
+function Media.SetTex(tex, path)
+    if not tex or not tex.SetTexture then return end
+    if path ~= nil then
+        local ok = pcall(tex.SetTexture, tex, path, "CLAMP", "CLAMP", "TRILINEAR")
+        if ok then return end
+    end
+    tex:SetTexture(path)
+end
+
+function Media.SetIcon(tex, name)
+    Media.SetTex(tex, Media.Icon(name))
+end
+
 -- style: "body" (default) | "strong" | "num" | "caps"
 function Media.SetFont(fs, size, style, flags)
     if not fs or not fs.SetFont then return end

@@ -94,7 +94,22 @@ function ns.FormatGold(copper, compact)
         if compact then return ("%s%ds"):format(sign, s) end
         return ("%s%ds %02dc"):format(sign, s, k)
     end
+    if compact and k == 0 then return "0g" end
     return ("%s%dc"):format(sign, k)
+end
+
+-- Calm rate readout for HUD/KPIs: whole gold from 10g/h up (no jittering silver digits), else compact.
+function ns.FormatGPH(copper)
+    if not ns.PlainNum(copper) then return "0g" end
+    if abs(copper) >= 100000 then
+        local g = floor(abs(copper) / 10000 + 0.5)
+        local sign = copper < 0 and "-" or ""
+        if g >= 1000 then
+            return ("%s%d,%03dg"):format(sign, floor(g / 1000), g % 1000)
+        end
+        return ("%s%dg"):format(sign, g)
+    end
+    return ns.FormatGold(copper, true)
 end
 
 function ns.FormatDuration(seconds, showHours)
