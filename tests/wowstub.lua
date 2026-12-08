@@ -181,6 +181,7 @@ function M.CreateEnv(opts)
         instanceType = "none",
         instanceID = 0,
         instanceName = "",
+        zoneName = "Winterspring",
         inGroup = false,
         isLeader = true,
         shiftDown = false,
@@ -281,6 +282,8 @@ function M.CreateEnv(opts)
     env.GetInstanceInfo = function()
         return state.instanceName, state.instanceType, 1, "Normal", 5, 0, false, state.instanceID
     end
+    env.GetRealZoneText = function() return state.zoneName end
+    env.GetZoneText = function() return state.zoneName end
     env.IsInGroup = function() return state.inGroup end
     env.IsInRaid = function() return false end
     env.UnitIsGroupLeader = function() return state.isLeader end

@@ -163,6 +163,7 @@ local DEFAULTS = {
         angle = 215,
     },
     session = nil,
+    lifetime = nil,
     lockouts = nil,
     activeInstance = nil,
     run = nil,
@@ -230,6 +231,18 @@ function ns.InitDB()
     HIVEFarmDB.hud.dropAlertGold = max(1, math.min(10000, floor(dg + 0.5)))
     if type(HIVEFarmDB.lockouts) ~= "table" then HIVEFarmDB.lockouts = {} end
     if type(HIVEFarmDB.bestRuns) ~= "table" then HIVEFarmDB.bestRuns = {} end
+    if type(HIVEFarmDB.lifetime) ~= "table" then
+        HIVEFarmDB.lifetime = {
+            elapsed = 0,
+            rawCopper = 0,
+            vendorCopper = 0,
+            ahEstCopper = 0,
+            repairCopper = 0,
+            zones = {},
+        }
+    elseif type(HIVEFarmDB.lifetime.zones) ~= "table" then
+        HIVEFarmDB.lifetime.zones = {}
+    end
     ns.db = HIVEFarmDB
     return ns.db
 end

@@ -170,6 +170,8 @@ local function newSession(startRunning, now)
         repairCopper = 0,
         items = {},
         recent = {},
+        zoneRaw = {},
+        zoneNames = {},
         skipDE = {},
         baselineSlots = startRunning and snapshotBagSlots() or nil,
         runsCompleted = 0,
@@ -184,12 +186,143 @@ local function ensureSession()
     local s = ns.db.session
     if type(s.items) ~= "table" then s.items = {} end
     if type(s.recent) ~= "table" then s.recent = {} end
+    if type(s.zoneRaw) ~= "table" then s.zoneRaw = {} end
+    if type(s.zoneNames) ~= "table" then s.zoneNames = {} end
     if not ns.PlainNum(s.elapsed) then s.elapsed = 0 end
     if not ns.PlainNum(s.rawCopper) then s.rawCopper = 0 end
     if not ns.PlainNum(s.itemCopper) then s.itemCopper = 0 end
     if not ns.PlainNum(s.repairCopper) then s.repairCopper = 0 end
     if s.running == nil then s.running = false end
     return s
+end
+
+local function ensureLifetime()
+    if not ns.db then ns.InitDB() end
+    if type(ns.db.lifetime) ~= "table" then
+        ns.db.lifetime = {
+            elapsed = 0,
+            rawCopper = 0,
+            vendorCopper = 0,
+            ahEstCopper = 0,
+            repairCopper = 0,
+            zones = {},
+        }
+    end
+    local lt = ns.db.lifetime
+    if type(lt.zones) ~= "table" then lt.zones = {} end
+    return lt
+end
+
+local function currentFarmZone()
+    local inst = ns.Lockouts and ns.Lockouts.GetCurrentInstance and ns.Lockouts.GetCurrentInstance()
+    if inst then
+        local idKey = (ns.PlainNum(inst.instanceID) and inst.instanceID > 0)
+            and tostring(inst.instanceID) or tostring(inst.name or "instance")
+        return "inst:" .. idKey, inst.name or "Instance", true
+    end
+    local zName
+    if type(GetRealZoneText) == "function" then
+        local ok, z = pcall(GetRealZoneText)
+        if ok and ns.PlainStr(z) and z ~= "" then zName = z end
+    end
+    if not zName and type(GetZoneText) == "function" then
+        local ok, z = pcall(GetZoneText)
+        if ok and ns.PlainStr(z) and z ~= "" then zName = z end
+    end
+    zName = zName or "Open World"
+    return "world:" .. zName, zName, false
+end
+
+local function recordZoneMeta(s, zk, zName, isInst)
+    if not zk then return end
+    if type(s.zoneNames) ~= "table" then s.zoneNames = {} end
+    local rec = s.zoneNames[zk]
+    if not rec then
+        s.zoneNames[zk] = { name = zName or zk, isInstance = isInst and true or false }
+    elseif zName and zName ~= "" then
+        rec.name = zName
+        if isInst then rec.isInstance = true end
+    end
+end
+
+local function accumulateSessionInto(dst, s, now)
+    if type(s) ~= "table" then return end
+    local live = (s.running and ns.PlainNum(s.resumedAt) and now >= s.resumedAt) and (now - s.resumedAt) or 0
+    local el = math.max(0, (s.elapsed or 0) + live)
+    dst.elapsed = (dst.elapsed or 0) + el
+    dst.rawCopper = (dst.rawCopper or 0) + (s.rawCopper or 0)
+    dst.repairCopper = (dst.repairCopper or 0) + (s.repairCopper or 0)
+
+    local function zoneRec(zk)
+        local z = dst.zones[zk]
+        if not z then
+            local meta = s.zoneNames and s.zoneNames[zk]
+            z = {
+                key = zk,
+                name = (meta and meta.name) or zk:gsub("^inst:", ""):gsub("^world:", ""),
+                isInstance = (meta and meta.isInstance) or (zk:sub(1, 5) == "inst:"),
+                rawCopper = 0,
+                vendorCopper = 0,
+                ahEstCopper = 0,
+                runs = 0,
+            }
+            dst.zones[zk] = z
+        elseif s.zoneNames and s.zoneNames[zk] and s.zoneNames[zk].name then
+            z.name = s.zoneNames[zk].name
+        end
+        return z
+    end
+
+    if type(s.zoneRaw) == "table" then
+        for zk, amt in pairs(s.zoneRaw) do
+            if ns.PlainNum(amt) and amt > 0 then
+                local z = zoneRec(zk)
+                z.rawCopper = z.rawCopper + amt
+            end
+        end
+    end
+
+    if type(s.items) == "table" then
+        for _, entry in pairs(s.items) do
+            local unit = entry.unitValue or 0
+            local total = entry.totalValue or 0
+            local isVendor = (entry.source == "VND")
+            if isVendor then
+                dst.vendorCopper = (dst.vendorCopper or 0) + total
+            else
+                dst.ahEstCopper = (dst.ahEstCopper or 0) + total
+            end
+            if type(entry.zoneCounts) == "table" and next(entry.zoneCounts) then
+                for zk, cnt in pairs(entry.zoneCounts) do
+                    if ns.PlainNum(cnt) and cnt > 0 then
+                        local z = zoneRec(zk)
+                        local val = unit * cnt
+                        if isVendor then
+                            z.vendorCopper = z.vendorCopper + val
+                        else
+                            z.ahEstCopper = z.ahEstCopper + val
+                        end
+                    end
+                end
+            elseif entry.zoneKey then
+                local z = zoneRec(entry.zoneKey)
+                if isVendor then
+                    z.vendorCopper = z.vendorCopper + total
+                else
+                    z.ahEstCopper = z.ahEstCopper + total
+                end
+            end
+        end
+    end
+end
+
+local function commitSessionToLifetime(s, now)
+    if type(s) ~= "table" then return end
+    local live = (s.running and ns.PlainNum(s.resumedAt) and now >= s.resumedAt) and (now - s.resumedAt) or 0
+    local el = (s.elapsed or 0) + live
+    local gross = (s.rawCopper or 0) + (s.itemCopper or 0)
+    if el <= 0 and gross <= 0 and (s.repairCopper or 0) <= 0 then return end
+    accumulateSessionInto(ensureLifetime(), s, now)
 end
 
 local function recomputeItemTotal(s)
@@ -286,8 +419,87 @@ end
 
 function Tracker.ResetSession(startImmediately)
     if not ns.db then ns.InitDB() end
-    ns.db.session = newSession(startImmediately and true or false, ns.Now())
+    local now = ns.Now()
+    if type(ns.db.session) == "table" then
+        commitSessionToLifetime(ns.db.session, now)
+    end
+    ns.db.session = newSession(startImmediately and true or false, now)
     ns.Emit("SESSION_ITEMS_CHANGED")
+    ns.Emit("TRACKER_UPDATED")
+end
+
+function Tracker.GetLifetimeStats(now, instancesOnly)
+    local t = now or ns.Now()
+    local lt = ensureLifetime()
+    local snap = {
+        elapsed = lt.elapsed or 0,
+        rawCopper = lt.rawCopper or 0,
+        vendorCopper = lt.vendorCopper or 0,
+        ahEstCopper = lt.ahEstCopper or 0,
+        repairCopper = lt.repairCopper or 0,
+        zones = {},
+    }
+    for zk, z in pairs(lt.zones) do
+        if type(z) == "table" then
+            snap.zones[zk] = {
+                key = zk,
+                name = z.name or zk,
+                isInstance = z.isInstance and true or false,
+                rawCopper = z.rawCopper or 0,
+                vendorCopper = z.vendorCopper or 0,
+                ahEstCopper = z.ahEstCopper or 0,
+                runs = z.runs or 0,
+            }
+        end
+    end
+    accumulateSessionInto(snap, ns.db and ns.db.session, t)
+
+    local deduct = ns.db and ns.db.prices and ns.db.prices.deductRepairs
+    local repairs = deduct and snap.repairCopper or 0
+    local confirmed = math.max(0, snap.rawCopper + snap.vendorCopper - repairs)
+    local gross = snap.rawCopper + snap.vendorCopper + snap.ahEstCopper
+    local total = math.max(0, gross - repairs)
+    local avgGph = (total > 0 and snap.elapsed >= 1)
+        and math.floor(total * 3600 / math.max(60, snap.elapsed) + 0.5) or 0
+
+    local zoneList = {}
+    for _, z in pairs(snap.zones) do
+        local zTotal = z.rawCopper + z.vendorCopper + z.ahEstCopper
+        if (not instancesOnly or z.isInstance) and (zTotal > 0 or (z.runs or 0) > 0) then
+            z.confirmed = z.rawCopper + z.vendorCopper
+            z.total = zTotal
+            zoneList[#zoneList + 1] = z
+        end
+    end
+    table.sort(zoneList, function(a, b)
+        if a.total ~= b.total then return a.total > b.total end
+        return (a.runs or 0) > (b.runs or 0)
+    end)
+
+    return {
+        elapsed = snap.elapsed,
+        rawCopper = snap.rawCopper,
+        vendorCopper = snap.vendorCopper,
+        ahEstCopper = snap.ahEstCopper,
+        repairCopper = snap.repairCopper,
+        confirmed = confirmed,
+        total = total,
+        avgGph = avgGph,
+        hasAH = snap.ahEstCopper > 0,
+        zones = zoneList,
+    }
+end
+
+function Tracker.ResetLifetime()
+    if not ns.db then ns.InitDB() end
+    ns.db.lifetime = {
+        elapsed = 0,
+        rawCopper = 0,
+        vendorCopper = 0,
+        ahEstCopper = 0,
+        repairCopper = 0,
+        zones = {},
+    }
     ns.Emit("TRACKER_UPDATED")
 end
 
@@ -341,6 +553,25 @@ function Tracker.DecrementItem(key, qty)
     end
     entry.count = entry.count - drop
     entry.totalValue = (entry.unitValue or 0) * entry.count
+    if type(entry.zoneCounts) == "table" then
+        local rem = drop
+        local curZ = currentFarmZone()
+        if curZ and entry.zoneCounts[curZ] and entry.zoneCounts[curZ] > 0 then
+            local take = math.min(rem, entry.zoneCounts[curZ])
+            entry.zoneCounts[curZ] = entry.zoneCounts[curZ] - take
+            if entry.zoneCounts[curZ] <= 0 then entry.zoneCounts[curZ] = nil end
+            rem = rem - take
+        end
+        if rem > 0 then
+            for zk, cnt in pairs(entry.zoneCounts) do
+                if rem <= 0 then break end
+                local take = math.min(rem, cnt)
+                entry.zoneCounts[zk] = cnt - take
+                if entry.zoneCounts[zk] <= 0 then entry.zoneCounts[zk] = nil end
+                rem = rem - take
+            end
+        end
+    end
     recomputeItemTotal(s)
     ns.Emit("SESSION_ITEMS_CHANGED")
     ns.Emit("TRACKER_UPDATED")
@@ -442,6 +673,8 @@ function Tracker.AddLootedItem(itemLink, itemID, qty)
     end
 
     local now = ns.Now()
+    local zk, zName, zInst = currentFarmZone()
+    recordZoneMeta(s, zk, zName, zInst)
     local entry = existing
     if not entry then
         entry = {
@@ -458,10 +691,14 @@ function Tracker.AddLootedItem(itemLink, itemID, qty)
             stale = stale,
             saleRate = saleRate,
             lastAt = now,
+            zoneKey = zk,
+            zoneCounts = {},
             pendingQualityCheck = (meta == nil) and true or nil,
         }
         s.items[key] = entry
     end
+    if type(entry.zoneCounts) ~= "table" then entry.zoneCounts = {} end
+    if zk then entry.zoneCounts[zk] = (entry.zoneCounts[zk] or 0) + qty end
     if not meta and itemID then
         pendingItemLoads[itemID] = key
         entry.pendingDropAlertQty = (entry.pendingDropAlertQty or 0) + qty
@@ -513,6 +750,11 @@ function Tracker.OnChatMoney(msg)
     local copper = Tracker.ParseLootMoney(msg)
     if copper > 0 then
         s.rawCopper = s.rawCopper + copper
+        local zk, zName, zInst = currentFarmZone()
+        recordZoneMeta(s, zk, zName, zInst)
+        if zk then
+            s.zoneRaw[zk] = (s.zoneRaw[zk] or 0) + copper
+        end
         Tracker.MarkRunActivity()
         ns.Emit("TRACKER_UPDATED")
     end
@@ -701,6 +943,24 @@ function Tracker.FinishRun(now, forceIfActivity)
     end
 
     local key = run.key or instanceKey(run.instanceID, run.name)
+    local lt = ensureLifetime()
+    local lzk = "inst:" .. key
+    local lz = lt.zones[lzk]
+    if not lz then
+        lz = {
+            key = lzk,
+            name = run.name or "Instance",
+            isInstance = true,
+            rawCopper = 0,
+            vendorCopper = 0,
+            ahEstCopper = 0,
+            runs = 0,
+        }
+        lt.zones[lzk] = lz
+    end
+    lz.name = run.name or lz.name
+    lz.runs = (lz.runs or 0) + 1
+
     local rec = ns.db.bestRuns[key]
     if type(rec) ~= "table" then
         rec = {

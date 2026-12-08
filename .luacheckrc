@@ -14,7 +14,7 @@ files["HIVEFarm"] = {
         "CreateFrame", "UIParent", "Minimap", "GetTime", "GetServerTime", "time", "date",
         "C_Timer", "C_Item", "C_Container", "C_AddOns", "C_ClassColor", "C_ColorOverrides",
         "C_Spell", "C_SpellBook", "IsPlayerSpell", "GetSpellInfo",
-        "IsInInstance", "GetInstanceInfo", "ResetInstances",
+        "IsInInstance", "GetInstanceInfo", "ResetInstances", "GetRealZoneText", "GetZoneText",
         "GetMoney", "InCombatLockdown", "UnitAffectingCombat", "UnitIsDeadOrGhost", "UnitName", "UnitClass", "GetRealmName",
         "CanMerchantRepair", "GetRepairAllCost",
         "IsInGroup", "IsInRaid", "UnitIsGroupLeader", "IsShiftKeyDown", "IsControlKeyDown",

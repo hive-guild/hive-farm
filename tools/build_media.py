@@ -3,7 +3,7 @@
 1. Crops Christian's chosen logo (docs/art/logo-2c-ohne-text-ecke.png) tightly to its
    rounded obsidian card with silky alpha corners -> docs/art/logo-512.png & HIVEFarm/Media/Brand/icon.tga
 2. Renders crisp 32x32 white-alpha vector UI icons (tinted in WoW via SetVertexColor) into
-   HIVEFarm/Media/Icons/*.tga: play, pause, reset, clear, collapse, expand, menu, close, disenchant
+   HIVEFarm/Media/Icons/*.tga: play, pause, reset, clear, collapse, expand, menu, close, disenchant, dungeon, world
 3. Generates a subtle 64x32 obsidian top-sheen gradient -> HIVEFarm/Media/Shapes/sheen.tga
 
 usage: python3 -I tools/build_media.py
@@ -59,6 +59,18 @@ ICONS = {
     "disenchant": (
         '<path d="M12 3 L14.4 9.6 L21 12 L14.4 14.4 L12 21 L9.6 14.4 L3 12 L9.6 9.6 Z" '
         'fill="#ffffff" stroke="#ffffff" stroke-width="0.6" stroke-linejoin="round"/>'
+    ),
+    "dungeon": (
+        '<path d="M5.5 20 V11.5 C5.5 7.4 8.4 4.5 12 4.5 C15.6 4.5 18.5 7.4 18.5 11.5 V20" '
+        'fill="none" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"/>'
+        '<path d="M9.2 20 V12.2 C9.2 10.4 10.4 9.2 12 9.2 C13.6 9.2 14.8 10.4 14.8 12.2 V20" '
+        'fill="#ffffff" fill-opacity="0.32"/>'
+        '<path d="M3.5 20 H20.5" stroke="#ffffff" stroke-width="2.1" stroke-linecap="round"/>'
+    ),
+    "world": (
+        '<circle cx="12" cy="12" r="8" fill="none" stroke="#ffffff" stroke-width="1.9"/>'
+        '<path d="M12 4 V20 M4.5 12 H19.5" stroke="#ffffff" stroke-width="1.5" stroke-opacity="0.7"/>'
+        '<ellipse cx="12" cy="12" rx="3.8" ry="8" fill="none" stroke="#ffffff" stroke-width="1.6"/>'
     ),
 }
 

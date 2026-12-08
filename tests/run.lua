@@ -551,9 +551,10 @@ test("HUD swap, hide, auto lockouts, frameless legibility, window and minimap", 
     assert(#env.state.tickers >= 1, "1s HUD ticker registered")
     env.state.tickers[1].cb()
 
-    -- Window & all 3 tabs
+    -- Window & all 4 tabs
     ns.Window.Toggle()
     eq(env.HIVEFarmWindow:IsShown(), true, "window opens")
+    ns.Window.SelectTab("stats")
     ns.Window.SelectTab("prices")
     ns.Window.SelectTab("hud")
     ns.Window.SelectTab("session")
@@ -626,6 +627,73 @@ test("regressions: /reload mid-run and corpse-run", function()
     envR.FireEvent("PLAYER_REGEN_DISABLED")
     eq(select(2, nsR.Lockouts.GetSlots()), 1, "corpse run re-entry burns no duplicate lockout")
     eq(nsR.Tracker.GetRunState().elapsed, 295, "run timer paused during corpse walk and resumed cleanly")
+end)
+
+-- 11. Lifetime stats: safe gold vs AH estimate*, instance vs world breakdown, drift-free commit
+test("lifetime stats: safe vs AH* split, instance/world breakdown and drift-free commit", function()
+    local env, ns = boot({ now = 1700000000, locale = "deDE" })
+    local grayLink = "|cff9d9d9d|Hitem:9001::::::::60:::::::|h[Graues Leder]|h|r"
+    local orbLink  = "|cffffffff|Hitem:12811::::::::60:::::::|h[Rechtschaffene Kugel]|h|r"
+    env.state.items[9001]  = { name = "Graues Leder", link = grayLink, quality = 0, icon = 134100, sellPrice = 20000, bindType = 0 }
+    env.state.items[12811] = { name = "Rechtschaffene Kugel", link = orbLink, quality = 1, icon = 134500, sellPrice = 10000, bindType = 0 }
+    env.Auctionator = { API = { v1 = { GetAuctionPriceByItemLink = function() return 300000 end } } }
+    ns.db.prices.deductAHCut = false
+
+    -- Farm in Open World (Winterspring): 5g raw + 2g vendor gray
+    env.state.zoneName = "Winterspring"
+    ns.Tracker.StartSession()
+    env.state.now = 1700000300 -- 5 min
+    env.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 5 Gold.")
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. grayLink .. ".")
+
+    -- Enter Stratholme instance: 10g raw + 30g AH orb + complete run
+    env.state.inInstance = true
+    env.state.instanceType = "party"
+    env.state.instanceID = 329
+    env.state.instanceName = "Stratholme"
+    env.FireEvent("ZONE_CHANGED_NEW_AREA")
+    env.FireEvent("PLAYER_REGEN_DISABLED")
+    env.state.now = 1700000600 -- +5 min (total 10 min)
+    env.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 10 Gold.")
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. orbLink .. ".")
+    env.state.inInstance = false
+    env.state.instanceType = "none"
+    env.FireEvent("ZONE_CHANGED_NEW_AREA") -- finishes Stratholme run
+
+    -- Live check BEFORE session reset (committed + active session seamlessly combined)
+    local lt = ns.Tracker.GetLifetimeStats()
+    eq(lt.confirmed, 170000, "15g raw + 2g vendor = 17g confirmed safe gold")
+    eq(lt.ahEstCopper, 300000, "30g AH estimate*")
+    eq(lt.total, 470000, "47g total*")
+    eq(lt.hasAH, true, "asterisk flag true when AH estimate > 0")
+    eq(lt.elapsed, 600, "10 min active farm time")
+    eq(#lt.zones, 2, "2 zones recorded (Stratholme + Winterspring)")
+    eq(lt.zones[1].name, "Stratholme", "Stratholme sorted first (40g > 7g)")
+    eq(lt.zones[1].isInstance, true, "Stratholme marked as instance")
+    eq(lt.zones[1].runs, 1, "1 completed Stratholme run")
+    eq(lt.zones[2].name, "Winterspring", "Winterspring sorted second")
+    eq(lt.zones[2].isInstance, false, "Winterspring marked as open world")
+
+    -- Instances-only filter
+    local ltInst = ns.Tracker.GetLifetimeStats(nil, true)
+    eq(#ltInst.zones, 1, "instances-only filter shows only Stratholme")
+
+    -- Reset session commits cleanly with ZERO double-counting!
+    ns.Tracker.ResetSession(false)
+    local ltAfter = ns.Tracker.GetLifetimeStats()
+    eq(ltAfter.confirmed, 170000, "confirmed preserved identically after session reset")
+    eq(ltAfter.ahEstCopper, 300000, "AH estimate preserved identically after session reset")
+    eq(ltAfter.total, 470000, "zero double-counting on commit")
+
+    -- Stats tab renders cleanly with populated data
+    ns.Window.Show("stats")
+    eq(env.HIVEFarmWindow:IsShown(), true, "stats tab opens cleanly")
+
+    -- Clear lifetime stats
+    ns.Tracker.ResetLifetime()
+    local ltCleared = ns.Tracker.GetLifetimeStats()
+    eq(ltCleared.total, 0, "lifetime cleared to 0")
+    eq(#ltCleared.zones, 0, "lifetime zones cleared")
 end)
 
 if failed > 0 then

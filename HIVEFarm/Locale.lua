@@ -4,6 +4,7 @@ local _, ns = ...
 local EN = {
     ADDON_SUB = "FARM",
     TAB_SESSION = "Session",
+    TAB_STATS = "Stats",
     TAB_PRICES = "Prices",
     TAB_HUD = "HUD",
 
@@ -62,6 +63,27 @@ local EN = {
     OPEN_SLOT = "Free slot",
     NO_RUNS_YET = "Run an instance to save your first best time.",
     BTN_NEW_SESSION = "New session",
+
+    -- Lifetime stats tab
+    STATS_TOTAL = "Total farmed*",
+    STATS_CONFIRMED = "Safe gold",
+    STATS_AH_EST = "AH / DE est.*",
+    STATS_TIME = "Total time",
+    STATS_BY_ZONE = "Breakdown by instance & zone",
+    STATS_ALL = "All",
+    STATS_INST_ONLY = "Instances",
+    STATS_EMPTY = "Start a farm session and your lifetime stats will build up here.",
+    STATS_FOOTNOTE = "* Estimated auction / disenchant value — turns into real gold once sold on the AH.",
+    STATS_TAG_INST = "INST",
+    STATS_TAG_WORLD = "WORLD",
+    STATS_RUNS_FMT = "%d runs",
+    STATS_TIP_RAW = "Raw gold: %s · Vendor: %s",
+    STATS_TIP_AH = "AH / DE estimate*: %s",
+    STATS_TIP_SHARE = "Share of total: %d%%",
+    STATS_AVG_GPH = "Avg %s / h",
+    STATS_RESET = "Clear",
+    STATS_RESET_CONFIRM = "Sure?",
+    MSG_STATS_CLEARED = "Lifetime stats cleared.",
 
     -- Price settings
     SEC_PRICE_ORDER = "Price source order",
@@ -141,6 +163,7 @@ local EN = {
 local DE = {
     ADDON_SUB = "FARM",
     TAB_SESSION = "Session",
+    TAB_STATS = "Statistik",
     TAB_PRICES = "Preise",
     TAB_HUD = "HUD",
 
@@ -196,6 +219,27 @@ local DE = {
     OPEN_SLOT = "Freier Slot",
     NO_RUNS_YET = "Nach deinem ersten Instanz-Run steht hier deine Bestzeit.",
     BTN_NEW_SESSION = "Neue Session",
+
+    -- Lifetime stats tab
+    STATS_TOTAL = "Gesamt gefarmt*",
+    STATS_CONFIRMED = "Sicher (Gold/Hdl.)",
+    STATS_AH_EST = "AH / DE-Wert*",
+    STATS_TIME = "Aktive Zeit",
+    STATS_BY_ZONE = "Verteilung nach Instanz & Gebiet",
+    STATS_ALL = "Alle",
+    STATS_INST_ONLY = "Instanzen",
+    STATS_EMPTY = "Starte eine Farm-Session — hier sammelt sich deine Gesamtstatistik an.",
+    STATS_FOOTNOTE = "* Geschätzter AH-/Entzauber-Wert — wird erst beim Verkauf im AH zu echtem Gold.",
+    STATS_TAG_INST = "INST",
+    STATS_TAG_WORLD = "WELT",
+    STATS_RUNS_FMT = "%d Runs",
+    STATS_TIP_RAW = "Rohgold: %s · Händler: %s",
+    STATS_TIP_AH = "AH-/DE-Schätzwert*: %s",
+    STATS_TIP_SHARE = "Anteil gesamt: %d%%",
+    STATS_AVG_GPH = "Ø %s / Std.",
+    STATS_RESET = "Leeren",
+    STATS_RESET_CONFIRM = "Sicher?",
+    MSG_STATS_CLEARED = "Gesamtstatistik wurde geleert.",
 
     SEC_PRICE_ORDER = "Reihenfolge der Preisquellen",
     PRICE_HINT = "HIVE Farm prüft von oben nach unten und nimmt den ersten echten Preis.",

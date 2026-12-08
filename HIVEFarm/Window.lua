@@ -1,4 +1,4 @@
--- Window.lua: Slim, calm 3-tab HIVE Farm window (Session / Prices / HUD).
+-- Window.lua: Slim, calm 4-tab HIVE Farm window (Session / Stats / Prices / HUD).
 -- Fixed 620x444 size, zero bloated sub-menus, every control applies live without /reload.
 local _, ns = ...
 
@@ -298,6 +298,290 @@ local function buildSessionTab(parent)
                 r:Hide()
             end
         end
+    end
+    return p
+end
+
+local function buildStatsTab(parent)
+    local L = ns.L
+    local p = CreateFrame("Frame", nil, parent)
+    p:SetAllPoints(parent)
+
+    local instancesOnly = false
+    local confirmClearUntil = 0
+
+    -- 4 KPI cards matching Session tab grid, with crisp 2px top color accents
+    p.kpis = {}
+    local kpiDefs = {
+        { title = L.STATS_TOTAL,     valCol = C.gold,   barCol = C.gold },
+        { title = L.STATS_CONFIRMED, valCol = C.okText, barCol = C.ok },
+        { title = L.STATS_AH_EST,    valCol = C.amber,  barCol = C.amber },
+        { title = L.STATS_TIME,      valCol = C.text,   barCol = C.edge2 },
+    }
+    local cardW = 140
+    for i = 1, 4 do
+        local def = kpiDefs[i]
+        local box = CreateFrame("Frame", nil, p)
+        box:SetSize(cardW, 56)
+        box:SetPoint("TOPLEFT", 16 + (i - 1) * (cardW + 9), -14)
+        UI.Slab(box, C.stone, 1, C.edge)
+        local topBar = box:CreateTexture(nil, "ARTWORK")
+        topBar:SetPoint("TOPLEFT", 1, -1)
+        topBar:SetPoint("TOPRIGHT", -1, -1)
+        topBar:SetHeight(2)
+        UI.SetColor(topBar, def.barCol, 0.9)
+        box.lbl = UI.Text(box, 12, C.text3, "caps")
+        box.lbl:SetPoint("TOPLEFT", 10, -7)
+        box.lbl:SetText(ns.Upper(def.title))
+        box.val = UI.Text(box, i == 4 and 15 or 17, def.valCol, "num")
+        box.val:SetPoint("TOPLEFT", 10, i == 4 and -22 or -26)
+        if i == 4 then
+            box.sub = UI.Text(box, 12, C.goldCoin, "num")
+            box.sub:SetPoint("BOTTOMLEFT", 10, 5)
+        end
+        p.kpis[i] = box
+    end
+
+    -- Breakdown card by Instance & Zone (588x268)
+    local zBox = CreateFrame("Frame", nil, p)
+    zBox:SetSize(588, 268)
+    zBox:SetPoint("TOPLEFT", 16, -82)
+    UI.Slab(zBox, C.stone, 1, C.edge)
+    UI.AddSheen(zBox, 24)
+
+    local head = UI.Text(zBox, 12, C.text2, "caps")
+    head:SetPoint("TOPLEFT", 12, -11)
+    head:SetText(ns.Upper(L.STATS_BY_ZONE))
+
+    p.clearBtn = UI.ActionButton(zBox, 82, 22, "clear", L.STATS_RESET, "stone", function()
+        local now = ns.Now()
+        if now >= confirmClearUntil then
+            confirmClearUntil = now + 4
+            p:Refresh()
+            return
+        end
+        confirmClearUntil = 0
+        ns.Tracker.ResetLifetime()
+        ns.Print(L.MSG_STATS_CLEARED)
+    end)
+    p.clearBtn:SetPoint("TOPRIGHT", -10, -7)
+
+    p.filterSeg = UI.Segmented(zBox, 152, 22, {
+        { value = false, label = L.STATS_ALL },
+        { value = true,  label = L.STATS_INST_ONLY },
+    }, function() return instancesOnly end, function(v)
+        instancesOnly = v
+        p:Refresh()
+    end)
+    p.filterSeg:SetPoint("RIGHT", p.clearBtn, "LEFT", -8, 0)
+
+    local div = zBox:CreateTexture(nil, "ARTWORK")
+    div:SetPoint("TOPLEFT", 10, -35)
+    div:SetPoint("TOPRIGHT", -10, -35)
+    div:SetHeight(1)
+    UI.SetColor(div, C.edge, 0.85)
+
+    p.empty = UI.Text(zBox, 13, C.text3, "body")
+    p.empty:SetPoint("CENTER", 0, -4)
+    p.empty:SetText(L.STATS_EMPTY)
+
+    local BAR_W = 148
+    p.rows = {}
+    for i = 1, 6 do
+        local r = CreateFrame("Button", nil, zBox)
+        r:SetSize(566, 30)
+        r:SetPoint("TOPLEFT", 11, -42 - (i - 1) * 32)
+        r.bg = r:CreateTexture(nil, "BACKGROUND")
+        r.bg:SetAllPoints(r)
+        UI.SetColor(r.bg, C.night, (i % 2 == 1) and 0.65 or 0.38)
+        r.hl = r:CreateTexture(nil, "BACKGROUND", nil, 1)
+        r.hl:SetAllPoints(r)
+        UI.SetColor(r.hl, C.stone3, 0)
+
+        -- Framed crisp vector icon badge (Dungeon portal vs Open-World globe)
+        r.badge = CreateFrame("Frame", nil, r)
+        r.badge:SetSize(22, 22)
+        r.badge:SetPoint("LEFT", 6, 0)
+        r.badgeBg = r.badge:CreateTexture(nil, "BACKGROUND")
+        r.badgeBg:SetAllPoints(r.badge)
+        UI.SetColor(r.badgeBg, C.void, 0.95)
+        r.badgeBorder = UI.Border(r.badge, C.edge2, 0.9)
+        r.ico = UI.Unsnap(r.badge:CreateTexture(nil, "ARTWORK"))
+        r.ico:SetSize(14, 14)
+        r.ico:SetPoint("CENTER", 0, 0)
+
+        r.name = UI.Text(r, 13, C.text, "strong")
+        r.name:SetPoint("LEFT", r.badge, "RIGHT", 9, 0)
+        r.name:SetWidth(164)
+        r.name:SetJustifyH("LEFT")
+        r.name:SetWordWrap(false)
+
+        r.meta = UI.Text(r, 12, C.text3, "caps")
+        r.meta:SetPoint("LEFT", r.name, "RIGHT", 6, 0)
+        r.meta:SetWidth(64)
+        r.meta:SetJustifyH("LEFT")
+
+        -- Two-tone stacked bar: Emerald (Safe gold) + Gold (AH/DE estimate*)
+        r.bar = CreateFrame("Frame", nil, r)
+        r.bar:SetSize(BAR_W, 8)
+        r.bar:SetPoint("LEFT", r.meta, "RIGHT", 8, 0)
+        local barBg = r.bar:CreateTexture(nil, "BACKGROUND")
+        barBg:SetAllPoints(r.bar)
+        UI.SetColor(barBg, C.void, 0.95)
+        UI.Border(r.bar, C.edge, 0.9)
+        r.fillSafe = r.bar:CreateTexture(nil, "ARTWORK")
+        r.fillSafe:SetPoint("TOPLEFT", 1, -1)
+        r.fillSafe:SetHeight(6)
+        UI.SetColor(r.fillSafe, C.ok, 0.95)
+        r.fillAH = r.bar:CreateTexture(nil, "ARTWORK")
+        r.fillAH:SetHeight(6)
+        UI.SetColor(r.fillAH, C.gold, 0.95)
+
+        r.pct = UI.Text(r, 12, C.text3, "num")
+        r.pct:SetPoint("RIGHT", -96, 0)
+        r.pct:SetWidth(38)
+        r.pct:SetJustifyH("RIGHT")
+
+        r.val = UI.Text(r, 13, C.gold, "num")
+        r.val:SetPoint("RIGHT", -8, 0)
+        r.val:SetWidth(84)
+        r.val:SetJustifyH("RIGHT")
+
+        r:SetScript("OnEnter", function(self)
+            UI.SetColor(self.hl, C.stone3, 0.7)
+            local z = self._zone
+            if _G.GameTooltip and z then
+                _G.GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                _G.GameTooltip:ClearLines()
+                local tag = z.isInstance and L.STATS_TAG_INST or L.STATS_TAG_WORLD
+                _G.GameTooltip:AddLine(("%s (%s)"):format(z.name, tag), C.gold[1], C.gold[2], C.gold[3])
+                _G.GameTooltip:AddLine(L.STATS_TIP_RAW:format(
+                    ns.FormatGold(z.rawCopper, true),
+                    ns.FormatGold(z.vendorCopper, true)
+                ), C.okText[1], C.okText[2], C.okText[3])
+                if (z.ahEstCopper or 0) > 0 then
+                    _G.GameTooltip:AddLine(L.STATS_TIP_AH:format(
+                        ns.FormatGold(z.ahEstCopper, true)
+                    ), C.amber[1], C.amber[2], C.amber[3])
+                end
+                if self._sharePct then
+                    _G.GameTooltip:AddLine(L.STATS_TIP_SHARE:format(self._sharePct),
+                        C.text2[1], C.text2[2], C.text2[3])
+                end
+                if (z.runs or 0) > 0 then
+                    _G.GameTooltip:AddLine(L.STATS_RUNS_FMT:format(z.runs),
+                        C.text3[1], C.text3[2], C.text3[3])
+                end
+                _G.GameTooltip:Show()
+            end
+        end)
+        r:SetScript("OnLeave", function(self)
+            UI.SetColor(self.hl, C.stone3, 0)
+            if _G.GameTooltip then _G.GameTooltip:Hide() end
+        end)
+        p.rows[i] = r
+    end
+
+    -- Honest legend + asterisk footnote at bottom of card
+    local footDiv = zBox:CreateTexture(nil, "ARTWORK")
+    footDiv:SetPoint("BOTTOMLEFT", 10, 26)
+    footDiv:SetPoint("BOTTOMRIGHT", -10, 26)
+    footDiv:SetHeight(1)
+    UI.SetColor(footDiv, C.edge, 0.7)
+
+    local dotSafe = zBox:CreateTexture(nil, "ARTWORK")
+    dotSafe:SetSize(7, 7)
+    dotSafe:SetPoint("BOTTOMLEFT", 12, 10)
+    UI.SetColor(dotSafe, C.ok, 1)
+
+    local dotAH = zBox:CreateTexture(nil, "ARTWORK")
+    dotAH:SetSize(7, 7)
+    dotAH:SetPoint("LEFT", dotSafe, "RIGHT", 6, 0)
+    UI.SetColor(dotAH, C.gold, 1)
+
+    local footnote = UI.Text(zBox, 12, C.text3, "body")
+    footnote:SetPoint("LEFT", dotAH, "RIGHT", 8, 0)
+    footnote:SetText(L.STATS_FOOTNOTE)
+
+    function p:Refresh()
+        local now = ns.Now()
+        if confirmClearUntil > 0 and now >= confirmClearUntil then
+            confirmClearUntil = 0
+        end
+        if now < confirmClearUntil then
+            p.clearBtn:SetAction("clear", L.STATS_RESET_CONFIRM)
+            p.clearBtn:SetPalette(C.emberSol, C.ember, C.emberRim, C.emberRim, C.white)
+        else
+            p.clearBtn:SetAction("clear", L.STATS_RESET)
+            p.clearBtn:SetPalette(C.stone2, C.stone3, C.edge2, C.text3, C.text2)
+        end
+
+        local st = ns.Tracker.GetLifetimeStats(now, instancesOnly)
+        local star = st.hasAH and "*" or ""
+        p.kpis[1].val:SetText(ns.FormatGold(st.total, true) .. star)
+        p.kpis[2].val:SetText(ns.FormatGold(st.confirmed, true))
+        p.kpis[3].val:SetText(ns.FormatGold(st.ahEstCopper, true) .. (st.ahEstCopper > 0 and "*" or ""))
+        p.kpis[4].val:SetText(ns.FormatDuration(st.elapsed, true))
+        if p.kpis[4].sub then
+            p.kpis[4].sub:SetText(st.avgGph > 0 and L.STATS_AVG_GPH:format(ns.FormatGold(st.avgGph, true)) or "")
+        end
+
+        local zones = st.zones or {}
+        p.empty:SetShown(#zones == 0)
+        local maxZone = (zones[1] and zones[1].total > 0) and zones[1].total or 1
+        local sumZone = 0
+        for i = 1, #zones do sumZone = sumZone + (zones[i].total or 0) end
+        local innerW = BAR_W - 2
+
+        for i = 1, #p.rows do
+            local r = p.rows[i]
+            local z = zones[i]
+            r._zone = z
+            if z then
+                r:Show()
+                if z.isInstance then
+                    r.ico:SetTexture(ns.Media.Icon("dungeon"))
+                    r.ico:SetVertexColor(C.gold[1], C.gold[2], C.gold[3], 1)
+                    r.badgeBorder:SetColor(C.itemEdge, 0.95)
+                else
+                    r.ico:SetTexture(ns.Media.Icon("world"))
+                    r.ico:SetVertexColor(C.sky[1], C.sky[2], C.sky[3], 0.9)
+                    r.badgeBorder:SetColor(C.edge2, 0.9)
+                end
+                r.name:SetText(z.name or "?")
+                if (z.runs or 0) > 0 then
+                    r.meta:SetText(L.STATS_RUNS_FMT:format(z.runs))
+                else
+                    r.meta:SetText(z.isInstance and L.STATS_TAG_INST or L.STATS_TAG_WORLD)
+                end
+
+                local safeW = math.floor(innerW * (z.confirmed / maxZone) + 0.5)
+                local ahW = math.floor(innerW * (z.ahEstCopper / maxZone) + 0.5)
+                if safeW + ahW > innerW then ahW = math.max(0, innerW - safeW) end
+                if safeW > 0 then
+                    r.fillSafe:Show()
+                    r.fillSafe:SetWidth(safeW)
+                else
+                    r.fillSafe:Hide()
+                end
+                if ahW > 0 then
+                    r.fillAH:Show()
+                    r.fillAH:ClearAllPoints()
+                    r.fillAH:SetPoint("TOPLEFT", r.bar, "TOPLEFT", 1 + safeW, -1)
+                    r.fillAH:SetWidth(ahW)
+                else
+                    r.fillAH:Hide()
+                end
+
+                local share = (sumZone > 0) and math.floor(z.total * 100 / sumZone + 0.5) or 0
+                r._sharePct = share
+                r.pct:SetText(share > 0 and (share .. "%") or "")
+                r.val:SetText(ns.FormatGold(z.total, true) .. ((z.ahEstCopper or 0) > 0 and "*" or ""))
+            else
+                r:Hide()
+            end
+        end
+        p.filterSeg:Sync()
     end
     return p
 end
@@ -651,19 +935,20 @@ local function build()
     local close = UI.IconButton(top, 24, "close", C.text2, C.emberRim, function() frame:Hide() end)
     close:SetPoint("RIGHT", -12, 0)
 
-    -- 3 clean tabs
+    -- 4 clean tabs (Session / Stats / Prices / HUD)
     tabButtons = {}
     local tabDefs = {
         { id = "session", label = L.TAB_SESSION },
+        { id = "stats",   label = L.TAB_STATS },
         { id = "prices",  label = L.TAB_PRICES },
         { id = "hud",     label = L.TAB_HUD },
     }
     for i = 1, #tabDefs do
         local def = tabDefs[i]
         local b = CreateFrame("Button", nil, top)
-        b:SetSize(84, 44)
-        b:SetPoint("LEFT", 190 + (i - 1) * 88, 0)
-        b.fs = UI.Text(b, 13, C.text2)
+        b:SetSize(82, 44)
+        b:SetPoint("LEFT", 186 + (i - 1) * 86, 0)
+        b.fs = UI.Text(b, 13, C.text2, "strong")
         b.fs:SetPoint("CENTER", 0, 0)
         b.fs:SetText(def.label)
         b.line = b:CreateTexture(nil, "ARTWORK")
@@ -683,6 +968,7 @@ local function build()
 
     pages = {
         session = buildSessionTab(body),
+        stats   = buildStatsTab(body),
         prices  = buildPricesTab(body),
         hud     = buildHudTab(body),
     }
