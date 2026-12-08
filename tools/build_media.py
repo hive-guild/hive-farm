@@ -5,7 +5,7 @@
 2. Renders 64x64 white-on-transparent vector UI icons from one 24-unit grid (uniform 2.25 stroke,
    round caps, tinted in WoW via SetVertexColor, mipmapped down to 12-16 px) into
    HIVEFarm/Media/Icons/*.tga: play, pause, reset, clear, collapse, expand, gear, close, disenchant,
-   dungeon, world, bag, chevron-up, chevron-down, coins, open, check, target
+   dungeon, world, bag, chevron-up, chevron-down, coins, open, target
 3. Generates a subtle 64x32 obsidian top-sheen gradient -> HIVEFarm/Media/Shapes/sheen.tga
 
 usage: python3 -I tools/build_media.py
@@ -145,7 +145,6 @@ ICONS = {
         '<path d="M3.75 11.25 L8.25 3.75 H20.25 V11.25"/>'
         '<path d="M12 11.25 V15"/>'
     ),
-    "check": _stroke('<path d="M4.875 12.75 L9.75 17.25 L19.125 6.75"/>', 2.5),
     # Goal flag on a pole (a bullseye's rings mush together at 12 px).
     "target": _stroke('<path d="M6.75 20.25 V3.75"/>') + (
         f'<path d="M6.75 4.5 H18 L15 8.25 L18 12 H6.75 Z" fill="{W}" stroke="{W}" '

@@ -29,7 +29,7 @@ local KPI_GAP = 10
 local KPI_W = math.floor((CONTENT_W - KPI_GAP * 3) / 4)
 local LEFT_W = 364
 local RIGHT_W = CONTENT_W - LEFT_W - 12
-local KPI_H = 64
+local KPI_H = 68
 local ROW_Y = -(14 + KPI_H + 10) -- top of the card row under the KPIs
 local LOWER_H = (WIN_H - 71) - 14 - KPI_H - 10 - PAD
 
@@ -120,12 +120,16 @@ local function buildSessionTab(parent)
     local lootBox = sectionCard(p, LEFT_W, LOWER_H, L.SEC_LOOT)
     lootBox:SetPoint("TOPLEFT", PAD, ROW_Y)
 
-    p.newBtn = UI.ActionButton(lootBox, 64, 22, "clear", L.BTN_NEW_SHORT, "stone", function()
+    p.newBtn = UI.ActionButton(lootBox, 76, 22, "clear", L.BTN_NEW_SHORT, "stone", function()
         local now = ns.Now()
         local st = ns.Tracker.GetStats(now)
         if st.hasData and now >= confirmNewUntil then
             confirmNewUntil = now + 4
             p:Refresh()
+            -- Calm auto-revert of "Sure?" even while the 1s ticker idles
+            if C_Timer and type(C_Timer.After) == "function" then
+                C_Timer.After(4.1, function() if p:IsShown() then p:Refresh() end end)
+            end
             return
         end
         confirmNewUntil = 0
@@ -236,7 +240,7 @@ local function buildSessionTab(parent)
     end
 
     -- Right Top: 5/h Lockouts + 1-Click Reset
-    local LOCK_H, PB_H, GAP = 178, 98, 8
+    local LOCK_H, PB_H, GAP = 176, 96, 8
     local lockBox = sectionCard(p, RIGHT_W, LOCK_H, nil)
     lockBox:SetPoint("TOPRIGHT", -PAD, ROW_Y)
     p.lockHead = lockBox.head
@@ -538,10 +542,13 @@ local function buildStatsTab(parent)
         { L.STATS_TIME,      C.text,   C.edge2 },
     }
     for i = 1, 4 do
-        local box = kpiCard(p, i, kpiDefs[i][1], kpiDefs[i][2], kpiDefs[i][3])
+        -- Card 4 stacks time + average rate, so its number is one step smaller to stay inside the card
+        local box = kpiCard(p, i, kpiDefs[i][1], kpiDefs[i][2], kpiDefs[i][3], i == 4 and 16 or nil)
         if i == 4 then
+            box.val:ClearAllPoints()
+            box.val:SetPoint("TOPLEFT", 12, -29)
             box.sub = UI.Text(box, 12, C.goldCoin, "num")
-            box.sub:SetPoint("TOPLEFT", box.val, "BOTTOMLEFT", 0, -3)
+            box.sub:SetPoint("BOTTOMLEFT", 12, 8)
         end
         p.kpis[i] = box
     end
@@ -556,6 +563,9 @@ local function buildStatsTab(parent)
         if now >= confirmClearUntil then
             confirmClearUntil = now + 4
             p:Refresh()
+            if C_Timer and type(C_Timer.After) == "function" then
+                C_Timer.After(4.1, function() if p:IsShown() then p:Refresh() end end)
+            end
             return
         end
         confirmClearUntil = 0
@@ -898,6 +908,7 @@ local function buildPricesTab(parent)
         sw.knob = sw:CreateTexture(nil, "ARTWORK")
         sw.knob:SetSize(10, 10)
         function sw:SetOn(on)
+            self._on = on and true or false
             UI.SetColor(self.bg, on and C.emberSol or C.void, 1)
             self.border:SetColor(on and C.emberRim or C.edge2, 1)
             self.knob:ClearAllPoints()
@@ -909,6 +920,10 @@ local function buildPricesTab(parent)
                 UI.SetColor(self.knob, C.text3, 1)
             end
         end
+        sw:SetScript("OnEnter", function(self)
+            if not self._on then self.border:SetColor(C.text3, 1); UI.SetColor(self.knob, C.text2, 1) end
+        end)
+        sw:SetScript("OnLeave", function(self) self:SetOn(self._on) end)
         sw:SetScript("OnClick", function()
             if r._key and r._key ~= "vendor" then
                 ns.Prices.SetEnabled(r._key, ns.db.prices.enabled[r._key] == false)

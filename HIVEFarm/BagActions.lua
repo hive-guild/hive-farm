@@ -16,7 +16,7 @@ local OPEN_THEME = {
     border = { 0.30, 0.64, 1.00 },
     borderAlpha = 0.92,
     hoverBorder = { 0.50, 0.78, 1.00 },
-    icon = "expand",
+    icon = "open",
     icoCol = { 0.52, 0.82, 1.00 },
     textCol = { 0.84, 0.94, 1.00 },
 }
@@ -343,7 +343,8 @@ local function ensureMerchantButton()
 
     btn.ico = UI.Unsnap(btn:CreateTexture(nil, "ARTWORK"))
     btn.ico:SetSize(16, 16)
-    ns.Media.SetTex(btn.ico, ns.Media.ICON)
+    ns.Media.SetIcon(btn.ico, "coins")
+    btn.ico:SetVertexColor(C.gold[1], C.gold[2], C.gold[3], 1)
 
     btn.label = UI.Text(btn, 12, C.gold, "strong")
     btn._width = w

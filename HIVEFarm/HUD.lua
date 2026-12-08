@@ -971,7 +971,12 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn)
                 f.runRight:SetText(L.NO_PB_YET)
                 f.runRight:SetTextColor(C.text3[1], C.text3[2], C.text3[3], 1)
             end
+            -- Long instance names give way to the best-time readout instead of running into it
+            local rw = f.runRight.GetStringWidth and f.runRight:GetStringWidth() or 0
+            if not ns.PlainNum(rw) or rw <= 0 then rw = 120 end
+            f.runLeft:SetWidth(math.max(60, (TILE_W - 20) - 20 - math.ceil(rw) - 12))
         else
+            f.runLeft:SetWidth(TILE_W - 44)
             f.runLeft:SetText(L.NEW_PB)
             f.runRight:SetText("")
             f.runLeft:SetTextColor(C.gold[1], C.gold[2], C.gold[3], 1)
