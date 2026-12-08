@@ -75,15 +75,59 @@ function Prices.OnAddonLoaded(addonName)
     end
 end
 
+local function resolveItemID(itemLink, itemID)
+    if ns.PlainNum(itemID) and itemID > 0 then
+        return math.floor(itemID)
+    end
+    if ns.PlainStr(itemLink) then
+        local id = tonumber(itemLink:match("item:(%d+)"))
+        if id and id > 0 then return id end
+    end
+    return nil
+end
+
+function Prices.IsVendorOverride(itemID)
+    if not ns.db or not ns.db.prices or type(ns.db.prices.vendorOverrides) ~= "table" then
+        return false
+    end
+    local id = ns.PlainNum(itemID) and math.floor(itemID) or nil
+    if not id or id <= 0 then return false end
+    return ns.db.prices.vendorOverrides[id] == true
+end
+
+function Prices.ToggleVendorOverride(itemID)
+    if not ns.db then ns.InitDB() end
+    local id = ns.PlainNum(itemID) and math.floor(itemID) or nil
+    if not id or id <= 0 then return false end
+    if type(ns.db.prices.vendorOverrides) ~= "table" then
+        ns.db.prices.vendorOverrides = {}
+    end
+    local on = ns.db.prices.vendorOverrides[id] ~= true
+    ns.db.prices.vendorOverrides[id] = on and true or nil
+    Prices.InvalidateCache()
+    ns.Emit("PRICES_UPDATED")
+    return on
+end
+
 local function getItemInfoSafe(itemLink, itemID)
     local fn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
     if type(fn) ~= "function" then return nil end
-    local ok, name, link, quality, _, _, _, _, _, _, icon, sellPrice, _, _, bindType = pcall(fn, itemLink or itemID)
+    local ok, name, link, quality, _, _, _, _, _, _, icon, sellPrice, classID, _, bindType = pcall(fn, itemLink or itemID)
     if not ok or not ns.PlainStr(name) then
         if itemID and C_Item and C_Item.RequestLoadItemDataByID then
             pcall(C_Item.RequestLoadItemDataByID, itemID)
         end
         return nil
+    end
+    local cid = ns.PlainNum(classID) and classID or nil
+    if not cid then
+        local instFn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+        if type(instFn) == "function" then
+            local okI, _, _, _, _, _, instClassID = pcall(instFn, itemLink or itemID)
+            if okI and ns.PlainNum(instClassID) then
+                cid = instClassID
+            end
+        end
     end
     return {
         name = name,
@@ -91,6 +135,7 @@ local function getItemInfoSafe(itemLink, itemID)
         quality = ns.PlainNum(quality) and quality or 1,
         icon = ns.Plain(icon) and icon or nil,
         sellPrice = safeNum(sellPrice) or 0,
+        classID = cid,
         bindType = ns.PlainNum(bindType) and bindType or 0,
     }
 end
@@ -237,6 +282,14 @@ function Prices.Evaluate(itemLink, itemID)
         if ok and safeNum(v) then vendor = safeNum(v) end
     end
 
+    -- Permanent user override: always force vendor price (no AH lookup, no big-drop alert)
+    local resolvedID = resolveItemID(itemLink, itemID)
+    if resolvedID and Prices.IsVendorOverride(resolvedID) then
+        local res = { value = vendor, source = "VND", isAH = false, stale = false, saleRate = nil, meta = meta }
+        cache[key] = res
+        return res.value, res.source, res.isAH, res.stale, res.saleRate, meta
+    end
+
     local isBoP = (meta.bindType == 1)
     local isQuest = (meta.bindType == 4)
     local isPoor = (meta.quality == 0)
@@ -283,6 +336,23 @@ function Prices.Evaluate(itemLink, itemID)
 
     if not foundVal then
         foundVal, foundSrc, isAH, isStale = vendor, "VND", false, false
+    end
+
+    -- Trash-BoE protection: slow-moving or stale green/blue equippable BoEs fall back to DE (for Enchanters) or Vendor
+    local isTrashBoE = isAH and db.protectTrashBoE ~= false
+        and (meta.quality == 2 or meta.quality == 3)
+        and (meta.classID == 2 or meta.classID == 4)
+        and meta.bindType ~= 1 and meta.bindType ~= 4
+        and ((ns.PlainNum(saleRate) and saleRate < 0.03) or isStale == true)
+    if isTrashBoE then
+        local val, src = vendor, "VND"
+        if ns.Disenchant and ns.Disenchant.IsEnchanter and ns.Disenchant.IsEnchanter() then
+            local deVal, deSrc = Prices.GetDisenchantValue(itemLink, itemID)
+            if deVal and deVal > vendor then
+                val, src = deVal, deSrc
+            end
+        end
+        foundVal, foundSrc, isAH, isStale = val, src, false, false
     end
 
     -- Never value a tradeable item below its guaranteed vendor floor

@@ -30,7 +30,12 @@ function DE.RefreshSpellCache()
         local ok, res = pcall(IsPlayerSpell, DISENCHANT_SPELL_ID)
         if ok and res == true then known = true end
     end
+    local prev = cachedEnchanter
     cachedEnchanter = known
+    if prev ~= nil and prev ~= known and ns.Prices and ns.Prices.InvalidateCache then
+        ns.Prices.InvalidateCache()
+        ns.Emit("PRICES_UPDATED")
+    end
 
     local name
     if C_Spell and type(C_Spell.GetSpellName) == "function" then
@@ -147,8 +152,8 @@ function DE.Scan()
                                 local vendor = meta.sellPrice or 0
                                 local altVal = vendor
                                 if not info.isBound and meta.bindType ~= 1 and meta.bindType ~= 4 then
-                                    local marketVal = ns.Prices.Evaluate(link, info.itemID)
-                                    if marketVal and marketVal > altVal then
+                                    local marketVal, _, isAH = ns.Prices.Evaluate(link, info.itemID)
+                                    if isAH and marketVal and marketVal > altVal then
                                         altVal = marketVal
                                     end
                                 end
@@ -200,6 +205,18 @@ function DE.GetCandidate(key)
     return key and byKey[key] or nil
 end
 
+local DE_THEME = {
+    bg = { 0.16, 0.11, 0.24 },
+    bgAlpha = 0.96,
+    hoverBg = { 0.22, 0.14, 0.33 },
+    border = { 0.64, 0.36, 0.92 },
+    borderAlpha = 0.95,
+    hoverBorder = { 0.78, 0.52, 1.0 },
+    icon = "disenchant",
+    icoCol = { 0.82, 0.62, 1.0 },
+    textCol = { 0.91, 0.82, 1.0 },
+}
+
 local function inCombat()
     return type(InCombatLockdown) == "function" and InCombatLockdown()
 end
@@ -220,21 +237,23 @@ function DE.HideSecureOverlay(btn)
         btn:SetAttribute("macrotext1", nil)
     end
     btn._targetKey = nil
+    btn._mode = nil
+    btn._onRightClick = nil
+    btn._onTooltip = nil
     btn:Hide()
 end
 
--- Positions & arms a UIParent-parented SecureActionButton over a non-secure slot frame.
--- Never taints HUD or Window, and auto-hides via SecureStateDriver on entering combat.
-function DE.SyncSecureOverlay(btn, slot, visible, strata)
+-- Positions & arms a UIParent-parented SecureActionButton with a macro spec (DE or Open mode).
+-- Never touches protected frames in combat; auto-hides via SecureStateDriver on entering combat.
+function DE.SyncSecureMacro(btn, slot, visible, strata, spec)
     if not btn then return false end
     if inCombat() then
-        deferredOverlays[btn] = { slot = slot, visible = visible and true or false, strata = strata }
+        deferredOverlays[btn] = { slot = slot, visible = visible and true or false, strata = strata, spec = spec }
         return false
     end
     deferredOverlays[btn] = nil
 
-    local nextItem = queue[1]
-    if not visible or not nextItem or not slot then
+    if not visible or type(spec) ~= "table" or not ns.PlainStr(spec.macro) or spec.macro == "" or not slot then
         DE.HideSecureOverlay(btn)
         return false
     end
@@ -266,7 +285,7 @@ function DE.SyncSecureOverlay(btn, slot, visible, strata)
                 C_Timer.After(0, function()
                     btn._retryScheduled = false
                     if slot and slot.IsShown and slot:IsShown() then
-                        DE.SyncSecureOverlay(btn, slot, true, strata)
+                        DE.SyncSecureMacro(btn, slot, true, strata, spec)
                     end
                 end)
             end
@@ -280,18 +299,42 @@ function DE.SyncSecureOverlay(btn, slot, visible, strata)
         btn:SetFrameLevel((slot:GetFrameLevel() or 5) + 5)
     end
 
-    local spell = DE.GetSpellName()
-    local macro = ("/cast %s\n/use %d %d"):format(spell, nextItem.bag, nextItem.slot)
+    if btn.ApplySpec then
+        btn:ApplySpec(spec)
+    end
+
     if btn.SetAttribute then
         btn:SetAttribute("type1", "macro")
-        btn:SetAttribute("macrotext1", macro)
+        btn:SetAttribute("macrotext1", spec.macro)
     end
-    btn._targetKey = nextItem.key
+    btn._targetKey = spec.targetKey
     btn:Show()
     if type(RegisterStateDriver) == "function" then
         pcall(RegisterStateDriver, btn, "visibility", "[combat] hide; show")
     end
     return true
+end
+
+-- Positions & arms a UIParent-parented SecureActionButton for the next Disenchant candidate.
+function DE.SyncSecureOverlay(btn, slot, visible, strata)
+    if not btn then return false end
+    if inCombat() then
+        deferredOverlays[btn] = { slot = slot, visible = visible and true or false, strata = strata }
+        return false
+    end
+
+    local nextItem = queue[1]
+    if not visible or not nextItem or not slot then
+        DE.HideSecureOverlay(btn)
+        return false
+    end
+
+    local spell = DE.GetSpellName()
+    return DE.SyncSecureMacro(btn, slot, true, strata, {
+        mode = "disenchant",
+        macro = ("/cast %s\n/use %d %d"):format(spell, nextItem.bag, nextItem.slot),
+        targetKey = nextItem.key,
+    })
 end
 
 function DE.CreateSecureButton(name, width, height)
@@ -301,20 +344,22 @@ function DE.CreateSecureButton(name, width, height)
     btn._defaultW = width
     btn._defaultH = height
     btn._width = width
+    btn._mode = "disenchant"
+    btn._theme = DE_THEME
     btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     btn:Hide()
 
     btn.bg = btn:CreateTexture(nil, "BACKGROUND")
     btn.bg:SetAllPoints(btn)
-    UI.SetColor(btn.bg, { 0.16, 0.11, 0.24 }, 0.96)
-    btn.border = UI.Border(btn, { 0.64, 0.36, 0.92 }, 0.95)
+    UI.SetColor(btn.bg, DE_THEME.bg, DE_THEME.bgAlpha)
+    btn.border = UI.Border(btn, DE_THEME.border, DE_THEME.borderAlpha)
 
     btn.ico = UI.Unsnap(btn:CreateTexture(nil, "ARTWORK"))
     btn.ico:SetSize(13, 13)
-    btn.ico:SetTexture(ns.Media.Icon("disenchant"))
-    btn.ico:SetVertexColor(0.82, 0.62, 1.0, 1)
+    btn.ico:SetTexture(ns.Media.Icon(DE_THEME.icon))
+    btn.ico:SetVertexColor(DE_THEME.icoCol[1], DE_THEME.icoCol[2], DE_THEME.icoCol[3], 1)
 
-    btn.label = UI.Text(btn, 13, { 0.91, 0.82, 1.0 }, "strong")
+    btn.label = UI.Text(btn, 13, DE_THEME.textCol, "strong")
 
     function btn:SetLabelText(text)
         local t = text or ""
@@ -331,20 +376,48 @@ function DE.CreateSecureButton(name, width, height)
         self.label:SetPoint("LEFT", self.ico, "RIGHT", 6, 0)
     end
 
+    function btn:ApplySpec(spec)
+        local th = (spec and spec.theme) or DE_THEME
+        self._mode = (spec and spec.mode) or "disenchant"
+        self._theme = th
+        self._onRightClick = spec and spec.onRightClick or nil
+        self._onTooltip = spec and spec.onTooltip or nil
+        UI.SetColor(self.bg, th.bg or DE_THEME.bg, th.bgAlpha or DE_THEME.bgAlpha)
+        self.border:SetColor(th.border or DE_THEME.border, th.borderAlpha or DE_THEME.borderAlpha)
+        self.ico:SetTexture(ns.Media.Icon(th.icon or DE_THEME.icon))
+        local ic = th.icoCol or DE_THEME.icoCol
+        self.ico:SetVertexColor(ic[1], ic[2], ic[3], 1)
+        local tc = th.textCol or DE_THEME.textCol
+        self.label:SetTextColor(tc[1], tc[2], tc[3], 1)
+        if spec and spec.label ~= nil then
+            self:SetLabelText(spec.label)
+        end
+    end
+
     btn:SetScript("OnEnter", function(self)
-        UI.SetColor(self.bg, { 0.22, 0.14, 0.33 }, 1)
-        self.border:SetColor({ 0.78, 0.52, 1.0 }, 1)
-        DE.ShowTooltip(self)
+        local th = self._theme or DE_THEME
+        UI.SetColor(self.bg, th.hoverBg or DE_THEME.hoverBg, 1)
+        self.border:SetColor(th.hoverBorder or DE_THEME.hoverBorder, 1)
+        if self._onTooltip then
+            self._onTooltip(self)
+        else
+            DE.ShowTooltip(self)
+        end
     end)
     btn:SetScript("OnLeave", function(self)
-        UI.SetColor(self.bg, { 0.16, 0.11, 0.24 }, 0.96)
-        self.border:SetColor({ 0.64, 0.36, 0.92 }, 0.95)
+        local th = self._theme or DE_THEME
+        UI.SetColor(self.bg, th.bg or DE_THEME.bg, th.bgAlpha or DE_THEME.bgAlpha)
+        self.border:SetColor(th.border or DE_THEME.border, th.borderAlpha or DE_THEME.borderAlpha)
         if _G.GameTooltip then _G.GameTooltip:Hide() end
     end)
     btn:SetScript("PostClick", function(self, mouseBtn)
         if mouseBtn == "RightButton" then
-            DE.SkipNext()
-        elseif mouseBtn == "LeftButton" and self._targetKey then
+            if self._onRightClick then
+                self._onRightClick(self)
+            else
+                DE.SkipNext()
+            end
+        elseif mouseBtn == "LeftButton" and (self._mode or "disenchant") == "disenchant" and self._targetKey then
             pendingCast = { key = self._targetKey, at = ns.Now() }
         end
     end)
@@ -400,7 +473,11 @@ ns.On("LOGIN_DATA", function()
         deferredOverlays = {}
         for btn, req in pairs(pending) do
             if req.visible then
-                DE.SyncSecureOverlay(btn, req.slot, true, req.strata)
+                if req.spec then
+                    DE.SyncSecureMacro(btn, req.slot, true, req.strata, req.spec)
+                else
+                    DE.SyncSecureOverlay(btn, req.slot, true, req.strata)
+                end
             else
                 DE.HideSecureOverlay(btn)
             end

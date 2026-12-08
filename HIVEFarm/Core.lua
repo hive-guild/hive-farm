@@ -125,8 +125,9 @@ local DEFAULT_PRIORITY = { "tsm", "auctionator", "auctioneer", "aux", "vendor" }
 
 local DEFAULTS = {
     schema = 2,
+    tourSeen = false,
     hud = {
-        shown = true,
+        shown = false,
         mode = "compact",        -- "compact" (default) | "micro"
         locked = false,
         scale = 1.0,
@@ -143,6 +144,8 @@ local DEFAULTS = {
         dropAlertGold = 20,
         showLootTicker = false,
         lootLines = 3,
+        autoPauseIdle = false,
+        goldGoal = 0,
         point = "RIGHT",
         relPoint = "RIGHT",
         x = -36,
@@ -154,7 +157,10 @@ local DEFAULTS = {
         tsmSource = "DBMinBuyout",
         deductAHCut = true,
         deductRepairs = true,
+        deductConsumables = false,
         bopUseDisenchant = true,
+        protectTrashBoE = true,
+        vendorOverrides = {},
         minQuality = 0,          -- 0 = Poor (all), 1 = Common, 2 = Uncommon, 3 = Rare
         staleDays = 2,
     },
@@ -165,6 +171,7 @@ local DEFAULTS = {
     session = nil,
     lifetime = nil,
     lockouts = nil,
+    lockoutWasCapped = false,
     activeInstances = nil,
     lastResetAtByChar = nil,
     run = nil,
@@ -219,6 +226,12 @@ function ns.InitDB()
     end
     HIVEFarmDB.prices.priority = sanitizePriority(HIVEFarmDB.prices.priority)
     HIVEFarmDB.prices.enabled.vendor = true
+    if HIVEFarmDB.prices.protectTrashBoE == nil then
+        HIVEFarmDB.prices.protectTrashBoE = true
+    end
+    if type(HIVEFarmDB.prices.vendorOverrides) ~= "table" then
+        HIVEFarmDB.prices.vendorOverrides = {}
+    end
     if HIVEFarmDB.hud.mode ~= "compact" and HIVEFarmDB.hud.mode ~= "micro" then
         HIVEFarmDB.hud.mode = "compact"
     end
@@ -230,6 +243,8 @@ function ns.InitDB()
     HIVEFarmDB.hud.bgAlpha = max(0.0, math.min(1.0, tonumber(HIVEFarmDB.hud.bgAlpha) or 0.90))
     local dg = tonumber(HIVEFarmDB.hud.dropAlertGold) or 20
     HIVEFarmDB.hud.dropAlertGold = max(1, math.min(10000, floor(dg + 0.5)))
+    local gg = tonumber(HIVEFarmDB.hud.goldGoal) or 0
+    HIVEFarmDB.hud.goldGoal = max(0, math.min(100000, floor(gg + 0.5)))
     if type(HIVEFarmDB.lockouts) ~= "table" then HIVEFarmDB.lockouts = {} end
     if type(HIVEFarmDB.activeInstances) ~= "table" then HIVEFarmDB.activeInstances = {} end
     if type(HIVEFarmDB.lastResetAtByChar) ~= "table" then HIVEFarmDB.lastResetAtByChar = {} end
@@ -243,10 +258,16 @@ function ns.InitDB()
             vendorCopper = 0,
             ahEstCopper = 0,
             repairCopper = 0,
+            consumableCopper = 0,
             zones = {},
         }
-    elseif type(HIVEFarmDB.lifetime.zones) ~= "table" then
-        HIVEFarmDB.lifetime.zones = {}
+    else
+        if type(HIVEFarmDB.lifetime.zones) ~= "table" then
+            HIVEFarmDB.lifetime.zones = {}
+        end
+        if not ns.PlainNum(HIVEFarmDB.lifetime.consumableCopper) then
+            HIVEFarmDB.lifetime.consumableCopper = 0
+        end
     end
     ns.db = HIVEFarmDB
     return ns.db
@@ -345,6 +366,8 @@ function ns.HandleSlash(raw)
             ns.Emit("HUD_CHANGED")
             ns.Print(ns.db.hud.locked and (L.MSG_HUD_LOCKED or "HUD locked.") or (L.MSG_HUD_UNLOCKED or "HUD unlocked."))
         end
+    elseif cmd == "tour" then
+        if ns.Tour and ns.Tour.Show then ns.Tour.Show(1) end
     elseif cmd == "testdrop" then
         if ns.HUD and ns.HUD.ShowDropAlert then
             ns.HUD.ShowDropAlert({
@@ -357,7 +380,7 @@ function ns.HandleSlash(raw)
             })
         end
     else
-        ns.Print(L.SLASH_HELP or "/hf (window) · /hf toggle · /hf swap · /hf new · /hf reset · /hf lock|unlock")
+        ns.Print(L.SLASH_HELP or "/hf (window) · /hf toggle · /hf swap · /hf new · /hf reset · /hf tour · /hf lock|unlock")
     end
 end
 

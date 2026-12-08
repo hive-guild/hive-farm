@@ -35,8 +35,8 @@ local function makeWidget(kind, name, parent, template, state)
         _children = {},
         _text = "",
         _value = 0,
+        _focused = false,
     }
-    if name then _G[name] = w end
     if parent and parent._children then parent._children[#parent._children + 1] = w end
 
     local function guardCombat(op)
@@ -114,6 +114,21 @@ local function makeWidget(kind, name, parent, template, state)
     function w:SetWordWrap() end
     function w:SetText(t) self._text = tostring(t or "") end
     function w:GetText() return self._text end
+    function w:SetAutoFocus() end
+    function w:SetNumeric() end
+    function w:SetMaxLetters() end
+    function w:SetTextInsets() end
+    function w:HighlightText() end
+    function w:SetFocus()
+        self._focused = true
+        if self._scripts.OnEditFocusGained then self._scripts.OnEditFocusGained(self) end
+    end
+    function w:ClearFocus()
+        local was = self._focused
+        self._focused = false
+        if was and self._scripts.OnEditFocusLost then self._scripts.OnEditFocusLost(self) end
+    end
+    function w:HasFocus() return self._focused end
     function w:SetAttribute(k, v)
         guardCombat("SetAttribute")
         self._attrs[k] = v
@@ -177,6 +192,9 @@ function M.CreateEnv(opts)
         money = opts.money or 100000,
         combat = false,
         deadOrGhost = false,
+        afk = false,
+        resting = false,
+        secretValues = {},
         inInstance = false,
         instanceType = "none",
         instanceID = 0,
@@ -194,8 +212,11 @@ function M.CreateEnv(opts)
         repairCost = 0,
         sounds = {},
         stateDrivers = {},
-        bags = {},          -- bags[bag] = { slots = N, items = { [slot] = { itemID, stackCount, hyperlink, isBound } } }
+        bags = {},          -- bags[bag] = { slots = N, items = { [slot] = { itemID, stackCount, hyperlink, isBound, isLocked, hasLoot } } }
         items = {},         -- items[itemID or link] = { name, link, quality, icon, sellPrice, bindType, classID }
+        soldItems = {},
+        deletedItems = {},
+        cursorItem = nil,
         requestedLoads = {},
         chat = {},
         frames = {},
@@ -211,6 +232,11 @@ function M.CreateEnv(opts)
 
     env.UIParent = makeWidget("Frame", nil, nil, nil, state)
     env.Minimap = makeWidget("Frame", nil, nil, nil, state)
+    env.MerchantFrame = makeWidget("Frame", nil, env.UIParent, nil, state)
+    env.MerchantFrame._name = "MerchantFrame"
+    env.MerchantFrame._shown = false
+    env.MerchantFrame._width = 338
+    env.MerchantFrame._height = 444
     env.GameFontNormal = makeWidget("Font", nil, nil, nil, state)
     env.UISpecialFrames = {}
     env.SlashCmdList = {}
@@ -289,6 +315,9 @@ function M.CreateEnv(opts)
     env.GetMoney = function() return state.money end
     env.InCombatLockdown = function() return state.combat end
     env.UnitIsDeadOrGhost = function() return state.deadOrGhost end
+    env.UnitIsAFK = function() return state.afk end
+    env.IsResting = function() return state.resting end
+    env.issecretvalue = function(v) return v ~= nil and state.secretValues[v] == true end
     env.CanMerchantRepair = function() return true end
     env.IsInInstance = function() return state.inInstance, state.instanceType end
     env.GetInstanceInfo = function()
@@ -364,8 +393,8 @@ function M.CreateEnv(opts)
             state.tickers[#state.tickers + 1] = t
             return t
         end,
-        After = function(_, cb)
-            state.timers[#state.timers + 1] = cb
+        After = function(delay, cb)
+            state.timers[#state.timers + 1] = { delay = delay, cb = cb, scheduledAt = state.now }
         end,
     }
 
@@ -387,7 +416,46 @@ function M.CreateEnv(opts)
             local b = state.bags[bag]
             return b and b.items and b.items[slot] or nil
         end,
+        UseContainerItem = function(bag, slot)
+            local b = state.bags[bag]
+            local it = b and b.items and b.items[slot]
+            if not it or it.isLocked then return end
+            state.soldItems[#state.soldItems + 1] = {
+                bag = bag,
+                slot = slot,
+                itemID = it.itemID,
+                stackCount = it.stackCount or 1,
+                hyperlink = it.hyperlink,
+            }
+            b.items[slot] = nil
+        end,
+        PickupContainerItem = function(bag, slot)
+            local b = state.bags[bag]
+            local it = b and b.items and b.items[slot]
+            if not it or it.isLocked then return end
+            state.cursorItem = { bag = bag, slot = slot, info = it }
+        end,
     }
+
+    env.CursorHasItem = function()
+        return state.cursorItem ~= nil
+    end
+
+    env.DeleteCursorItem = function()
+        local cur = state.cursorItem
+        if not cur then return end
+        state.deletedItems[#state.deletedItems + 1] = {
+            bag = cur.bag,
+            slot = cur.slot,
+            itemID = cur.info.itemID,
+            stackCount = cur.info.stackCount or 1,
+            hyperlink = cur.info.hyperlink,
+        }
+        if state.bags[cur.bag] and state.bags[cur.bag].items then
+            state.bags[cur.bag].items[cur.slot] = nil
+        end
+        state.cursorItem = nil
+    end
 
     local function lookupItem(query)
         local rec = state.items[query]
@@ -444,7 +512,7 @@ function M.LoadAddon(addonDir, opts)
     local files = {
         "Core.lua", "Locale.lua", "Media.lua", "UI.lua",
         "Prices.lua", "Lockouts.lua", "Tracker.lua", "Disenchant.lua",
-        "HUD.lua", "Window.lua", "Minimap.lua",
+        "BagActions.lua", "HUD.lua", "Window.lua", "Tour.lua", "Minimap.lua",
     }
     for i = 1, #files do
         local path = addonDir .. "/" .. files[i]

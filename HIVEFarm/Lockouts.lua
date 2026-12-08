@@ -10,6 +10,9 @@ local WINDOW = ns.LOCKOUT_WINDOW or 3600
 local ADDON_PREFIX = "HIVEFarm"
 local RESET_MSG = "RESET"
 
+local slotTimerGen = 0
+local scheduledForTime = nil
+
 -- Classic / WoW Forever MapID lookup (EN + deDE) so even a fresh reset-alt without activeInstance
 -- resolves the language-independent instanceID for cross-locale group reset sync.
 local KNOWN_INSTANCE_IDS = {
@@ -101,9 +104,8 @@ local function setLastResetAt(now)
     ns.db.lastResetAtByChar[ck] = now
 end
 
-function Lockouts.Prune(now)
+local function pruneList(t)
     if not ns.db or type(ns.db.lockouts) ~= "table" then return {} end
-    local t = now or ns.Now()
     local list = ns.db.lockouts
     local n = #list
     if n == 0 then return list end
@@ -133,6 +135,59 @@ function Lockouts.Prune(now)
     return out
 end
 
+local function checkSlotTransition(list, t)
+    if not ns.db then return false end
+    local count = #list
+    if count >= CAP then
+        ns.db.lockoutWasCapped = true
+        local oldest = list[1] and list[1].time
+        if oldest and scheduledForTime ~= oldest then
+            local nextFreeIn = math.max(0, WINDOW - (t - oldest))
+            slotTimerGen = slotTimerGen + 1
+            local gen = slotTimerGen
+            scheduledForTime = oldest
+            if C_Timer and type(C_Timer.After) == "function" then
+                C_Timer.After(math.max(1, nextFreeIn + 1), function()
+                    if gen ~= slotTimerGen then return end
+                    scheduledForTime = nil
+                    Lockouts.CheckSlotFreed(ns.Now())
+                end)
+            end
+        end
+        return false
+    end
+    if ns.db.lockoutWasCapped then
+        ns.db.lockoutWasCapped = false
+        slotTimerGen = slotTimerGen + 1
+        scheduledForTime = nil
+        local L = ns.L or {}
+        if L.MSG_SLOT_FREED then
+            ns.Print(L.MSG_SLOT_FREED:format(count, CAP))
+        end
+        ns.Emit("LOCKOUT_SLOT_FREED", count, CAP)
+        ns.Emit("LOCKOUTS_CHANGED")
+        return true
+    end
+    return false
+end
+
+function Lockouts.CheckSlotFreed(now)
+    if not ns.db then return false end
+    local t = now or ns.Now()
+    local list = pruneList(t)
+    return checkSlotTransition(list, t)
+end
+
+function Lockouts.Prune(now)
+    if not ns.db or type(ns.db.lockouts) ~= "table" then return {} end
+    local t = now or ns.Now()
+    local list = pruneList(t)
+    if ns.db.lockoutWasCapped or #list >= CAP then
+        checkSlotTransition(list, t)
+    end
+    return list
+end
+
 function Lockouts.GetSlots(now)
     local t = now or ns.Now()
     local list = Lockouts.Prune(t)
@@ -160,6 +215,7 @@ function Lockouts.RecordSlot(name, instanceID, stamp)
     }
     table.sort(list, function(a, b) return a.time < b.time end)
     ns.db.lockouts = list
+    checkSlotTransition(list, math.max(ns.Now(), t))
     ns.Emit("LOCKOUTS_CHANGED")
 end
 
@@ -483,6 +539,9 @@ end
 
 function Lockouts.ClearAll()
     if not ns.db then return end
+    slotTimerGen = slotTimerGen + 1
+    scheduledForTime = nil
+    ns.db.lockoutWasCapped = false
     ns.db.lockouts = {}
     ns.db.activeInstances = {}
     ns.db.lastResetAtByChar = {}

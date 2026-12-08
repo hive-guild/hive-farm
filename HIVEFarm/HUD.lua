@@ -39,6 +39,110 @@ local function resetTooltip(owner)
     end
 end
 
+local function startRootDrag()
+    if not root or (ns.db and ns.db.hud.locked) then return end
+    if type(InCombatLockdown) == "function" and InCombatLockdown() then return end
+    if deBtn then ns.Disenchant.HideSecureOverlay(deBtn) end
+    root:StartMoving()
+end
+
+local function stopRootDrag()
+    if not root then return end
+    root:StopMovingOrSizing()
+    if ns.db then
+        local pt, _, relPt, x, y = root:GetPoint(1)
+        ns.db.hud.point, ns.db.hud.relPoint = pt, relPt
+        ns.db.hud.x, ns.db.hud.y = math.floor((x or 0) + 0.5), math.floor((y or 0) + 0.5)
+        HUD.Refresh()
+    end
+end
+
+local function showRunTooltip(owner)
+    local tip = _G.GameTooltip
+    local L = ns.L
+    if not tip or not owner or not L then return end
+    local run = ns.Tracker.GetRunState()
+    if not run or not run.active then return end
+    local _, lockCount, _, nextFreeIn = ns.Lockouts.GetSlots()
+
+    tip:SetOwner(owner, "ANCHOR_TOP")
+    tip:ClearLines()
+    tip:AddLine(run.name or L.RUN_LABEL, C.gold[1], C.gold[2], C.gold[3])
+    tip:AddLine(L.TIP_RUN_CURRENT:format(ns.FormatDuration(run.elapsed)), C.text[1], C.text[2], C.text[3])
+    if run.pb and run.avg and (run.count or 0) > 0 then
+        tip:AddLine(L.TIP_RUN_BEST_AVG:format(
+            ns.FormatDuration(run.pb), ns.FormatDuration(run.avg), run.count
+        ), C.text2[1], C.text2[2], C.text2[3])
+    elseif run.pb then
+        tip:AddLine(L.TIP_RUN_BEST_ONLY:format(ns.FormatDuration(run.pb)), C.text2[1], C.text2[2], C.text2[3])
+    else
+        tip:AddLine(L.TIP_RUN_FIRST, C.text3[1], C.text3[2], C.text3[3])
+    end
+
+    if lockCount >= 3 then
+        tip:AddLine(" ")
+        local hc = lockCount >= CAP - 1 and C.amber or C.gold
+        tip:AddLine(L.TIP_PACING_HEAD, hc[1], hc[2], hc[3])
+        local nextStr = nextFreeIn and L.NEXT_FREE:format(ns.FormatDuration(nextFreeIn)) or L.ALL_FREE
+        tip:AddLine(L.TIP_PACING_SLOTS:format(lockCount, CAP, nextStr), C.text2[1], C.text2[2], C.text2[3])
+        if run.elapsed < 720 then
+            tip:AddLine(L.TIP_PACING_UNDER:format(ns.FormatDuration(720 - run.elapsed)), C.amber[1], C.amber[2], C.amber[3], true)
+        else
+            tip:AddLine(L.TIP_PACING_OK, C.okText[1], C.okText[2], C.okText[3], true)
+        end
+    end
+    tip:Show()
+end
+
+local function showGphTooltip(owner)
+    local tip = _G.GameTooltip
+    local L = ns.L
+    if not tip or not owner or not L or not ns.db then return end
+    local stats = ns.Tracker.GetStats()
+    local cfg = ns.db.hud
+    local pcfg = ns.db.prices
+    local useNet = pcfg.deductRepairs or pcfg.deductConsumables
+    local shownTotal = useNet and stats.net or stats.gross
+    local shownGph = useNet and stats.netGph or stats.gph
+
+    tip:SetOwner(owner, "ANCHOR_TOP")
+    tip:ClearLines()
+    tip:AddLine(L.SESSION_LABEL, C.gold[1], C.gold[2], C.gold[3])
+    tip:AddLine(L.TIP_SESSION_SPLIT:format(
+        ns.FormatGold(stats.rawCopper, true), ns.FormatGold(stats.itemCopper, true)
+    ), C.text2[1], C.text2[2], C.text2[3])
+
+    local repC = stats.repairCopper or 0
+    local consC = stats.consumableCopper or 0
+    if repC > 0 or consC > 0 then
+        tip:AddLine(L.TIP_COSTS_FMT:format(
+            ns.FormatGold(repC, true), ns.FormatGold(consC, true)
+        ), C.amber[1], C.amber[2], C.amber[3])
+        tip:AddLine(L.TIP_NET_FMT:format(ns.FormatGold(stats.net, true)), C.okText[1], C.okText[2], C.okText[3])
+    end
+
+    local goalGold = tonumber(cfg.goldGoal) or 0
+    if goalGold > 0 then
+        local goalCopper = goalGold * 10000
+        local pct = math.floor(math.min(100, (shownTotal / goalCopper) * 100) + 0.5)
+        tip:AddLine(" ")
+        tip:AddLine(L.TIP_GOAL_PROGRESS:format(
+            ns.FormatGold(shownTotal, true), ("%dg"):format(goalGold), pct
+        ), C.gold[1], C.gold[2], C.gold[3])
+        if shownTotal >= goalCopper then
+            tip:AddLine(L.TIP_GOAL_DONE, C.okText[1], C.okText[2], C.okText[3])
+        elseif shownGph > 0 then
+            local rem = goalCopper - shownTotal
+            local etaSec = math.ceil(rem * 3600 / shownGph)
+            tip:AddLine(L.TIP_GOAL_ETA:format(ns.FormatDuration(etaSec, etaSec >= 3600)),
+                C.text2[1], C.text2[2], C.text2[3])
+        else
+            tip:AddLine(L.TIP_GOAL_ETA_WAIT, C.text3[1], C.text3[2], C.text3[3])
+        end
+    end
+    tip:Show()
+end
+
 local function handleNewSessionClick()
     local now = ns.Now()
     local st = ns.Tracker.GetStats(now)
@@ -86,6 +190,11 @@ local function buildCompact(parent)
     f.accent:SetPoint("TOPRIGHT", f, "TOPRIGHT", -1, -1)
     f.accent:SetHeight(2)
     UI.SetColor(f.accent, C.ember, 0.90)
+
+    f.accentFill = f:CreateTexture(nil, "ARTWORK", nil, 1)
+    f.accentFill:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
+    f.accentFill:SetHeight(2)
+    f.accentFill:Hide()
 
     -- Header bar (38px, bold 26x26 2C logo, crisp Inter title, borderless ghost controls)
     f.head = CreateFrame("Frame", nil, f)
@@ -136,6 +245,12 @@ local function buildCompact(parent)
     -- Open, calm GPH & Session area (soft obsidian wash, no nested wireframe box)
     f.gphBlock = CreateFrame("Frame", nil, f)
     f.gphBlock:SetWidth(TILE_W - 20)
+    f.gphBlock:EnableMouse(true)
+    f.gphBlock:RegisterForDrag("LeftButton")
+    f.gphBlock:SetScript("OnDragStart", startRootDrag)
+    f.gphBlock:SetScript("OnDragStop", stopRootDrag)
+    f.gphBlock:SetScript("OnEnter", showGphTooltip)
+    f.gphBlock:SetScript("OnLeave", hideTip)
     f.gphBg = f.gphBlock:CreateTexture(nil, "BACKGROUND")
     f.gphBg:SetAllPoints(f.gphBlock)
     UI.SetColor(f.gphBg, C.void, 0.42)
@@ -182,14 +297,35 @@ local function buildCompact(parent)
         return (ns.Now() < confirmResetUntil) and L.TIP_NEW_CONFIRM or L.TIP_NEW_SESSION
     end)
 
-    -- Non-secure slot for UIParent-parented 1-click Disenchant overlay (zero combat taint)
+    -- Shared 26px context bag-action slot (Drop Junk > Disenchant > Open Container; never 2 buttons at once)
     f.deSlot = CreateFrame("Frame", nil, f)
     f.deSlot:SetSize(TILE_W - 20, 26)
     f.deSlot:Hide()
 
+    f.junkBtn = UI.ActionButton(f.deSlot, TILE_W - 20, 26, "clear", "", "stone", function()
+        if ns.BagActions and ns.BagActions.DropJunk then
+            ns.BagActions.DropJunk()
+        end
+    end)
+    f.junkBtn:SetPoint("TOPLEFT", f.deSlot, "TOPLEFT", 0, 0)
+    f.junkBtn:SetPalette({ 0.22, 0.14, 0.06 }, { 0.30, 0.19, 0.08 }, C.amber, C.gold, C.gold, C.amber, 0.85)
+    f.junkBtn:HookScript("OnEnter", function(self)
+        if ns.BagActions and ns.BagActions.ShowJunkTooltip then
+            ns.BagActions.ShowJunkTooltip(self)
+        end
+    end)
+    f.junkBtn:HookScript("OnLeave", hideTip)
+    f.junkBtn:Hide()
+
     -- Instance Run Timer & PB row (only when inside instance)
     f.runBlock = CreateFrame("Frame", nil, f)
     f.runBlock:SetWidth(TILE_W - 20)
+    f.runBlock:EnableMouse(true)
+    f.runBlock:RegisterForDrag("LeftButton")
+    f.runBlock:SetScript("OnDragStart", startRootDrag)
+    f.runBlock:SetScript("OnDragStop", stopRootDrag)
+    f.runBlock:SetScript("OnEnter", showRunTooltip)
+    f.runBlock:SetScript("OnLeave", hideTip)
     f.runLine = f.runBlock:CreateTexture(nil, "ARTWORK")
     f.runLine:SetPoint("TOPLEFT", 0, 0)
     f.runLine:SetPoint("TOPRIGHT", 0, 0)
@@ -447,24 +583,46 @@ showNextDrop = function()
         dropQueue = {}
         return
     end
-    local drop = table.remove(dropQueue, 1)
+    local entry = table.remove(dropQueue, 1)
     local L = ns.L
     local t = dropToast
-    local qr, qg, qb = UI.QualityColor(drop.quality)
-    t.icon:SetTexture(drop.icon or 134400)
-    t.iconBorder:SetColor({ qr, qg, qb }, 0.90)
-    local srcTag = drop.source and (" · " .. drop.source) or ""
-    t.kicker:SetText(L.BIG_DROP_TITLE .. srcTag)
-    local qtyStr = (drop.qty and drop.qty > 1) and (" x" .. drop.qty) or ""
-    t.name:SetText((drop.name or "Item") .. qtyStr)
-    t.name:SetTextColor(qr, qg, qb, 1)
-    t.val:SetText(ns.FormatGold(drop.totalValue or 0, true))
+    if entry.kind == "notice" then
+        local ac = entry.accentColor or C.ok
+        local tc = entry.titleColor or C.text
+        t.border:SetColor(ac, 0.72)
+        UI.SetColor(t.edge, ac, 1)
+        t.icon:SetTexture(entry.icon or (ns.Media and ns.Media.ICON) or 134400)
+        t.icon:SetVertexColor(1, 1, 1, 1)
+        t.iconBorder:SetColor(ac, 0.90)
+        t.kicker:SetText(entry.kicker or ns.TITLE)
+        t.kicker:SetTextColor(ac[1], ac[2], ac[3], 1)
+        t.name:SetText(entry.title or "")
+        t.name:SetTextColor(tc[1], tc[2], tc[3], 1)
+        t.val:SetText(entry.rightText or "")
+        t.val:SetTextColor(ac[1], ac[2], ac[3], 1)
+    else
+        local qr, qg, qb = UI.QualityColor(entry.quality)
+        t.border:SetColor(C.gold, 0.72)
+        UI.SetColor(t.edge, C.gold, 1)
+        t.icon:SetTexture(entry.icon or 134400)
+        t.icon:SetVertexColor(1, 1, 1, 1)
+        t.iconBorder:SetColor({ qr, qg, qb }, 0.90)
+        local srcTag = entry.source and (" · " .. entry.source) or ""
+        t.kicker:SetText(L.BIG_DROP_TITLE .. srcTag)
+        t.kicker:SetTextColor(C.gold[1], C.gold[2], C.gold[3], 1)
+        local qtyStr = (entry.qty and entry.qty > 1) and (" x" .. entry.qty) or ""
+        t.name:SetText((entry.name or "Item") .. qtyStr)
+        t.name:SetTextColor(qr, qg, qb, 1)
+        t.val:SetText(ns.FormatGold(entry.totalValue or 0, true))
+        t.val:SetTextColor(C.gold[1], C.gold[2], C.gold[3], 1)
+    end
 
     dropShowing = true
     t:SetAlpha(1)
     t:Show()
-    if type(PlaySound) == "function" then
-        local sid = (type(SOUNDKIT) == "table" and SOUNDKIT.LOOT_WINDOW_COIN_SOUND) or 8959
+    if entry.sound ~= false and type(PlaySound) == "function" then
+        local sid = (type(entry.sound) == "number" and entry.sound)
+            or (type(SOUNDKIT) == "table" and SOUNDKIT.LOOT_WINDOW_COIN_SOUND) or 8959
         pcall(PlaySound, sid)
     end
     if t.anim then
@@ -485,6 +643,22 @@ function HUD.ShowDropAlert(drop)
     if type(drop) ~= "table" then return end
     if #dropQueue >= 5 then table.remove(dropQueue, 1) end
     dropQueue[#dropQueue + 1] = drop
+    showNextDrop()
+end
+
+function HUD.ShowNoticeToast(opts)
+    if type(opts) ~= "table" then return end
+    if #dropQueue >= 5 then table.remove(dropQueue, 1) end
+    dropQueue[#dropQueue + 1] = {
+        kind = "notice",
+        kicker = opts.kicker,
+        title = opts.title,
+        rightText = opts.rightText,
+        accentColor = opts.accentColor,
+        titleColor = opts.titleColor,
+        icon = opts.icon,
+        sound = opts.sound,
+    }
     showNextDrop()
 end
 
@@ -568,6 +742,65 @@ local function styleResetButton(btn, isMicro)
     end
 end
 
+local function updateAccentGoalBar(f, cfg, shownTotal)
+    local goalGold = tonumber(cfg.goldGoal) or 0
+    if goalGold > 0 then
+        local goalCopper = goalGold * 10000
+        local pct = math.max(0, math.min(1, shownTotal / goalCopper))
+        local reached = shownTotal >= goalCopper
+        if not cfg.frameless then
+            f.accent:Show()
+            UI.SetColor(f.accent, C.edge, 0.55)
+            local fillW = math.floor((TILE_W - 2) * pct + 0.5)
+            if fillW > 0 then
+                f.accentFill:SetWidth(fillW)
+                UI.SetColor(f.accentFill, reached and C.ok or C.gold, 0.95)
+                f.accentFill:Show()
+            else
+                f.accentFill:Hide()
+            end
+        else
+            f.accent:Hide()
+            f.accentFill:Hide()
+        end
+    else
+        f.accent:SetShown(not cfg.frameless)
+        UI.SetColor(f.accent, C.ember, 0.90)
+        f.accentFill:Hide()
+    end
+end
+
+local function checkGoldGoalAlert(stats)
+    local db = ns.db
+    if not db or not db.hud or type(db.session) ~= "table" then return end
+    local goalGold = tonumber(db.hud.goldGoal) or 0
+    local s = db.session
+    if goalGold <= 0 then
+        s.goalAlerted = false
+        s.goalAlertedGold = 0
+        return
+    end
+    if s.goalAlerted and ns.PlainNum(s.goalAlertedGold) and goalGold > s.goalAlertedGold then
+        s.goalAlerted = false
+    end
+    local useNet = db.prices and (db.prices.deductRepairs or db.prices.deductConsumables)
+    local current = useNet and stats.net or stats.gross
+    local goalCopper = goalGold * 10000
+    if current >= goalCopper and not s.goalAlerted then
+        s.goalAlerted = true
+        s.goalAlertedGold = goalGold
+        local L = ns.L or {}
+        HUD.ShowNoticeToast({
+            kicker = L.GOLD_GOAL_LABEL or "Gold goal",
+            title = L.NOTICE_GOLD_GOAL or "Gold goal reached!",
+            rightText = ("%dg"):format(goalGold),
+            accentColor = C.ok,
+            titleColor = C.gold,
+            icon = ns.Media and ns.Media.ICON or nil,
+        })
+    end
+end
+
 -- ---------------------------------------------------------------------------
 -- Layout routines (100% non-secure frames -> safe in combat too)
 -- ---------------------------------------------------------------------------
@@ -577,12 +810,14 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn)
     local f = compactBox
     local now = ns.Now()
     local alpha = cfg.frameless and 0 or (cfg.bgAlpha or 0.90)
+    local useNet = ns.db.prices.deductRepairs or ns.db.prices.deductConsumables
+    local shownTotal = useNet and stats.net or stats.gross
 
     UI.SetColor(f.bg, C.night, alpha)
     f.keyline:SetShown(not cfg.frameless and alpha >= 0.25)
     f.sheen:SetShown(not cfg.frameless and alpha >= 0.4)
     f.border:SetShown(not cfg.frameless)
-    f.accent:SetShown(not cfg.frameless)
+    updateAccentGoalBar(f, cfg, shownTotal)
     UI.SetColor(f.headBg, C.void, cfg.frameless and 0 or math.min(0.85, alpha * 0.85))
     f.headRule:SetShown(not cfg.frameless)
     UI.SetColor(f.gphBg, C.void, cfg.frameless and 0 or math.min(0.55, alpha * 0.48))
@@ -591,9 +826,15 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn)
         UI.SetColor(f.dot, C.ok, 1)
         f.clock:SetText(ns.FormatDuration(stats.elapsed, true))
         f.clock:SetTextColor(C.text2[1], C.text2[2], C.text2[3], 1)
-    elseif stats.hasData then
+    elseif stats.hasData or stats.autoPauseReason then
         UI.SetColor(f.dot, C.amber, 1)
-        f.clock:SetText(ns.FormatDuration(stats.elapsed, true) .. " · " .. L.PAUSED)
+        local pauseLbl = L.PAUSED
+        if stats.autoPauseReason == "afk" then
+            pauseLbl = L.PAUSED_AFK
+        elseif stats.autoPauseReason == "resting" then
+            pauseLbl = L.PAUSED_CITY
+        end
+        f.clock:SetText(ns.FormatDuration(stats.elapsed, true) .. " · " .. pauseLbl)
         f.clock:SetTextColor(C.amber[1], C.amber[2], C.amber[3], 1)
     else
         UI.SetColor(f.dot, C.edge2, 1)
@@ -606,7 +847,7 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn)
     -- Calm GPH & Session well
     f.gphBlock:ClearAllPoints()
     f.gphBlock:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -y)
-    local shownGph = ns.db.prices.deductRepairs and stats.netGph or stats.gph
+    local shownGph = useNet and stats.netGph or stats.gph
     f.gph:SetText(ns.FormatGold(shownGph, true) .. " " .. L.GPH_SUFFIX)
     if stats.running or stats.hasData then
         f.gph:SetTextColor(C.gold[1], C.gold[2], C.gold[3], 1)
@@ -617,7 +858,6 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn)
     f.totalVal:SetShown(cfg.showSessionTotal)
     f.totalLbl:SetShown(cfg.showSessionTotal)
     if cfg.showSessionTotal then
-        local shownTotal = ns.db.prices.deductRepairs and stats.net or stats.gross
         f.totalVal:SetText(ns.FormatGold(shownTotal, true))
     end
 
@@ -632,7 +872,7 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn)
     f.splitFs:SetShown(cfg.showSplit)
     local wellH = 58
     if cfg.showSplit then
-        if ns.db.prices.deductRepairs and (stats.repairCopper or 0) > 0 then
+        if useNet and (stats.deductedCosts or 0) > 0 then
             f.splitFs:SetText(("%s %s · %s %s"):format(
                 L.RAW_GOLD, ns.FormatGold(stats.rawCopper, true),
                 L.NET_VALUE, ns.FormatGold(stats.net, true)
@@ -654,11 +894,21 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn)
     styleCompactButtons(f, stats, now < confirmResetUntil)
     y = y + 36
 
-    -- Smart 1-click Disenchant slot (Enchanter-only, hidden cleanly during combat)
-    local deQ, deGain = ns.Disenchant.GetQueue()
-    local showDE = cfg.showDisenchant and (#deQ > 0) and not inCombat
-    f.deSlot:SetShown(showDE)
-    if showDE then
+    -- Shared 26px context bag action (Prio 1: Drop Junk > Prio 2: Disenchant > Prio 3: Open Container)
+    local hudAct = nil
+    if cfg.showDisenchant and not inCombat then
+        if ns.BagActions and ns.BagActions.GetHudAction then
+            hudAct = ns.BagActions.GetHudAction()
+        else
+            local deQ, deGain = ns.Disenchant.GetQueue()
+            if #deQ > 0 then
+                hudAct = { kind = "disenchant", item = deQ[1], count = #deQ, gain = deGain }
+            end
+        end
+    end
+    local showAction = (hudAct ~= nil)
+    f.deSlot:SetShown(showAction)
+    if showAction then
         f.deSlot:ClearAllPoints()
         f.deSlot:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -y)
         y = y + 32
@@ -742,13 +992,25 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn)
     f:SetHeight(y + 4)
     root:SetSize(TILE_W, y + 4)
 
-    if deBtn then
-        if showDE then
-            deBtn:SetLabelText(L.DE_BTN:format(#deQ, ns.FormatGold(deGain, true)))
-            ns.Disenchant.SyncSecureOverlay(deBtn, f.deSlot, true, "MEDIUM")
-        else
-            ns.Disenchant.HideSecureOverlay(deBtn)
+    if hudAct and hudAct.kind == "junk" then
+        if deBtn then ns.Disenchant.HideSecureOverlay(deBtn) end
+        f.junkBtn:SetAction("clear", L.HUD_DROP_JUNK:format(ns.FormatGold(hudAct.item.totalValue or 0, true)))
+        f.junkBtn:Show()
+    elseif hudAct and hudAct.kind == "disenchant" then
+        f.junkBtn:Hide()
+        if deBtn then
+            if ns.Disenchant.SyncSecureOverlay(deBtn, f.deSlot, true, "MEDIUM") then
+                deBtn:SetLabelText(L.DE_BTN:format(hudAct.count, ns.FormatGold(hudAct.gain, true)))
+            end
         end
+    elseif hudAct and hudAct.kind == "open" then
+        f.junkBtn:Hide()
+        if deBtn then
+            ns.Disenchant.SyncSecureMacro(deBtn, f.deSlot, true, "MEDIUM", hudAct.spec)
+        end
+    else
+        f.junkBtn:Hide()
+        if deBtn then ns.Disenchant.HideSecureOverlay(deBtn) end
     end
 end
 
@@ -773,7 +1035,8 @@ local function layoutMicro(stats, run, lockCount)
     f.sep1:SetShown(not cfg.frameless)
 
     local x = 80
-    local shownGph = ns.db.prices.deductRepairs and stats.netGph or stats.gph
+    local useNet = ns.db.prices.deductRepairs or ns.db.prices.deductConsumables
+    local shownGph = useNet and stats.netGph or stats.gph
     f.gph:SetText(ns.FormatGold(shownGph, true) .. "/h")
     if stats.running or stats.hasData then
         f.gph:SetTextColor(C.gold[1], C.gold[2], C.gold[3], 1)
@@ -786,7 +1049,7 @@ local function layoutMicro(stats, run, lockCount)
 
     f.total:SetShown(cfg.showSessionTotal)
     if cfg.showSessionTotal then
-        local shownTotal = ns.db.prices.deductRepairs and stats.net or stats.gross
+        local shownTotal = useNet and stats.net or stats.gross
         f.total:SetText(ns.FormatGold(shownTotal, true))
         f.total:ClearAllPoints()
         f.total:SetPoint("LEFT", f, "LEFT", x, 0)
@@ -870,6 +1133,9 @@ function HUD.ApplyCombatMouse()
         compactBox.playBtn:EnableMouse(on)
         compactBox.newBtn:EnableMouse(on)
         compactBox.resetBtn:EnableMouse(on)
+        compactBox.gphBlock:EnableMouse(on)
+        compactBox.runBlock:EnableMouse(on)
+        if compactBox.junkBtn then compactBox.junkBtn:EnableMouse(on) end
     end
     if microBox then
         microBox.playBtn:EnableMouse(on)
@@ -883,6 +1149,8 @@ end
 function HUD.Refresh()
     if not built or not ns.db then return end
     local cfg = ns.db.hud
+    local stats = ns.Tracker.GetStats()
+    checkGoldGoalAlert(stats)
     root:SetShown(cfg.shown and true or false)
     if not cfg.shown then
         if deBtn then ns.Disenchant.HideSecureOverlay(deBtn) end
@@ -893,7 +1161,6 @@ function HUD.Refresh()
     applyFloatingLegibility(cfg.frameless and true or false)
     HUD.ApplyCombatMouse()
 
-    local stats = ns.Tracker.GetStats()
     local run = ns.Tracker.GetRunState()
     local _, lockCount, _, nextFreeIn = ns.Lockouts.GetSlots()
 
@@ -931,6 +1198,10 @@ end
 function HUD.SwapMode()
     if not ns.db then return end
     HUD.SetMode(ns.db.hud.mode == "micro" and "compact" or "micro")
+end
+
+function HUD.GetJunkButton()
+    return compactBox and compactBox.junkBtn or nil
 end
 
 local function build()
@@ -999,6 +1270,18 @@ end)
 ns.On("TRACKER_UPDATED", function() HUD.Refresh() end)
 ns.On("LOCKOUTS_CHANGED", function() HUD.Refresh() end)
 ns.On("DISENCHANT_UPDATED", function() HUD.Refresh() end)
+ns.On("BAG_ACTIONS_UPDATED", function() HUD.Refresh() end)
 ns.On("HUD_CHANGED", function() HUD.Refresh() end)
 ns.On("PRICES_UPDATED", function() HUD.Refresh() end)
 ns.On("BIG_DROP", function(drop) HUD.ShowDropAlert(drop) end)
+ns.On("LOCKOUT_SLOT_FREED", function(count, cap)
+    local L = ns.L or {}
+    HUD.ShowNoticeToast({
+        kicker = L.LOCKOUTS_LABEL or "Instances",
+        title = L.NOTICE_SLOT_FREED or "Instance slot free",
+        rightText = ("%d/%d"):format(count or 0, cap or CAP),
+        accentColor = C.ok,
+        titleColor = C.okText,
+        icon = ns.Media and ns.Media.ICON or nil,
+    })
+end)
