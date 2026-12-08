@@ -33,6 +33,8 @@ local scannedLowBags = false
 local openQueue = {}
 local openCount = 0
 local lastHudSig = ""
+local pendingOpen = nil
+local scanTooltip = nil
 
 local function inCombat()
     return type(InCombatLockdown) == "function" and InCombatLockdown()
@@ -70,6 +72,68 @@ local function stackOf(info)
         return math.floor(info.stackCount)
     end
     return 1
+end
+
+local function isLockedTooltipText(txt)
+    if not ns.PlainStr(txt) or txt == "" then return false end
+    local gLocked = _G.LOCKED
+    if ns.PlainStr(gLocked) and gLocked ~= "" and txt == gLocked then
+        return true
+    end
+    return txt == "Locked" or txt == "Verschlossen"
+end
+
+local function isLockedErrorMsg(msg)
+    if not ns.PlainStr(msg) or msg == "" then return false end
+    local gErr = _G.ERR_ITEM_LOCKED
+    if ns.PlainStr(gErr) and gErr ~= "" and msg == gErr then return true end
+    local gLocked = _G.LOCKED
+    if ns.PlainStr(gLocked) and gLocked ~= "" and msg == gLocked then return true end
+    local low = msg:lower()
+    return low:find("locked", 1, true) ~= nil or low:find("verschlossen", 1, true) ~= nil
+end
+
+local function isContainerLocked(bag, slot)
+    if C_TooltipInfo and type(C_TooltipInfo.GetBagItem) == "function" then
+        local ok, data = pcall(C_TooltipInfo.GetBagItem, bag, slot)
+        if ok and type(data) == "table" and type(data.lines) == "table" then
+            for i = 1, #data.lines do
+                local ln = data.lines[i]
+                if type(ln) == "table" and isLockedTooltipText(ln.leftText) then
+                    return true
+                end
+            end
+            return false
+        end
+    end
+    if type(CreateFrame) == "function" and UIParent then
+        if not scanTooltip then
+            local okT, tt = pcall(CreateFrame, "GameTooltip", "HIVEFarmScanTooltip", nil, "GameTooltipTemplate")
+            if okT and tt then
+                scanTooltip = tt
+            end
+        end
+        if scanTooltip and scanTooltip.SetOwner and scanTooltip.SetBagItem then
+            pcall(scanTooltip.SetOwner, scanTooltip, UIParent, "ANCHOR_NONE")
+            if scanTooltip.ClearLines then pcall(scanTooltip.ClearLines, scanTooltip) end
+            local okB = pcall(scanTooltip.SetBagItem, scanTooltip, bag, slot)
+            if okB and scanTooltip.NumLines then
+                local okN, n = pcall(scanTooltip.NumLines, scanTooltip)
+                if okN and ns.PlainNum(n) then
+                    for i = 1, n do
+                        local fs = _G["HIVEFarmScanTooltipTextLeft" .. i]
+                        if fs and fs.GetText then
+                            local okG, txt = pcall(fs.GetText, fs)
+                            if okG and isLockedTooltipText(txt) then
+                                return true
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return false
 end
 
 local function freeSlots()
@@ -129,9 +193,12 @@ function BA.ScanMerchant()
                             if sessEntry and not isBaselineSlot then
                                 local allowed = sessEntry.count or 0
                                 local used = usedPerKey[key] or 0
-                                local isVendor = (sessEntry.source == "VND")
-                                    or (sessEntry.forcedVendor == true)
+                                local explicitVendor = (sessEntry.forcedVendor == true)
                                     or (vendorOverrides ~= nil and vendorOverrides[info.itemID] == true)
+                                local isEquippable = (classID == 2 or classID == 4)
+                                -- Without an explicit user override, only sell vendor-valued gear (weapons/armor),
+                                -- never Trade Goods, Consumables, Reagents or Recipes that fell back to VND without a price addon.
+                                local isVendor = explicitVendor or (sessEntry.source == "VND" and isEquippable)
                                 local isDE = ns.Disenchant and ns.Disenchant.GetCandidate
                                     and (ns.Disenchant.GetCandidate(key) ~= nil)
                                 if isVendor and not isDE and count <= (allowed - used) then
@@ -525,7 +592,8 @@ function BA.ScanOpenables()
                     local used = usedPerKey[key] or 0
                     local count = stackOf(info)
 
-                    if sessEntry and not isBaselineSlot and not skips[key] and count <= (allowed - used) then
+                    if sessEntry and not isBaselineSlot and not skips[key]
+                        and count <= (allowed - used) and not isContainerLocked(bag, slot) then
                         local meta = ns.Prices and ns.Prices.GetItemMeta and ns.Prices.GetItemMeta(link, info.itemID)
                         usedPerKey[key] = used + count
                         total = total + count
@@ -666,6 +734,11 @@ function BA.GetHudAction()
                 targetKey = nextOpen.key,
                 label = L.HUD_OPEN_BTN:format(openCount),
                 theme = OPEN_THEME,
+                onLeftClick = function(btn)
+                    if btn and btn._targetKey then
+                        pendingOpen = { key = btn._targetKey, at = ns.Now() }
+                    end
+                end,
                 onRightClick = BA.SkipNextOpen,
                 onTooltip = BA.ShowOpenTooltip,
             },
@@ -703,6 +776,21 @@ ns.On("LOGIN_DATA", function()
     ns.RegisterEvent("MERCHANT_CLOSED", function()
         merchantOpen = false
         if merchantBtn then merchantBtn:Hide() end
+    end)
+    ns.RegisterEvent("UI_ERROR_MESSAGE", function(_, errType, errMsg)
+        if not pendingOpen then return end
+        local msg = ns.PlainStr(errMsg) and errMsg or (ns.PlainStr(errType) and errType or nil)
+        if not msg then return end
+        local age = ns.Now() - (pendingOpen.at or 0)
+        if age < 0 or age > 3 then
+            pendingOpen = nil
+            return
+        end
+        if isLockedErrorMsg(msg) then
+            local key = pendingOpen.key
+            pendingOpen = nil
+            BA.SkipOpen(key)
+        end
     end)
     ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
         if merchantOpen then BA.RefreshMerchantButton() end

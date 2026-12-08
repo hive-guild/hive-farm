@@ -380,6 +380,7 @@ function DE.CreateSecureButton(name, width, height)
         local th = (spec and spec.theme) or DE_THEME
         self._mode = (spec and spec.mode) or "disenchant"
         self._theme = th
+        self._onLeftClick = spec and spec.onLeftClick or nil
         self._onRightClick = spec and spec.onRightClick or nil
         self._onTooltip = spec and spec.onTooltip or nil
         UI.SetColor(self.bg, th.bg or DE_THEME.bg, th.bgAlpha or DE_THEME.bgAlpha)
@@ -417,8 +418,12 @@ function DE.CreateSecureButton(name, width, height)
             else
                 DE.SkipNext()
             end
-        elseif mouseBtn == "LeftButton" and (self._mode or "disenchant") == "disenchant" and self._targetKey then
-            pendingCast = { key = self._targetKey, at = ns.Now() }
+        elseif mouseBtn == "LeftButton" then
+            if self._onLeftClick then
+                self._onLeftClick(self)
+            elseif (self._mode or "disenchant") == "disenchant" and self._targetKey then
+                pendingCast = { key = self._targetKey, at = ns.Now() }
+            end
         end
     end)
     return btn

@@ -258,6 +258,8 @@ function M.CreateEnv(opts)
     }
 
     env.ERR_TOO_MANY_INSTANCES = "You have entered too many instances recently."
+    env.ERR_ITEM_LOCKED = loc == "deDE" and "Gegenstand ist verschlossen." or "Item is locked."
+    env.LOCKED = loc == "deDE" and "Verschlossen" or "Locked"
     env.INSTANCE_RESET_SUCCESS = "%s has been reset."
     env.INSTANCE_RESET_FAILED = "Cannot reset %s. There are players still inside the instance."
     env.INSTANCE_RESET_FAILED_OFFLINE = "Cannot reset %s. There are players offline in your party."
@@ -395,6 +397,19 @@ function M.CreateEnv(opts)
         end,
         After = function(delay, cb)
             state.timers[#state.timers + 1] = { delay = delay, cb = cb, scheduledAt = state.now }
+        end,
+    }
+
+    env.C_TooltipInfo = {
+        GetBagItem = function(bag, slot)
+            local b = state.bags[bag]
+            local info = b and b.items and b.items[slot]
+            if not info then return nil end
+            local lines = {}
+            if info.tooltipLocked then
+                lines[#lines + 1] = { leftText = env.LOCKED }
+            end
+            return { lines = lines }
         end,
     }
 

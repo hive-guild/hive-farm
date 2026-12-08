@@ -585,8 +585,14 @@ local function isPlayerResting()
 end
 
 function Tracker.CheckIdleAutoPause()
-    if not (ns.db and ns.db.hud and ns.db.hud.autoPauseIdle) then return end
     local s = ensureSession()
+    if not (ns.db and ns.db.hud and ns.db.hud.autoPauseIdle) then
+        if s.autoPauseReason ~= nil then
+            s.autoPauseReason = nil
+            ns.Emit("TRACKER_UPDATED")
+        end
+        return
+    end
     local afk = isPlayerAFK()
     local resting = isPlayerResting()
     local idleReason = afk and "afk" or (resting and "resting" or nil)
@@ -1042,7 +1048,9 @@ end
 
 function Tracker.OnChatLoot(msg)
     local s = ensureSession()
-    if not s.running and s.autoPauseReason == nil then return end
+    local canAutoResume = (s.autoPauseReason ~= nil)
+        and (ns.db and ns.db.hud and ns.db.hud.autoPauseIdle == true)
+    if not s.running and not canAutoResume then return end
     local link, id, qty, isPushed = Tracker.ParseSelfLoot(msg)
     if not link or not qty or qty <= 0 then return end
     if isPushed and isNonFarmUIActive() then
@@ -1057,7 +1065,9 @@ end
 
 function Tracker.OnChatMoney(msg)
     local s = ensureSession()
-    if not s.running and s.autoPauseReason == nil then return end
+    local canAutoResume = (s.autoPauseReason ~= nil)
+        and (ns.db and ns.db.hud and ns.db.hud.autoPauseIdle == true)
+    if not s.running and not canAutoResume then return end
     local copper = Tracker.ParseLootMoney(msg)
     if copper > 0 then
         if not s.running then

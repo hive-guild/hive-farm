@@ -217,7 +217,16 @@ end
 function ns.InitDB()
     if type(HIVEFarmDB) ~= "table" then HIVEFarmDB = {} end
     local oldSchema = tonumber(HIVEFarmDB.schema) or 0
+    local hadTourSeen = (HIVEFarmDB.tourSeen ~= nil)
+    local isExistingInstall = (oldSchema > 0)
+        or (type(HIVEFarmDB.hud) == "table")
+        or (type(HIVEFarmDB.session) == "table")
+        or (type(HIVEFarmDB.lifetime) == "table")
     mergeDefaults(HIVEFarmDB, DEFAULTS)
+    -- Existing installations updating to this version keep their HUD state without a misleading first-launch popup
+    if isExistingInstall and not hadTourSeen then
+        HIVEFarmDB.tourSeen = true
+    end
     -- Clean one-time migration from v0.1.0 (schema 1): clear any accidental login bag-scan session
     if oldSchema == 1 then
         HIVEFarmDB.session = nil

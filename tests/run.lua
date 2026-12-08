@@ -1354,15 +1354,20 @@ test("first-launch tour, default-off HUD, combat deferral and /hf tour", functio
     eq(ns2.db.hud.shown, true, "saved hud.shown == true preserved on second login")
     eq(env2.HIVEFarmHUD:IsShown(), true, "existing user HUD stays visible")
 
-    -- Existing user without tourSeen (upgraded DB with hud.shown = true) keeps HUD visible
+    -- Existing user without tourSeen (upgraded DB with hud.shown = true) keeps HUD visible and does NOT get a misleading tour popup
     local existingDB = { schema = 2, hud = { shown = true } }
     local envEx, nsEx = boot({ savedDB = existingDB })
     eq(nsEx.db.hud.shown, true, "existing user hud.shown = true untouched by default false")
+    eq(nsEx.db.tourSeen, true, "existing install auto-marks tourSeen = true on upgrade")
+    eq(nsEx.Tour.IsShown(), false, "existing user with visible HUD does not get first-launch popup")
     eq(envEx.HIVEFarmHUD:IsShown(), true, "existing user HUD remains visible")
-    -- Dismissing via ESC (Hide) marks tourSeen = true without hiding HUD
-    envEx.HIVEFarmTour:Hide()
-    eq(nsEx.db.tourSeen, true, "ESC / Hide marks tourSeen = true")
-    eq(envEx.HIVEFarmHUD:IsShown(), true, "ESC does not disturb existing HUD")
+
+    -- Fresh install dismissed via ESC (Hide) marks tourSeen = true without showing HUD
+    local envEsc, nsEsc = boot({ locale = "deDE" })
+    eq(envEsc.HIVEFarmTour:IsShown(), true, "fresh install opens tour")
+    envEsc.HIVEFarmTour:Hide()
+    eq(nsEsc.db.tourSeen, true, "ESC / Hide marks tourSeen = true")
+    eq(envEsc.HIVEFarmHUD:IsShown(), false, "ESC keeps fresh HUD hidden")
 
     -- Fresh user clicking 'Later' on step 3 keeps HUD hidden and marks tourSeen = true
     local envLat, nsLat = boot()
@@ -1613,8 +1618,26 @@ test("auto-pause on AFK/resting with Secret-Value guard, manual pause safety and
     env.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 5 Gold.")
     st = ns.Tracker.GetStats()
     eq(st.running, false, "manually paused session NEVER auto-resumes")
-    eq(st.itemCopper, 10000, "loot ignored while manually paused")
-    eq(st.rawCopper, 20000, "money ignored while manually paused")
+    -- Disabling autoPauseIdle while currently auto-paused clears autoPauseReason immediately & blocks loot auto-resume!
+    ns.Tracker.StartSession()
+    env.state.resting = true
+    env.FireEvent("PLAYER_UPDATE_RESTING")
+    eq(ns.Tracker.GetStats().running, false, "auto-paused in city again")
+    eq(ns.Tracker.GetStats().autoPauseReason, "resting", "autoPauseReason set to resting")
+    assert(compactBox.clock:GetText():find("Pausiert (Stadt)", 1, true), "HUD shows Pausiert (Stadt) before disabling option")
+    ns.db.hud.autoPauseIdle = false
+    ns.Tracker.CheckIdleAutoPause()
+    st = ns.Tracker.GetStats()
+    eq(st.running, false, "remains paused after disabling autoPauseIdle")
+    eq(st.autoPauseReason, nil, "autoPauseReason cleared when disabling autoPauseIdle")
+    assert(not compactBox.clock:GetText():find("Stadt", 1, true), "HUD no longer shows Pausiert (Stadt)")
+    assert(compactBox.clock:GetText():find("Pausiert", 1, true), "HUD falls back to plain Pausiert")
+    env.state.resting = false
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. orbLink .. ".")
+    env.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 3 Gold.")
+    eq(ns.Tracker.GetStats().running, false, "loot/money do NOT auto-resume when autoPauseIdle is disabled")
+    eq(ns.Tracker.GetStats().itemCopper, 10000, "loot ignored while autoPauseIdle disabled")
+    eq(ns.Tracker.GetStats().rawCopper, 20000, "money ignored while autoPauseIdle disabled")
 end)
 
 -- 17. #8 Consumable cost deduction (incl. quiver, conjured ignored, UI/grace ignored) & 2px gold goal bar + one-shot toast
@@ -1770,7 +1793,8 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
 
     local grayLink     = "|cff9d9d9d|Hitem:20001::::::::60:::::::|h[Zerbrochene Klaue]|h|r"
     local grayQuest    = "|cff9d9d9d|Hitem:20002::::::::60:::::::|h[Grauer Quest-Rest]|h|r"
-    local vndLink      = "|cffffffff|Hitem:20003::::::::60:::::::|h[Bärenfleisch]|h|r"
+    local vndLink      = "|cffffffff|Hitem:20003::::::::60:::::::|h[Abgenutzte Stiefel]|h|r"
+    local tradeVndLink = "|cffffffff|Hitem:20011::::::::60:::::::|h[Runenstoff]|h|r"
     local forcedLink   = "|cffffffff|Hitem:20004::::::::60:::::::|h[Schweres Leder]|h|r"
     local overrideLink = "|cffffffff|Hitem:20005::::::::60:::::::|h[Override-Kraut]|h|r"
     local ahLink       = "|cffffffff|Hitem:20006::::::::60:::::::|h[Schwarzer Lotus]|h|r"
@@ -1781,7 +1805,8 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
 
     env.state.items[20001] = { id = 20001, name = "Zerbrochene Klaue", link = grayLink, quality = 0, icon = 134100, sellPrice = 2000, bindType = 0, classID = 15 }
     env.state.items[20002] = { id = 20002, name = "Grauer Quest-Rest", link = grayQuest, quality = 0, icon = 134100, sellPrice = 2000, bindType = 0, classID = 12 }
-    env.state.items[20003] = { id = 20003, name = "Bärenfleisch", link = vndLink, quality = 1, icon = 134000, sellPrice = 3000, bindType = 0, classID = 7 }
+    env.state.items[20003] = { id = 20003, name = "Abgenutzte Stiefel", link = vndLink, quality = 1, icon = 132535, sellPrice = 3000, bindType = 0, classID = 4 }
+    env.state.items[20011] = { id = 20011, name = "Runenstoff", link = tradeVndLink, quality = 1, icon = 132903, sellPrice = 400, bindType = 0, classID = 7 }
     env.state.items[20004] = { id = 20004, name = "Schweres Leder", link = forcedLink, quality = 1, icon = 134250, sellPrice = 4000, bindType = 0, classID = 7 }
     env.state.items[20005] = { id = 20005, name = "Override-Kraut", link = overrideLink, quality = 1, icon = 134200, sellPrice = 5000, bindType = 0, classID = 7 }
     env.state.items[20006] = { id = 20006, name = "Schwarzer Lotus", link = ahLink, quality = 1, icon = 134220, sellPrice = 1000, bindType = 0, classID = 7 }
@@ -1831,9 +1856,10 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
     ns.Tracker.StartSession()
 
     -- Loot session items
-    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. vndLink .. " x2.")      -- allowed = 2
-    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. forcedLink .. " x1.")   -- forcedVendor
-    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. overrideLink .. " x1.") -- vendorOverrides[20005]
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. vndLink .. " x2.")      -- allowed = 2 (vendor armor)
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. tradeVndLink .. " x20.") -- Trade Good falling back to VND -> MUST NEVER auto-sell!
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. forcedLink .. " x1.")   -- forcedVendor (explicit user opt-in)
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. overrideLink .. " x1.") -- vendorOverrides[20005] (explicit user opt-in)
     env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. ahLink .. " x1.")       -- AH item -> keep!
     env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. deLink .. " x1.")       -- DE candidate -> keep!
     env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. epicLink .. " x1.")     -- Epic -> NEVER sell!
@@ -1852,6 +1878,7 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
     env.state.bags[0].items[11] = { itemID = 20002, stackCount = 1, hyperlink = grayQuest }   -- Gray classID 12 quest -> KEEP!
     env.state.bags[0].items[12] = { itemID = 20010, stackCount = 1, hyperlink = zeroLink }    -- 0c sellPrice -> KEEP!
     env.state.bags[0].items[13] = { itemID = 20001, stackCount = 1, hyperlink = grayLink, isLocked = true } -- locked -> KEEP!
+    env.state.bags[0].items[14] = { itemID = 20011, stackCount = 20, hyperlink = tradeVndLink } -- Trade Good w/ VND fallback -> KEEP!
 
     env.FireEvent("BAG_UPDATE_DELAYED")
 
@@ -1892,6 +1919,7 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
     assert(env.state.bags[0].items[11] ~= nil, "Quest classID=12 gray item preserved")
     assert(env.state.bags[0].items[12] ~= nil, "0c item preserved")
     assert(env.state.bags[0].items[13] ~= nil, "locked item preserved")
+    assert(env.state.bags[0].items[14] ~= nil, "VND-fallback Trade Good (Runecloth) preserved without explicit override")
 
     -- 12-Item Safety Cap (buyback buffer): put 15 gray items in bag 1
     env.state.soldItems = {}
@@ -2113,6 +2141,27 @@ test("Context Bag Action priority (Junk > DE > Open), safety guards and combat-l
     eq(ns.BagActions.GetHudAction(), nil, "no HUD action left after skipping Open")
     eq(secBtn:IsShown(), false, "secure button hides when Open skipped")
     eq(junkBtn:IsShown(), false, "junk button stays hidden")
+
+    -- Locked mob lockboxes: (a) tooltip LOCKED proactively excluded, (b) UI_ERROR_MESSAGE reactively skips on click
+    env.state.bags[0].items[2] = nil -- remove leftover gray junk so low-bag Prio 1 does not shadow Prio 3
+    local lockbox1 = "|cff1eff00|Hitem:30007::::::::60:::::::|h[Eiserne Schließkassette]|h|r"
+    local lockbox2 = "|cff1eff00|Hitem:30008::::::::60:::::::|h[Verstärkte Schließkassette]|h|r"
+    env.state.items[30007] = { id = 30007, name = "Eiserne Schließkassette", link = lockbox1, quality = 2, icon = 132594, sellPrice = 500, bindType = 0, classID = 15 }
+    env.state.items[30008] = { id = 30008, name = "Verstärkte Schließkassette", link = lockbox2, quality = 2, icon = 132594, sellPrice = 500, bindType = 0, classID = 15 }
+    env.state.bags[0].items[7] = { itemID = 30007, stackCount = 1, hyperlink = lockbox1, hasLoot = true, tooltipLocked = true }
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. lockbox1 .. ".")
+    env.FireEvent("BAG_UPDATE_DELAYED")
+    eq(ns.BagActions.GetHudAction(), nil, "tooltip-locked lockbox proactively excluded from Open queue")
+
+    -- Reactive UI_ERROR_MESSAGE skip when tooltip wasn't flagged locked yet
+    env.state.bags[0].items[8] = { itemID = 30008, stackCount = 1, hyperlink = lockbox2, hasLoot = true }
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. lockbox2 .. ".")
+    env.FireEvent("BAG_UPDATE_DELAYED")
+    eq(ns.BagActions.GetHudAction().kind, "open", "unlocked-looking lockbox queued before click")
+    secBtn:Click("LeftButton")
+    env.FireEvent("UI_ERROR_MESSAGE", 1, "Gegenstand ist verschlossen.")
+    eq(ns.db.session.skipOpen[ns.Tracker.ItemKey(lockbox2, 30008)], true, "UI_ERROR_MESSAGE auto-skips locked lockbox")
+    eq(ns.BagActions.GetHudAction(), nil, "auto-skipped lockbox cleared from HUD slot")
 
     -- Verify enUS locale labels for Drop Junk & Open
     local envEN, nsEN = boot({ enchanter = false, locale = "enUS" })
