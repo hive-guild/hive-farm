@@ -769,6 +769,18 @@ function Tracker.ForceVendorItem(key)
     ns.Emit("TRACKER_UPDATED")
 end
 
+function Tracker.ToggleForceVendorItem(key)
+    local s = ensureSession()
+    local entry = key and s.items[key]
+    if not entry then return end
+    if entry.forcedVendor then
+        entry.forcedVendor = nil
+        Tracker.RevalueAllItems()
+    else
+        Tracker.ForceVendorItem(key)
+    end
+end
+
 function Tracker.ToggleVendorOverride(key, itemID)
     local s = ensureSession()
     local entry = key and s.items[key]
@@ -1046,11 +1058,23 @@ local function checkConsumablesDiff()
     return false
 end
 
+local function canAutoResumeOnLoot(s)
+    if not (ns.db and ns.db.hud and ns.db.hud.autoPauseIdle == true) then
+        return false
+    end
+    if s.autoPauseReason == nil then
+        return false
+    end
+    -- Never auto-resume while the idle/city condition is still active (e.g. opening clams or DE in town).
+    if isPlayerResting() or isPlayerAFK() then
+        return false
+    end
+    return true
+end
+
 function Tracker.OnChatLoot(msg)
     local s = ensureSession()
-    local canAutoResume = (s.autoPauseReason ~= nil)
-        and (ns.db and ns.db.hud and ns.db.hud.autoPauseIdle == true)
-    if not s.running and not canAutoResume then return end
+    if not s.running and not canAutoResumeOnLoot(s) then return end
     local link, id, qty, isPushed = Tracker.ParseSelfLoot(msg)
     if not link or not qty or qty <= 0 then return end
     if isPushed and isNonFarmUIActive() then
@@ -1065,9 +1089,7 @@ end
 
 function Tracker.OnChatMoney(msg)
     local s = ensureSession()
-    local canAutoResume = (s.autoPauseReason ~= nil)
-        and (ns.db and ns.db.hud and ns.db.hud.autoPauseIdle == true)
-    if not s.running and not canAutoResume then return end
+    if not s.running and not canAutoResumeOnLoot(s) then return end
     local copper = Tracker.ParseLootMoney(msg)
     if copper > 0 then
         if not s.running then

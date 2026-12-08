@@ -140,6 +140,7 @@ local DEFAULTS = {
         lockoutDisplay = "auto", -- "auto" | "always" | "off"
         showResetBtn = true,
         showDisenchant = true,
+        showBagActions = true,
         dropAlert = true,
         dropAlertGold = 20,
         showLootTicker = false,

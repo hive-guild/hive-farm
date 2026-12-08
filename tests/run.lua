@@ -1582,25 +1582,34 @@ test("auto-pause on AFK/resting with Secret-Value guard, manual pause safety and
     eq(st.autoPauseReason, "resting", "autoPauseReason is resting")
     assert(compactBox.clock:GetText():find("Pausiert (Stadt)", 1, true), "HUD shows Pausiert (Stadt)")
 
-    -- Pushed item while auto-paused does NOT resume, but genuine mob loot DOES resume & counts immediately!
+    -- While still resting in a city, opening clams or disenchanting (CHAT_MSG_LOOT) MUST keep session paused!
     env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Gegenstand: " .. orbLink .. ".")
     eq(ns.Tracker.GetStats().running, false, "pushed item does not auto-resume")
-    eq(ns.Tracker.GetStats().itemCopper, 0, "pushed item ignored while auto-paused")
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. orbLink .. ".")
+    eq(ns.Tracker.GetStats().running, false, "loot while still resting in city (e.g. clam/DE) stays paused")
+    eq(ns.Tracker.GetStats().autoPauseReason, "resting", "still auto-paused for resting")
+    eq(ns.Tracker.GetStats().itemCopper, 0, "city clam/DE loot does not corrupt paused session")
 
+    -- Once back outside the city (resting == false, even before PLAYER_UPDATE_RESTING fires), genuine mob loot auto-resumes!
+    env.state.resting = false
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Gegenstand: " .. orbLink .. ".")
+    eq(ns.Tracker.GetStats().running, false, "pushed item still does not auto-resume")
     env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. orbLink .. ".")
     st = ns.Tracker.GetStats()
-    eq(st.running, true, "first genuine mob loot auto-resumes")
+    eq(st.running, true, "first genuine mob loot outside city auto-resumes")
     eq(st.autoPauseReason, nil, "autoPauseReason cleared on loot auto-resume")
     eq(st.itemCopper, 10000, "resuming loot counted immediately")
 
-    -- Auto-resume also works on CHAT_MSG_MONEY
+    -- While still AFK, stray loot keeps session paused; once AFK clears (even before event), CHAT_MSG_MONEY auto-resumes
     env.state.afk = true
     env.FireEvent("PLAYER_FLAGS_CHANGED", "player")
     eq(ns.Tracker.GetStats().running, false, "AFK paused again")
-    env.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 2 Gold.")
-    eq(ns.Tracker.GetStats().running, true, "money loot auto-resumes")
-    eq(ns.Tracker.GetStats().rawCopper, 20000, "resuming money loot counted immediately")
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. orbLink .. ".")
+    eq(ns.Tracker.GetStats().running, false, "loot while still AFK stays paused")
     env.state.afk = false
+    env.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 2 Gold.")
+    eq(ns.Tracker.GetStats().running, true, "money loot after AFK clears auto-resumes")
+    eq(ns.Tracker.GetStats().rawCopper, 20000, "resuming money loot counted immediately")
 
     -- Manual pause MUST NEVER auto-resume on leaving AFK/city or on loot/money!
     ns.Tracker.PauseSession()
@@ -1885,19 +1894,20 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
     -- Selling while merchant is CLOSED does nothing
     eq(ns.BagActions.SellBatch(), 0, "SellBatch blocked when merchant closed")
 
-    -- Open Merchant -> button created lazily & shows exact 4 eligible slots
+    -- Open Merchant -> button created lazily & shows exact 3 eligible slots
+    -- (gray + VND armor stack + persistent vendorOverride; session-only forcedVendor on Trade Good stays valuation-only!)
     env.FireEvent("MERCHANT_SHOW")
     local btn = env.HIVEFarmMerchantSellBtn
     assert(btn ~= nil, "HIVEFarmMerchantSellBtn created on MERCHANT_SHOW")
     eq(btn:IsShown(), true, "merchant sell button shown when sellable items exist")
 
     local cands, totalVal, batchCount, batchVal = ns.BagActions.GetMerchantQueue()
-    eq(#cands, 4, "exactly 4 eligible slots (gray + VND stack + forcedVendor + vendorOverride)")
-    eq(batchCount, 4, "batch count 4")
-    -- Values: gray 2*2000=4000 + VND 2*3000=6000 + forced 4000 + override 5000 = 19000 (1g 90s)
-    eq(totalVal, 19000, "exact total sell value")
-    eq(batchVal, 19000, "exact batch sell value")
-    assert(btn.label:GetText():find("Session%-Händlerloot verkaufen %(4", 1) ~= nil, "deDE button label shows batch count")
+    eq(#cands, 3, "exactly 3 eligible slots (gray + VND armor + persistent vendorOverride; session forcedVendor Trade Good kept)")
+    eq(batchCount, 3, "batch count 3")
+    -- Values: gray 2*2000=4000 + VND armor 2*3000=6000 + override 5000 = 15000 (1g 50s)
+    eq(totalVal, 15000, "exact total sell value")
+    eq(batchVal, 15000, "exact batch sell value")
+    assert(btn.label:GetText():find("Session%-Händlerloot verkaufen %(3", 1) ~= nil, "deDE button label shows batch count")
 
     -- Combat blocks SellBatch cleanly
     env.state.combat = true
@@ -1906,12 +1916,19 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
     env.state.combat = false
     env.FireEvent("PLAYER_REGEN_ENABLED")
 
-    -- Click button -> sells exactly those 4 slots and preserves every protected slot!
+    -- Click button -> sells exactly those 3 slots and preserves every protected slot (incl. session-only forcedVendor leather)!
     btn:Click("LeftButton")
-    eq(#env.state.soldItems, 4, "sold 4 items on click")
+    eq(#env.state.soldItems, 3, "sold 3 items on click")
     eq(btn:IsShown(), false, "button hides once all eligible items sold")
     assert(env.state.bags[0].items[2] ~= nil, "baseline VND slot preserved")
     assert(env.state.bags[0].items[3] ~= nil, "merged stack exceeding session count preserved")
+    assert(env.state.bags[0].items[5] ~= nil, "session-only forcedVendor Trade Good (Heavy Leather) preserved at merchant")
+    -- Session-only Left-click ToggleForceVendorItem cleanly restores AH valuation on second click
+    local leatherKey = ns.Tracker.ItemKey(forcedLink, 20004)
+    eq(ns.db.session.items[leatherKey].source, "VND", "leather valued as VND after first ForceVendorItem")
+    ns.Tracker.ToggleForceVendorItem(leatherKey)
+    eq(ns.db.session.items[leatherKey].forcedVendor, nil, "second click clears forcedVendor")
+    eq(ns.db.session.items[leatherKey].source, "ATR", "leather restored to AH valuation after toggle off")
     assert(env.state.bags[0].items[7] ~= nil, "high-AH item preserved")
     assert(env.state.bags[0].items[8] ~= nil, "DE-worthy item preserved")
     assert(env.state.bags[0].items[9] ~= nil, "Epic item preserved")
@@ -2127,13 +2144,17 @@ test("Context Bag Action priority (Junk > DE > Open), safety guards and combat-l
     env.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-2", 13262)
     assert(ns.db.session.items[ns.Tracker.ItemKey(clamLink, 30006)] ~= nil, "Open left-click never decrements via DE handler")
 
-    -- cfg.showDisenchant = false hides Open mode cleanly
+    -- Independent gating: showDisenchant = false keeps Open/Junk active; showBagActions = false hides Open/Junk!
     ns.db.hud.showDisenchant = false
     ns.HUD.Refresh()
-    eq(secBtn:IsShown(), false, "cfg.showDisenchant=false hides Open button")
+    eq(secBtn:IsShown(), true, "cfg.showDisenchant=false keeps Open active when showBagActions=true")
+    ns.db.hud.showBagActions = false
+    ns.HUD.Refresh()
+    eq(secBtn:IsShown(), false, "cfg.showBagActions=false hides Open button")
+    ns.db.hud.showBagActions = true
     ns.db.hud.showDisenchant = true
     ns.HUD.Refresh()
-    eq(secBtn:IsShown(), true, "cfg.showDisenchant=true restores Open button")
+    eq(secBtn:IsShown(), true, "cfg.showBagActions=true restores Open button")
 
     -- Right-click in Open mode sets session.skipOpen[key] and hides button
     secBtn:Click("RightButton")

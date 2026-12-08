@@ -193,12 +193,12 @@ function BA.ScanMerchant()
                             if sessEntry and not isBaselineSlot then
                                 local allowed = sessEntry.count or 0
                                 local used = usedPerKey[key] or 0
-                                local explicitVendor = (sessEntry.forcedVendor == true)
-                                    or (vendorOverrides ~= nil and vendorOverrides[info.itemID] == true)
+                                local hasOverride = (vendorOverrides ~= nil and vendorOverrides[info.itemID] == true)
                                 local isEquippable = (classID == 2 or classID == 4)
-                                -- Without an explicit user override, only sell vendor-valued gear (weapons/armor),
-                                -- never Trade Goods, Consumables, Reagents or Recipes that fell back to VND without a price addon.
-                                local isVendor = explicitVendor or (sessEntry.source == "VND" and isEquippable)
+                                -- Non-gear (Trade Goods, Consumables, Reagents, Recipes) is only auto-sold when explicitly
+                                -- marked via persistent Shift-click (vendorOverrides); session-only Left-click stays valuation-only.
+                                local isVendor = hasOverride
+                                    or (isEquippable and (sessEntry.source == "VND" or sessEntry.forcedVendor == true))
                                 local isDE = ns.Disenchant and ns.Disenchant.GetCandidate
                                     and (ns.Disenchant.GetCandidate(key) ~= nil)
                                 if isVendor and not isDE and count <= (allowed - used) then
@@ -692,23 +692,29 @@ function BA.ScanHudActions()
 end
 
 function BA.GetHudAction()
+    local hudCfg = ns.db and ns.db.hud
+    local allowBagActions = not hudCfg or (hudCfg.showBagActions ~= false)
+    local allowDE = not hudCfg or (hudCfg.showDisenchant ~= false)
+
     -- Priority 1: Drop cheapest gray junk when free bag slots <= 2
-    local free = freeSlots()
-    if free ~= nil and free <= LOW_BAG_THRESHOLD then
-        if not scannedLowBags then
-            BA.ScanJunk()
-            scannedLowBags = true
-        end
-        if cheapestJunk then
-            return {
-                kind = "junk",
-                item = cheapestJunk,
-            }
+    if allowBagActions then
+        local free = freeSlots()
+        if free ~= nil and free <= LOW_BAG_THRESHOLD then
+            if not scannedLowBags then
+                BA.ScanJunk()
+                scannedLowBags = true
+            end
+            if cheapestJunk then
+                return {
+                    kind = "junk",
+                    item = cheapestJunk,
+                }
+            end
         end
     end
 
     -- Priority 2: 1-Click Disenchant (Enchanter with profitable session gear)
-    if ns.Disenchant and ns.Disenchant.GetQueue then
+    if allowDE and ns.Disenchant and ns.Disenchant.GetQueue then
         local deQ, deGain = ns.Disenchant.GetQueue()
         if #deQ > 0 then
             return {
@@ -721,7 +727,7 @@ function BA.GetHudAction()
     end
 
     -- Priority 3: Open session-looted containers (clams, bags, lockboxes with hasLoot == true)
-    local nextOpen = openQueue[1]
+    local nextOpen = allowBagActions and openQueue[1] or nil
     if nextOpen and openCount > 0 then
         local L = ns.L
         return {

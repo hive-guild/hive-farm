@@ -896,10 +896,10 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn)
 
     -- Shared 26px context bag action (Prio 1: Drop Junk > Prio 2: Disenchant > Prio 3: Open Container)
     local hudAct = nil
-    if cfg.showDisenchant and not inCombat then
+    if not inCombat then
         if ns.BagActions and ns.BagActions.GetHudAction then
             hudAct = ns.BagActions.GetHudAction()
-        else
+        elseif cfg.showDisenchant then
             local deQ, deGain = ns.Disenchant.GetQueue()
             if #deQ > 0 then
                 hudAct = { kind = "disenchant", item = deQ[1], count = #deQ, gain = deGain }

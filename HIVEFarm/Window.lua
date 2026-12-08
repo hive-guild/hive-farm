@@ -159,7 +159,7 @@ local function buildSessionTab(parent)
             elseif type(IsShiftKeyDown) == "function" and IsShiftKeyDown() then
                 ns.Tracker.ToggleVendorOverride(self._entry.key, self._entry.id)
             else
-                ns.Tracker.ForceVendorItem(self._entry.key)
+                ns.Tracker.ToggleForceVendorItem(self._entry.key)
             end
         end)
         p.lootRows[i] = r
@@ -988,6 +988,7 @@ local function buildHudTab(parent)
         { key = "showRunTimer",     label = L.PART_RUN },
         { key = "showResetBtn",     label = L.PART_RESET },
         { key = "showDisenchant",   label = L.PART_DE },
+        { key = "showBagActions",   label = L.PART_BAG_ACTIONS },
         { key = "showLootTicker",   label = L.PART_LOOT },
     }
     p.partToggles = {}
@@ -996,12 +997,12 @@ local function buildHudTab(parent)
         local t = UI.Toggle(p, rw, def.label, nil,
             function() return ns.db.hud[def.key] end,
             function(v) ns.db.hud[def.key] = v; changed() end)
-        t:SetPoint("TOPLEFT", rx, -36 - (i - 1) * 28)
+        t:SetPoint("TOPLEFT", rx, -34 - (i - 1) * 25)
         p.partToggles[i] = t
     end
 
     local lLbl = UI.Text(p, 12, C.text2, "strong")
-    lLbl:SetPoint("TOPLEFT", rx, -210)
+    lLbl:SetPoint("TOPLEFT", rx, -214)
     lLbl:SetText(L.PART_LOCKOUTS)
 
     p.lockSeg = UI.Segmented(p, rw, 24, {
@@ -1012,12 +1013,12 @@ local function buildHudTab(parent)
         ns.db.hud.lockoutDisplay = v
         changed()
     end)
-    p.lockSeg:SetPoint("TOPLEFT", rx, -228)
+    p.lockSeg:SetPoint("TOPLEFT", rx, -230)
 
     p.tDrop = UI.Toggle(p, rw, L.PART_DROP_ALERT, nil,
         function() return ns.db.hud.dropAlert end,
         function(v) ns.db.hud.dropAlert = v; changed() end)
-    p.tDrop:SetPoint("TOPLEFT", rx, -264)
+    p.tDrop:SetPoint("TOPLEFT", rx, -262)
 
     p.dropSeg = UI.Segmented(p, rw, 24, {
         { value = 10,  label = "10g" },
@@ -1028,7 +1029,7 @@ local function buildHudTab(parent)
         ns.db.hud.dropAlertGold = v
         changed()
     end)
-    p.dropSeg:SetPoint("TOPLEFT", rx, -292)
+    p.dropSeg:SetPoint("TOPLEFT", rx, -290)
 
     function p:Refresh()
         p.modeSeg:Sync()
