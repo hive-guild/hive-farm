@@ -15,8 +15,8 @@ local COLOR = {
     edge2    = { 0.212, 0.251, 0.302 }, -- #36404d
     key      = { 0.000, 0.000, 0.000 }, -- #000000
     text     = { 0.933, 0.941, 0.953 }, -- #eef0f3
-    text2    = { 0.706, 0.733, 0.776 }, -- #b4bbc6
-    text3    = { 0.580, 0.616, 0.675 }, -- #949dac
+    text2    = { 0.745, 0.773, 0.816 }, -- #bec5d0 (crisp readability on obsidian)
+    text3    = { 0.635, 0.675, 0.733 }, -- #a2acbb (lifted for clean 12px legibility)
     ember    = { 0.941, 0.176, 0.294 }, -- #f02d4b
     emberSol = { 0.784, 0.102, 0.224 }, -- #c81a39
     emberRim = { 1.000, 0.420, 0.478 }, -- #ff6b7a
@@ -77,14 +77,185 @@ function UI.SetColor(tex, c, alpha)
     tex:SetColorTexture(c[1], c[2], c[3], alpha ~= nil and alpha or (c[4] or 1))
 end
 
-function UI.Text(parent, size, color, isNum, flags)
+function UI.Unsnap(tex)
+    if not tex then return tex end
+    if tex.SetSnapToPixelGrid then pcall(tex.SetSnapToPixelGrid, tex, false) end
+    if tex.SetTexelSnappingBias then pcall(tex.SetTexelSnappingBias, tex, 0) end
+    return tex
+end
+
+function UI.Text(parent, size, color, style, flags)
     local fs = parent:CreateFontString(nil, "OVERLAY")
-    ns.Media.SetFont(fs, size or 13, isNum, flags)
+    ns.Media.SetFont(fs, math.max(12, size or 13), style, flags)
     local c = color or COLOR.text
     fs:SetTextColor(c[1], c[2], c[3], c[4] or 1)
-    fs:SetShadowOffset(1, -1)
-    fs:SetShadowColor(0, 0, 0, 0.85)
+    if fs.SetJustifyV then fs:SetJustifyV("MIDDLE") end
+    -- Crisp zero-shadow text on obsidian surfaces (matches HIVE Guild Tools)
+    fs:SetShadowOffset(0, 0)
     return fs
+end
+
+function UI.SetFloatingLegibility(fs, floating, size, style)
+    if not fs then return end
+    if floating then
+        ns.Media.SetFont(fs, math.max(12, size or 13), style, "OUTLINE")
+        fs:SetShadowOffset(1, -1)
+        fs:SetShadowColor(0, 0, 0, 0.9)
+    else
+        ns.Media.SetFont(fs, math.max(12, size or 13), style, "")
+        fs:SetShadowOffset(0, 0)
+    end
+end
+
+function UI.AddSheen(parent, height)
+    local s = parent:CreateTexture(nil, "BACKGROUND", nil, 1)
+    s:SetPoint("TOPLEFT", parent, "TOPLEFT", 1, -1)
+    s:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -1, -1)
+    s:SetHeight(height or 26)
+    s:SetTexture(ns.Media.SHEEN)
+    return s
+end
+
+function UI.VRule(parent, height)
+    local t = parent:CreateTexture(nil, "ARTWORK")
+    t:SetSize(1, height or 16)
+    UI.SetColor(t, COLOR.edge, 0.9)
+    return t
+end
+
+function UI.IconButton(parent, size, iconName, tint, hoverTint, onClick)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(size, size)
+    b.bg = b:CreateTexture(nil, "BACKGROUND")
+    b.bg:SetAllPoints(b)
+    UI.SetColor(b.bg, COLOR.stone2, 0.72)
+    b.border = UI.Border(b, COLOR.edge, 1)
+
+    b.ico = UI.Unsnap(b:CreateTexture(nil, "ARTWORK"))
+    local icoSz = math.max(11, math.floor(size * 0.56 + 0.5))
+    b.ico:SetSize(icoSz, icoSz)
+    b.ico:SetPoint("CENTER", 0, 0)
+    b.ico:SetTexture(ns.Media.Icon(iconName))
+
+    b._tint = tint or COLOR.text2
+    b._hoverTint = hoverTint or COLOR.white
+    b._borderCol = COLOR.edge
+    b._hoverBorder = COLOR.edge2
+    b._bgCol = COLOR.stone2
+    b._bgAlpha = 0.72
+    b._disabled = false
+
+    local function paint(hover)
+        if b._disabled then
+            UI.SetColor(b.bg, COLOR.void, 0.65)
+            b.border:SetColor(COLOR.edge, 0.65)
+            b.ico:SetVertexColor(COLOR.text3[1], COLOR.text3[2], COLOR.text3[3], 0.45)
+        else
+            UI.SetColor(b.bg, hover and COLOR.stone3 or b._bgCol, hover and 0.96 or b._bgAlpha)
+            b.border:SetColor(hover and b._hoverBorder or b._borderCol, 1)
+            local tc = hover and b._hoverTint or b._tint
+            b.ico:SetVertexColor(tc[1], tc[2], tc[3], 1)
+        end
+    end
+    paint(false)
+
+    function b:SetIcon(name) self.ico:SetTexture(ns.Media.Icon(name)) end
+    function b:SetPalette(bgCol, bgAlpha, borderCol, hoverBorder, icoCol, hoverIco)
+        self._bgCol = bgCol or COLOR.stone2
+        self._bgAlpha = bgAlpha ~= nil and bgAlpha or 0.72
+        self._borderCol = borderCol or COLOR.edge
+        self._hoverBorder = hoverBorder or COLOR.edge2
+        self._tint = icoCol or COLOR.text2
+        self._hoverTint = hoverIco or COLOR.white
+        paint(false)
+    end
+    function b:SetSoftDisabled(dis)
+        self._disabled = dis and true or false
+        paint(false)
+    end
+    b:SetScript("OnEnter", function() paint(true) end)
+    b:SetScript("OnLeave", function() paint(false) end)
+    if onClick then b:SetScript("OnClick", function(self, btn) onClick(self, btn) end) end
+    return b
+end
+
+function UI.ActionButton(parent, width, height, iconName, label, style, onClick)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(width, height)
+    b.bg = b:CreateTexture(nil, "BACKGROUND")
+    b.bg:SetAllPoints(b)
+    b.border = UI.Border(b, style == "ember" and COLOR.emberRim or COLOR.edge2, 1)
+
+    b.content = CreateFrame("Frame", nil, b)
+    b.content:SetSize(width - 8, height)
+    b.content:SetPoint("CENTER", 0, 0)
+
+    b.ico = UI.Unsnap(b.content:CreateTexture(nil, "ARTWORK"))
+    b.ico:SetSize(13, 13)
+    b.ico:SetTexture(ns.Media.Icon(iconName))
+
+    b.label = UI.Text(b.content, 13, COLOR.text, "strong")
+    b.label:SetText(label or "")
+
+    local function layoutContent()
+        local rawW = b.label.GetStringWidth and b.label:GetStringWidth() or 0
+        local txt = b.label.GetText and b.label:GetText() or ""
+        local estW = (rawW and rawW > 0) and rawW or (#txt * 6.5)
+        local tw = math.max(18, math.ceil(estW))
+        local total = 13 + 6 + tw
+        local startX = math.max(6, math.floor((width - total) / 2))
+        b.ico:ClearAllPoints()
+        b.ico:SetPoint("LEFT", b, "LEFT", startX, 0)
+        b.label:ClearAllPoints()
+        b.label:SetPoint("LEFT", b.ico, "RIGHT", 6, 0)
+    end
+
+    b._bgCol = style == "ember" and COLOR.emberSol or COLOR.stone2
+    b._hoverBg = style == "ember" and COLOR.ember or COLOR.stone3
+    b._borderCol = style == "ember" and COLOR.emberRim or COLOR.edge2
+    b._hoverBorder = style == "ember" and COLOR.emberRim or COLOR.text3
+    b._textCol = style == "ember" and COLOR.white or COLOR.text
+    b._disabled = false
+
+    local function paint(hover)
+        if b._disabled then
+            UI.SetColor(b.bg, COLOR.void, 0.72)
+            b.border:SetColor(COLOR.edge, 0.75)
+            b.label:SetTextColor(COLOR.text3[1], COLOR.text3[2], COLOR.text3[3], 0.55)
+            b.ico:SetVertexColor(COLOR.text3[1], COLOR.text3[2], COLOR.text3[3], 0.55)
+        else
+            UI.SetColor(b.bg, hover and b._hoverBg or b._bgCol, 1)
+            b.border:SetColor(hover and b._hoverBorder or b._borderCol, 1)
+            local tc = hover and COLOR.white or b._textCol
+            b.label:SetTextColor(tc[1], tc[2], tc[3], 1)
+            b.ico:SetVertexColor(tc[1], tc[2], tc[3], 1)
+        end
+    end
+
+    function b:SetAction(newIcon, newLabel)
+        if newIcon then self.ico:SetTexture(ns.Media.Icon(newIcon)) end
+        if newLabel ~= nil then self.label:SetText(newLabel) end
+        layoutContent()
+    end
+    function b:SetPalette(bgCol, hoverBg, borderCol, hoverBorder, textCol)
+        self._bgCol = bgCol or COLOR.stone2
+        self._hoverBg = hoverBg or COLOR.stone3
+        self._borderCol = borderCol or COLOR.edge2
+        self._hoverBorder = hoverBorder or COLOR.text3
+        self._textCol = textCol or COLOR.text
+        paint(false)
+    end
+    function b:SetSoftDisabled(dis)
+        self._disabled = dis and true or false
+        paint(false)
+    end
+
+    layoutContent()
+    paint(false)
+    b:SetScript("OnEnter", function() paint(true) end)
+    b:SetScript("OnLeave", function() paint(false) end)
+    if onClick then b:SetScript("OnClick", function(self, btn) onClick(self, btn) end) end
+    return b
 end
 
 function UI.Border(parent, color, alpha, thickness)
@@ -147,7 +318,7 @@ function UI.Button(parent, width, height, label, style, onClick)
     local bg = btn:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints(btn)
     local border = UI.Border(btn, style == "ember" and COLOR.emberRim or COLOR.edge2, 1)
-    local fs = UI.Text(btn, 12, COLOR.text, false)
+    local fs = UI.Text(btn, 13, COLOR.text, "strong")
     fs:SetPoint("CENTER", 0, 0)
     fs:SetText(label or "")
 
@@ -199,14 +370,14 @@ function UI.Toggle(parent, width, label, subtext, getVal, setVal)
     sw:SetSize(34, 18)
     sw:SetPoint("RIGHT", 0, 0)
 
-    local lbl = UI.Text(row, 12, COLOR.text)
+    local lbl = UI.Text(row, 13, COLOR.text, "strong")
     lbl:SetPoint("TOPLEFT", 0, -2)
     lbl:SetPoint("RIGHT", sw, "LEFT", -10, 0)
     lbl:SetJustifyH("LEFT")
     lbl:SetWordWrap(false)
     lbl:SetText(label)
     if subtext then
-        local sub = UI.Text(row, 11, COLOR.text3)
+        local sub = UI.Text(row, 12, COLOR.text3, "body")
         sub:SetPoint("TOPLEFT", lbl, "BOTTOMLEFT", 0, -2)
         sub:SetPoint("RIGHT", sw, "LEFT", -10, 0)
         sub:SetJustifyH("LEFT")
@@ -271,7 +442,7 @@ function UI.Segmented(parent, width, height, options, getVal, setVal)
         b:SetPoint("LEFT", box, "LEFT", (i - 1) * segW + (i == 1 and 1 or 0), 0)
         b.bg = b:CreateTexture(nil, "BACKGROUND")
         b.bg:SetAllPoints(b)
-        b.fs = UI.Text(b, 12, COLOR.text2)
+        b.fs = UI.Text(b, 13, COLOR.text2, "strong")
         b.fs:SetPoint("CENTER", 0, 0)
         b.fs:SetText(opt.label)
         b:SetScript("OnClick", function()
@@ -289,11 +460,11 @@ function UI.Slider(parent, width, label, minV, maxV, step, fmtVal, getVal, setVa
     local row = CreateFrame("Frame", nil, parent)
     row:SetSize(width, 38)
 
-    local lbl = UI.Text(row, 12, COLOR.text2)
+    local lbl = UI.Text(row, 13, COLOR.text2, "strong")
     lbl:SetPoint("TOPLEFT", 0, 0)
     lbl:SetText(label)
 
-    local valFs = UI.Text(row, 12, COLOR.text, true)
+    local valFs = UI.Text(row, 13, COLOR.text, "num")
     valFs:SetPoint("TOPRIGHT", 0, 0)
 
     local sl = CreateFrame("Slider", nil, row)
@@ -349,7 +520,7 @@ function UI.Slider(parent, width, label, minV, maxV, step, fmtVal, getVal, setVa
     return row
 end
 
-function UI.MakeDraggable(frame, isLockedFn, onMoved)
+function UI.MakeDraggable(frame, isLockedFn, onMoved, onDragStart)
     frame:EnableMouse(true)
     frame:SetMovable(true)
     frame:SetClampedToScreen(true)
@@ -357,6 +528,7 @@ function UI.MakeDraggable(frame, isLockedFn, onMoved)
     frame:SetScript("OnDragStart", function(self)
         if isLockedFn and isLockedFn() then return end
         if type(InCombatLockdown) == "function" and InCombatLockdown() then return end
+        if onDragStart then onDragStart(self) end
         self:StartMoving()
     end)
     frame:SetScript("OnDragStop", function(self)

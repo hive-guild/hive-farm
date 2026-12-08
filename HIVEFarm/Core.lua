@@ -124,20 +124,23 @@ end
 local DEFAULT_PRIORITY = { "tsm", "auctionator", "auctioneer", "aux", "vendor" }
 
 local DEFAULTS = {
-    schema = 1,
+    schema = 2,
     hud = {
         shown = true,
         mode = "compact",        -- "compact" (default) | "micro"
         locked = false,
         scale = 1.0,
-        bgAlpha = 0.88,
+        bgAlpha = 0.90,
         frameless = false,
         clickThroughCombat = true,
         showSessionTotal = true,
         showSplit = true,
         showRunTimer = true,
-        showLockouts = true,
+        lockoutDisplay = "auto", -- "auto" | "always" | "off"
         showResetBtn = true,
+        showDisenchant = true,
+        dropAlert = true,
+        dropAlertGold = 20,
         showLootTicker = false,
         lootLines = 3,
         point = "RIGHT",
@@ -204,14 +207,27 @@ end
 
 function ns.InitDB()
     if type(HIVEFarmDB) ~= "table" then HIVEFarmDB = {} end
+    local oldSchema = tonumber(HIVEFarmDB.schema) or 0
     mergeDefaults(HIVEFarmDB, DEFAULTS)
+    -- Clean one-time migration from v0.1.0 (schema 1): clear any accidental login bag-scan session
+    if oldSchema == 1 then
+        HIVEFarmDB.session = nil
+        HIVEFarmDB.hud.lockoutDisplay = "auto"
+        HIVEFarmDB.schema = 2
+    end
     HIVEFarmDB.prices.priority = sanitizePriority(HIVEFarmDB.prices.priority)
     HIVEFarmDB.prices.enabled.vendor = true
     if HIVEFarmDB.hud.mode ~= "compact" and HIVEFarmDB.hud.mode ~= "micro" then
         HIVEFarmDB.hud.mode = "compact"
     end
+    local ld = HIVEFarmDB.hud.lockoutDisplay
+    if ld ~= "auto" and ld ~= "always" and ld ~= "off" then
+        HIVEFarmDB.hud.lockoutDisplay = "auto"
+    end
     HIVEFarmDB.hud.scale = max(0.70, math.min(1.50, tonumber(HIVEFarmDB.hud.scale) or 1.0))
-    HIVEFarmDB.hud.bgAlpha = max(0.0, math.min(1.0, tonumber(HIVEFarmDB.hud.bgAlpha) or 0.88))
+    HIVEFarmDB.hud.bgAlpha = max(0.0, math.min(1.0, tonumber(HIVEFarmDB.hud.bgAlpha) or 0.90))
+    local dg = tonumber(HIVEFarmDB.hud.dropAlertGold) or 20
+    HIVEFarmDB.hud.dropAlertGold = max(1, math.min(10000, floor(dg + 0.5)))
     if type(HIVEFarmDB.lockouts) ~= "table" then HIVEFarmDB.lockouts = {} end
     if type(HIVEFarmDB.bestRuns) ~= "table" then HIVEFarmDB.bestRuns = {} end
     ns.db = HIVEFarmDB
@@ -294,12 +310,14 @@ function ns.HandleSlash(raw)
         if ns.HUD then ns.HUD.SetMode("compact") end
     elseif cmd == "swap" then
         if ns.HUD then ns.HUD.SwapMode() end
-    elseif cmd == "pause" then
+    elseif cmd == "start" then
+        if ns.Tracker then ns.Tracker.StartSession() end
+    elseif cmd == "pause" or cmd == "stop" then
         if ns.Tracker then ns.Tracker.TogglePause() end
     elseif cmd == "new" or cmd == "clear" then
         if ns.Tracker then
-            ns.Tracker.ResetSession()
-            ns.Print(L.MSG_SESSION_RESET or "New session started.")
+            ns.Tracker.ResetSession(false)
+            ns.Print(L.MSG_SESSION_RESET or "Session cleared.")
         end
     elseif cmd == "reset" then
         if ns.Lockouts then ns.Lockouts.TriggerReset(true) end
@@ -308,6 +326,17 @@ function ns.HandleSlash(raw)
             ns.db.hud.locked = (cmd == "lock")
             ns.Emit("HUD_CHANGED")
             ns.Print(ns.db.hud.locked and (L.MSG_HUD_LOCKED or "HUD locked.") or (L.MSG_HUD_UNLOCKED or "HUD unlocked."))
+        end
+    elseif cmd == "testdrop" then
+        if ns.HUD and ns.HUD.ShowDropAlert then
+            ns.HUD.ShowDropAlert({
+                name = L.BIG_DROP_SAMPLE or "Edgemaster's Handguards",
+                quality = 4,
+                icon = 132958,
+                qty = 1,
+                totalValue = 3700000,
+                source = "ATR",
+            })
         end
     else
         ns.Print(L.SLASH_HELP or "/hf (window) · /hf toggle · /hf swap · /hf new · /hf reset · /hf lock|unlock")

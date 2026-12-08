@@ -1,5 +1,6 @@
--- Tracker.lua: live GPH, hybrid C_Container inventory delta + context-filtered gold,
--- silent session persistence across logout/login/char-switch, and instance run timer with personal bests (PB).
+-- Tracker.lua: live GPH via CHAT_MSG_LOOT & CHAT_MSG_MONEY (never logs existing bag gear!),
+-- explicit Start/Pause with silent persistence across logout/login/char-switch,
+-- and instance run timer with personal bests (PB).
 local _, ns = ...
 
 local Tracker = {}
@@ -8,46 +9,169 @@ ns.Tracker = Tracker
 local MIN_PB_SECONDS = 30
 local MAX_RECENT = 8
 
-local bagSnapshot = {}
-local bagBaselineReady = false
 local freeBagSlots = nil
 local lastMoney = nil
 local lastRepairEstimate = 0
-local graceUntil = 0
-local blocked = { merchant = false, mail = false, trade = false, bank = false, guildbank = false, auction = false }
+local inMerchant = false
 local pendingLogout = false
 local pendingItemLoads = {}
 local pbFlashUntil = 0
 
-local function isContextBlocked()
-    if blocked.merchant or blocked.mail or blocked.trade or blocked.bank or blocked.guildbank or blocked.auction then
-        return true
+local lootPatterns = nil
+local moneyPatterns = nil
+
+-- ---------------------------------------------------------------------------
+-- Locale-safe WoW CHAT_MSG_LOOT & CHAT_MSG_MONEY parsers (enUS, deDE, all locales)
+-- Supports both classic |cffRRGGBB and Forever 16001 |cnIQ2: named color links.
+-- ---------------------------------------------------------------------------
+local LINK_CAPTURE_REPL = "(|c[^|]+|Hitem:[^|]+|h%%[.-%%]|h|r)"
+
+function Tracker.ItemKey(itemLink, itemID)
+    if ns.PlainStr(itemLink) then
+        local body = itemLink:match("|Hitem:([^|]+)|h")
+        if body then
+            local id, _, _, _, _, _, suffix = body:match("^(%d+):([^:]*):([^:]*):([^:]*):([^:]*):([^:]*):([^:]*)")
+            if id then
+                local suf = (suffix and suffix ~= "" and suffix ~= "0") and suffix or "0"
+                return "item:" .. id .. ":" .. suf
+            end
+            local simpleID = body:match("^(%d+)")
+            if simpleID then return "item:" .. simpleID .. ":0" end
+        end
     end
-    local now = ns.Now()
-    if graceUntil > 0 and now < graceUntil then
-        return true
+    if ns.PlainNum(itemID) then
+        return "item:" .. tostring(itemID) .. ":0"
     end
-    return false
+    return itemLink and tostring(itemLink) or nil
 end
 
-local function armGrace(seconds)
-    local untilT = ns.Now() + (seconds or 1)
-    if untilT > graceUntil then graceUntil = untilT end
+local function buildGlobalPattern(fmt, captureLink, captureQty)
+    if not ns.PlainStr(fmt) or fmt == "" then return nil end
+    local s = fmt:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1")
+    if captureLink then
+        s = s:gsub("%%%%%d+%%%$s", LINK_CAPTURE_REPL, 1)
+        s = s:gsub("%%%%s", LINK_CAPTURE_REPL, 1)
+    end
+    if captureQty then
+        s = s:gsub("%%%%%d+%%%$d", "(%%d+)", 1)
+        s = s:gsub("%%%%d", "(%%d+)", 1)
+    end
+    return "^" .. s .. "$"
 end
 
-local function newSession(now)
+local function ensureLootPatterns()
+    if lootPatterns then return lootPatterns end
+    lootPatterns = {}
+    local defs = {
+        { fmt = LOOT_ITEM_SELF_MULTIPLE,        multi = true },
+        { fmt = LOOT_ITEM_PUSHED_SELF_MULTIPLE, multi = true },
+        { fmt = LOOT_ITEM_SELF,                 multi = false },
+        { fmt = LOOT_ITEM_PUSHED_SELF,          multi = false },
+    }
+    for i = 1, #defs do
+        local p = buildGlobalPattern(defs[i].fmt, true, defs[i].multi)
+        if p then
+            lootPatterns[#lootPatterns + 1] = { pat = p, multi = defs[i].multi }
+        end
+    end
+    return lootPatterns
+end
+
+local function ensureMoneyPatterns()
+    if moneyPatterns then return moneyPatterns end
+    local function amtPat(fmt, fallbackWord)
+        if ns.PlainStr(fmt) and fmt ~= "" then
+            local s = fmt:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1")
+            s = s:gsub("%%%%%d+%%%$d", "(%%d+)", 1)
+            s = s:gsub("%%%%d", "(%%d+)", 1)
+            return s
+        end
+        return "(%d+)%s*" .. fallbackWord
+    end
+    moneyPatterns = {
+        gold   = amtPat(GOLD_AMOUNT, "Gold"),
+        silver = amtPat(SILVER_AMOUNT, "Silber"),
+        copper = amtPat(COPPER_AMOUNT, "Kupfer"),
+    }
+    return moneyPatterns
+end
+
+function Tracker.ResetPatterns()
+    lootPatterns = nil
+    moneyPatterns = nil
+end
+
+function Tracker.ParseSelfLoot(msg)
+    if not ns.PlainStr(msg) then return nil, nil, nil end
+    local pats = ensureLootPatterns()
+    for i = 1, #pats do
+        local entry = pats[i]
+        if entry.multi then
+            local link, qtyStr = msg:match(entry.pat)
+            if link then
+                local id = tonumber(link:match("item:(%d+)"))
+                return link, id, tonumber(qtyStr) or 1
+            end
+        else
+            local link = msg:match(entry.pat)
+            if link then
+                local id = tonumber(link:match("item:(%d+)"))
+                return link, id, 1
+            end
+        end
+    end
+    return nil, nil, nil
+end
+
+function Tracker.ParseLootMoney(msg)
+    if not ns.PlainStr(msg) then return 0 end
+    local mp = ensureMoneyPatterns()
+    local g = tonumber(msg:match(mp.gold)) or 0
+    local s = tonumber(msg:match(mp.silver)) or 0
+    local c = tonumber(msg:match(mp.copper)) or 0
+    return g * 10000 + s * 100 + c
+end
+
+-- ---------------------------------------------------------------------------
+-- Session state (starts calmly Ready/Idle until user clicks Start; once running,
+-- persists silently across logout, group reset, /reload and char switches)
+-- ---------------------------------------------------------------------------
+local function snapshotBagSlots()
+    local slots = {}
+    if not C_Container or type(C_Container.GetContainerNumSlots) ~= "function" then
+        return slots
+    end
+    local maxBag = tonumber(NUM_BAG_SLOTS) or 4
+    for bag = 0, maxBag do
+        local okN, numSlots = pcall(C_Container.GetContainerNumSlots, bag)
+        if okN and ns.PlainNum(numSlots) and numSlots > 0 then
+            for slot = 1, numSlots do
+                local okI, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
+                if okI and type(info) == "table" and ns.PlainNum(info.itemID) then
+                    local link = ns.PlainStr(info.hyperlink) and info.hyperlink or nil
+                    local key = Tracker.ItemKey(link, info.itemID)
+                    if key then slots[bag .. ":" .. slot] = key end
+                end
+            end
+        end
+    end
+    return slots
+end
+
+local function newSession(startRunning, now)
     local t = now or ns.Now()
     return {
-        active = true,
-        paused = false,
+        running = startRunning and true or false,
         elapsed = 0,
-        resumedAt = t,
-        startedAt = t,
+        resumedAt = startRunning and t or nil,
+        startedAt = startRunning and t or nil,
         rawCopper = 0,
         itemCopper = 0,
         repairCopper = 0,
         items = {},
         recent = {},
+        skipDE = {},
+        baselineSlots = startRunning and snapshotBagSlots() or nil,
         runsCompleted = 0,
     }
 end
@@ -55,7 +179,7 @@ end
 local function ensureSession()
     if not ns.db then ns.InitDB() end
     if type(ns.db.session) ~= "table" then
-        ns.db.session = newSession()
+        ns.db.session = newSession(false)
     end
     local s = ns.db.session
     if type(s.items) ~= "table" then s.items = {} end
@@ -64,6 +188,7 @@ local function ensureSession()
     if not ns.PlainNum(s.rawCopper) then s.rawCopper = 0 end
     if not ns.PlainNum(s.itemCopper) then s.itemCopper = 0 end
     if not ns.PlainNum(s.repairCopper) then s.repairCopper = 0 end
+    if s.running == nil then s.running = false end
     return s
 end
 
@@ -76,17 +201,15 @@ local function recomputeItemTotal(s)
 end
 
 -- ---------------------------------------------------------------------------
--- Bag inventory snapshot (locale-independent C_Container; excludes specialty bags from free count)
+-- Regular free bag slots (for quiet <= 6 slots warning; excludes quivers/soul bags)
 -- ---------------------------------------------------------------------------
-local function scanBags()
-    local counts = {}
-    local links = {}
-    local ids = {}
-    local free = 0
-    local sawBag = false
+function Tracker.RefreshBagSpace()
+    local prev = freeBagSlots
     if not C_Container or type(C_Container.GetContainerNumSlots) ~= "function" then
-        return counts, links, ids, nil
+        freeBagSlots = nil
+        return prev ~= freeBagSlots
     end
+    local free, sawBag = 0, false
     local maxBag = tonumber(NUM_BAG_SLOTS) or 4
     for bag = 0, maxBag do
         local okN, numSlots = pcall(C_Container.GetContainerNumSlots, bag)
@@ -97,64 +220,80 @@ local function scanBags()
                 okF, freeCount, bType = pcall(C_Container.GetContainerNumFreeSlots, bag)
                 if okF and ns.PlainNum(bType) then bagType = bType end
             end
-            local occupied = 0
-            for slot = 1, numSlots do
-                local okI, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
-                if okI and type(info) == "table" and ns.PlainNum(info.itemID) and ns.PlainNum(info.stackCount) then
-                    occupied = occupied + 1
-                    local key = (ns.PlainStr(info.hyperlink) and info.hyperlink) or tostring(info.itemID)
-                    counts[key] = (counts[key] or 0) + info.stackCount
-                    links[key] = info.hyperlink
-                    ids[key] = info.itemID
-                end
-            end
-            -- Only regular bags (bagType == 0) count toward "bags almost full" warning
             if bagType == 0 then
                 sawBag = true
                 if okF and ns.PlainNum(freeCount) then
                     free = free + freeCount
                 else
-                    free = free + math.max(0, numSlots - occupied)
+                    local occ = 0
+                    for slot = 1, numSlots do
+                        local okI, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
+                        if okI and type(info) == "table" and ns.PlainNum(info.itemID) then
+                            occ = occ + 1
+                        end
+                    end
+                    free = free + math.max(0, numSlots - occ)
                 end
             end
         end
     end
-    return counts, links, ids, sawBag and free or nil
-end
-
-function Tracker.RefreshBagSnapshot()
-    local c, _, _, free = scanBags()
-    bagSnapshot = c
-    freeBagSlots = free
-    bagBaselineReady = true
+    freeBagSlots = sawBag and free or nil
+    return prev ~= freeBagSlots
 end
 
 function Tracker.GetFreeBagSlots()
     return freeBagSlots
 end
 
-function Tracker.SetPaused(paused)
+-- ---------------------------------------------------------------------------
+-- Session controls: Start / Pause / Resume / Reset
+-- ---------------------------------------------------------------------------
+function Tracker.StartSession()
     local s = ensureSession()
     local now = ns.Now()
-    if paused and not s.paused then
+    if not s.running then
+        if not s.startedAt then
+            s.startedAt = now
+            s.baselineSlots = snapshotBagSlots()
+        end
+        s.running = true
+        s.resumedAt = now
+        ns.Emit("TRACKER_UPDATED")
+    end
+end
+
+function Tracker.PauseSession()
+    local s = ensureSession()
+    local now = ns.Now()
+    if s.running then
         if ns.PlainNum(s.resumedAt) and now >= s.resumedAt then
             s.elapsed = (s.elapsed or 0) + (now - s.resumedAt)
         end
         s.resumedAt = nil
-        s.paused = true
-        ns.Emit("TRACKER_UPDATED")
-    elseif not paused and s.paused then
-        s.paused = false
-        s.resumedAt = now
+        s.running = false
         ns.Emit("TRACKER_UPDATED")
     end
 end
 
 function Tracker.TogglePause()
     local s = ensureSession()
-    Tracker.SetPaused(not s.paused)
+    if s.running then
+        Tracker.PauseSession()
+    else
+        Tracker.StartSession()
+    end
 end
 
+function Tracker.ResetSession(startImmediately)
+    if not ns.db then ns.InitDB() end
+    ns.db.session = newSession(startImmediately and true or false, ns.Now())
+    ns.Emit("SESSION_ITEMS_CHANGED")
+    ns.Emit("TRACKER_UPDATED")
+end
+
+-- ---------------------------------------------------------------------------
+-- Loot & Gold recording (strictly while session.running == true)
+-- ---------------------------------------------------------------------------
 function Tracker.ForceVendorItem(key)
     local s = ensureSession()
     local entry = key and s.items[key]
@@ -187,7 +326,39 @@ function Tracker.RemoveItem(key)
     end
     s.recent = kept
     recomputeItemTotal(s)
+    ns.Emit("SESSION_ITEMS_CHANGED")
     ns.Emit("TRACKER_UPDATED")
+end
+
+function Tracker.DecrementItem(key, qty)
+    local s = ensureSession()
+    local entry = key and s.items[key]
+    if not entry then return end
+    local drop = math.max(1, tonumber(qty) or 1)
+    if (entry.count or 1) <= drop then
+        Tracker.RemoveItem(key)
+        return
+    end
+    entry.count = entry.count - drop
+    entry.totalValue = (entry.unitValue or 0) * entry.count
+    recomputeItemTotal(s)
+    ns.Emit("SESSION_ITEMS_CHANGED")
+    ns.Emit("TRACKER_UPDATED")
+end
+
+local function maybeEmitBigDrop(name, quality, icon, qty, dropValue, source)
+    if not ns.db or not ns.db.hud or not ns.db.hud.dropAlert then return end
+    local minCopper = (tonumber(ns.db.hud.dropAlertGold) or 20) * 10000
+    if ns.PlainNum(dropValue) and dropValue >= minCopper then
+        ns.Emit("BIG_DROP", {
+            name = name or "Item",
+            quality = quality or 1,
+            icon = icon or 134400,
+            qty = qty or 1,
+            totalValue = dropValue,
+            source = source or "VND",
+        })
+    end
 end
 
 function Tracker.RevalueAllItems()
@@ -219,6 +390,11 @@ function Tracker.RevalueAllItems()
                     entry.source = src
                     entry.stale = stale
                     entry.saleRate = saleRate
+                    if entry.pendingDropAlertQty then
+                        local q = entry.pendingDropAlertQty
+                        entry.pendingDropAlertQty = nil
+                        maybeEmitBigDrop(entry.name, entry.quality, entry.icon, q, unitVal * q, src)
+                    end
                 end
             end
         end
@@ -245,9 +421,10 @@ end
 function Tracker.AddLootedItem(itemLink, itemID, qty)
     if not ns.PlainNum(qty) or qty <= 0 then return end
     local s = ensureSession()
-    if s.paused then Tracker.SetPaused(false) end
+    if not s.running then return end
 
-    local key = itemLink or tostring(itemID)
+    local key = Tracker.ItemKey(itemLink, itemID)
+    if not key then return end
     local existing = s.items[key]
     local unitVal, src, stale, saleRate, meta
     if existing and existing.forcedVendor then
@@ -287,6 +464,7 @@ function Tracker.AddLootedItem(itemLink, itemID, qty)
     end
     if not meta and itemID then
         pendingItemLoads[itemID] = key
+        entry.pendingDropAlertQty = (entry.pendingDropAlertQty or 0) + qty
     end
     entry.count = entry.count + qty
     entry.unitValue = unitVal
@@ -313,30 +491,31 @@ function Tracker.AddLootedItem(itemLink, itemID, qty)
 
     recomputeItemTotal(s)
     Tracker.MarkRunActivity()
+    if meta then
+        maybeEmitBigDrop(entry.name, entry.quality, entry.icon, qty, unitVal * qty, src)
+    end
+    ns.Emit("SESSION_ITEMS_CHANGED")
     ns.Emit("TRACKER_UPDATED")
 end
 
-function Tracker.OnBagUpdate()
-    local newCounts, newLinks, newIDs, free = scanBags()
-    freeBagSlots = free
-    if not bagBaselineReady then
-        -- First bag payload after login establishes baseline, never logs existing inventory as loot
-        bagSnapshot = newCounts
-        bagBaselineReady = true
+function Tracker.OnChatLoot(msg)
+    local s = ensureSession()
+    if not s.running then return end
+    local link, id, qty = Tracker.ParseSelfLoot(msg)
+    if link and qty and qty > 0 then
+        Tracker.AddLootedItem(link, id, qty)
+    end
+end
+
+function Tracker.OnChatMoney(msg)
+    local s = ensureSession()
+    if not s.running then return end
+    local copper = Tracker.ParseLootMoney(msg)
+    if copper > 0 then
+        s.rawCopper = s.rawCopper + copper
+        Tracker.MarkRunActivity()
         ns.Emit("TRACKER_UPDATED")
-        return
     end
-    if not isContextBlocked() then
-        for key, newQty in pairs(newCounts) do
-            local oldQty = bagSnapshot[key] or 0
-            local delta = newQty - oldQty
-            if delta > 0 then
-                Tracker.AddLootedItem(newLinks[key], newIDs[key], delta)
-            end
-        end
-    end
-    bagSnapshot = newCounts
-    ns.Emit("TRACKER_UPDATED")
 end
 
 local function readRepairCost()
@@ -358,28 +537,19 @@ function Tracker.OnMoneyChanged()
     end
     local delta = cur - lastMoney
     lastMoney = cur
-    if delta == 0 then return end
-
-    local s = ensureSession()
-    if delta < 0 and blocked.merchant then
-        -- Accurately detect actual vendor repairs (both Repair All and single-item repairs)
-        local canRep = type(CanMerchantRepair) ~= "function" or CanMerchantRepair()
-        if canRep then
-            local newRep = readRepairCost()
-            local paidRepair = lastRepairEstimate - newRep
-            if paidRepair > 0 and paidRepair <= -delta then
-                Tracker.AddRepairCost(paidRepair)
+    if delta < 0 and inMerchant then
+        local s = ensureSession()
+        if s.running then
+            local canRep = type(CanMerchantRepair) ~= "function" or CanMerchantRepair()
+            if canRep then
+                local newRep = readRepairCost()
+                local paidRepair = lastRepairEstimate - newRep
+                if paidRepair > 0 and paidRepair <= -delta then
+                    Tracker.AddRepairCost(paidRepair)
+                end
+                lastRepairEstimate = newRep
             end
-            lastRepairEstimate = newRep
         end
-        return
-    end
-
-    if delta > 0 and not isContextBlocked() then
-        if s.paused then Tracker.SetPaused(false) end
-        s.rawCopper = s.rawCopper + delta
-        Tracker.MarkRunActivity()
-        ns.Emit("TRACKER_UPDATED")
     end
 end
 
@@ -400,13 +570,13 @@ function Tracker.OnItemDataLoaded(itemID, success)
 end
 
 -- ---------------------------------------------------------------------------
--- Session timing & GPH (silent persistence across logout/login/char-switch)
+-- Session timing & GPH (calm 60s ramp avoids absurd first-minute spikes)
 -- ---------------------------------------------------------------------------
 function Tracker.GetElapsed(now)
     local s = ensureSession()
     local t = now or ns.Now()
     local live = 0
-    if s.active and not s.paused and ns.PlainNum(s.resumedAt) and t >= s.resumedAt then
+    if s.running and ns.PlainNum(s.resumedAt) and t >= s.resumedAt then
         live = t - s.resumedAt
     end
     return math.max(0, (s.elapsed or 0) + live)
@@ -418,15 +588,17 @@ function Tracker.GetStats(now)
     local gross = (s.rawCopper or 0) + (s.itemCopper or 0)
     local repairs = (ns.db and ns.db.prices and ns.db.prices.deductRepairs) and (s.repairCopper or 0) or 0
     local net = math.max(0, gross - repairs)
-    local gph = 0
-    local netGph = 0
-    if elapsed >= 1 then
-        gph = math.floor(gross * 3600 / elapsed + 0.5)
-        netGph = math.floor(net * 3600 / elapsed + 0.5)
+    local gph, netGph = 0, 0
+    if gross > 0 and elapsed >= 1 then
+        local denom = math.max(60, elapsed)
+        gph = math.floor(gross * 3600 / denom + 0.5)
+        netGph = math.floor(net * 3600 / denom + 0.5)
     end
+    local hasData = (elapsed > 0) or (gross > 0) or (s.repairCopper > 0)
     return {
+        running = s.running and true or false,
+        hasData = hasData,
         elapsed = elapsed,
-        paused = s.paused and true or false,
         freeBagSlots = freeBagSlots,
         rawCopper = s.rawCopper or 0,
         itemCopper = s.itemCopper or 0,
@@ -454,17 +626,6 @@ function Tracker.GetSortedItems()
         return (a.lastAt or 0) > (b.lastAt or 0)
     end)
     return out
-end
-
-function Tracker.ResetSession()
-    if not ns.db then ns.InitDB() end
-    ns.db.session = newSession(ns.Now())
-    Tracker.RefreshBagSnapshot()
-    if type(GetMoney) == "function" then
-        local ok, m = pcall(GetMoney)
-        if ok and ns.PlainNum(m) then lastMoney = m end
-    end
-    ns.Emit("TRACKER_UPDATED")
 end
 
 -- ---------------------------------------------------------------------------
@@ -535,7 +696,9 @@ function Tracker.FinishRun(now, forceIfActivity)
     end
 
     local s = ensureSession()
-    s.runsCompleted = (s.runsCompleted or 0) + 1
+    if s.running then
+        s.runsCompleted = (s.runsCompleted or 0) + 1
+    end
 
     local key = run.key or instanceKey(run.instanceID, run.name)
     local rec = ns.db.bestRuns[key]
@@ -581,8 +744,7 @@ function Tracker.GetRunState(now)
     local elapsed = math.max(0, (run.elapsed or 0) + live)
     local rec = ns.db and ns.db.bestRuns and ns.db.bestRuns[run.key]
     local pb = rec and rec.bestSec or nil
-    local pace = "first"
-    local delta = nil
+    local pace, delta = "first", nil
     if pb then
         delta = elapsed - pb
         pace = (elapsed <= pb) and "ahead" or "behind"
@@ -627,7 +789,7 @@ end
 function Tracker.OnLogout()
     local now = ns.Now()
     local s = ensureSession()
-    if s.active and not s.paused and ns.PlainNum(s.resumedAt) and now >= s.resumedAt then
+    if s.running and ns.PlainNum(s.resumedAt) and now >= s.resumedAt then
         s.elapsed = (s.elapsed or 0) + (now - s.resumedAt)
     end
     s.resumedAt = nil
@@ -646,15 +808,16 @@ end
 function Tracker.OnLogin()
     local now = ns.Now()
     local s = ensureSession()
-    s.active = true
-    if not s.paused then
+    -- Silent persistence: ONLY resume if a session was actively running before logout!
+    if s.running then
         s.resumedAt = now
+    else
+        s.resumedAt = nil
     end
 
-    bagBaselineReady = false
     lastMoney = nil
 
-    -- Reconcile persisted instance run BEFORE Lockouts fires zone events
+    -- Reconcile persisted instance run BEFORE Lockouts checks zone
     local isIn, instType = false, nil
     if type(IsInInstance) == "function" then
         local ok, a, b = pcall(IsInInstance)
@@ -675,7 +838,6 @@ function Tracker.OnLogin()
                 Tracker.FinishRun(now)
                 Tracker.StartRun(instID, ns.PlainStr(name) and name or "Instance", now)
             else
-                -- Brief /reload or reconnect inside same run: resume smoothly
                 r.resumedAt = now
                 r.wasLogout = false
                 r.loggedOutAt = nil
@@ -708,7 +870,6 @@ end)
 
 ns.On("INSTANCE_EXITED", function(_, _, _, now, isDeadOrGhost)
     if isDeadOrGhost then
-        -- Corpse run: keep run paused until player re-enters instead of corrupting PB
         Tracker.PauseRunForCorpse(now)
     else
         Tracker.FinishRun(now)
@@ -727,44 +888,34 @@ end)
 
 ns.On("LOGIN_DATA", function()
     ns.RegisterEvent("PLAYER_ENTERING_WORLD", function()
-        -- Safely sync money & bag baseline once world/containers are populated
         if type(GetMoney) == "function" then
             local ok, m = pcall(GetMoney)
             if ok and ns.PlainNum(m) then lastMoney = m end
         end
-        Tracker.RefreshBagSnapshot()
+        Tracker.RefreshBagSpace()
+        ns.Emit("TRACKER_UPDATED")
     end)
-    ns.RegisterEvent("BAG_UPDATE_DELAYED", function() Tracker.OnBagUpdate() end)
+    ns.RegisterEvent("CHAT_MSG_LOOT", function(_, msg) Tracker.OnChatLoot(msg) end)
+    ns.RegisterEvent("CHAT_MSG_MONEY", function(_, msg) Tracker.OnChatMoney(msg) end)
+    ns.RegisterEvent("BAG_UPDATE_DELAYED", function()
+        if Tracker.RefreshBagSpace() then
+            ns.Emit("TRACKER_UPDATED")
+        end
+    end)
     ns.RegisterEvent("PLAYER_MONEY", function() Tracker.OnMoneyChanged() end)
     ns.RegisterEvent("ITEM_DATA_LOAD_RESULT", function(_, id, ok) Tracker.OnItemDataLoaded(id, ok) end)
-    ns.RegisterEvent("PLAYER_EQUIPMENT_CHANGED", function() armGrace(1); Tracker.RefreshBagSnapshot() end)
     ns.RegisterEvent("PLAYER_REGEN_DISABLED", function() Tracker.MarkRunActivity() end)
     ns.RegisterEvent("LOOT_OPENED", function() Tracker.MarkRunActivity() end)
     ns.RegisterEvent("ENCOUNTER_END", function() Tracker.MarkRunActivity() end)
     ns.RegisterEvent("PLAYER_LOGOUT", function() Tracker.OnLogout() end)
-
-    -- Noise-filter UI contexts + 1s post-close grace window for delayed BAG_UPDATE_DELAYED frames
     ns.RegisterEvent("MERCHANT_SHOW", function()
-        blocked.merchant = true
+        inMerchant = true
         lastRepairEstimate = readRepairCost()
-        Tracker.RefreshBagSnapshot()
     end)
     ns.RegisterEvent("MERCHANT_CLOSED", function()
-        blocked.merchant = false
+        inMerchant = false
         lastRepairEstimate = 0
-        armGrace(1)
-        Tracker.RefreshBagSnapshot()
     end)
-    ns.RegisterEvent("MAIL_SHOW", function() blocked.mail = true; Tracker.RefreshBagSnapshot() end)
-    ns.RegisterEvent("MAIL_CLOSED", function() blocked.mail = false; armGrace(1); Tracker.RefreshBagSnapshot() end)
-    ns.RegisterEvent("TRADE_SHOW", function() blocked.trade = true end)
-    ns.RegisterEvent("TRADE_CLOSED", function() blocked.trade = false; armGrace(1); Tracker.RefreshBagSnapshot() end)
-    ns.RegisterEvent("BANKFRAME_OPENED", function() blocked.bank = true end)
-    ns.RegisterEvent("BANKFRAME_CLOSED", function() blocked.bank = false; armGrace(1); Tracker.RefreshBagSnapshot() end)
-    ns.RegisterEvent("GUILDBANKFRAME_OPENED", function() blocked.guildbank = true end)
-    ns.RegisterEvent("GUILDBANKFRAME_CLOSED", function() blocked.guildbank = false; armGrace(1); Tracker.RefreshBagSnapshot() end)
-    ns.RegisterEvent("AUCTION_HOUSE_SHOW", function() blocked.auction = true end)
-    ns.RegisterEvent("AUCTION_HOUSE_CLOSED", function() blocked.auction = false; armGrace(1); Tracker.RefreshBagSnapshot() end)
 
     if type(hooksecurefunc) == "function" then
         pcall(hooksecurefunc, "Logout", function() pendingLogout = true end)

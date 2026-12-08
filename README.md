@@ -1,30 +1,33 @@
 # HIVE Farm
 
-Aufgeräumter Gold-pro-Stunde-Tracker, Instanz-Run-Timer mit Bestzeiten, 5/Std.-Lockout-Leiste und 1-Klick-Reset im HIVE-Design — exklusiv für **World of Warcraft: Forever** (Client 1.60.1 / Interface `16001`).
+Schlanker, ruhiger Gold-pro-Stunde-Tracker, Instanz-Run-Timer mit Bestzeiten, 5/Std.-Lockout-Leiste, 1-Klick-Entzaubern und Big-Drop-Einblendung im HIVE-Design — exklusiv für **World of Warcraft: Forever** (Client 1.60.1 / Interface `16001`).
 
 ## Was es macht
 
-- **Live-GPH & Session-Wert:** Zählt Rohgold und gelootete Items zuverlässig über Inventar-Deltas (`C_Container`) und filtert Post, Händlerverkäufe, Bank, Handel und Auktionshaus sauber raus.
+- **Echter Session-Loot statt Taschen-Fehlalarm:** Zählt Rohgold und Drops sauber über `CHAT_MSG_LOOT` und `CHAT_MSG_MONEY`, startet entspannt auf `Bereit` und rührt dein bestehendes Gear in den Taschen niemals an. Ein Klick auf **Start** legt los — mit ruhiger 60-Sekunden-Anlaufzeit gegen wilde Anfangs-Spikes.
 - **Preisquellen-Reihenfolge statt Fantasiewerten:** Prüft der Reihe nach **TSM 4.15+**, **Auctionator**, **Auctioneer**, **Aux** und zuletzt den **Händlerpreis** — zieht auf Wunsch 5 % AH-Gebühr und Reparaturen ab und bewertet Seelengebundenes nie über AH-Preise.
-- **Instanz-Run-Timer & Bestzeiten:** Stoppt automatisch deine Zeit in jeder Instanz und zeigt dir live, ob du auf Bestzeit-Kurs liegst.
-- **5/Std.-Lockouts & 1-Klick-Reset:** Behält das WoW-Forever-Limit (5 Instanzen pro Stunde) Account-weit im Blick, zeigt wann der nächste Slot frei wird und lässt dich Instanzen direkt per Klick im HUD resetten.
-- **Stille Persistenz:** Wenn du ausloggst (z. B. weil jemand in der Gruppe resettet) oder kurz den Charakter wechselst, bleiben deine Session, Werte und GPH einfach da und laufen beim Zurückloggen weiter.
-- **Kompakter, anpassbarer HUD:** Startet als kompakte Kachel — ein Klick auf den kleinen Swap-Knopf im HUD schaltet jederzeit auf die 1-Zeilen-Micro-Leiste um. Skalierung, Deckkraft, Rahmenlos-Modus, Bausteine und Durchklickbarkeit im Kampf wirken sofort ohne `/reload`.
+- **1-Klick-Entzaubern für Verzauberer:** Erkennt automatisch, wenn ein im laufenden Farm-Run gelootetes grünes oder blaues Ausrüstungsteil mehr Entzauber-Wert als Händler-/AH-Wert bringt, und blendet einen sicheren 1-Klick-Knopf im HUD und Session-Fenster ein (Rechtsklick überspringt das Item; eigenes Swap-Gear und Epics sind strikt geschützt).
+- **Besonderer Fund (ab 20g):** Droppt ein Item mit mindestens 20 Gold Wert (AH oder Händler — im HUD-Tab auf 10g / 20g / 50g / 100g einstellbar), erscheint oben mittig eine kurze, klick-durchlässige Einblendung mit Icon, Name, Preisquelle und Goldwert.
+- **Instanz-Run-Timer, 5/Std.-Lockouts & 1-Klick-Reset:** Stoppt deine Zeit pro Instanz gegen deine Bestzeit, behält das feste WoW-Forever-Limit (5 Instanzen pro Stunde) Account-weit im Blick und blendet die Instanz-Leiste im Modus `Auto` beim Open-World-Farmen komplett aus.
+- **Stille Persistenz:** Einmal gestartet, läuft deine Session über Logout, Gruppen-Reset, kurzen Charakterwechsel und `/reload` einfach weiter.
+- **Ruhiger, gestochen scharfer HUD:** Inter & Barlow Condensed (OFL 1.1, mindestens 12px), eigene Vektor-Icons, feste Breiten ohne Zappeln, direkter Wechsel zwischen Kompakt-Kachel und 1-Zeilen-Micro-Leiste sowie direkter Ausblend-Knopf (`×`) direkt am HUD. Alles wirkt sofort ohne `/reload`.
 
 ## Befehle im Spiel
 
 - `/hf` oder `/hivefarm` — Session- & Einstellungsfenster öffnen
-- `/hf toggle` — HUD ein- oder ausblenden
+- `/hf show` / `/hf hide` / `/hf toggle` — HUD ein- oder ausblenden
 - `/hf swap` — zwischen Kompakt-Kachel und Micro-Leiste wechseln
-- `/hf pause` — Timer kurz pausieren (startet beim nächsten Loot von allein wieder)
+- `/hf start` / `/hf pause` — Session starten oder pausieren
 - `/hf new` — frische Session starten
 - `/hf reset` — Instanzen resetten
 - `/hf lock` / `/hf unlock` — HUD-Position sperren oder entsperren
+- `/hf testdrop` — kurze Vorschau der Big-Drop-Einblendung testen
 
 ## Entwicklung & Prüfung
 
 ```sh
 ./tests/run.sh
 ./tools/lint.sh
-python3 -I tools/sync_client.py
+python3 -I tools/build_media.py
+python3 -I tools/sync_client.py --check
 ```

@@ -1,0 +1,409 @@
+-- Disenchant.lua: Smart 1-click Disenchant advisor for Enchanters (WoW Forever 16001).
+-- Ultra-low overhead & 100% taint-free:
+--   * Caches Enchanter state, scans ONLY when session has items and bags/prices change.
+--   * Strictly ignores player's own swap gear (session-only + baseline-slot + count cap) & Epics.
+--   * SecureActionButtonTemplate overlays parent to UIParent (never HUD/Window) with
+--     RegisterStateDriver("[combat] hide; show") so HUD/Window never hit ADDON_ACTION_BLOCKED.
+--   * Decrements disenchanted item on UNIT_SPELLCAST_SUCCEEDED (13262) so resulting mats don't double-count.
+local _, ns = ...
+
+local DE = {}
+ns.Disenchant = DE
+
+local DISENCHANT_SPELL_ID = 13262
+local queue = {}
+local byKey = {}
+local totalGain = 0
+local lastSig = ""
+local cachedEnchanter = nil
+local cachedSpellName = nil
+local deferredOverlays = {}
+local pendingCast = nil
+
+function DE.RefreshSpellCache()
+    local known = false
+    if C_SpellBook and type(C_SpellBook.IsSpellKnown) == "function" then
+        local ok, res = pcall(C_SpellBook.IsSpellKnown, DISENCHANT_SPELL_ID)
+        if ok and res == true then known = true end
+    end
+    if not known and type(IsPlayerSpell) == "function" then
+        local ok, res = pcall(IsPlayerSpell, DISENCHANT_SPELL_ID)
+        if ok and res == true then known = true end
+    end
+    cachedEnchanter = known
+
+    local name
+    if C_Spell and type(C_Spell.GetSpellName) == "function" then
+        local ok, s = pcall(C_Spell.GetSpellName, DISENCHANT_SPELL_ID)
+        if ok and ns.PlainStr(s) and s ~= "" then name = s end
+    end
+    if not name and type(GetSpellInfo) == "function" then
+        local ok, s = pcall(GetSpellInfo, DISENCHANT_SPELL_ID)
+        if ok and ns.PlainStr(s) and s ~= "" then name = s end
+    end
+    cachedSpellName = name or ((type(GetLocale) == "function" and GetLocale() == "deDE") and "Entzaubern" or "Disenchant")
+end
+
+function DE.IsEnchanter()
+    if cachedEnchanter == nil then DE.RefreshSpellCache() end
+    return cachedEnchanter
+end
+
+function DE.GetSpellName()
+    if not cachedSpellName then DE.RefreshSpellCache() end
+    return cachedSpellName
+end
+
+local function isEquippableGear(itemLink, itemID)
+    local fn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    if type(fn) ~= "function" then return false end
+    local ok, _, _, _, _, _, classID = pcall(fn, itemLink or itemID)
+    if not ok or not ns.PlainNum(classID) then return false end
+    return classID == 2 or classID == 4 -- Weapon (2) or Armor (4)
+end
+
+local function getSkipMap()
+    if not ns.db or type(ns.db.session) ~= "table" then return nil end
+    if type(ns.db.session.skipDE) ~= "table" then
+        ns.db.session.skipDE = {}
+    end
+    return ns.db.session.skipDE
+end
+
+local function itemKey(link, itemID)
+    if ns.Tracker and ns.Tracker.ItemKey then
+        return ns.Tracker.ItemKey(link, itemID)
+    end
+    return link or tostring(itemID)
+end
+
+local function queueSignature(q, gain)
+    if #q == 0 then return "" end
+    local head = q[1]
+    return ("%d:%d:%s:%d:%d"):format(#q, gain, head.key or "", head.bag or -1, head.slot or -1)
+end
+
+function DE.SkipItem(key)
+    if not key then return end
+    local skips = getSkipMap()
+    if skips then
+        skips[key] = true
+        DE.Scan()
+    end
+end
+
+function DE.SkipNext()
+    local nextItem = queue[1]
+    if nextItem and nextItem.key then
+        DE.SkipItem(nextItem.key)
+    end
+end
+
+function DE.Scan()
+    queue = {}
+    byKey = {}
+    totalGain = 0
+
+    local session = ns.db and ns.db.session
+    local sessionItems = type(session) == "table" and session.items or nil
+    if not DE.IsEnchanter()
+        or type(sessionItems) ~= "table"
+        or not next(sessionItems)
+        or not C_Container
+        or type(C_Container.GetContainerNumSlots) ~= "function" then
+        if lastSig ~= "" then
+            lastSig = ""
+            ns.Emit("DISENCHANT_UPDATED")
+        end
+        return queue, 0
+    end
+
+    local skips = getSkipMap() or {}
+    local baseline = type(session.baselineSlots) == "table" and session.baselineSlots or nil
+    local usedPerKey = {}
+    local maxBag = tonumber(NUM_BAG_SLOTS) or 4
+
+    for bag = 0, maxBag do
+        local okN, numSlots = pcall(C_Container.GetContainerNumSlots, bag)
+        if okN and ns.PlainNum(numSlots) and numSlots > 0 then
+            for slot = 1, numSlots do
+                local okI, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
+                if okI and type(info) == "table" and ns.PlainNum(info.itemID) and not info.isLocked then
+                    local link = ns.PlainStr(info.hyperlink) and info.hyperlink or nil
+                    local key = itemKey(link, info.itemID)
+                    local sessEntry = key and sessionItems[key] or nil
+                    local isBaselineSlot = baseline and (baseline[bag .. ":" .. slot] == key)
+                    local allowed = sessEntry and (sessEntry.count or 0) or 0
+                    local used = usedPerKey[key] or 0
+
+                    -- SAFETY: only items looted in this session (never pre-session swap gear)
+                    if sessEntry and allowed > used and not isBaselineSlot and not skips[key]
+                        and isEquippableGear(link, info.itemID) then
+                        local meta = ns.Prices.GetItemMeta(link, info.itemID)
+                        -- SAFETY: Uncommon (2) & Rare (3) gear only; Epics/Legendaries stay protected
+                        if meta and (meta.quality == 2 or meta.quality == 3) then
+                            local deVal = ns.Prices.GetDisenchantValue(link, info.itemID)
+                            if deVal and deVal > 0 then
+                                local vendor = meta.sellPrice or 0
+                                local altVal = vendor
+                                if not info.isBound and meta.bindType ~= 1 and meta.bindType ~= 4 then
+                                    local marketVal = ns.Prices.Evaluate(link, info.itemID)
+                                    if marketVal and marketVal > altVal then
+                                        altVal = marketVal
+                                    end
+                                end
+                                if deVal > altVal then
+                                    local gain = deVal - altVal
+                                    local cand = {
+                                        bag = bag,
+                                        slot = slot,
+                                        key = key,
+                                        link = link,
+                                        id = info.itemID,
+                                        name = meta.name,
+                                        icon = meta.icon or 134400,
+                                        quality = meta.quality,
+                                        deValue = deVal,
+                                        altValue = altVal,
+                                        gain = gain,
+                                    }
+                                    usedPerKey[key] = used + 1
+                                    queue[#queue + 1] = cand
+                                    if not byKey[key] then byKey[key] = cand end
+                                    totalGain = totalGain + gain
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    if #queue > 1 then
+        table.sort(queue, function(a, b) return a.gain > b.gain end)
+    end
+
+    local sig = queueSignature(queue, totalGain)
+    if sig ~= lastSig then
+        lastSig = sig
+        ns.Emit("DISENCHANT_UPDATED")
+    end
+    return queue, totalGain
+end
+
+function DE.GetQueue()
+    return queue, totalGain
+end
+
+function DE.GetCandidate(key)
+    return key and byKey[key] or nil
+end
+
+local function inCombat()
+    return type(InCombatLockdown) == "function" and InCombatLockdown()
+end
+
+-- Strictly out-of-combat secure overlay hide (safe to call on OnDragStart / Window:OnHide).
+function DE.HideSecureOverlay(btn)
+    if not btn then return end
+    if inCombat() then
+        deferredOverlays[btn] = { visible = false }
+        return
+    end
+    deferredOverlays[btn] = nil
+    if type(UnregisterStateDriver) == "function" then
+        pcall(UnregisterStateDriver, btn, "visibility")
+    end
+    if btn.SetAttribute then
+        btn:SetAttribute("type1", nil)
+        btn:SetAttribute("macrotext1", nil)
+    end
+    btn._targetKey = nil
+    btn:Hide()
+end
+
+-- Positions & arms a UIParent-parented SecureActionButton over a non-secure slot frame.
+-- Never taints HUD or Window, and auto-hides via SecureStateDriver on entering combat.
+function DE.SyncSecureOverlay(btn, slot, visible, strata)
+    if not btn then return false end
+    if inCombat() then
+        deferredOverlays[btn] = { slot = slot, visible = visible and true or false, strata = strata }
+        return false
+    end
+    deferredOverlays[btn] = nil
+
+    local nextItem = queue[1]
+    if not visible or not nextItem or not slot then
+        DE.HideSecureOverlay(btn)
+        return false
+    end
+
+    -- Compute sub-pixel-accurate screen placement on UIParent at slot's effective scale
+    local parentEff = (UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1
+    local slotEff = (slot.GetEffectiveScale and slot:GetEffectiveScale()) or parentEff
+    local relScale = (parentEff > 0) and (slotEff / parentEff) or 1
+    if relScale > 0 and btn.SetScale then
+        btn:SetScale(relScale)
+    end
+
+    local w = (slot.GetWidth and slot:GetWidth()) or btn._defaultW or 200
+    local h = (slot.GetHeight and slot:GetHeight()) or btn._defaultH or 24
+    if w > 0 and h > 0 then
+        btn:SetSize(w, h)
+        btn._width = w
+    end
+
+    if slot.GetLeft and slot.GetBottom then
+        local left, bottom = slot:GetLeft(), slot:GetBottom()
+        if ns.PlainNum(left) and ns.PlainNum(bottom) then
+            btn:ClearAllPoints()
+            btn:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", left, bottom)
+        else
+            -- Layout pass hasn't resolved slot bounds yet; retry once next frame if still shown
+            if C_Timer and type(C_Timer.After) == "function" and not btn._retryScheduled then
+                btn._retryScheduled = true
+                C_Timer.After(0, function()
+                    btn._retryScheduled = false
+                    if slot and slot.IsShown and slot:IsShown() then
+                        DE.SyncSecureOverlay(btn, slot, true, strata)
+                    end
+                end)
+            end
+            DE.HideSecureOverlay(btn)
+            return false
+        end
+    end
+
+    if strata and btn.SetFrameStrata then btn:SetFrameStrata(strata) end
+    if btn.SetFrameLevel and slot.GetFrameLevel then
+        btn:SetFrameLevel((slot:GetFrameLevel() or 5) + 5)
+    end
+
+    local spell = DE.GetSpellName()
+    local macro = ("/cast %s\n/use %d %d"):format(spell, nextItem.bag, nextItem.slot)
+    if btn.SetAttribute then
+        btn:SetAttribute("type1", "macro")
+        btn:SetAttribute("macrotext1", macro)
+    end
+    btn._targetKey = nextItem.key
+    btn:Show()
+    if type(RegisterStateDriver) == "function" then
+        pcall(RegisterStateDriver, btn, "visibility", "[combat] hide; show")
+    end
+    return true
+end
+
+function DE.CreateSecureButton(name, width, height)
+    local UI = ns.UI
+    local btn = CreateFrame("Button", name, UIParent, "SecureActionButtonTemplate")
+    btn:SetSize(width, height)
+    btn._defaultW = width
+    btn._defaultH = height
+    btn._width = width
+    btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    btn:Hide()
+
+    btn.bg = btn:CreateTexture(nil, "BACKGROUND")
+    btn.bg:SetAllPoints(btn)
+    UI.SetColor(btn.bg, { 0.16, 0.11, 0.24 }, 0.96)
+    btn.border = UI.Border(btn, { 0.64, 0.36, 0.92 }, 0.95)
+
+    btn.ico = UI.Unsnap(btn:CreateTexture(nil, "ARTWORK"))
+    btn.ico:SetSize(13, 13)
+    btn.ico:SetTexture(ns.Media.Icon("disenchant"))
+    btn.ico:SetVertexColor(0.82, 0.62, 1.0, 1)
+
+    btn.label = UI.Text(btn, 13, { 0.91, 0.82, 1.0 }, "strong")
+
+    function btn:SetLabelText(text)
+        local t = text or ""
+        self.label:SetText(t)
+        local rawW = self.label.GetStringWidth and self.label:GetStringWidth() or 0
+        local estW = (rawW and rawW > 0) and rawW or (#t * 6.5)
+        local tw = math.max(20, math.ceil(estW))
+        local bw = self._width or width
+        local total = 13 + 6 + tw
+        local startX = math.max(6, math.floor((bw - total) / 2))
+        self.ico:ClearAllPoints()
+        self.ico:SetPoint("LEFT", self, "LEFT", startX, 0)
+        self.label:ClearAllPoints()
+        self.label:SetPoint("LEFT", self.ico, "RIGHT", 6, 0)
+    end
+
+    btn:SetScript("OnEnter", function(self)
+        UI.SetColor(self.bg, { 0.22, 0.14, 0.33 }, 1)
+        self.border:SetColor({ 0.78, 0.52, 1.0 }, 1)
+        DE.ShowTooltip(self)
+    end)
+    btn:SetScript("OnLeave", function(self)
+        UI.SetColor(self.bg, { 0.16, 0.11, 0.24 }, 0.96)
+        self.border:SetColor({ 0.64, 0.36, 0.92 }, 0.95)
+        if _G.GameTooltip then _G.GameTooltip:Hide() end
+    end)
+    btn:SetScript("PostClick", function(self, mouseBtn)
+        if mouseBtn == "RightButton" then
+            DE.SkipNext()
+        elseif mouseBtn == "LeftButton" and self._targetKey then
+            pendingCast = { key = self._targetKey, at = ns.Now() }
+        end
+    end)
+    return btn
+end
+
+function DE.ShowTooltip(owner)
+    local tip = _G.GameTooltip
+    local L = ns.L
+    local C = ns.UI and ns.UI.COLOR
+    local cand = queue[1]
+    if not tip or not owner or not L or not C then return end
+    tip:SetOwner(owner, "ANCHOR_TOP")
+    tip:ClearLines()
+    tip:AddLine(L.DE_TIP_TITLE, 0.80, 0.58, 1.0)
+    if inCombat() then
+        tip:AddLine(L.DE_TIP_COMBAT, C.amber[1], C.amber[2], C.amber[3], true)
+    elseif cand then
+        local qr, qg, qb = ns.UI.QualityColor(cand.quality)
+        tip:AddLine(L.DE_TIP_NEXT:format(cand.name or "Item"), qr, qg, qb)
+        tip:AddLine(L.DE_TIP_GAIN:format(
+            ns.FormatGold(cand.deValue, true),
+            ns.FormatGold(cand.altValue, true),
+            ns.FormatGold(cand.gain, true)
+        ), C.text2[1], C.text2[2], C.text2[3])
+        tip:AddLine(L.DE_TIP_CLICK, C.text3[1], C.text3[2], C.text3[3], true)
+    end
+    tip:Show()
+end
+
+ns.On("PRICES_UPDATED", function() DE.Scan() end)
+ns.On("SESSION_ITEMS_CHANGED", function() DE.Scan() end)
+ns.On("LOGIN_DATA", function()
+    DE.RefreshSpellCache()
+    ns.RegisterEvent("BAG_UPDATE_DELAYED", function() DE.Scan() end)
+    ns.RegisterEvent("SPELLS_CHANGED", function()
+        DE.RefreshSpellCache()
+        DE.Scan()
+    end)
+    ns.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
+        if pendingCast and ns.PlainStr(unit) and unit == "player"
+            and ns.PlainNum(spellID) and spellID == DISENCHANT_SPELL_ID then
+            local age = ns.Now() - (pendingCast.at or 0)
+            local key = pendingCast.key
+            pendingCast = nil
+            if key and age >= 0 and age <= 6 and ns.Tracker and ns.Tracker.DecrementItem then
+                ns.Tracker.DecrementItem(key, 1)
+            end
+        end
+    end)
+    ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
+        local pending = deferredOverlays
+        deferredOverlays = {}
+        for btn, req in pairs(pending) do
+            if req.visible then
+                DE.SyncSecureOverlay(btn, req.slot, true, req.strata)
+            else
+                DE.HideSecureOverlay(btn)
+            end
+        end
+    end)
+end)

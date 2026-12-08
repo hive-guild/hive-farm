@@ -50,8 +50,24 @@ function Lockouts.Prune(now)
     if not ns.db or type(ns.db.lockouts) ~= "table" then return {} end
     local t = now or ns.Now()
     local list = ns.db.lockouts
+    local n = #list
+    if n == 0 then return list end
+    -- Fast zero-allocation path when list is already sorted and valid
+    local needsWork = false
+    local prevTime = -math.huge
+    for i = 1, n do
+        local entry = list[i]
+        if type(entry) ~= "table" or not ns.PlainNum(entry.time)
+            or (t - entry.time) >= WINDOW or entry.time > t + 60 or entry.time < prevTime then
+            needsWork = true
+            break
+        end
+        prevTime = entry.time
+    end
+    if not needsWork then return list end
+
     local out = {}
-    for i = 1, #list do
+    for i = 1, n do
         local entry = list[i]
         if type(entry) == "table" and ns.PlainNum(entry.time) and (t - entry.time) < WINDOW and entry.time <= t + 60 then
             out[#out + 1] = entry

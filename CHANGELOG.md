@@ -2,10 +2,10 @@
 
 ## 0.1.0 (2026-12-08)
 
-- Erste spielbare Version von **HIVE Farm** exklusiv für WoW Forever (Interface `16001`).
-- Aktiver Farm-HUD im HIVE-Design: Kompakt-Kachel als Standard mit direktem 1-Klick-Wechsel auf die Ultra-Micro-Leiste, frei anpassbar (Skalierung, Deckkraft, Rahmenlos, Bausteine, Durchklickbarkeit im Kampf).
-- Multi-Preisquellen-Reihenfolge (TSM 4.15+, Auctionator, Auctioneer, Aux, Händlerpreis) mit optionalem 5-%-AH-Abzug, Reparaturabzug und BoP-Schutz.
-- 5/Std.-Instanz-Lockout-Leiste mit Countdown pro Slot und sicherem 1-Klick-Reset.
-- Instanz-Run-Timer mit Bestzeit-Vergleich (PB) pro Instanz.
-- Stille Session-Persistenz über Logout, Gruppen-Reset, Charakterwechsel und `/reload` hinweg plus 1-Klick-Pause mit Auto-Fortsetzen beim nächsten Loot.
-- Schlankes 3-Tab-Fenster (`Session`, `Preise`, `HUD`), Minimap-Knopf (EllesmereUI-kompatibel) und Addon-Compartment-Eintrag.
+- Erste vollständige Version von **HIVE Farm** exklusiv für WoW Forever (Interface `16001`).
+- **Echter Session-Loot:** Tracking über `CHAT_MSG_LOOT` und `CHAT_MSG_MONEY` (inkl. Forever-16001-Farblinks), startet ruhig auf `Bereit` ohne bestehendes Gear einzulesen, 60-Sekunden-Anlaufzeit für ruhige GPH-Werte und stille Persistenz über Logout, Gruppen-Reset, Charakterwechsel und `/reload`.
+- **Aufgeräumter HUD:** Kompakt-Kachel (Standard) und Ultra-Micro-Leiste mit festen Spaltenbreiten, Inter & Barlow Condensed (OFL 1.1, `>= 12px`), eigenem 2C-Brand-Logo, Vektor-Icons, klaren Start/Pause- & Neu-Knöpfen (mit `Sicher?`-Rückfrage) sowie direktem Ausblend-Knopf (`×`).
+- **Smart-1-Klick-Entzaubern:** Verzauberer-Helfer für im aktuellen Run gelootete grüne/blaue Ausrüstung mit echtem Mehrwert gegenüber Händler/AH — taint-frei als `UIParent`-Overlay mit Combat-Auto-Hide, striktem Schutz für eigenes Gear & Epics sowie automatischer Doppelzähl-Vermeidung nach erfolgreichem Entzaubern.
+- **Big-Drop-Einblendung:** Kurzer, klick-durchlässiger Hinweis mit Item-Icon, Name, Quelle und Goldwert ab 20g (frei wählbar: 10g / 20g / 50g / 100g, plus `/hf testdrop`).
+- **Preisquellen & Instanzen:** Prioritäts-Kaskade (TSM 4.15+, Auctionator, Auctioneer, Aux, Händler) mit 5-%-AH-Gebühr, Reparaturabzug und BoP-Schutz; 5/Std.-Instanz-Lockouts im smarten `Auto`-Modus, 1-Klick-Reset und Instanz-Run-Timer mit Bestzeiten.
+- **3-Tab-Fenster (`Session`, `Preise`, `HUD`)**, Minimap-Knopf (EllesmereUI-kompatibel) und Addon-Compartment-Eintrag.

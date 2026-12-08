@@ -60,7 +60,7 @@ local function build()
     UI.SetColor(bg, C.void, 0.95)
     local border = UI.Border(button, C.edge2, 1)
 
-    local icon = button:CreateTexture(nil, "ARTWORK")
+    local icon = UI.Unsnap(button:CreateTexture(nil, "ARTWORK"))
     icon:SetSize(20, 20)
     icon:SetPoint("CENTER", 0, 0)
     icon:SetTexture(ns.Media.ICON)

@@ -30,17 +30,33 @@ local function boot(opts)
     return env, ns
 end
 
--- 1. Load-time silence & clean defaults
-test("load-time silence and defaults", function()
+-- 1. Load-time silence, clean defaults & schema 1->2 migration
+test("load-time silence, defaults and schema 1->2 migration", function()
     local env, ns = stub.LoadAddon(addonDir)
-    -- Only the single Core event driver frame may exist before LOGIN
     eq(#env.state.frames, 1, "only boot driver at load time")
     env.FireEvent("ADDON_LOADED", "HIVEFarm")
     env.FireEvent("PLAYER_LOGIN")
+    eq(ns.db.schema, 2, "schema 2")
     eq(ns.db.hud.mode, "compact", "compact tile is default HUD")
+    eq(ns.db.hud.lockoutDisplay, "auto", "auto instance display is default")
+    eq(ns.db.hud.dropAlert, true, "big-drop alert enabled by default")
+    eq(ns.db.hud.dropAlertGold, 20, "20g big-drop threshold by default")
     eq(ns.db.prices.priority[1], "tsm", "TSM first in default priority")
     eq(ns.db.prices.priority[2], "auctionator", "Auctionator second")
     eq(ns.db.prices.enabled.vendor, true, "vendor always enabled")
+    eq(ns.Tracker.GetStats().running, false, "fresh session starts calmly Ready/Idle")
+
+    -- Old schema 1 DB with accidental login bag-scan gear gets wiped cleanly once
+    local oldDB = {
+        schema = 1,
+        hud = { mode = "compact" },
+        session = { running = true, itemCopper = 6520000, items = { fake = { count = 1 } } },
+    }
+    local _, nsM = boot({ savedDB = oldDB })
+    eq(nsM.db.schema, 2, "migrated to schema 2")
+    eq(nsM.db.hud.lockoutDisplay, "auto", "migration sets auto lockout display")
+    eq(nsM.Tracker.GetStats().itemCopper, 0, "accidental v0.1.0 bag-scan session cleared")
+    eq(nsM.Tracker.GetStats().running, false, "migrated session starts idle")
 end)
 
 -- 2. Price source cascade, AH cut, BoP protection, error isolation, stale detection
@@ -54,7 +70,6 @@ test("price priority cascade and BoP / AH cut protection", function()
     env.state.items[18377] = { name = "Quickstrike Blade", link = bopLink, quality = 3, icon = 135300, sellPrice = 40000, bindType = 1 }
     env.state.items[9999]  = { name = "Broken Fang", link = grayLink, quality = 0, icon = 134100, sellPrice = 5000, bindType = 0 }
 
-    -- Mock TSM + Auctionator
     local atrCallback
     env.TSM_API = {
         ToItemString = function() return "i:12811" end,
@@ -76,23 +91,21 @@ test("price priority cascade and BoP / AH cut protection", function()
                     return nil
                 end,
                 GetDisenchantPriceByItemLink = function(_, link)
-                    if link == bopLink then return 65000 end -- 6g 50s DE > 4g vendor
+                    if link == bopLink then return 65000 end -- 6g 50s DE (after 5% cut: 61750 > 40000 vendor)
                     return nil
                 end,
-                GetAuctionAgeByItemLink = function() return 3 end, -- 3 days = stale!
+                GetAuctionAgeByItemLink = function() return 3 end, -- 3 days = stale
             },
         },
     }
     ns.Prices.OnAddonLoaded("Auctionator")
 
-    -- TSM wins first, with 5% AH cut: 300000 * 0.95 = 285000
     local v, src, isAH, stale = ns.Prices.Evaluate(orbLink, 12811)
     eq(src, "TSM", "TSM wins when first")
     eq(v, 285000, "5% AH cut applied")
     eq(isAH, true, "marked as AH price")
     eq(stale, false, "TSM not flagged stale")
 
-    -- Move Auctionator above TSM -> Auctionator wins (280000 * 0.95 = 266000) + stale = true
     ns.Prices.MovePriority(2, -1)
     local _
     v, src, _, stale = ns.Prices.Evaluate(orbLink, 12811)
@@ -100,149 +113,304 @@ test("price priority cascade and BoP / AH cut protection", function()
     eq(v, 266000, "Auctionator price with 5% cut")
     eq(stale, true, "3-day scan flagged stale")
 
-    -- BoP item NEVER gets AH price, uses Disenchant (65000 > 40000 vendor)
     local bv, bsrc, bAH = ns.Prices.Evaluate(bopLink, 18377)
     eq(bsrc, "ATR-DE", "BoP uses disenchant over vendor")
-    eq(bv, 65000, "BoP DE value")
+    eq(bv, 61750, "BoP DE value respects 5% AH cut on mats")
     eq(bAH, false, "BoP never marked AH")
 
-    -- Gray item ALWAYS uses vendor
     local gv, gsrc = ns.Prices.Evaluate(grayLink, 9999)
     eq(gsrc, "VND", "gray trash uses vendor")
     eq(gv, 5000, "gray vendor price")
 
-    -- Broken external addon is pcall-isolated and falls through cleanly
     env.Auctionator.API.v1.GetAuctionPriceByItemLink = function() error("boom") end
     ns.Prices.InvalidateCache()
     local fv, fsrc = ns.Prices.Evaluate(orbLink, 12811)
     eq(fsrc, "TSM", "pcall fallback to TSM when Auctionator errors")
     eq(fv, 285000, "TSM fallback value")
 
-    -- Auctionator DB update callback triggers cache refresh
     assert(type(atrCallback) == "function", "RegisterForDBUpdate wired")
     atrCallback()
 end)
 
--- 3. Inventory delta, money noise filter, repairs, vendor override, remove item
-test("bag delta, gold noise filter, repairs and item overrides", function()
-    local env, ns = boot({ money = 500000 })
-    local shardLink = "|cff0070dd|Hitem:14344::::::::60:::::::|h[Large Brilliant Shard]|h|r"
-    env.state.items[14344] = { name = "Large Brilliant Shard", link = shardLink, quality = 3, icon = 132886, sellPrice = 10000, bindType = 0 }
+-- 3. CHAT_MSG_LOOT & CHAT_MSG_MONEY (deDE + enUS + |cnIQ2:), never logs existing gear, 60s GPH ramp, repairs
+test("CHAT_MSG_LOOT / CHAT_MSG_MONEY parsing, idle gear safety, 60s ramp and repairs", function()
+    local env, ns = boot({ money = 500000, locale = "deDE" })
+    local shardLink = "|cff0070dd|Hitem:14344::::::::60:::::::|h[Großer glänzender Splitter]|h|r"
+    local namedColorLink = "|cnIQ2:|Hitem:15234::::::-19:999:60:::::::|h[Stiefel des Affen]|h|r"
+    env.state.items[14344] = { name = "Großer glänzender Splitter", link = shardLink, quality = 3, icon = 132886, sellPrice = 10000, bindType = 0 }
+    env.state.items[15234] = { name = "Stiefel des Affen", link = namedColorLink, quality = 2, icon = 132535, sellPrice = 8000, bindType = 2 }
     env.Auctionator = {
-        API = { v1 = { GetAuctionPriceByItemLink = function() return 40000 end } },
+        API = {
+            v1 = {
+                GetAuctionPriceByItemLink = function(_, l)
+                    if l == shardLink then return 40000 end
+                    return 20000
+                end,
+            },
+        },
     }
     ns.db.prices.deductAHCut = false
 
-    env.state.bags[0] = { slots = 16, items = {} }
-    ns.Tracker.RefreshBagSnapshot()
-    eq(ns.Tracker.GetFreeBagSlots(), 16, "16 free bag slots initially")
-
-    -- Loot 2 shards + 20g raw gold while farming
-    env.state.now = env.state.now + 1800 -- 30 min
-    env.state.bags[0].items[1] = { itemID = 14344, stackCount = 2, hyperlink = shardLink }
+    -- Existing gear in bags on login MUST NEVER count as loot (even after BAG_UPDATE_DELAYED)
+    env.state.bags[0] = {
+        slots = 16,
+        bagType = 0,
+        items = { [1] = { itemID = 14344, stackCount = 5, hyperlink = shardLink } },
+    }
+    env.state.bags[1] = { slots = 18, bagType = 1, items = {} } -- Quiver excluded from free slots
     env.FireEvent("BAG_UPDATE_DELAYED")
-    env.state.money = env.state.money + 200000
-    env.FireEvent("PLAYER_MONEY")
+    eq(ns.Tracker.GetStats().itemCopper, 0, "existing bag gear never logged on login")
+    eq(ns.Tracker.GetFreeBagSlots(), 15, "quiver excluded from free bag slots")
+
+    -- Loot arriving while session is Ready/Idle is ignored until user clicks Start
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. shardLink .. " x2.")
+    env.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 5 Gold, 20 Silber, 10 Kupfer.")
+    eq(ns.Tracker.GetStats().gross, 0, "idle session ignores loot until Start")
+
+    -- Start session -> now loot & gold count!
+    ns.Tracker.StartSession()
+    env.state.now = env.state.now + 20 -- 20s elapsed -> 60s ramp prevents absurd spikes!
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. shardLink .. " x2.")
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. namedColorLink .. ".")
+    env.FireEvent("CHAT_MSG_LOOT", "Thrall erhält Beute: " .. shardLink .. ".") -- party member loot -> ignored!
+    env.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 20 Gold, 0 Silber, 0 Kupfer.")
 
     local st = ns.Tracker.GetStats()
-    eq(st.rawCopper, 200000, "20g raw gold")
-    eq(st.itemCopper, 80000, "2 x 4g = 8g items")
-    eq(st.gross, 280000, "28g gross")
-    eq(st.gph, 560000, "56g/h after 30 min")
-    eq(st.freeBagSlots, 15, "15 free slots left")
+    eq(st.rawCopper, 200000, "20g raw gold from CHAT_MSG_MONEY")
+    eq(st.itemCopper, 100000, "2x4g + 1x2g = 10g items (incl. |cnIQ2: link, excluding party member)")
+    eq(st.gross, 300000, "30g gross")
+    -- With 60s ramp at 20s elapsed: 30g * 3600 / 60 = 1800g/h (not 5400g/h!)
+    eq(st.gph, 18000000, "60s GPH ramp prevents early spike")
 
-    -- Mail gold MUST NOT inflate raw gold (including delayed bag update inside 1s grace window)
-    env.FireEvent("MAIL_SHOW")
-    env.state.money = env.state.money + 900000
-    env.FireEvent("PLAYER_MONEY")
-    env.FireEvent("MAIL_CLOSED")
-    env.state.bags[0].items[2] = { itemID = 14344, stackCount = 5, hyperlink = shardLink }
-    env.FireEvent("BAG_UPDATE_DELAYED") -- within 1s post-mail grace -> ignored!
-    eq(ns.Tracker.GetStats().rawCopper, 200000, "mail gold ignored")
-    eq(ns.Tracker.GetStats().itemCopper, 80000, "post-mail grace bag update ignored")
+    -- Advance to 30 min -> exact true GPH: 30g / 0.5h = 60g/h
+    env.state.now = env.state.now + 1780
+    eq(ns.Tracker.GetStats().gph, 600000, "60g/h after 30 min")
 
-    -- Merchant repair tracked cleanly via money delta; merchant sale does NOT double-count
-    env.state.now = env.state.now + 2
+    -- Merchant repair tracked cleanly; vendor sale never inflates raw gold
     env.state.repairCost = 30000
     env.FireEvent("MERCHANT_SHOW")
     env.RepairAllItems(false)
     env.FireEvent("PLAYER_MONEY")
-    env.state.money = env.state.money + 10000 -- selling a gray item
+    env.state.money = env.state.money + 50000 -- selling vendor trash
     env.FireEvent("PLAYER_MONEY")
     env.FireEvent("MERCHANT_CLOSED")
     st = ns.Tracker.GetStats()
     eq(st.repairCopper, 30000, "3g repair deducted")
-    eq(st.net, 250000, "25g net after repair")
-    eq(st.rawCopper, 200000, "vendor sale did not double-count raw gold")
+    eq(st.net, 270000, "27g net after repair")
+    eq(st.rawCopper, 200000, "vendor sale does not double-count raw gold")
 
-    -- Force vendor override on shard -> drops from 40000 to 10000 each AND survives re-drop!
-    ns.Tracker.ForceVendorItem(shardLink)
-    eq(ns.Tracker.GetStats().itemCopper, 20000, "forced vendor value applied")
+    -- Force vendor override on shard -> survives re-drop!
+    local shardKey = ns.Tracker.ItemKey(shardLink, 14344)
+    ns.Tracker.ForceVendorItem(shardKey)
+    eq(ns.Tracker.GetStats().itemCopper, 40000, "2x1g vendor + 2g boots = 4g")
     ns.Tracker.AddLootedItem(shardLink, 14344, 1)
-    eq(ns.Tracker.GetStats().itemCopper, 30000, "forced vendor survives re-drop")
+    eq(ns.Tracker.GetStats().itemCopper, 50000, "forced vendor survives re-drop")
+    ns.Tracker.RemoveItem(shardKey)
+    eq(ns.Tracker.GetStats().itemCopper, 20000, "removed shard cleanly")
 
-    -- Remove item completely
-    ns.Tracker.RemoveItem(shardLink)
-    eq(ns.Tracker.GetStats().itemCopper, 0, "item removed cleanly")
+    -- Verify enUS CHAT_MSG_LOOT & CHAT_MSG_MONEY too
+    local envEN, nsEN = boot({ locale = "enUS" })
+    envEN.state.items[14344] = { name = "Large Brilliant Shard", link = shardLink, quality = 3, icon = 132886, sellPrice = 10000, bindType = 0 }
+    nsEN.Tracker.StartSession()
+    envEN.FireEvent("CHAT_MSG_LOOT", "You receive loot: " .. shardLink .. "x3.")
+    envEN.FireEvent("CHAT_MSG_MONEY", "You loot 1 Gold, 24 Silver, 50 Copper")
+    eq(nsEN.Tracker.GetStats().itemCopper, 30000, "enUS multi loot parsed")
+    eq(nsEN.Tracker.GetStats().rawCopper, 12450, "enUS money loot parsed")
 end)
 
--- 4. Silent session persistence across logout/login + pause & auto-resume
-test("silent logout/login persistence and pause auto-resume", function()
+-- 4. Silent session persistence across logout/login + explicit Pause
+test("silent logout/login persistence when running and idle preservation", function()
     local env, ns = boot({ now = 1700000000, money = 100000 })
+    ns.Tracker.StartSession()
     env.state.now = 1700000300 -- 5 min active
-    env.state.money = 150000   -- +5g raw gold
-    env.FireEvent("PLAYER_MONEY")
+    env.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 5 Gold.")
 
-    -- Pause for 60s -> elapsed must NOT advance
-    ns.Tracker.TogglePause()
-    eq(ns.Tracker.GetStats().paused, true, "paused")
+    -- Pause for 60s -> elapsed does NOT advance and loot is ignored while paused
+    ns.Tracker.PauseSession()
+    eq(ns.Tracker.GetStats().running, false, "paused")
     env.state.now = 1700000360
     eq(ns.Tracker.GetElapsed(), 300, "paused time not counted")
+    env.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 1 Gold.")
+    eq(ns.Tracker.GetStats().rawCopper, 50000, "loot ignored while paused")
 
-    -- Looting raw gold auto-resumes!
-    env.state.money = 160000 -- +1g
-    env.FireEvent("PLAYER_MONEY")
-    eq(ns.Tracker.GetStats().paused, false, "auto-resumed on gold loot")
-
-    env.state.now = 1700000420 -- +60s more -> total 360s active
+    -- Resume -> counts again
+    ns.Tracker.StartSession()
+    env.state.now = 1700000420 -- +60s -> 360s active
     eq(ns.Tracker.GetElapsed(), 360, "active time 360s before logout")
 
-    -- Logout, stay offline 120s (e.g. group reset / alt switch), log back in on fresh addon load
+    -- Logout, stay offline 120s (group reset / alt switch), log back in on fresh addon load
     env.FireEvent("PLAYER_LOGOUT")
     local persistedDB = env.HIVEFarmDB
 
     local env2, ns2 = boot({ now = 1700000540, savedDB = persistedDB, charName = "Resetpal" })
-    eq(ns2.Tracker.GetElapsed(), 360, "elapsed preserved silently across logout/char-switch")
-    eq(ns2.Tracker.GetStats().rawCopper, 60000, "gold preserved")
-    env2.state.now = 1700000600 -- +60s more -> 420s
+    eq(ns2.Tracker.GetStats().running, true, "active session silently resumes after relog")
+    eq(ns2.Tracker.GetElapsed(), 360, "elapsed preserved without offline time")
+    eq(ns2.Tracker.GetStats().rawCopper, 50000, "gold preserved")
+    env2.state.now = 1700000600 -- +60s -> 420s
     eq(ns2.Tracker.GetElapsed(), 420, "timer continues smoothly after relog")
 end)
 
--- 5. Async uncached item load revalues cleanly
-test("async item metadata load revalues item", function()
+-- 5. Async uncached item load & Big-Drop Toast (20g+)
+test("async item load and 20g+ Big-Drop Toast", function()
     local env, ns = boot()
-    local link = "|cffa335ee|Hitem:14551::::::::60:::::::|h[Edgemaster's Handguards]|h|r"
-    env.Auctionator = { API = { v1 = { GetAuctionPriceByItemLink = function() return 10000000 end } } }
+    local bigLink = "|cffa335ee|Hitem:14551::::::::60:::::::|h[Edgemaster's Handguards]|h|r"
+    local smallLink = "|cffffffff|Hitem:2589::::::::60:::::::|h[Linen Cloth]|h|r"
+    env.state.items[2589] = { name = "Linen Cloth", link = smallLink, quality = 1, icon = 132889, sellPrice = 100, bindType = 0 }
+    env.Auctionator = {
+        API = {
+            v1 = {
+                GetAuctionPriceByItemLink = function(_, l)
+                    if l == bigLink then return 10000000 end -- 1000g
+                    return 500
+                end,
+            },
+        },
+    }
     ns.db.prices.deductAHCut = false
+    ns.Tracker.StartSession()
 
-    -- Item not cached yet
-    ns.Tracker.AddLootedItem(link, 14551, 1)
+    -- Small drop (< 20g) does NOT trigger toast
+    ns.Tracker.AddLootedItem(smallLink, 2589, 2)
+    eq(env.HIVEFarmDropToast:IsShown(), false, "small drop does not show toast")
+
+    -- Uncached big drop -> requests load, fires toast once ITEM_DATA_LOAD_RESULT arrives
+    ns.Tracker.AddLootedItem(bigLink, 14551, 1)
     assert(env.state.requestedLoads[14551], "requested item data load")
+    eq(env.HIVEFarmDropToast:IsShown(), false, "no toast before item data resolves")
 
-    -- Client delivers item data
-    env.state.items[14551] = { name = "Edgemaster's Handguards", link = link, quality = 4, icon = 132950, sellPrice = 20000, bindType = 0 }
+    env.state.items[14551] = { name = "Edgemaster's Handguards", link = bigLink, quality = 4, icon = 132950, sellPrice = 20000, bindType = 0 }
     env.FireEvent("ITEM_DATA_LOAD_RESULT", 14551, true)
     local items = ns.Tracker.GetSortedItems()
     eq(items[1].name, "Edgemaster's Handguards", "name updated on async load")
-    eq(items[1].quality, 4, "epic quality updated")
     eq(items[1].totalValue, 10000000, "price updated")
+    eq(env.HIVEFarmDropToast:IsShown(), true, "big-drop toast shown for 1000g drop")
+    assert(#env.state.sounds >= 1, "coin sound played on big drop")
+
+    -- Finish animation & verify /hf testdrop works too
+    env.HIVEFarmDropToast.anim:Finish()
+    eq(env.HIVEFarmDropToast:IsShown(), false, "toast hides on animation finish")
+    ns.HandleSlash("testdrop")
+    eq(env.HIVEFarmDropToast:IsShown(), true, "/hf testdrop shows preview toast")
 end)
 
--- 6. 5/h Forever instance lockouts & ResetInstances guards
+-- 6. Smart 1-Click Disenchant: gear safety, Epic protection, combat lockdown taint freedom, zero double-count
+test("Smart 1-Click Disenchant safety, combat lockdown and post-cast accounting", function()
+    -- Non-enchanter gets empty queue
+    local _, nsNon = boot({ enchanter = false })
+    eq(nsNon.Disenchant.IsEnchanter(), false, "non-enchanter detected")
+    eq(#nsNon.Disenchant.GetQueue(), 0, "empty queue for non-enchanter")
+
+    -- Enchanter setup
+    local env, ns = boot({ enchanter = true, locale = "deDE" })
+    local swapGear  = "|cff1eff00|Hitem:10001::::::::60:::::::|h[Naturresi-Umhang]|h|r"
+    local lootGreen = "|cff1eff00|Hitem:10002::::::-19:111:60:::::::|h[Grüne Stiefel]|h|r"
+    local lootBlue  = "|cff0070dd|Hitem:10003::::::::60:::::::|h[Blauer Streitkolben]|h|r"
+    local lootEpic  = "|cffa335ee|Hitem:10004::::::::60:::::::|h[Epische Klinge]|h|r"
+    local lootAH    = "|cff1eff00|Hitem:10005::::::::60:::::::|h[Wertvolle BoE-Hose]|h|r"
+
+    env.state.items[10001] = { id = 10001, name = "Naturresi-Umhang", link = swapGear, quality = 2, icon = 133765, sellPrice = 5000, bindType = 2, classID = 4 }
+    env.state.items[10002] = { id = 10002, name = "Grüne Stiefel", link = lootGreen, quality = 2, icon = 132535, sellPrice = 8000, bindType = 2, classID = 4 }
+    env.state.items[10003] = { id = 10003, name = "Blauer Streitkolben", link = lootBlue, quality = 3, icon = 133045, sellPrice = 15000, bindType = 1, classID = 2 }
+    env.state.items[10004] = { id = 10004, name = "Epische Klinge", link = lootEpic, quality = 4, icon = 135320, sellPrice = 20000, bindType = 1, classID = 2 }
+    env.state.items[10005] = { id = 10005, name = "Wertvolle BoE-Hose", link = lootAH, quality = 2, icon = 134580, sellPrice = 8000, bindType = 2, classID = 4 }
+
+    env.Auctionator = {
+        API = {
+            v1 = {
+                GetAuctionPriceByItemLink = function(_, l)
+                    if l == lootAH then return 120000 end -- 12g AH > 2g DE -> must NOT DE!
+                    return 9000
+                end,
+                GetDisenchantPriceByItemLink = function(_, l)
+                    if l == swapGear then return 80000 end  -- swap gear -> MUST BE IGNORED
+                    if l == lootGreen then return 25000 end -- 2.5g DE vs 0.9g AH -> +1.6g gain
+                    if l == lootBlue then return 50000 end  -- 5g DE vs 1.5g vendor -> +3.5g gain (highest!)
+                    if l == lootEpic then return 90000 end  -- Epic -> MUST BE PROTECTED
+                    if l == lootAH then return 20000 end    -- 2g DE < 12g AH -> MUST NOT DE
+                    return nil
+                end,
+            },
+        },
+    }
+    ns.db.prices.deductAHCut = false
+
+    -- Pre-session swap gear is ALREADY in bag 0 slot 1 before clicking Start
+    env.state.bags[0] = {
+        slots = 16,
+        bagType = 0,
+        items = {
+            [1] = { itemID = 10001, stackCount = 1, hyperlink = swapGear },
+        },
+    }
+
+    ns.Tracker.StartSession()
+
+    -- Now loot 4 items during session and put them in bags
+    env.state.bags[0].items[2] = { itemID = 10002, stackCount = 1, hyperlink = lootGreen }
+    env.state.bags[0].items[3] = { itemID = 10003, stackCount = 1, hyperlink = lootBlue }
+    env.state.bags[0].items[4] = { itemID = 10004, stackCount = 1, hyperlink = lootEpic }
+    env.state.bags[0].items[5] = { itemID = 10005, stackCount = 1, hyperlink = lootAH }
+
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. lootGreen .. ".")
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. lootBlue .. ".")
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. lootEpic .. ".")
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. lootAH .. ".")
+    env.FireEvent("BAG_UPDATE_DELAYED")
+
+    local q, gain = ns.Disenchant.GetQueue()
+    eq(#q, 2, "only profitable Green & Blue session loot queued (swap gear, Epic & high-AH BoE excluded)")
+    eq(q[1].id, 10003, "highest DE gain (Blue mace) sorted first")
+    eq(q[2].id, 10002, "second highest DE gain (Green boots) sorted second")
+    eq(gain, (50000 - 15000) + (25000 - 9000), "exact total DE gain computed")
+
+    -- Verify secure HUD overlay button armed with macro and SecureStateDriver
+    local hudBtn = env.HIVEFarmHUDDisenchantBtn
+    eq(hudBtn:IsShown(), true, "HUD DE overlay shown out of combat")
+    eq(hudBtn:GetAttribute("type1"), "macro", "secure macro attribute set")
+    eq(hudBtn:GetAttribute("macrotext1"), "/cast Entzaubern\n/use 0 3", "exact localized DE macro")
+    assert(env.state.stateDrivers[hudBtn] and env.state.stateDrivers[hudBtn].cond == "[combat] hide; show",
+        "SecureStateDriver auto-hides DE button in combat")
+
+    -- Open Window -> Window DE overlay armed too
+    ns.Window.Show("session")
+    local winBtn = env.HIVEFarmWinDisenchantBtn
+    eq(winBtn:IsShown(), true, "Window DE overlay shown on session tab")
+
+    -- COMBAT LOCKDOWN TEST: every HUD & Window mutation must succeed with ZERO ADDON_ACTION_BLOCKED!
+    env.state.combat = true
+    env.FireEvent("PLAYER_REGEN_DISABLED")
+    ns.Window.SelectTab("hud")
+    ns.Window.Toggle() -- close Window in combat (simulates ESC)
+    ns.HUD.SwapMode()  -- swap HUD in combat
+    ns.HUD.SwapMode()  -- swap back in combat
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. lootGreen .. ".")
+    eq(env.HIVEFarmHUD:IsMouseEnabled(), false, "HUD click-through works cleanly in combat")
+
+    -- Leave combat -> deferred overlays reconcile cleanly
+    env.state.combat = false
+    env.FireEvent("PLAYER_REGEN_ENABLED")
+    eq(winBtn:IsShown(), false, "closed Window DE overlay stays hidden after combat")
+    eq(hudBtn:IsShown(), true, "HUD DE overlay re-armed after combat")
+
+    -- Simulate clicking DE button & spell succeeding -> item decremented cleanly (zero double-counting)
+    local beforeCount = ns.db.session.items[ns.Tracker.ItemKey(lootBlue, 10003)].count
+    eq(beforeCount, 1, "1 blue mace before DE")
+    hudBtn:Click("LeftButton")
+    env.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "cast-1", 13262)
+    env.state.bags[0].items[3] = nil
+    env.FireEvent("BAG_UPDATE_DELAYED")
+    eq(ns.db.session.items[ns.Tracker.ItemKey(lootBlue, 10003)], nil, "disenchanted mace removed from session loot")
+
+    -- Right-click skips remaining green boots
+    hudBtn:Click("RightButton")
+    eq(#ns.Disenchant.GetQueue(), 0, "right-click skips item from DE queue")
+    eq(hudBtn:IsShown(), false, "DE button hides when queue empties")
+end)
+
+-- 7. 5/h Forever instance lockouts, fast-path prune & ResetInstances guards
 test("5/h Forever lockouts, rolling window and reset guards", function()
     local env, ns = boot({ now = 1700000000 })
 
-    -- Enter Dire Maul, no combat yet -> 0 slots burned
     env.state.inInstance = true
     env.state.instanceType = "party"
     env.state.instanceID = 429
@@ -251,17 +419,19 @@ test("5/h Forever lockouts, rolling window and reset guards", function()
     local _, count = ns.Lockouts.GetSlots()
     eq(count, 0, "entering without activity burns 0 slots")
 
-    -- Combat starts -> burns 1 slot
     env.FireEvent("PLAYER_REGEN_DISABLED")
     _, count = ns.Lockouts.GetSlots()
     eq(count, 1, "activity burns 1 slot")
 
-    -- Reset blocked while inside instance
+    -- Fast-path Prune returns exact same table reference when already sorted & valid
+    local ref1 = ns.db.lockouts
+    local ref2 = ns.Lockouts.Prune(env.state.now)
+    eq(ref1, ref2, "Prune zero-allocation fast-path keeps table identity")
+
     local okR, reason = ns.Lockouts.CanReset(false)
     eq(okR, false, "cannot reset inside")
     eq(reason, "inside", "inside reason")
 
-    -- Step outside -> reset succeeds
     env.state.inInstance = false
     env.state.instanceType = "none"
     env.FireEvent("ZONE_CHANGED_NEW_AREA")
@@ -269,14 +439,12 @@ test("5/h Forever lockouts, rolling window and reset guards", function()
     eq(okCall, true, "reset succeeds outside")
     eq(env.state.resetCalls, 1, "ResetInstances called once")
 
-    -- Combat blocks reset
     env.state.combat = true
     okR, reason = ns.Lockouts.CanReset(false)
     eq(okR, false, "combat blocks reset")
     eq(reason, "combat", "combat reason")
     env.state.combat = false
 
-    -- Non-leader in group blocks reset
     env.state.inGroup = true
     env.state.isLeader = false
     okR, reason = ns.Lockouts.CanReset(false)
@@ -285,7 +453,6 @@ test("5/h Forever lockouts, rolling window and reset guards", function()
     env.state.inGroup = false
     env.state.isLeader = true
 
-    -- Fill to 5/5 cap (advancing clock realistically per run)
     for _ = 2, 5 do
         env.state.now = env.state.now + 60
         ns.Lockouts.RecordSlot("Dire Maul", 429, env.state.now)
@@ -296,22 +463,18 @@ test("5/h Forever lockouts, rolling window and reset guards", function()
     okR, reason = ns.Lockouts.CanReset(false)
     eq(okR, false, "5/5 blocks normal reset")
     eq(reason, "capped", "capped reason")
-    -- Shift override allowed
-    local okShift = ns.Lockouts.CanReset(true)
-    eq(okShift, true, "shift override allowed")
+    eq(ns.Lockouts.CanReset(true), true, "shift override allowed")
 
-    -- After 3601s, first slot expires -> 4/5 used, 1 free!
     env.state.now = 1700003601
     local _, c4, free1 = ns.Lockouts.GetSlots()
     eq(c4, 4, "oldest slot pruned after 1 hour")
     eq(free1, 1, "1 free slot")
 end)
 
--- 7. Instance Run Timer & Personal Best (PB), including group logout-reset
+-- 8. Instance Run Timer & Personal Best (PB), including group logout-reset
 test("instance run timer, personal best comparison and group logout-reset", function()
     local env, ns = boot({ now = 1700000000 })
 
-    -- Run 1: 480s in Dire Maul
     env.state.inInstance = true
     env.state.instanceType = "party"
     env.state.instanceID = 429
@@ -324,7 +487,6 @@ test("instance run timer, personal best comparison and group logout-reset", func
     eq(r1.elapsed, 480, "run elapsed 480s")
     eq(r1.pace, "first", "first run has no PB yet")
 
-    -- Exit instance -> records 480s PB
     env.state.inInstance = false
     env.state.instanceType = "none"
     env.FireEvent("ZONE_CHANGED_NEW_AREA")
@@ -332,19 +494,17 @@ test("instance run timer, personal best comparison and group logout-reset", func
     eq(#bests, 1, "1 instance PB saved")
     eq(bests[1].bestSec, 480, "PB is 480s")
 
-    -- Reset and start Run 2: faster (420s), ends via group logout-reset!
     ns.Lockouts.TriggerReset(false)
     env.state.now = 1700000500
     env.state.inInstance = true
     env.state.instanceType = "party"
     env.FireEvent("ZONE_CHANGED_NEW_AREA")
     env.FireEvent("LOOT_OPENED")
-    env.state.now = 1700000920 -- 420s elapsed -> ahead of 480s PB!
+    env.state.now = 1700000920
     local r2 = ns.Tracker.GetRunState()
     eq(r2.pace, "ahead", "ahead of PB")
     eq(r2.delta, -60, "60s faster than PB")
 
-    -- Player logs out inside dungeon so teammate resets; logs back in outside 30s later
     env.Logout()
     env.FireEvent("PLAYER_LOGOUT")
     local savedDB = env.HIVEFarmDB
@@ -354,7 +514,6 @@ test("instance run timer, personal best comparison and group logout-reset", func
     eq(bests2[1].bestSec, 420, "new PB 420s recorded cleanly without offline time")
     eq(bests2[1].count, 2, "2 runs completed")
 
-    -- Tiny 10s accidental step-in does NOT overwrite PB
     ns2.Tracker.StartRun(429, "Dire Maul", 1700001000)
     ns2.Tracker.MarkRunActivity()
     ns2.Tracker.FinishRun(1700001010)
@@ -364,8 +523,8 @@ test("instance run timer, personal best comparison and group logout-reset", func
     eq(#ns2.Tracker.GetBestRuns(), 0, "PB cleared")
 end)
 
--- 8. HUD swap button, combat click-through, window tabs and minimap
-test("HUD swap, combat click-through, window and minimap", function()
+-- 9. HUD controls: Swap, direct Hide, Auto lockouts, Frameless legibility, Window & Minimap
+test("HUD swap, hide, auto lockouts, frameless legibility, window and minimap", function()
     local env, ns = boot()
     eq(ns.db.hud.mode, "compact", "starts compact")
     ns.HUD.SwapMode()
@@ -373,17 +532,24 @@ test("HUD swap, combat click-through, window and minimap", function()
     ns.HUD.SwapMode()
     eq(ns.db.hud.mode, "compact", "swapped back to compact")
 
-    -- Combat click-through
-    env.FireEvent("PLAYER_REGEN_DISABLED")
-    eq(env.HIVEFarmHUD:IsMouseEnabled(), false, "HUD click-through in combat")
-    env.FireEvent("PLAYER_REGEN_ENABLED")
-    eq(env.HIVEFarmHUD:IsMouseEnabled(), true, "HUD clickable again out of combat")
+    -- Direct Hide & Show
+    ns.HUD.SetShown(false)
+    eq(env.HIVEFarmHUD:IsShown(), false, "HUD hidden directly")
+    ns.HandleSlash("show")
+    eq(env.HIVEFarmHUD:IsShown(), true, "/hf show restores HUD")
 
-    -- Frameless + scale + loot ticker live refresh
+    -- Frameless + scale + lockoutDisplay modes
     ns.db.hud.frameless = true
     ns.db.hud.scale = 0.85
-    ns.db.hud.showLootTicker = true
+    ns.db.hud.lockoutDisplay = "always"
     ns.HUD.Refresh()
+    ns.db.hud.frameless = false
+    ns.db.hud.lockoutDisplay = "off"
+    ns.HUD.Refresh()
+
+    -- Idle 1s ticker runs cleanly with zero errors
+    assert(#env.state.tickers >= 1, "1s HUD ticker registered")
+    env.state.tickers[1].cb()
 
     -- Window & all 3 tabs
     ns.Window.Toggle()
@@ -395,12 +561,16 @@ test("HUD swap, combat click-through, window and minimap", function()
     eq(env.HIVEFarmWindow:IsShown(), false, "window closes")
 
     -- Slash commands & AddonCompartment
+    ns.HandleSlash("start")
+    eq(ns.Tracker.GetStats().running, true, "/hf start begins session")
+    ns.HandleSlash("pause")
+    eq(ns.Tracker.GetStats().running, false, "/hf pause pauses session")
     ns.HandleSlash("swap")
     eq(ns.db.hud.mode, "micro", "slash swap works")
     env.HIVEFarm_OnAddonCompartmentClick(nil, "RightButton")
     eq(env.HIVEFarmWindow:IsShown(), true, "compartment right-click opens window")
 
-    -- Review regressions: Window & HUD mouse dragging + sliders clickable
+    -- Mouse dragging & sliders clickable
     eq(env.HIVEFarmWindow:IsMouseEnabled(), true, "main window accepts mouse/drag")
     eq(env.HIVEFarmHUD:IsMouseEnabled(), true, "HUD root accepts mouse/drag")
     local sliderCount = 0
@@ -415,19 +585,9 @@ test("HUD swap, combat click-through, window and minimap", function()
     eq(ns.Upper("Items zählen ab Qualität"), "ITEMS ZÄHLEN AB QUALITÄT", "German umlaut upper")
 end)
 
--- 9. Review regressions: login bag flood, specialty bags, /reload mid-run, corpse-run
-test("regressions: login bag baseline, specialty bags, reload mid-run and corpse-run", function()
-    -- A) Login bag flood must NOT log existing inventory as loot; quiver excluded from free slots
-    local orbLink = "|cffffffff|Hitem:12811::::::::60:::::::|h[Righteous Orb]|h|r"
-    local env, ns = boot({ now = 1700000000, skipWorld = true })
-    env.state.items[12811] = { name = "Righteous Orb", link = orbLink, quality = 1, icon = 134500, sellPrice = 10000, bindType = 0 }
-    env.state.bags[0] = { slots = 16, bagType = 0, items = { [1] = { itemID = 12811, stackCount = 5, hyperlink = orbLink } } }
-    env.state.bags[1] = { slots = 18, bagType = 1, items = {} } -- Hunter Quiver (must not count as free normal slots)
-    env.FireEvent("BAG_UPDATE_DELAYED") -- first payload after login -> baseline only!
-    eq(ns.Tracker.GetStats().itemCopper, 0, "existing inventory on login not counted as loot")
-    eq(ns.Tracker.GetFreeBagSlots(), 15, "quiver excluded from free bag slots")
-
-    -- B) /reload mid-run preserves active run and does NOT double-count 5/h lockout slot
+-- 10. Reload mid-run & corpse-run regressions
+test("regressions: /reload mid-run and corpse-run", function()
+    local env, ns = boot({ now = 1700000000 })
     env.state.inInstance = true
     env.state.instanceType = "party"
     env.state.instanceID = 429
@@ -436,7 +596,7 @@ test("regressions: login bag baseline, specialty bags, reload mid-run and corpse
     env.FireEvent("PLAYER_REGEN_DISABLED")
     env.state.now = 1700000240 -- 4 min in
     eq(select(2, ns.Lockouts.GetSlots()), 1, "1 lockout before reload")
-    env.FireEvent("PLAYER_LOGOUT") -- /reload (not Logout())
+    env.FireEvent("PLAYER_LOGOUT")
 
     local envR, nsR = stub.LoadAddon(addonDir, { now = 1700000245, savedDB = env.HIVEFarmDB })
     envR.state.inInstance = true
@@ -446,20 +606,19 @@ test("regressions: login bag baseline, specialty bags, reload mid-run and corpse
     envR.FireEvent("ADDON_LOADED", "HIVEFarm")
     envR.FireEvent("PLAYER_LOGIN")
     envR.FireEvent("PLAYER_ENTERING_WORLD")
-    envR.FireEvent("PLAYER_REGEN_DISABLED") -- next fight after /reload
+    envR.FireEvent("PLAYER_REGEN_DISABLED")
     eq(select(2, nsR.Lockouts.GetSlots()), 1, "no duplicate lockout after /reload")
     eq(#nsR.Tracker.GetBestRuns(), 0, "run NOT prematurely saved as PB on /reload")
     eq(nsR.Tracker.GetRunState().elapsed, 240, "run timer resumed at 240s")
 
-    -- C) Corpse run (exiting as ghost, walking back in) pauses run & does not burn a 2nd lockout
-    envR.state.now = 1700000300 -- 5 min in
+    envR.state.now = 1700000300
     envR.state.deadOrGhost = true
     envR.state.inInstance = false
     envR.state.instanceType = "none"
     envR.FireEvent("ZONE_CHANGED_NEW_AREA")
     eq(#nsR.Tracker.GetBestRuns(), 0, "corpse run exit does not finish run as PB")
 
-    envR.state.now = 1700000360 -- 60s corpse walk
+    envR.state.now = 1700000360
     envR.state.deadOrGhost = false
     envR.state.inInstance = true
     envR.state.instanceType = "party"

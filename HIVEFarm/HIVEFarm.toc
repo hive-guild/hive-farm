@@ -21,6 +21,7 @@ UI.lua
 Prices.lua
 Lockouts.lua
 Tracker.lua
+Disenchant.lua
 HUD.lua
 Window.lua
 Minimap.lua

@@ -1,20 +1,37 @@
 -- wowstub.lua: Minimal WoW Forever (Interface 16001) Lua 5.1 test environment for HIVEFarm.
+-- Enforces WoW's SecureActionButtonTemplate combat-lockdown rules to catch taint regressions.
 local M = {}
 
-local function makeWidget(kind, name, parent)
+local function hasProtectedDescendant(w)
+    if w._protected then return true end
+    for i = 1, #w._children do
+        if hasProtectedDescendant(w._children[i]) then return true end
+    end
+    return false
+end
+
+local function makeWidget(kind, name, parent, template, state)
+    local isProt = type(template) == "string" and template:find("SecureActionButtonTemplate", 1, true) ~= nil
     local w = {
         _kind = kind,
         _name = name,
         _parent = parent,
+        _template = template,
+        _protected = isProt,
         _shown = true,
         _alpha = 1,
         _scale = 1,
         _width = 100,
         _height = 24,
+        _left = 400,
+        _bottom = 300,
+        _strata = "MEDIUM",
+        _level = 5,
         _mouse = (kind == "Button"),
         _scripts = {},
         _events = {},
         _points = {},
+        _attrs = {},
         _children = {},
         _text = "",
         _value = 0,
@@ -22,31 +39,58 @@ local function makeWidget(kind, name, parent)
     if name then _G[name] = w end
     if parent and parent._children then parent._children[#parent._children + 1] = w end
 
-    function w:SetSize(width, height) self._width = width; self._height = height end
-    function w:SetWidth(width) self._width = width end
-    function w:SetHeight(height) self._height = height end
+    local function guardCombat(op)
+        if state and state.combat and hasProtectedDescendant(w) then
+            error("ADDON_ACTION_BLOCKED: " .. op .. " on protected frame " .. tostring(w._name or w._kind), 3)
+        end
+    end
+
+    function w:SetSize(width, height) guardCombat("SetSize"); self._width = width; self._height = height end
+    function w:SetWidth(width) guardCombat("SetWidth"); self._width = width end
+    function w:SetHeight(height) guardCombat("SetHeight"); self._height = height end
     function w:GetWidth() return self._width end
     function w:GetHeight() return self._height end
+    function w:GetLeft() return self._left end
+    function w:GetBottom() return self._bottom end
     function w:GetStringWidth() return #tostring(self._text or "") * 7 end
-    function w:SetPoint(...) self._points[#self._points + 1] = { ... } end
+    function w:SetPoint(...) guardCombat("SetPoint"); self._points[#self._points + 1] = { ... } end
     function w:GetPoint(i)
         local p = self._points[i or 1]
         if p then return p[1], p[2], p[3] or p[1], p[4] or 0, p[5] or 0 end
         return "CENTER", nil, "CENTER", 0, 0
     end
-    function w:ClearAllPoints() self._points = {} end
+    function w:ClearAllPoints() guardCombat("ClearAllPoints"); self._points = {} end
     function w:SetAllPoints() end
-    function w:Show() self._shown = true end
-    function w:Hide() self._shown = false end
-    function w:SetShown(v) self._shown = v and true or false end
+    function w:Show()
+        guardCombat("Show")
+        local was = self._shown
+        self._shown = true
+        if not was and self._scripts.OnShow then self._scripts.OnShow(self) end
+    end
+    function w:Hide()
+        guardCombat("Hide")
+        local was = self._shown
+        self._shown = false
+        if was and self._scripts.OnHide then self._scripts.OnHide(self) end
+    end
+    function w:SetShown(v)
+        if v then self:Show() else self:Hide() end
+    end
     function w:IsShown() return self._shown end
     function w:SetAlpha(a) self._alpha = a end
     function w:GetAlpha() return self._alpha end
-    function w:SetScale(s) self._scale = s end
+    function w:SetScale(s) guardCombat("SetScale"); self._scale = s end
     function w:GetScale() return self._scale end
-    function w:GetEffectiveScale() return self._scale end
-    function w:SetFrameStrata() end
-    function w:EnableMouse(v) self._mouse = v and true or false end
+    function w:GetEffectiveScale()
+        local p = self._parent
+        local ps = (p and p.GetEffectiveScale) and p:GetEffectiveScale() or 1
+        return self._scale * ps
+    end
+    function w:SetFrameStrata(s) self._strata = s end
+    function w:GetFrameStrata() return self._strata end
+    function w:SetFrameLevel(l) self._level = l end
+    function w:GetFrameLevel() return self._level end
+    function w:EnableMouse(v) guardCombat("EnableMouse"); self._mouse = v and true or false end
     function w:IsMouseEnabled() return self._mouse end
     function w:SetMovable() end
     function w:SetClampedToScreen() end
@@ -55,17 +99,26 @@ local function makeWidget(kind, name, parent)
     function w:StartMoving() end
     function w:StopMovingOrSizing() end
     function w:SetColorTexture(r, g, b, a) self._color = { r, g, b, a } end
+    function w:SetVertexColor(r, g, b, a) self._vertexColor = { r, g, b, a } end
     function w:SetTexture(tex) self._texture = tex end
     function w:SetTexCoord() end
-    function w:SetFont() end
+    function w:SetSnapToPixelGrid() end
+    function w:SetTexelSnappingBias() end
+    function w:SetFont(face, sz, flags) self._font = { face, sz, flags } end
     function w:GetFont() return "Fonts\\FRIZQT__.TTF", 12, "" end
     function w:SetTextColor(r, g, b, a) self._textColor = { r, g, b, a } end
-    function w:SetShadowOffset() end
+    function w:SetShadowOffset(x, y) self._shadow = { x, y } end
     function w:SetShadowColor() end
     function w:SetJustifyH() end
+    function w:SetJustifyV() end
     function w:SetWordWrap() end
     function w:SetText(t) self._text = tostring(t or "") end
     function w:GetText() return self._text end
+    function w:SetAttribute(k, v)
+        guardCombat("SetAttribute")
+        self._attrs[k] = v
+    end
+    function w:GetAttribute(k) return self._attrs[k] end
     function w:SetOrientation() end
     function w:SetMinMaxValues(a, b) self._min, self._max = a, b end
     function w:SetValueStep() end
@@ -88,15 +141,37 @@ local function makeWidget(kind, name, parent)
         end
     end
     function w:Click(btn)
-        if self._scripts.OnClick then self._scripts.OnClick(self, btn or "LeftButton") end
+        local b = btn or "LeftButton"
+        if self._scripts.OnClick then self._scripts.OnClick(self, b) end
+        if self._scripts.PostClick then self._scripts.PostClick(self, b) end
     end
-    function w:CreateTexture() return makeWidget("Texture", nil, self) end
-    function w:CreateFontString() return makeWidget("FontString", nil, self) end
+    function w:CreateAnimationGroup()
+        local ag = { _scripts = {}, _playing = false }
+        function ag:CreateAnimation()
+            return {
+                SetFromAlpha = function() end,
+                SetToAlpha = function() end,
+                SetDuration = function() end,
+                SetOrder = function() end,
+            }
+        end
+        function ag:SetScript(ev, fn) self._scripts[ev] = fn end
+        function ag:Play() self._playing = true end
+        function ag:Stop() self._playing = false end
+        function ag:Finish()
+            self._playing = false
+            if self._scripts.OnFinished then self._scripts.OnFinished(self) end
+        end
+        return ag
+    end
+    function w:CreateTexture() return makeWidget("Texture", nil, self, nil, state) end
+    function w:CreateFontString() return makeWidget("FontString", nil, self, nil, state) end
     return w
 end
 
 function M.CreateEnv(opts)
     opts = opts or {}
+    local loc = opts.locale or "deDE"
     local state = {
         now = opts.now or 1700000000,
         money = opts.money or 100000,
@@ -109,14 +184,19 @@ function M.CreateEnv(opts)
         inGroup = false,
         isLeader = true,
         shiftDown = false,
+        enchanter = opts.enchanter and true or false,
         resetCalls = 0,
         repairCost = 0,
-        bags = {},          -- bags[bag] = { slots = N, items = { [slot] = { itemID, stackCount, hyperlink } } }
-        items = {},         -- items[itemID or link] = { name, link, quality, icon, sellPrice, bindType }
+        sounds = {},
+        stateDrivers = {},
+        bags = {},          -- bags[bag] = { slots = N, items = { [slot] = { itemID, stackCount, hyperlink, isBound } } }
+        items = {},         -- items[itemID or link] = { name, link, quality, icon, sellPrice, bindType, classID }
         requestedLoads = {},
         chat = {},
         frames = {},
         hooks = {},
+        tickers = {},
+        timers = {},
     }
 
     local env = {}
@@ -124,12 +204,13 @@ function M.CreateEnv(opts)
     env._G = env
     env.state = state
 
-    env.UIParent = makeWidget("Frame", nil, nil)
-    env.Minimap = makeWidget("Frame", nil, nil)
-    env.GameFontNormal = makeWidget("Font", nil, nil)
+    env.UIParent = makeWidget("Frame", nil, nil, nil, state)
+    env.Minimap = makeWidget("Frame", nil, nil, nil, state)
+    env.GameFontNormal = makeWidget("Font", nil, nil, nil, state)
     env.UISpecialFrames = {}
     env.SlashCmdList = {}
     env.NUM_BAG_SLOTS = 4
+    env.SOUNDKIT = { LOOT_WINDOW_COIN_SOUND = 8959 }
     env.DEFAULT_CHAT_FRAME = {
         AddMessage = function(_, msg) state.chat[#state.chat + 1] = msg end,
     }
@@ -149,14 +230,41 @@ function M.CreateEnv(opts)
     env.INSTANCE_RESET_SUCCESS = "%s has been reset."
     env.INSTANCE_RESET_FAILED = "Cannot reset %s. There are players still inside the instance."
 
-    env.CreateFrame = function(kind, name, parent)
-        local f = makeWidget(kind, name, parent)
+    if loc == "deDE" then
+        env.LOOT_ITEM_SELF = "Ihr erhaltet Beute: %s."
+        env.LOOT_ITEM_SELF_MULTIPLE = "Ihr erhaltet Beute: %s x%d."
+        env.LOOT_ITEM_PUSHED_SELF = "Ihr erhaltet Gegenstand: %s."
+        env.LOOT_ITEM_PUSHED_SELF_MULTIPLE = "Ihr erhaltet Gegenstand: %s x%d."
+        env.GOLD_AMOUNT = "%d Gold"
+        env.SILVER_AMOUNT = "%d Silber"
+        env.COPPER_AMOUNT = "%d Kupfer"
+    else
+        env.LOOT_ITEM_SELF = "You receive loot: %s."
+        env.LOOT_ITEM_SELF_MULTIPLE = "You receive loot: %sx%d."
+        env.LOOT_ITEM_PUSHED_SELF = "You receive item: %s."
+        env.LOOT_ITEM_PUSHED_SELF_MULTIPLE = "You receive item: %sx%d."
+        env.GOLD_AMOUNT = "%d Gold"
+        env.SILVER_AMOUNT = "%d Silver"
+        env.COPPER_AMOUNT = "%d Copper"
+    end
+
+    env.CreateFrame = function(kind, name, parent, template)
+        local f = makeWidget(kind, name, parent, template, state)
         if name then env[name] = f end
         state.frames[#state.frames + 1] = f
         return f
     end
 
-    env.GetLocale = function() return opts.locale or "deDE" end
+    env.RegisterStateDriver = function(frame, attr, cond)
+        if state.combat then error("ADDON_ACTION_BLOCKED: RegisterStateDriver in combat", 2) end
+        state.stateDrivers[frame] = { attr = attr, cond = cond }
+    end
+    env.UnregisterStateDriver = function(frame)
+        if state.combat then error("ADDON_ACTION_BLOCKED: UnregisterStateDriver in combat", 2) end
+        state.stateDrivers[frame] = nil
+    end
+
+    env.GetLocale = function() return loc end
     env.GetServerTime = function() return state.now end
     env.time = function() return state.now end
     env.GetTime = function() return state.now - 1700000000 end
@@ -179,6 +287,7 @@ function M.CreateEnv(opts)
     env.IsShiftKeyDown = function() return state.shiftDown end
     env.ResetInstances = function() state.resetCalls = state.resetCalls + 1 end
     env.GetRepairAllCost = function() return state.repairCost, state.repairCost > 0 end
+    env.PlaySound = function(id) state.sounds[#state.sounds + 1] = id end
     env.Logout = function()
         if state.hooks.Logout then state.hooks.Logout() end
     end
@@ -203,11 +312,29 @@ function M.CreateEnv(opts)
         end
     end
 
+    env.C_SpellBook = {
+        IsSpellKnown = function(spellID)
+            return spellID == 13262 and state.enchanter
+        end,
+    }
+    env.C_Spell = {
+        GetSpellName = function(spellID)
+            if spellID == 13262 then
+                return loc == "deDE" and "Entzaubern" or "Disenchant"
+            end
+            return nil
+        end,
+    }
+
     env.C_Timer = {
         NewTicker = function(_, cb)
             local t = { cb = cb, cancelled = false }
             function t:Cancel() self.cancelled = true end
+            state.tickers[#state.tickers + 1] = t
             return t
+        end,
+        After = function(_, cb)
+            state.timers[#state.timers + 1] = cb
         end,
     }
 
@@ -231,15 +358,26 @@ function M.CreateEnv(opts)
         end,
     }
 
+    local function lookupItem(query)
+        local rec = state.items[query]
+        if not rec and type(query) == "string" then
+            local id = tonumber(query:match("item:(%d+)"))
+            if id then rec = state.items[id] end
+        end
+        return rec
+    end
+
     env.C_Item = {
         GetItemInfo = function(query)
-            local rec = state.items[query]
-            if not rec and type(query) == "string" then
-                local id = tonumber(query:match("item:(%d+)"))
-                if id then rec = state.items[id] end
-            end
+            local rec = lookupItem(query)
             if not rec then return nil end
-            return rec.name, rec.link, rec.quality, 60, 0, "Trade Goods", "", 20, "", rec.icon, rec.sellPrice, 7, 0, rec.bindType or 0
+            local cid = rec.classID or 7
+            return rec.name, rec.link, rec.quality, 60, 0, "Trade Goods", "", 20, "", rec.icon, rec.sellPrice, cid, 0, rec.bindType or 0
+        end,
+        GetItemInfoInstant = function(query)
+            local rec = lookupItem(query)
+            if not rec then return nil end
+            return rec.id or 0, "Gear", "Armor", "", rec.icon or 134400, rec.classID or 7, 0
         end,
         RequestLoadItemDataByID = function(id)
             state.requestedLoads[id] = true
@@ -274,7 +412,7 @@ function M.LoadAddon(addonDir, opts)
     local ns = {}
     local files = {
         "Core.lua", "Locale.lua", "Media.lua", "UI.lua",
-        "Prices.lua", "Lockouts.lua", "Tracker.lua",
+        "Prices.lua", "Lockouts.lua", "Tracker.lua", "Disenchant.lua",
         "HUD.lua", "Window.lua", "Minimap.lua",
     }
     for i = 1, #files do

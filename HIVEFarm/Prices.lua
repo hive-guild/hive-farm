@@ -204,6 +204,16 @@ local function queryDisenchant(itemLink, itemID)
     return nil
 end
 
+function Prices.GetDisenchantValue(itemLink, itemID)
+    local deVal, deSrc = queryDisenchant(itemLink, itemID)
+    if not deVal then return nil, nil end
+    local db = ns.db and ns.db.prices or {}
+    if db.deductAHCut then
+        deVal = math.floor(deVal * 0.95 + 0.5)
+    end
+    return deVal, deSrc
+end
+
 -- Returns: unitValue (copper), sourceShort, isAH, stale, saleRate, meta
 function Prices.Evaluate(itemLink, itemID)
     local key = itemLink or (itemID and tostring(itemID))
@@ -234,7 +244,7 @@ function Prices.Evaluate(itemLink, itemID)
     if isBoP or isQuest or isPoor then
         local val, src = vendor, "VND"
         if isBoP and db.bopUseDisenchant then
-            local deVal, deSrc = queryDisenchant(itemLink, itemID)
+            local deVal, deSrc = Prices.GetDisenchantValue(itemLink, itemID)
             if deVal and deVal > val then
                 val, src = deVal, deSrc
             end
