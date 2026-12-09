@@ -439,8 +439,7 @@ local function buildSessionTab(parent)
         p.deSlot:SetShown(showDE)
         if winDeBtn then
             if showDE then
-                winDeBtn:SetLabelText(L.DE_SHORT:format(#deQ))
-                ns.Disenchant.SyncSecureOverlay(winDeBtn, p.deSlot, true, "DIALOG")
+                ns.Disenchant.SyncSecureOverlay(winDeBtn, p.deSlot, true, "DIALOG", L.DE_SHORT:format(#deQ))
             else
                 ns.Disenchant.HideSecureOverlay(winDeBtn)
             end
@@ -619,9 +618,16 @@ local function buildStatsTab(parent)
         r.badgeBg:SetAllPoints(r.badge)
         UI.SetColor(r.badgeBg, C.void, 0.95)
         r.badgeBorder = UI.Border(r.badge, C.edge2, 0.9)
-        r.ico = UI.Unsnap(r.badge:CreateTexture(nil, "ARTWORK"))
-        r.ico:SetSize(14, 14)
-        r.ico:SetPoint("CENTER", 0, 0)
+        r.zoneIco = UI.Unsnap(r.badge:CreateTexture(nil, "ARTWORK"))
+        r.zoneIco:SetSize(20, 20)
+        r.zoneIco:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        r.zoneIco:SetPoint("CENTER", 0, 0)
+        r.zoneIco:Hide()
+
+        r.vecIco = UI.Unsnap(r.badge:CreateTexture(nil, "ARTWORK"))
+        r.vecIco:SetSize(14, 14)
+        r.vecIco:SetPoint("CENTER", 0, 0)
+        r.ico = r.vecIco
 
         r.name = UI.Text(r, 13, C.text, "strong")
         r.name:SetPoint("LEFT", r.badge, "RIGHT", 9, 0)
@@ -786,13 +792,27 @@ local function buildStatsTab(parent)
             r._zone = z
             if z then
                 r:Show()
-                if z.isInstance then
-                    ns.Media.SetTex(r.ico, ns.Media.Icon("dungeon"))
-                    r.ico:SetVertexColor(C.gold[1], C.gold[2], C.gold[3], 1)
+                local zoneTex = ns.Media.ZoneIcon and ns.Media.ZoneIcon(z.name) or nil
+                if zoneTex then
+                    ns.Media.SetTex(r.zoneIco, zoneTex)
+                    r.zoneIco:SetVertexColor(1, 1, 1, 1)
+                    r.zoneIco:Show()
+                    r.vecIco:Hide()
+                    r.ico = r.zoneIco
+                    r.badgeBorder:SetColor(z.isInstance and C.itemEdge or C.edge2, 0.95)
+                elseif z.isInstance then
+                    ns.Media.SetTex(r.vecIco, ns.Media.Icon("dungeon"))
+                    r.vecIco:SetVertexColor(C.gold[1], C.gold[2], C.gold[3], 1)
+                    r.vecIco:Show()
+                    r.zoneIco:Hide()
+                    r.ico = r.vecIco
                     r.badgeBorder:SetColor(C.itemEdge, 0.95)
                 else
-                    ns.Media.SetTex(r.ico, ns.Media.Icon("world"))
-                    r.ico:SetVertexColor(C.sky[1], C.sky[2], C.sky[3], 0.9)
+                    ns.Media.SetTex(r.vecIco, ns.Media.Icon("world"))
+                    r.vecIco:SetVertexColor(C.sky[1], C.sky[2], C.sky[3], 0.9)
+                    r.vecIco:Show()
+                    r.zoneIco:Hide()
+                    r.ico = r.vecIco
                     r.badgeBorder:SetColor(C.edge2, 0.9)
                 end
                 r.name:SetText(z.name or "?")

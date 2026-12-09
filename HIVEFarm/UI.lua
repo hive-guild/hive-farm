@@ -251,6 +251,7 @@ end
 function UI.ActionButton(parent, width, height, iconName, label, style, onClick)
     local b = CreateFrame("Button", nil, parent)
     b:SetSize(width, height)
+    if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp") end
     b.bg = b:CreateTexture(nil, "BACKGROUND")
     b.bg:SetAllPoints(b)
     b.border = UI.Border(b, style == "ember" and COLOR.emberRim or COLOR.edge2, 1)
@@ -271,8 +272,10 @@ function UI.ActionButton(parent, width, height, iconName, label, style, onClick)
         local txt = b.label.GetText and b.label:GetText() or ""
         local estW = (rawW and rawW > 0) and rawW or (#txt * 6.5)
         local tw = math.max(18, math.ceil(estW))
+        local bw = (b.GetWidth and b:GetWidth()) or width
+        if not ns.PlainNum(bw) or bw <= 0 then bw = width end
         local total = 13 + 6 + tw
-        local startX = math.max(6, math.floor((width - total) / 2))
+        local startX = math.max(6, math.floor((bw - total) / 2))
         b.ico:ClearAllPoints()
         b.ico:SetPoint("LEFT", b, "LEFT", startX, 0)
         b.label:ClearAllPoints()

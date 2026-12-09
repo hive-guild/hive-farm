@@ -649,10 +649,8 @@ end
 
 local function tourSet(locale)
     local e, n = boot({ locale = locale, now = 1700000000, fresh = true })
-    for step = 1, 3 do
-        if n.Tour and n.Tour.Show then n.Tour.Show(step) end
-        snapshot(e, "tour-step" .. step .. "-" .. locale, { "HIVEFarmTour" }, { margin = 28 })
-    end
+    if n.Tour and n.Tour.Show then n.Tour.Show() end
+    snapshot(e, "tour-" .. locale, { "HIVEFarmTour" }, { margin = 28 })
 end
 
 local function merchantSet(locale)

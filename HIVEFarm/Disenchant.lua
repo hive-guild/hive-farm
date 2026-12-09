@@ -11,12 +11,14 @@ local DE = {}
 ns.Disenchant = DE
 
 local DISENCHANT_SPELL_ID = 13262
+local DISENCHANT_ICON_FALLBACK = "Interface\\Icons\\INV_Enchant_Disenchant"
 local queue = {}
 local byKey = {}
 local totalGain = 0
 local lastSig = ""
 local cachedEnchanter = nil
 local cachedSpellName = nil
+local cachedSpellIcon = nil
 local deferredOverlays = {}
 local pendingCast = nil
 
@@ -47,6 +49,7 @@ function DE.RefreshSpellCache()
         if ok and ns.PlainStr(s) and s ~= "" then name = s end
     end
     cachedSpellName = name or ((type(GetLocale) == "function" and GetLocale() == "deDE") and "Entzaubern" or "Disenchant")
+    cachedSpellIcon = nil
 end
 
 function DE.IsEnchanter()
@@ -57,6 +60,22 @@ end
 function DE.GetSpellName()
     if not cachedSpellName then DE.RefreshSpellCache() end
     return cachedSpellName
+end
+
+function DE.GetSpellIcon()
+    if cachedSpellIcon ~= nil then return cachedSpellIcon end
+    local tex
+    if C_Spell and type(C_Spell.GetSpellTexture) == "function" then
+        local ok, t = pcall(C_Spell.GetSpellTexture, DISENCHANT_SPELL_ID)
+        if ok and (ns.PlainNum(t) or (ns.PlainStr(t) and t ~= "")) then tex = t end
+    end
+    local gst = _G.GetSpellTexture
+    if not tex and type(gst) == "function" then
+        local ok, t = pcall(gst, DISENCHANT_SPELL_ID)
+        if ok and (ns.PlainNum(t) or (ns.PlainStr(t) and t ~= "")) then tex = t end
+    end
+    cachedSpellIcon = tex or DISENCHANT_ICON_FALLBACK
+    return cachedSpellIcon
 end
 
 local function isEquippableGear(itemLink, itemID)
@@ -213,6 +232,7 @@ local DE_THEME = {
     borderAlpha = 0.95,
     hoverBorder = { 0.78, 0.52, 1.0 },
     icon = "disenchant",
+    useSpellIcon = true,
     icoCol = { 0.82, 0.62, 1.0 },
     textCol = { 0.91, 0.82, 1.0 },
 }
@@ -316,10 +336,10 @@ function DE.SyncSecureMacro(btn, slot, visible, strata, spec)
 end
 
 -- Positions & arms a UIParent-parented SecureActionButton for the next Disenchant candidate.
-function DE.SyncSecureOverlay(btn, slot, visible, strata)
+function DE.SyncSecureOverlay(btn, slot, visible, strata, label)
     if not btn then return false end
     if inCombat() then
-        deferredOverlays[btn] = { slot = slot, visible = visible and true or false, strata = strata }
+        deferredOverlays[btn] = { slot = slot, visible = visible and true or false, strata = strata, label = label }
         return false
     end
 
@@ -334,6 +354,7 @@ function DE.SyncSecureOverlay(btn, slot, visible, strata)
         mode = "disenchant",
         macro = ("/cast %s\n/use %d %d"):format(spell, nextItem.bag, nextItem.slot),
         targetKey = nextItem.key,
+        label = label,
     })
 end
 
@@ -347,6 +368,9 @@ function DE.CreateSecureButton(name, width, height)
     btn._mode = "disenchant"
     btn._theme = DE_THEME
     btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    if btn.SetAttribute then
+        btn:SetAttribute("useOnKeyDown", false)
+    end
     btn:Hide()
 
     btn.bg = btn:CreateTexture(nil, "BACKGROUND")
@@ -354,10 +378,43 @@ function DE.CreateSecureButton(name, width, height)
     UI.SetColor(btn.bg, DE_THEME.bg, DE_THEME.bgAlpha)
     btn.border = UI.Border(btn, DE_THEME.border, DE_THEME.borderAlpha)
 
-    btn.ico = UI.Unsnap(btn:CreateTexture(nil, "ARTWORK"))
-    btn.ico:SetSize(13, 13)
-    ns.Media.SetTex(btn.ico, ns.Media.Icon(DE_THEME.icon))
-    btn.ico:SetVertexColor(DE_THEME.icoCol[1], DE_THEME.icoCol[2], DE_THEME.icoCol[3], 1)
+    -- Separate Blizzard-icon vs addon-TRILINEAR texture objects so neither ever switches filter mode
+    btn.spellIco = UI.Unsnap(btn:CreateTexture(nil, "ARTWORK"))
+    btn.spellIco:SetSize(16, 16)
+    btn.spellIco:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    btn.icoKeyline = btn:CreateTexture(nil, "BORDER")
+    btn.icoKeyline:SetPoint("TOPLEFT", btn.spellIco, "TOPLEFT", -1, 1)
+    btn.icoKeyline:SetPoint("BOTTOMRIGHT", btn.spellIco, "BOTTOMRIGHT", 1, -1)
+    btn.icoKeyline:SetColorTexture(0, 0, 0, 0.9)
+
+    btn.vecIco = UI.Unsnap(btn:CreateTexture(nil, "ARTWORK"))
+    btn.vecIco:SetSize(13, 13)
+    btn.vecIco:Hide()
+
+    btn.ico = btn.spellIco
+    btn._icoSize = 16
+
+    local function applyIcon(self, th)
+        if th and th.useSpellIcon then
+            self._icoSize = 16
+            ns.Media.SetTex(self.spellIco, DE.GetSpellIcon())
+            self.spellIco:SetVertexColor(1, 1, 1, 1)
+            self.spellIco:Show()
+            self.icoKeyline:Show()
+            self.vecIco:Hide()
+            self.ico = self.spellIco
+        else
+            self._icoSize = 13
+            ns.Media.SetTex(self.vecIco, ns.Media.Icon((th and th.icon) or DE_THEME.icon))
+            local ic = (th and th.icoCol) or DE_THEME.icoCol
+            self.vecIco:SetVertexColor(ic[1], ic[2], ic[3], 1)
+            self.vecIco:Show()
+            self.spellIco:Hide()
+            self.icoKeyline:Hide()
+            self.ico = self.vecIco
+        end
+    end
+    applyIcon(btn, DE_THEME)
 
     btn.label = UI.Text(btn, 13, DE_THEME.textCol, "strong")
 
@@ -368,7 +425,8 @@ function DE.CreateSecureButton(name, width, height)
         local estW = (rawW and rawW > 0) and rawW or (#t * 6.5)
         local tw = math.max(20, math.ceil(estW))
         local bw = self._width or width
-        local total = 13 + 6 + tw
+        local icoW = self._icoSize or 16
+        local total = icoW + 6 + tw
         local startX = math.max(6, math.floor((bw - total) / 2))
         self.ico:ClearAllPoints()
         self.ico:SetPoint("LEFT", self, "LEFT", startX, 0)
@@ -385,9 +443,7 @@ function DE.CreateSecureButton(name, width, height)
         self._onTooltip = spec and spec.onTooltip or nil
         UI.SetColor(self.bg, th.bg or DE_THEME.bg, th.bgAlpha or DE_THEME.bgAlpha)
         self.border:SetColor(th.border or DE_THEME.border, th.borderAlpha or DE_THEME.borderAlpha)
-        ns.Media.SetTex(self.ico, ns.Media.Icon(th.icon or DE_THEME.icon))
-        local ic = th.icoCol or DE_THEME.icoCol
-        self.ico:SetVertexColor(ic[1], ic[2], ic[3], 1)
+        applyIcon(self, th)
         local tc = th.textCol or DE_THEME.textCol
         self.label:SetTextColor(tc[1], tc[2], tc[3], 1)
         if spec and spec.label ~= nil then
@@ -481,7 +537,7 @@ ns.On("LOGIN_DATA", function()
                 if req.spec then
                     DE.SyncSecureMacro(btn, req.slot, true, req.strata, req.spec)
                 else
-                    DE.SyncSecureOverlay(btn, req.slot, true, req.strata)
+                    DE.SyncSecureOverlay(btn, req.slot, true, req.strata, req.label)
                 end
             else
                 DE.HideSecureOverlay(btn)

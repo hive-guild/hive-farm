@@ -1310,35 +1310,22 @@ test("price hygiene (#3): Trash-BoE protection, DE queue safety and persistent S
     eq(envP.HIVEFarmWindow:IsShown(), true, "prices tab opens cleanly")
 end)
 
--- 14. First-launch 3-step tour & default-off HUD
-test("first-launch tour, default-off HUD, combat deferral and /hf tour", function()
-    -- Fresh install: HUD hidden, tour opens automatically on step 1, tourSeen still false
+-- 14. First-launch compact single-page tour & default-off HUD
+test("first-launch single-page tour, default-off HUD, combat deferral and /hf tour", function()
+    -- Fresh install: HUD hidden, single-page tour opens automatically, tourSeen still false
     local env, ns = boot({ locale = "deDE" })
     eq(ns.db.hud.shown, false, "fresh install keeps HUD hidden")
     eq(env.HIVEFarmHUD:IsShown(), false, "HIVEFarmHUD is hidden on fresh login")
     assert(env.HIVEFarmTour ~= nil, "HIVEFarmTour frame created on first login")
     eq(env.HIVEFarmTour:IsShown(), true, "HIVEFarmTour opens automatically on first login")
-    eq(ns.Tour.GetStep(), 1, "starts on step 1")
     eq(ns.db.tourSeen, false, "tourSeen stays false until user finishes or dismisses tour")
-    eq(env.HIVEFarmTour.skipBtn:IsShown(), true, "Skip visible on step 1")
-    eq(env.HIVEFarmTour.backBtn:IsShown(), false, "Back hidden on step 1")
-    eq(env.HIVEFarmTour.nextBtn:IsShown(), true, "Next visible on step 1")
-    eq(env.HIVEFarmTour.showHudBtn:IsShown(), false, "Show HUD hidden on step 1")
-
-    -- Navigate 1 -> 2 -> 1 -> 2 -> 3
-    env.HIVEFarmTour.nextBtn:Click()
-    eq(ns.Tour.GetStep(), 2, "step 2 reached")
-    eq(env.HIVEFarmTour.backBtn:IsShown(), true, "Back visible on step 2")
-    eq(env.HIVEFarmTour.skipBtn:IsShown(), true, "Skip visible on step 2")
-    env.HIVEFarmTour.backBtn:Click()
-    eq(ns.Tour.GetStep(), 1, "Back returns to step 1")
-    env.HIVEFarmTour.nextBtn:Click()
-    env.HIVEFarmTour.nextBtn:Click()
-    eq(ns.Tour.GetStep(), 3, "step 3 reached")
-    eq(env.HIVEFarmTour.skipBtn:IsShown(), false, "Skip hidden on step 3")
-    eq(env.HIVEFarmTour.nextBtn:IsShown(), false, "Next hidden on step 3")
-    eq(env.HIVEFarmTour.laterBtn:IsShown(), true, "Later visible on step 3")
-    eq(env.HIVEFarmTour.showHudBtn:IsShown(), true, "Show HUD visible on step 3")
+    eq(env.HIVEFarmTour.nextBtn, nil, "no multi-page Next button")
+    eq(env.HIVEFarmTour.backBtn, nil, "no multi-page Back button")
+    eq(env.HIVEFarmTour.skipBtn, nil, "no multi-page Skip button")
+    assert(env.HIVEFarmTour.demo ~= nil, "mini-HUD visual example strip built inside tour")
+    eq(#env.HIVEFarmTour.rows, 3, "3 compact icon rows built")
+    eq(env.HIVEFarmTour.laterBtn:IsShown(), true, "Later visible immediately on single page")
+    eq(env.HIVEFarmTour.showHudBtn:IsShown(), true, "Show HUD visible immediately on single page")
 
     -- Click 'HUD einblenden' -> shows HUD, closes tour, marks tourSeen = true
     env.HIVEFarmTour.showHudBtn:Click()
@@ -1369,10 +1356,8 @@ test("first-launch tour, default-off HUD, combat deferral and /hf tour", functio
     eq(nsEsc.db.tourSeen, true, "ESC / Hide marks tourSeen = true")
     eq(envEsc.HIVEFarmHUD:IsShown(), false, "ESC keeps fresh HUD hidden")
 
-    -- Fresh user clicking 'Later' on step 3 keeps HUD hidden and marks tourSeen = true
+    -- Fresh user clicking 'Later' keeps HUD hidden and marks tourSeen = true
     local envLat, nsLat = boot()
-    envLat.HIVEFarmTour.nextBtn:Click()
-    envLat.HIVEFarmTour.nextBtn:Click()
     envLat.HIVEFarmTour.laterBtn:Click()
     eq(nsLat.db.tourSeen, true, "Later marks tourSeen = true")
     eq(nsLat.db.hud.shown, false, "Later keeps HUD hidden")
@@ -1390,23 +1375,235 @@ test("first-launch tour, default-off HUD, combat deferral and /hf tour", functio
     envC.state.combat = false
     envC.FireEvent("PLAYER_REGEN_ENABLED")
     eq(nsC.Tour.IsShown(), true, "deferred tour opens automatically once combat ends")
-    eq(nsC.Tour.GetStep(), 1, "deferred tour opens on step 1")
 
-    -- /hf tour reopens tour at step 1 anytime (even after tourSeen == true)
+    -- /hf tour reopens tour anytime (even after tourSeen == true)
     env2.SlashCmdList.HIVEFARM("tour")
     eq(ns2.Tour.IsShown(), true, "/hf tour reopens tour when tourSeen == true")
-    eq(ns2.Tour.GetStep(), 1, "/hf tour resets to step 1")
-    env2.HIVEFarmTour.nextBtn:Click()
-    eq(ns2.Tour.GetStep(), 2, "step advanced to 2")
     env2.HIVEFarmTour.closeBtn:Click()
     eq(ns2.Tour.IsShown(), false, "close button hides tour")
 
-    -- Window footer 'Quick tour' / 'Kurze Tour' button reopens tour at step 1
+    -- Window footer 'Quick tour' / 'Kurze Tour' button reopens tour cleanly
     ns2.Window.Show("session")
     assert(env2.HIVEFarmWindow.tourBtn ~= nil, "Window footer tour button exists")
     env2.HIVEFarmWindow.tourBtn:Click()
     eq(ns2.Tour.IsShown(), true, "Window footer button opens tour")
-    eq(ns2.Tour.GetStep(), 1, "Window footer button starts at step 1")
+end)
+
+-- 14b. Instance run timer pause/resume, slim 1-/2-row micro bar & Blizzard-icon TRILINEAR crash guard
+test("instance run timer pause, slim 2-row micro bar and safe Blizzard icon SetTex", function()
+    local env, ns = boot({ now = 1700000000, locale = "deDE" })
+    ns.HUD.SetShown(true)
+    ns.HUD.SetMode("micro")
+
+    -- World micro bar: narrow 1-row bar (34px tall, <= 260px wide)
+    eq(env.HIVEFarmHUD:GetHeight(), 34, "world micro bar is 1 row (34px)")
+    assert(env.HIVEFarmHUD:GetWidth() <= 260, "world micro bar stays narrow (" .. tostring(env.HIVEFarmHUD:GetWidth()) .. ")")
+
+    -- Enter Dire Maul, start session, advance 90s -> micro bar switches to compact 2-row layout (56px, narrow!)
+    env.state.inInstance = true
+    env.state.instanceType = "party"
+    env.state.instanceID = 429
+    env.state.instanceName = "Dire Maul"
+    env.FireEvent("ZONE_CHANGED_NEW_AREA")
+    ns.Tracker.StartSession()
+    env.FireEvent("PLAYER_REGEN_DISABLED")
+    env.state.now = 1700000090
+    ns.HUD.Refresh()
+    eq(ns.Tracker.GetRunState().elapsed, 90, "run timer advances to 90s while running")
+    eq(ns.Tracker.GetRunState().paused, false, "run timer is not paused while running")
+    eq(env.HIVEFarmHUD:GetHeight(), 56, "instance micro bar uses compact 2-row height (56px)")
+    assert(env.HIVEFarmHUD:GetWidth() <= 280, "instance micro bar stays narrow (" .. tostring(env.HIVEFarmHUD:GetWidth()) .. ")")
+
+    -- Click Pause -> BOTH session AND instance run timer freeze immediately!
+    ns.Tracker.TogglePause()
+    eq(ns.Tracker.GetStats().running, false, "session paused")
+    eq(ns.Tracker.GetRunState().paused, true, "instance run timer paused with session")
+    env.state.now = 1700000390 -- +5 minutes paused
+    eq(ns.Tracker.GetStats().elapsed, 90, "session elapsed frozen during pause")
+    eq(ns.Tracker.GetRunState().elapsed, 90, "instance run timer frozen during pause")
+
+    -- /reload while paused in instance preserves paused state (does NOT silently unpause!)
+    env.FireEvent("PLAYER_LOGOUT")
+    local envR, nsR = stub.LoadAddon(addonDir, { now = 1700000450, savedDB = env.HIVEFarmDB, locale = "deDE" })
+    envR.state.inInstance = true
+    envR.state.instanceType = "party"
+    envR.state.instanceID = 429
+    envR.state.instanceName = "Dire Maul"
+    envR.FireEvent("ADDON_LOADED", "HIVEFarm")
+    envR.FireEvent("PLAYER_LOGIN")
+    envR.FireEvent("PLAYER_ENTERING_WORLD")
+    envR.state.now = 1700000510
+    eq(nsR.Tracker.GetRunState().paused, true, "run timer remains paused after /reload")
+    eq(nsR.Tracker.GetRunState().elapsed, 90, "paused run timer does not tick after /reload")
+
+    -- Corpse walk while paused stays paused on re-entry until explicitly resumed
+    envR.state.deadOrGhost = true
+    envR.state.inInstance = false
+    envR.state.instanceType = "none"
+    envR.FireEvent("ZONE_CHANGED_NEW_AREA")
+    envR.state.now = 1700000570
+    envR.state.deadOrGhost = false
+    envR.state.inInstance = true
+    envR.state.instanceType = "party"
+    envR.FireEvent("ZONE_CHANGED_NEW_AREA")
+    envR.state.now = 1700000630
+    eq(nsR.Tracker.GetRunState().paused, true, "corpse re-entry keeps session-paused run paused")
+    eq(nsR.Tracker.GetRunState().elapsed, 90, "elapsed still 90s while session remains paused")
+
+    -- Resume -> BOTH session AND run timer continue cleanly from 90s
+    nsR.Tracker.TogglePause()
+    eq(nsR.Tracker.GetStats().running, true, "session resumed")
+    eq(nsR.Tracker.GetRunState().paused, false, "run timer resumed with session")
+    envR.state.now = 1700000690 -- +60s active
+    eq(nsR.Tracker.GetRunState().elapsed, 150, "run timer resumes cleanly from 90s to 150s")
+
+    -- Auto-pause (AFK) also pauses & resumes active instance run timer
+    nsR.db.hud.autoPauseIdle = true
+    envR.state.afk = true
+    envR.FireEvent("PLAYER_FLAGS_CHANGED", "player")
+    envR.state.now = 1700000810 -- +2 min AFK
+    eq(nsR.Tracker.GetRunState().paused, true, "AFK auto-pause pauses run timer")
+    eq(nsR.Tracker.GetRunState().elapsed, 150, "AFK time excluded from run timer")
+    envR.state.afk = false
+    envR.FireEvent("PLAYER_FLAGS_CHANGED", "player")
+    envR.state.now = 1700000840 -- +30s active
+    eq(nsR.Tracker.GetRunState().paused, false, "leaving AFK resumes run timer")
+    eq(nsR.Tracker.GetRunState().elapsed, 180, "run timer resumes cleanly after AFK")
+
+    -- Entering a new instance while session is explicitly paused starts the run paused
+    nsR.Tracker.PauseSession()
+    envR.state.inInstance = false
+    envR.state.instanceType = "none"
+    envR.FireEvent("ZONE_CHANGED_NEW_AREA")
+    envR.state.instanceID = 329
+    envR.state.instanceName = "Stratholme"
+    envR.state.inInstance = true
+    envR.state.instanceType = "party"
+    envR.FireEvent("ZONE_CHANGED_NEW_AREA")
+    envR.state.now = 1700000900
+    eq(nsR.Tracker.GetRunState().paused, true, "new instance entered while paused starts paused")
+    eq(nsR.Tracker.GetRunState().elapsed, 0, "new paused run stays at 0s until Start/Resume")
+
+    -- ResetSession(false) returns session to Ready and unpauses active instance run (no frozen PB corruption!)
+    nsR.Tracker.ResetSession(false)
+    eq(nsR.Tracker.GetRunState().paused, false, "ResetSession(false) unpauses active instance run for Ready state")
+    envR.state.now = 1700000945
+    eq(nsR.Tracker.GetRunState().elapsed, 45, "unpaused instance run advances cleanly after ResetSession(false)")
+
+    -- Combat click-through disables mouse on micro bar tooltip hit areas too
+    envR.FireEvent("PLAYER_REGEN_DISABLED")
+    eq(envR.HIVEFarmHUD:IsMouseEnabled(), false, "micro HUD root click-through in combat")
+    envR.FireEvent("PLAYER_REGEN_ENABLED")
+    eq(envR.HIVEFarmHUD:IsMouseEnabled(), true, "micro HUD root mouse restored after combat")
+
+    -- Media.SetTex crash guard: TRILINEAR ONLY for HIVEFarm's own TGA assets, NEVER for Blizzard FileData IDs or Interface\Icons\
+    local calls = {}
+    local probe = envR.CreateFrame("Frame", nil, envR.UIParent):CreateTexture()
+    local origSet = probe.SetTexture
+    probe.SetTexture = function(self, path, wrapH, wrapV, filter)
+        calls[#calls + 1] = { path = path, wrapH = wrapH, wrapV = wrapV, filter = filter }
+        return origSet(self, path)
+    end
+    nsR.Media.SetIcon(probe, "gear")
+    nsR.Media.SetTex(probe, 132789)
+    nsR.Media.SetTex(probe, "Interface\\Icons\\Spell_Fire_Fire")
+    eq(calls[1].filter, "TRILINEAR", "addon TGA icon uses TRILINEAR")
+    eq(calls[1].wrapH, nil, "addon TGA icon passes nil wrapH (matches WoW 1.60.1 convention)")
+    eq(calls[2].path, 132789, "numeric Blizzard FileData ID passed through")
+    eq(calls[2].filter, nil, "numeric Blizzard FileData ID NEVER passes TRILINEAR")
+    eq(calls[3].path, "Interface\\Icons\\Spell_Fire_Fire", "Blizzard Interface\\Icons path passed through")
+    eq(calls[3].filter, nil, "Blizzard Interface\\Icons path NEVER passes TRILINEAR")
+
+    -- Disenchant button: useOnKeyDown=false (Forever 16001 ActionButtonUseKeyDown fix), real WoW spell icon, visible in Micro mode too
+    local envD, nsD = boot({ now = 1700000000, locale = "deDE", enchanter = true })
+    nsD.HUD.SetShown(true)
+    nsD.db.hud.showLootTicker = true
+    nsD.db.hud.goldGoal = 50
+    eq(envD.HIVEFarmHUDDisenchantBtn:GetAttribute("useOnKeyDown"), false, "DE SecureActionButton sets useOnKeyDown=false")
+    assert(tostring(envD.HIVEFarmHUDDisenchantBtn.ico._texture):find("INV_Enchant_Disenchant", 1, true), "DE button uses original WoW Disenchant icon")
+
+    envD.state.inInstance = true
+    envD.state.instanceType = "party"
+    envD.state.instanceID = 209
+    envD.state.instanceName = "Zul'Farrak"
+    envD.FireEvent("ZONE_CHANGED_NEW_AREA")
+    nsD.Tracker.StartSession()
+    local vestLink = "|cff0070dd|Hitem:9476::::::::60:::::::|h[Opferkettenweste]|h|r"
+    envD.state.items[9476] = { id = 9476, name = "Opferkettenweste", link = vestLink, quality = 3, icon = 132624, sellPrice = 10000, bindType = 2, classID = 4 }
+    envD.Auctionator = { API = { v1 = {
+        GetAuctionPriceByItemLink = function() return 10000 end,
+        GetDisenchantPriceByItemLink = function() return 50000 end,
+    } } }
+    envD.state.bags[0] = { slots = 16, bagType = 0, items = { [1] = { itemID = 9476, stackCount = 1, hyperlink = vestLink } } }
+    envD.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 25 Gold.")
+    envD.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. vestLink .. ".")
+    envD.FireEvent("BAG_UPDATE_DELAYED")
+    nsD.HUD.Refresh()
+
+    -- Compact tile: inline Gold Goal bar (clickable to edit live), real Zul'Farrak icon on run row & mouseover tooltip on loot row
+    local compactBox, microBox
+    for i = 1, #envD.state.frames do
+        local f = envD.state.frames[i]
+        if f.goalRow and f.lootRows and f.runIco then compactBox = f end
+        if f.row1 and f.row2 and f.deSlot then microBox = f end
+    end
+    assert(compactBox ~= nil and microBox ~= nil, "compactBox and microBox found")
+    eq(compactBox.goalRow:IsShown(), true, "inline Gold Goal row visible in compact tile")
+    assert(compactBox.goalTxt:GetText():find("/ 50g", 1, true), "inline Gold Goal shows X / 50g")
+    compactBox.goalRow:Click()
+    eq(compactBox.goalEdit:IsShown(), true, "clicking Gold Goal row opens inline editor")
+    compactBox.goalEdit:SetText("200")
+    compactBox.goalEdit._scripts.OnEnterPressed(compactBox.goalEdit)
+    eq(nsD.db.hud.goldGoal, 200, "inline Gold Goal editor updates goldGoal live to 200g")
+    eq(compactBox.goalEdit:IsShown(), false, "inline Gold Goal editor closes after Enter")
+    assert(compactBox.goalTxt:GetText():find("/ 200g", 1, true), "inline Gold Goal readout updates to / 200g")
+    nsD.db.hud.goldGoal = 50
+    nsD.HUD.Refresh()
+    eq(compactBox.runIco._texture, "Interface\\Icons\\INV_Misc_Head_Troll_01", "compact run row uses real Zul'Farrak icon")
+    eq(compactBox.lootRows[1]:IsMouseEnabled(), true, "HUD loot row accepts mouseover")
+    local sawLink = nil
+    envD.GameTooltip.SetHyperlink = function(_, lnk) sawLink = lnk end
+    compactBox.lootRows[1]._scripts.OnEnter(compactBox.lootRows[1])
+    eq(sawLink, vestLink, "HUD loot row mouseover displays item hyperlink tooltip")
+    envD.FireEvent("PLAYER_REGEN_DISABLED")
+    eq(compactBox.lootRows[1]:IsMouseEnabled(), false, "HUD loot row click-through in combat")
+    eq(compactBox.goalRow:IsMouseEnabled(), false, "Gold Goal row click-through in combat")
+    envD.FireEvent("PLAYER_REGEN_ENABLED")
+    eq(compactBox.lootRows[1]:IsMouseEnabled(), true, "HUD loot row mouseover restored after combat")
+
+    -- Micro mode: DE button visible (incl. label through first-frame nil GetLeft retry), Zul'Farrak icon on row 2, and clickable Gold Goal progress
+    nsD.HUD.SetMode("micro")
+    nsD.HUD.Refresh()
+    eq(microBox.deSlot:IsShown(), true, "micro bar shows context DE action slot")
+    eq(envD.HIVEFarmHUDDisenchantBtn:IsShown(), true, "DE overlay armed and shown in micro mode")
+    assert(envD.HIVEFarmHUDDisenchantBtn.label:GetText():find("Entzaubern %(1%)", 1), "DE overlay has formatted label")
+    -- Simulate first-frame nil GetLeft -> C_Timer.After(0) retry preserves DE label
+    local origGetLeft = microBox.deSlot.GetLeft
+    microBox.deSlot.GetLeft = function() return nil end
+    envD.HIVEFarmHUDDisenchantBtn:SetLabelText("")
+    nsD.HUD.Refresh()
+    eq(envD.HIVEFarmHUDDisenchantBtn:IsShown(), false, "DE overlay defers when slot bounds unresolved")
+    microBox.deSlot.GetLeft = origGetLeft
+    local retryTimer = envD.state.timers[#envD.state.timers]
+    assert(retryTimer ~= nil and retryTimer.delay == 0, "first-frame 0s retry scheduled")
+    retryTimer.cb()
+    eq(envD.HIVEFarmHUDDisenchantBtn:IsShown(), true, "DE overlay shown after 0s retry")
+    assert(envD.HIVEFarmHUDDisenchantBtn.label:GetText():find("Entzaubern %(1%)", 1), "DE label preserved across 0s retry")
+    eq(microBox.runIco._texture, "Interface\\Icons\\INV_Misc_Head_Troll_01", "micro run row uses real Zul'Farrak icon")
+    eq(microBox.total:GetText(), "26g/50g", "micro bar shows compact whole-gold goal progress 26g/50g")
+    assert(microBox.goalEdit:GetFrameLevel() > microBox.gphHit:GetFrameLevel(), "micro goalEdit sits above gphHit")
+    -- Opening micro goalEdit with showSessionTotal == false still widens bar enough for 66px edit box
+    nsD.db.hud.showSessionTotal = false
+    nsD.HUD.Refresh()
+    microBox.gphHit:Click()
+    eq(microBox.goalEdit:IsShown(), true, "clicking micro Gold Goal opens inline editor")
+    assert(envD.HIVEFarmHUD:GetWidth() >= 248, "micro bar reserves width for inline goal editor")
+    microBox.goalEdit:SetText("120")
+    microBox.goalEdit._scripts.OnEnterPressed(microBox.goalEdit)
+    eq(nsD.db.hud.goldGoal, 120, "micro inline editor updates goldGoal to 120g")
+    nsD.db.hud.showSessionTotal = true
+    nsD.HUD.Refresh()
+    eq(microBox.total:GetText(), "26g/120g", "micro bar updates readout to 26g/120g")
 end)
 
 
@@ -2292,6 +2489,42 @@ test("UI polish: GPH/zero formatting, window New confirm, clickable toggle rows,
     ns.Media.SetIcon(probe, "gear")
     eq(seen.filter, "TRILINEAR", "icons use trilinear filtering")
     assert(tostring(seen.path):find("Icons\\gear", 1, true), "icon path resolved")
+end)
+
+-- 21. Stats tab zone & dungeon icons (EN + deDE umlauts + vector fallback)
+test("stats zone icons: EN + deDE umlaut lookup, 20px cropped badge & vector fallback", function()
+    local env, ns = boot({ locale = "deDE" })
+    eq(ns.Media.ZoneIcon("Stratholme"), "Interface\\Icons\\Spell_Fire_Fire", "Stratholme icon")
+    eq(ns.Media.ZoneIcon("Dire Maul"), "Interface\\Icons\\INV_Crown_01", "Dire Maul EN icon")
+    eq(ns.Media.ZoneIcon("Düsterbruch"), "Interface\\Icons\\INV_Crown_01", "Dire Maul deDE umlaut icon")
+    eq(ns.Media.ZoneIcon("Scholomance"), "Interface\\Icons\\INV_Misc_Bone_Skull_02", "Scholomance icon")
+    eq(ns.Media.ZoneIcon("Winterspring"), "Interface\\Icons\\Spell_Frost_FrostNova", "Winterspring EN icon")
+    eq(ns.Media.ZoneIcon("Winterquell"), "Interface\\Icons\\Spell_Frost_FrostNova", "Winterspring deDE icon")
+    eq(ns.Media.ZoneIcon("Eastern Plaguelands"), "Interface\\Icons\\Spell_Shadow_PlagueCloud", "EPL EN icon")
+    eq(ns.Media.ZoneIcon("Östliche Pestländer"), "Interface\\Icons\\Spell_Shadow_PlagueCloud", "EPL deDE umlaut icon")
+    eq(ns.Media.ZoneIcon("Unbekannte Testzone"), nil, "unknown zone returns nil for vector fallback")
+
+    ns.db.lifetime.zones["Stratholme"] = {
+        name = "Stratholme", isInstance = true, rawCopper = 50000, vendorCopper = 0,
+        ahEstCopper = 0, elapsed = 600, runs = 1,
+    }
+    ns.db.lifetime.zones["Geheime Farmzone"] = {
+        name = "Geheime Farmzone", isInstance = false, rawCopper = 10000, vendorCopper = 0,
+        ahEstCopper = 0, elapsed = 300, runs = 0,
+    }
+    ns.Window.Show("stats")
+    local statsPage
+    for i = 1, #env.state.frames do
+        local f = env.state.frames[i]
+        if f.sortSeg and f.rows then statsPage = f; break end
+    end
+    assert(statsPage ~= nil, "stats page found")
+    eq(statsPage.rows[1]._zone.name, "Stratholme", "row 1 is Stratholme")
+    eq(statsPage.rows[1].ico._texture, "Interface\\Icons\\Spell_Fire_Fire", "row 1 uses WoW zone icon")
+    eq(statsPage.rows[1].ico:GetWidth(), 20, "known zone icon fills 20x20 inside badge")
+    eq(statsPage.rows[2]._zone.name, "Geheime Farmzone", "row 2 is unknown zone")
+    assert(tostring(statsPage.rows[2].ico._texture):find("Icons\\world", 1, true), "unknown zone falls back to world vector icon")
+    eq(statsPage.rows[2].ico:GetWidth(), 14, "fallback vector icon stays 14x14")
 end)
 
 if failed > 0 then

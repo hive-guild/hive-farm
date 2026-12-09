@@ -528,9 +528,32 @@ end
 -- ---------------------------------------------------------------------------
 -- Session controls: Start / Pause / Resume / Reset
 -- ---------------------------------------------------------------------------
+local function pauseActiveRunForSession(now)
+    if not ns.db or type(ns.db.run) ~= "table" then return end
+    local r = ns.db.run
+    local t = now or ns.Now()
+    if ns.PlainNum(r.resumedAt) and t >= r.resumedAt then
+        r.elapsed = (r.elapsed or 0) + (t - r.resumedAt)
+    end
+    r.resumedAt = nil
+    r.sessionPaused = true
+end
+
+local function resumeActiveRunForSession(now)
+    if not ns.db or type(ns.db.run) ~= "table" then return end
+    local r = ns.db.run
+    if r.sessionPaused then
+        r.sessionPaused = false
+        if not r.corpsePaused and not r.resumedAt then
+            r.resumedAt = now or ns.Now()
+        end
+    end
+end
+
 function Tracker.StartSession()
     local s = ensureSession()
     local now = ns.Now()
+    local changed = false
     if not s.running then
         if not s.startedAt then
             s.startedAt = now
@@ -541,6 +564,13 @@ function Tracker.StartSession()
         s.resumedAt = now
         switchActiveZone(s, now)
         Tracker.SnapshotConsumables()
+        changed = true
+    end
+    if ns.db and type(ns.db.run) == "table" and ns.db.run.sessionPaused then
+        resumeActiveRunForSession(now)
+        changed = true
+    end
+    if changed then
         ns.Emit("TRACKER_UPDATED")
     end
 end
@@ -548,20 +578,22 @@ end
 function Tracker.PauseSession(autoReason)
     local s = ensureSession()
     local now = ns.Now()
+    local wasRunning = s.running and true or false
     if autoReason == nil then
         s.autoPauseReason = nil
     elseif (autoReason == "afk" or autoReason == "resting") and (s.running or s.autoPauseReason ~= nil) then
         s.autoPauseReason = autoReason
     end
-    if s.running then
+    if wasRunning then
         flushActiveZoneTime(s, now)
         if ns.PlainNum(s.resumedAt) and now >= s.resumedAt then
             s.elapsed = (s.elapsed or 0) + (now - s.resumedAt)
         end
         s.resumedAt = nil
         s.running = false
-        ns.Emit("TRACKER_UPDATED")
-    elseif autoReason == nil then
+    end
+    if wasRunning or autoReason == nil then
+        pauseActiveRunForSession(now)
         ns.Emit("TRACKER_UPDATED")
     end
 end
@@ -630,6 +662,7 @@ function Tracker.ResetSession(startImmediately)
     if startImmediately then
         switchActiveZone(ns.db.session, now)
     end
+    resumeActiveRunForSession(now)
     Tracker.SnapshotConsumables()
     ns.Emit("SESSION_ITEMS_CHANGED")
     ns.Emit("TRACKER_UPDATED")
@@ -989,6 +1022,7 @@ function Tracker.AddLootedItem(itemLink, itemID, qty)
 
     table.insert(s.recent, 1, {
         key = key,
+        link = entry.link,
         name = entry.name,
         quality = entry.quality,
         icon = entry.icon,
@@ -1260,15 +1294,18 @@ end
 function Tracker.StartRun(instID, name, now)
     if not ns.db then ns.InitDB() end
     local t = now or ns.Now()
+    local s = ns.db.session
+    local startPaused = (type(s) == "table" and not s.running and (s.startedAt ~= nil or s.autoPauseReason ~= nil))
     ns.db.run = {
         key = instanceKey(instID, name),
         instanceID = instID or 0,
         name = name or "Instance",
         elapsed = 0,
-        resumedAt = t,
+        resumedAt = (not startPaused) and t or nil,
         hadActivity = false,
         wasLogout = false,
         corpsePaused = false,
+        sessionPaused = startPaused and true or false,
     }
     ns.Emit("TRACKER_UPDATED")
 end
@@ -1288,11 +1325,11 @@ end
 function Tracker.ResumeRun(now)
     if not ns.db or type(ns.db.run) ~= "table" then return end
     local r = ns.db.run
-    if not r.resumedAt then
+    r.corpsePaused = false
+    if not r.resumedAt and not r.sessionPaused then
         r.resumedAt = now or ns.Now()
-        r.corpsePaused = false
-        ns.Emit("TRACKER_UPDATED")
     end
+    ns.Emit("TRACKER_UPDATED")
 end
 
 function Tracker.FinishRun(now, forceIfActivity)
@@ -1389,6 +1426,8 @@ function Tracker.GetRunState(now)
     end
     return {
         active = true,
+        paused = (run.resumedAt == nil),
+        sessionPaused = run.sessionPaused and true or false,
         name = run.name,
         instanceID = run.instanceID,
         elapsed = elapsed,
@@ -1481,7 +1520,11 @@ function Tracker.OnLogin()
                 Tracker.FinishRun(now)
                 Tracker.StartRun(instID, ns.PlainStr(name) and name or "Instance", now)
             else
-                r.resumedAt = now
+                if not r.sessionPaused and not r.corpsePaused then
+                    r.resumedAt = now
+                else
+                    r.resumedAt = nil
+                end
                 r.wasLogout = false
                 r.loggedOutAt = nil
             end
@@ -1494,7 +1537,7 @@ end
 ns.On("INSTANCE_ENTERED", function(instID, name, now)
     switchActiveZone(ensureSession(), now, "inst:" .. instanceKey(instID, name), name or "Instance", true)
     local r = ns.db and ns.db.run
-    if type(r) == "table" and r.instanceID == instID and r.resumedAt then
+    if type(r) == "table" and r.instanceID == instID and (r.resumedAt or r.sessionPaused) then
         return
     end
     if type(r) == "table" then

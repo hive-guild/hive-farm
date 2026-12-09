@@ -309,6 +309,15 @@ def load_texture(path):
             if os.path.exists(c):
                 img = Image.open(c).convert("RGBA")
                 break
+    elif low.startswith("interface/icons/"):
+        cache_dir = os.environ.get("HIVEFARM_ICON_CACHE")
+        if cache_dir and os.path.isdir(cache_dir):
+            stem = os.path.splitext(low[len("interface/icons/"):])[0]
+            for ext in (".png", ".jpg", ".jpeg", ".tga"):
+                cand = os.path.join(cache_dir, stem + ext)
+                if os.path.exists(cand):
+                    img = Image.open(cand).convert("RGBA")
+                    break
     _tex_cache[path] = img
     return img
 
@@ -510,7 +519,11 @@ def render_texture(cv, scene, n, mip):
     if d.get("texture"):
         img = load_texture(d["texture"])
         if img is None:
-            layer = Image.new("RGBA", (w, h), (255, 0, 255, int(200 * alpha)))  # missing texture
+            if d["texture"].replace("\\", "/").lower().startswith("interface/icons/"):
+                layer = placeholder_icon(d["texture"], (w, h))
+                layer = tint(layer, (vc[0], vc[1], vc[2], vc[3] * alpha))
+            else:
+                layer = Image.new("RGBA", (w, h), (255, 0, 255, int(200 * alpha)))  # missing texture
         else:
             layer = sample_texture(img, d.get("texCoord"), w, h, mip)
             layer = tint(layer, (vc[0], vc[1], vc[2], vc[3] * alpha))
