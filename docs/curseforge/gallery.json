@@ -1,0 +1,20 @@
+[
+  {
+    "file": "showcase-overview-en.png",
+    "title": "Overview: Compact HUD, Slim Micro Bar & Lifetime Spot Comparison",
+    "description": "Live gold per hour, one-click disenchant, 5/h instance lockouts, run timer with personal best, and a 7-spot comparison split into safe gold and AH or disenchant estimates.",
+    "featured": true
+  },
+  {
+    "file": "gallery-session-en.png",
+    "title": "Session Loot, Lockouts, Best Times, Drop Alert & Frameless HUD",
+    "description": "Itemized session loot with valuation source tags, 5/h instance countdown bars, best run times, valuable drop toast, one-click merchant sell button, and box-free Frameless HUD.",
+    "featured": false
+  },
+  {
+    "file": "gallery-prices-hud-en.png",
+    "title": "Price Sources, Fees & HUD Settings",
+    "description": "Drag-to-reorder price cascade (TSM, Auctionator, Auctioneer, aux, vendor), 5% auction cut, repair and consumable costs, BoP and BoE vendor hygiene, plus HUD layout and alert controls.",
+    "featured": false
+  }
+]

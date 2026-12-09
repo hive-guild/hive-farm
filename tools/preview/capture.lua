@@ -822,7 +822,7 @@ toastSet("deDE")
 toastSet("enUS")
 windowSet("deDE", { "session", "stats", "prices", "hud" })
 
--- enUS: HUD compact + micro (c) + window session & stats
+-- enUS: HUD compact + micro (c), frameless (d) + window tabs
 do
     local e, n = instanceEnv("enUS")
     finishDropToast(e)
@@ -832,5 +832,10 @@ do
     n.HUD.SetMode("micro")
     refreshAll(n)
     snapshot(e, "hud-micro-c-instance-enUS", HUD_FOCUS)
+    n.HUD.SetMode("compact")
+    n.db.hud.frameless = true
+    n.Emit("HUD_CHANGED")
+    refreshAll(n)
+    snapshot(e, "hud-compact-d-frameless-enUS", HUD_FOCUS)
 end
 windowSet("enUS", { "session", "stats", "prices", "hud" })
