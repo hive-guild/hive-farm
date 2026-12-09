@@ -92,6 +92,8 @@ local function makeWidget(kind, name, parent, template, state)
     function w:GetFrameLevel() return self._level end
     function w:EnableMouse(v) guardCombat("EnableMouse"); self._mouse = v and true or false end
     function w:IsMouseEnabled() return self._mouse end
+    function w:EnableMouseWheel(v) guardCombat("EnableMouseWheel"); self._mouseWheel = v and true or false end
+    function w:IsMouseWheelEnabled() return self._mouseWheel end
     function w:SetMovable() end
     function w:SetClampedToScreen() end
     function w:RegisterForDrag() end
@@ -111,7 +113,7 @@ local function makeWidget(kind, name, parent, template, state)
     function w:SetShadowColor() end
     function w:SetJustifyH() end
     function w:SetJustifyV() end
-    function w:SetWordWrap() end
+    function w:SetWordWrap(v) self._wordWrap = v and true or false end
     function w:SetText(t) self._text = tostring(t or "") end
     function w:GetText() return self._text end
     function w:SetAutoFocus() end
@@ -359,6 +361,14 @@ function M.CreateEnv(opts)
     env.CancelLogout = function()
         if state.hooks.CancelLogout then state.hooks.CancelLogout() end
     end
+    env.ReloadUI = function()
+        if state.hooks.ReloadUI then state.hooks.ReloadUI() end
+    end
+    env.C_UI = {
+        Reload = function()
+            if state.hooks["C_UI.Reload"] then state.hooks["C_UI.Reload"]() end
+        end,
+    }
     env.RepairAllItems = function(useGuild)
         if not useGuild and state.repairCost > 0 and state.money >= state.repairCost then
             state.money = state.money - state.repairCost
@@ -366,9 +376,17 @@ function M.CreateEnv(opts)
         end
         if state.hooks.RepairAllItems then state.hooks.RepairAllItems(useGuild) end
     end
-    env.hooksecurefunc = function(fnName, hook)
-        local prev = state.hooks[fnName]
-        state.hooks[fnName] = function(...)
+    env.hooksecurefunc = function(a, b, c)
+        local key, hook
+        if type(a) == "table" and type(b) == "string" and type(c) == "function" then
+            key = (a == env.C_UI and "C_UI." or "tbl.") .. b
+            hook = c
+        else
+            key = a
+            hook = b
+        end
+        local prev = state.hooks[key]
+        state.hooks[key] = function(...)
             if prev then prev(...) end
             hook(...)
         end
@@ -486,12 +504,13 @@ function M.CreateEnv(opts)
             local rec = lookupItem(query)
             if not rec then return nil end
             local cid = rec.classID or 7
-            return rec.name, rec.link, rec.quality, 60, 0, "Trade Goods", "", 20, "", rec.icon, rec.sellPrice, cid, 0, rec.bindType or 0
+            local scid = rec.subClassID or 0
+            return rec.name, rec.link, rec.quality, 60, 0, "Trade Goods", "", 20, "", rec.icon, rec.sellPrice, cid, scid, rec.bindType or 0
         end,
         GetItemInfoInstant = function(query)
             local rec = lookupItem(query)
             if not rec then return nil end
-            return rec.id or 0, "Gear", "Armor", "", rec.icon or 134400, rec.classID or 7, 0
+            return rec.id or 0, "Gear", "Armor", "", rec.icon or 134400, rec.classID or 7, rec.subClassID or 0
         end,
         RequestLoadItemDataByID = function(id)
             state.requestedLoads[id] = true

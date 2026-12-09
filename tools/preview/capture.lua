@@ -196,7 +196,7 @@ local function boot(opts)
     local env = stub.CreateEnv(opts)
     if not opts.fresh then
         -- Existing install: tour already seen, HUD visible (fresh installs start hidden behind the tour)
-        env.HIVEFarmDB = { schema = 2, tourSeen = true, hud = { shown = true } }
+        env.HIVEFarmDB = { schema = 3, tourSeen = true, hud = { shown = true } }
     end
     enrich(env.UIParent, env)
     env.UIParent._name = "UIParent"
@@ -381,7 +381,8 @@ local ITEMS = {
     [15234] = { "Stiefel des Affen", "Boots of the Monkey", 2, 132535, 8000, 2, 4, 9000, 25000 },
     [10003] = { "Schulterstücke der verlorenen Weissagung", "Mantle of Lost Hope", 3, 135033, 15000, 1, 4, nil, 52000 },
     [10002] = { "Gürtel des Ödnisläufers", "Wastewalker Belt", 2, 132502, 7000, 2, 4, 8000, 23000 },
-    [14551] = { "Handschützer des Kantenmeisters", "Edgemaster's Handguards", 4, 132950, 20000, 2, 4, 850000 },
+    [647]   = { "Schicksal", "Destiny", 4, 135293, 35000, 2, 2, 4350000 },
+    [7973]  = { "Großmaulmuschel", "Big-mouth Clam", 1, 134433, 50, 0, 15, nil },
 }
 
 local QCOL = { [0] = "9d9d9d", [1] = "ffffff", [2] = "1eff00", [3] = "0070dd", [4] = "a335ee" }
@@ -507,7 +508,7 @@ local function runWorldSession(env, ns, withBigDrop)
     loot(env, 14047, 4)
     if withBigDrop then
         env.state.now = env.state.now + 60
-        loot(env, 14551)
+        loot(env, 647)
     end
     env.state.now = env.state.now + 120
 end
@@ -525,10 +526,31 @@ local function instanceEnv(locale)
     local STRAT = "Stratholme"
     local DM = de and "Düsterbruch" or "Dire Maul"
     local SCHOLO = "Scholomance"
+    local MARA = "Maraudon"
+    local BRD = de and "Schwarzfelstiefen" or "Blackrock Depths"
 
+    -- Earlier lifetime runs (2h ago, so lockouts expired cleanly before the live session)
     ns.Tracker.StartSession()
+    enterInstance(env, 349, MARA)
+    env.state.now = env.state.now + 740
+    money(env, 12, 40, 0)
+    loot(env, 12364, 2)
+    loot(env, 7910, 2)
+    leaveAndReset(env, ns, WORLD1, MARA)
+    env.state.now = env.state.now + 120
+    enterInstance(env, 230, BRD)
+    env.state.now = env.state.now + 690
+    money(env, 14, 85, 0)
+    loot(env, 14047, 14)
+    loot(env, 14344)
+    leaveAndReset(env, ns, WORLD2, BRD)
+    ns.Tracker.ResetSession()
+    env.state.now = env.state.now + 7200
+    ns.Lockouts.Prune()
+
     env.state.zoneName = WORLD1
-    env.state.now = env.state.now + 240
+    ns.Tracker.StartSession()
+    env.state.now = env.state.now + 360
     money(env, 4, 10, 0)
     loot(env, 14047, 8)
     loot(env, 7910)
@@ -618,6 +640,26 @@ local function hudSet(locale, mode)
             n.Emit("HUD_CHANGED")
             refreshAll(n)
             snapshot(e, prefix .. "d-frameless-" .. tag, HUD_FOCUS)
+            -- (g) expanded & scrolled drop list (8 visible rows, 2–9 / 10, Less ▴)
+            n.db.hud.frameless = false
+            loot(e, 12811)
+            loot(e, 14344, 2)
+            loot(e, 15234)
+            loot(e, 10002)
+            loot(e, 7973, 2)
+            refreshAll(n)
+            local cf
+            for i = 1, #e.state.frames do
+                if e.state.frames[i].lootExpandBtn then cf = e.state.frames[i]; break end
+            end
+            if cf and cf.lootExpandBtn and cf.lootExpandBtn._scripts and cf.lootExpandBtn._scripts.OnClick then
+                cf.lootExpandBtn._scripts.OnClick(cf.lootExpandBtn)
+            end
+            if cf and cf.lootBlock and cf.lootBlock._scripts and cf.lootBlock._scripts.OnMouseWheel then
+                cf.lootBlock._scripts.OnMouseWheel(cf.lootBlock, -1)
+            end
+            refreshAll(n)
+            snapshot(e, prefix .. "g-loot-expanded-" .. tag, HUD_FOCUS)
         end
     end
     -- (c) instance: 4/5 lockouts, run timer vs PB, DE button, low bags
@@ -627,6 +669,15 @@ local function hudSet(locale, mode)
         n.HUD.SetMode(mode)
         refreshAll(n)
         snapshot(e, prefix .. "c-instance-" .. tag, HUD_FOCUS)
+        if locale == "deDE" then
+            -- Frameless instance state (verifies zero boxes on DE overlay, lockouts, run timer & reset)
+            n.db.hud.frameless = true
+            n.Emit("HUD_CHANGED")
+            refreshAll(n)
+            local fname = (mode == "compact") and (prefix .. "d2-frameless-instance-" .. tag)
+                or (prefix .. "d-frameless-" .. tag)
+            snapshot(e, fname, HUD_FOCUS)
+        end
     end
 end
 
@@ -651,12 +702,22 @@ local function tourSet(locale)
     local e, n = boot({ locale = locale, now = 1700000000, fresh = true })
     if n.Tour and n.Tour.Show then n.Tour.Show() end
     snapshot(e, "tour-" .. locale, { "HIVEFarmTour" }, { margin = 28 })
+    if n.Tour and n.Tour.SelectMode then
+        n.Tour.SelectMode("micro")
+        snapshot(e, "tour-micro-" .. locale, { "HIVEFarmTour" }, { margin = 28 })
+    end
 end
 
 local function merchantSet(locale)
     local e, n = instanceEnv(locale)
     finishDropToast(e)
-    -- session-looted gray junk sitting in the bags -> sellable batch
+    -- Realistic multi-slot vendor batch (gray junk stacks totaling ~11g 66s across 6 slots)
+    e.state.items[9998] = { id = 9998, name = (locale == "deDE") and "Rostige Klinge" or "Rusted Blade", link = "|cff9d9d9d|Hitem:9998::::::::60:::::::|h[Rusted Blade]|h|r", quality = 0, icon = 135349, sellPrice = 22500, bindType = 0, classID = 2 }
+    e.state.bags[3].items[11] = { itemID = 9998, stackCount = 1, hyperlink = e.state.items[9998].link }
+    e.state.bags[3].items[12] = { itemID = 9998, stackCount = 1, hyperlink = e.state.items[9998].link }
+    e.state.bags[3].items[13] = { itemID = 9998, stackCount = 1, hyperlink = e.state.items[9998].link }
+    e.state.bags[3].items[14] = { itemID = 9998, stackCount = 1, hyperlink = e.state.items[9998].link }
+    e.state.bags[3].items[15] = { itemID = 9998, stackCount = 1, hyperlink = e.state.items[9998].link }
     e.state.bags[3].items[16] = { itemID = 9999, stackCount = 2, hyperlink = link(e, 9999) }
     e.FireEvent("BAG_UPDATE_DELAYED")
     local mf = e.MerchantFrame
@@ -665,7 +726,7 @@ local function merchantSet(locale)
     mf:SetPoint("TOPLEFT", e.UIParent, "TOPLEFT", 60, -160)
     local mbg = mf:CreateTexture(nil, "BACKGROUND")
     mbg:SetAllPoints(mf)
-    mbg:SetColorTexture(0.16, 0.13, 0.10, 0.97)
+    mbg:SetColorTexture(0.07, 0.08, 0.10, 0.97)
     mf:Show()
     e.FireEvent("MERCHANT_SHOW")
     refreshAll(n)
@@ -686,21 +747,90 @@ local function goalJunkSet(locale, mode)
     snapshot(e, "hud-" .. mode .. "-e-goal-junk-" .. locale, { "HIVEFarmHUD", "HIVEFarmHUDDisenchantBtn" })
 end
 
+-- Open-container HUD action (e.g. Big-mouth Clams -> full-color item icon + keyline)
+local function openSet(locale, mode)
+    local e, n = worldEnv(locale)
+    n.HUD.SetMode(mode)
+    runWorldSession(e, n, false)
+    loot(e, 7973, 3)
+    setBags(e, 14)
+    e.state.bags[3].items[1] = { itemID = 7973, stackCount = 3, hyperlink = link(e, 7973), hasLoot = true, iconFileID = 134433 }
+    e.FireEvent("BAG_UPDATE_DELAYED")
+    refreshAll(n)
+    snapshot(e, "hud-" .. mode .. "-f-open-" .. locale, HUD_FOCUS)
+end
+
+-- Minimap button: standalone round medallion (36x36, idle + hover) + collector/EllesmereUI dock (24x24)
+local function minimapSet(locale)
+    local e, n = worldEnv(locale)
+    if e.HIVEFarmHUD then e.HIVEFarmHUD:Hide() end
+    n.Tracker.StartSession()
+    -- Expose Minimap under UIParent in the offline stub so the renderer walks its children
+    e.Minimap._parent = e.UIParent
+    e.UIParent._children[#e.UIParent._children + 1] = e.Minimap
+    e.Minimap:SetSize(140, 140)
+    e.Minimap:ClearAllPoints()
+    e.Minimap:SetPoint("CENTER", e.UIParent, "CENTER", 0, 0)
+    local mm = e.HIVEFarmMinimapButton
+    if not mm then return end
+    mm:ClearAllPoints()
+    mm:SetPoint("CENTER", e.Minimap, "CENTER", 0, 0)
+    mm:SetSize(36, 36)
+    mm:SetFrameLevel(10)
+    if mm.Fit then mm:Fit() end
+    mm:Show()
+    snapshot(e, "minimap-standalone-" .. locale, { "HIVEFarmMinimapButton" }, { margin = 20 })
+
+    -- Standalone hover state (verifies smooth crimson ring highlight & circular medallion)
+    if mm._scripts and mm._scripts.OnEnter then mm._scripts.OnEnter(mm) end
+    snapshot(e, "minimap-standalone-hover-" .. locale, { "HIVEFarmMinimapButton" }, { margin = 20 })
+    if mm._scripts and mm._scripts.OnLeave then mm._scripts.OnLeave(mm) end
+
+    -- Collector dock state (EllesmereUI / MBB shrinks to 24x24 filling the dark dock tile)
+    local dock = e.CreateFrame("Frame", "HIVEFarmPreviewDock", e.UIParent)
+    dock:SetSize(24, 24)
+    dock:SetFrameStrata("MEDIUM")
+    dock:SetFrameLevel(2)
+    dock:SetPoint("CENTER", e.UIParent, "CENTER", 0, 0)
+    local dbg = dock:CreateTexture(nil, "BACKGROUND")
+    dbg:SetAllPoints(dock)
+    dbg:SetColorTexture(0.04, 0.05, 0.07, 0.96)
+    mm:ClearAllPoints()
+    mm:SetPoint("CENTER", dock, "CENTER", 0, 0)
+    mm:SetSize(24, 24)
+    mm:SetFrameLevel(10)
+    if mm.Fit then mm:Fit() end
+    snapshot(e, "minimap-dock-" .. locale, { "HIVEFarmPreviewDock", "HIVEFarmMinimapButton" }, { margin = 20 })
+
+    -- Collector dock hover state (verifies smooth soft white highlight with full vertex alpha)
+    if mm._scripts and mm._scripts.OnEnter then mm._scripts.OnEnter(mm) end
+    snapshot(e, "minimap-dock-hover-" .. locale, { "HIVEFarmPreviewDock", "HIVEFarmMinimapButton" }, { margin = 20 })
+    if mm._scripts and mm._scripts.OnLeave then mm._scripts.OnLeave(mm) end
+end
+
+minimapSet("deDE")
 tourSet("deDE")
 merchantSet("deDE")
+merchantSet("enUS")
 goalJunkSet("deDE", "compact")
 goalJunkSet("deDE", "micro")
+openSet("deDE", "compact")
+openSet("deDE", "micro")
 hudSet("deDE", "compact")
 hudSet("deDE", "micro")
 toastSet("deDE")
+toastSet("enUS")
 windowSet("deDE", { "session", "stats", "prices", "hud" })
 
--- enUS: HUD compact (c) + window session
+-- enUS: HUD compact + micro (c) + window session & stats
 do
     local e, n = instanceEnv("enUS")
     finishDropToast(e)
     n.HUD.SetMode("compact")
     refreshAll(n)
     snapshot(e, "hud-compact-c-instance-enUS", HUD_FOCUS)
+    n.HUD.SetMode("micro")
+    refreshAll(n)
+    snapshot(e, "hud-micro-c-instance-enUS", HUD_FOCUS)
 end
-windowSet("enUS", { "session" })
+windowSet("enUS", { "session", "stats", "prices", "hud" })

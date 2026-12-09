@@ -211,13 +211,17 @@ class Scene:
         if not xs or not ys:
             return None
 
+        is_fs = n.kind == "FontString"
         w = d.get("w")
+        if is_fs and w is not None and w <= 0:
+            w = None
         w = w * s if w is not None else None
         h = d.get("h")
+        if is_fs and h is not None and h <= 0:
+            h = None
         h = h * s if h is not None else None
 
         left, right = solve_axis(xs, "L", "R", w)
-        is_fs = n.kind == "FontString"
         if left is None and is_fs:
             font, _ = self.text_font(n)
             lines = self.wrap_lines(n, None)
@@ -229,7 +233,7 @@ class Scene:
         bottom, top = solve_axis(ys, "B", "T", h)
         if is_fs:
             width_u = (right - left) / s if right is not None else None
-            constrained = (d.get("w") is not None) or ("L" in xs and "R" in xs) or (
+            constrained = (w is not None) or ("L" in xs and "R" in xs) or (
                 "C" in xs and len(xs) > 1)
             n.lines = self.wrap_lines(n, width_u if constrained else None)
             if bottom is None:
@@ -293,6 +297,22 @@ def truncate(font, text, width):
 # Textures
 # ---------------------------------------------------------------------------
 _tex_cache = {}
+
+# Classic/Forever item FileDataID -> authentic Blizzard icon filename (loaded from HIVEFARM_ICON_CACHE when present)
+FILE_ID_TO_ICON = {
+    132502: "inv_belt_04",
+    132535: "inv_boots_05",
+    132886: "inv_enchant_shardbrilliantlarge",
+    132903: "inv_fabric_purplefire_01",
+    132950: "inv_gauntlets_30",
+    133723: "inv_misc_bone_08",
+    134118: "inv_misc_gem_emerald_01",
+    134120: "inv_misc_gem_pearl_03",
+    134134: "inv_misc_gem_ruby_02",
+    134433: "inv_misc_shell_03",
+    135033: "inv_shoulder_23",
+    135293: "inv_sword_19",
+}
 
 
 def load_texture(path):
@@ -512,7 +532,12 @@ def render_texture(cv, scene, n, mip):
         cv.composite(layer, X0, Y0)
         return
     if d.get("fileID") is not None:
-        layer = placeholder_icon(d["fileID"], (w, h))
+        icon_name = FILE_ID_TO_ICON.get(d["fileID"])
+        img = load_texture("Interface/Icons/" + icon_name) if icon_name else None
+        if img is not None:
+            layer = sample_texture(img, d.get("texCoord"), w, h, mip)
+        else:
+            layer = placeholder_icon(d["fileID"], (w, h))
         layer = tint(layer, (vc[0], vc[1], vc[2], vc[3] * alpha))
         cv.composite(layer, X0, Y0)
         return

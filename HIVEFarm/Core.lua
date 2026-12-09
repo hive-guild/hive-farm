@@ -66,17 +66,42 @@ function ns.Upper(s)
     return s:upper():gsub("ä", "Ä"):gsub("ö", "Ö"):gsub("ü", "Ü")
 end
 
-function ns.Print(msg)
+local CHAT_PREFIX = "|TInterface\\AddOns\\HIVEFarm\\Media\\Brand\\icon-64:0:0:0:-1|t |cfff02d4bHIVE|r |cffeef0f3Farm|r |cff6e7888·|r "
+
+local function printRaw(msg)
     if not msg then return end
     local frame = _G.DEFAULT_CHAT_FRAME
     if frame and frame.AddMessage then
-        frame:AddMessage("|cfff02d4bHIVE|r |cff949dacFarm:|r " .. tostring(msg))
+        frame:AddMessage(tostring(msg))
     end
+end
+
+function ns.Print(msg)
+    if not msg then return end
+    printRaw(CHAT_PREFIX .. tostring(msg))
 end
 
 -- ---------------------------------------------------------------------------
 -- Formatting (tabular-friendly gold & durations)
 -- ---------------------------------------------------------------------------
+local function thousandsSep()
+    local loc = type(GetLocale) == "function" and GetLocale() or "enUS"
+    return (loc == "deDE") and "." or ","
+end
+
+local function formatGroupedInt(n)
+    local s = ("%d"):format(floor(abs(n)))
+    if #s <= 3 then return s end
+    local sep = thousandsSep()
+    local out = s
+    while true do
+        local nextOut, k = out:gsub("^(-?%d+)(%d%d%d)", "%1" .. sep .. "%2")
+        out = nextOut
+        if k == 0 then break end
+    end
+    return out
+end
+
 function ns.FormatGold(copper, compact)
     if not ns.PlainNum(copper) then return "0g" end
     local sign = copper < 0 and "-" or ""
@@ -85,7 +110,7 @@ function ns.FormatGold(copper, compact)
     local s = floor((c % 10000) / 100)
     local k = c % 100
     if g >= 1000 then
-        return ("%s%d,%03dg"):format(sign, floor(g / 1000), g % 1000)
+        return ("%s%sg"):format(sign, formatGroupedInt(g))
     elseif g >= 100 and compact then
         return ("%s%dg"):format(sign, g)
     elseif g > 0 then
@@ -105,7 +130,7 @@ function ns.FormatGPH(copper)
         local g = floor(abs(copper) / 10000 + 0.5)
         local sign = copper < 0 and "-" or ""
         if g >= 1000 then
-            return ("%s%d,%03dg"):format(sign, floor(g / 1000), g % 1000)
+            return ("%s%sg"):format(sign, formatGroupedInt(g))
         end
         return ("%s%dg"):format(sign, g)
     end
@@ -124,13 +149,24 @@ function ns.FormatDuration(seconds, showHours)
     return ("%02d:%02d"):format(m, sec)
 end
 
+function ns.FormatDurationShort(seconds)
+    if not ns.PlainNum(seconds) or seconds < 0 then seconds = 0 end
+    local a = floor(seconds + 0.5)
+    local h = floor(a / 3600)
+    local m = floor((a % 3600) / 60)
+    local sec = a % 60
+    if h > 0 then
+        return ("%d:%02d:%02d"):format(h, m, sec)
+    end
+    return ("%d:%02d"):format(m, sec)
+end
+
 function ns.FormatDelta(deltaSec)
     if not ns.PlainNum(deltaSec) then return "" end
-    local sign = deltaSec <= 0 and "-" or "+"
     local a = floor(abs(deltaSec) + 0.5)
-    local m = floor(a / 60)
-    local s = a % 60
-    return ("%s%d:%02d"):format(sign, m, s)
+    if a == 0 then return "0:00" end
+    local sign = deltaSec < 0 and "-" or "+"
+    return sign .. ns.FormatDurationShort(a)
 end
 
 -- ---------------------------------------------------------------------------
@@ -139,7 +175,7 @@ end
 local DEFAULT_PRIORITY = { "tsm", "auctionator", "auctioneer", "aux", "vendor" }
 
 local DEFAULTS = {
-    schema = 2,
+    schema = 3,
     tourSeen = false,
     hud = {
         shown = false,
@@ -160,7 +196,7 @@ local DEFAULTS = {
         dropAlertGold = 20,
         showLootTicker = false,
         lootLines = 3,
-        autoPauseIdle = false,
+        autoPauseIdle = true,
         goldGoal = 0,
         point = "RIGHT",
         relPoint = "RIGHT",
@@ -190,6 +226,7 @@ local DEFAULTS = {
     lockoutWasCapped = false,
     activeInstances = nil,
     lastResetAtByChar = nil,
+    pendingVendor = nil,
     run = nil,
     bestRuns = nil,
 }
@@ -247,7 +284,11 @@ function ns.InitDB()
     if oldSchema == 1 then
         HIVEFarmDB.session = nil
         HIVEFarmDB.hud.lockoutDisplay = "auto"
-        HIVEFarmDB.schema = 2
+    end
+    -- Schema 3: enable AFK/city auto-pause by default once for existing installs (future opt-outs stay respected)
+    if (oldSchema > 0 and oldSchema < 3) or (isExistingInstall and oldSchema == 0) then
+        HIVEFarmDB.hud.autoPauseIdle = true
+        HIVEFarmDB.schema = 3
     end
     HIVEFarmDB.prices.priority = sanitizePriority(HIVEFarmDB.prices.priority)
     HIVEFarmDB.prices.enabled.vendor = true
@@ -273,6 +314,7 @@ function ns.InitDB()
     if type(HIVEFarmDB.lockouts) ~= "table" then HIVEFarmDB.lockouts = {} end
     if type(HIVEFarmDB.activeInstances) ~= "table" then HIVEFarmDB.activeInstances = {} end
     if type(HIVEFarmDB.lastResetAtByChar) ~= "table" then HIVEFarmDB.lastResetAtByChar = {} end
+    if type(HIVEFarmDB.pendingVendor) ~= "table" then HIVEFarmDB.pendingVendor = {} end
     HIVEFarmDB.activeInstance = nil
     HIVEFarmDB.lastResetAt = nil
     if type(HIVEFarmDB.bestRuns) ~= "table" then HIVEFarmDB.bestRuns = {} end
@@ -341,6 +383,19 @@ local function onEvent(_, event, ...)
     elseif event == "PLAYER_LOGIN" then
         if not ns.db then ns.InitDB() end
         ns.loggedIn = true
+        ns.pendingReload = false
+        ns.pendingLogout = false
+        ns.RegisterEvent("PLAYER_CAMPING", function() ns.pendingLogout = true end)
+        ns.RegisterEvent("PLAYER_QUITING", function() ns.pendingLogout = true end)
+        if type(hooksecurefunc) == "function" then
+            pcall(hooksecurefunc, "ReloadUI", function() ns.pendingReload = true end)
+            if type(_G.C_UI) == "table" and type(_G.C_UI.Reload) == "function" then
+                pcall(hooksecurefunc, _G.C_UI, "Reload", function() ns.pendingReload = true end)
+            end
+            pcall(hooksecurefunc, "Logout", function() ns.pendingLogout = true end)
+            pcall(hooksecurefunc, "Quit", function() ns.pendingLogout = true end)
+            pcall(hooksecurefunc, "CancelLogout", function() ns.pendingLogout = false end)
+        end
         -- Ordered startup so Tracker reconciles persisted runs BEFORE Lockouts checks current zone
         ns.Emit("LOGIN_DATA")
         ns.Emit("LOGIN")
@@ -391,21 +446,63 @@ function ns.HandleSlash(raw)
             ns.Emit("HUD_CHANGED")
             ns.Print(ns.db.hud.locked and (L.MSG_HUD_LOCKED or "HUD locked.") or (L.MSG_HUD_UNLOCKED or "HUD unlocked."))
         end
+    elseif cmd == "status" then
+        local st = ns.Tracker and ns.Tracker.GetStats and ns.Tracker.GetStats() or {}
+        local _, lCount, _, nextIn = 0, 0, ns.FOREVER_CAP, nil
+        if ns.Lockouts and ns.Lockouts.GetSlots then
+            _, lCount, _, nextIn = ns.Lockouts.GetSlots()
+        end
+        local stateTxt
+        if st.running then
+            stateTxt = "|cff9ef1c1" .. (L.STATUS_ACTIVE or "Active") .. "|r"
+        elseif st.hasData or st.autoPauseReason then
+            stateTxt = "|cfff59e24" .. (L.PAUSED or "Paused") .. "|r"
+        else
+            stateTxt = "|cffa2acbb" .. (L.READY or "Ready") .. "|r"
+        end
+        local lockStr
+        if lCount > 0 and nextIn then
+            lockStr = ("%s %d/%d (%s)"):format(
+                L.LOCKOUTS_LABEL or "Instances", lCount, ns.FOREVER_CAP,
+                (L.NEXT_FREE or "Next in %s"):format(ns.FormatDuration(nextIn))
+            )
+        else
+            lockStr = ("%s 0/%d"):format(L.LOCKOUTS_LABEL or "Instances", ns.FOREVER_CAP)
+        end
+        if st.hasData or st.running or st.autoPauseReason then
+            local useNet = ns.db and ns.db.prices and (ns.db.prices.deductRepairs or ns.db.prices.deductConsumables)
+            local shownGph = useNet and (st.netGph or st.gph or 0) or (st.gph or 0)
+            local shownTot = useNet and (st.net or st.gross or 0) or (st.gross or 0)
+            ns.Print(("%s · |cffffcf54%s%s|r · %s (%s) · %s"):format(
+                stateTxt,
+                ns.FormatGPH(shownGph), L.GPH_SUFFIX or "/h",
+                ns.FormatGold(shownTot, true),
+                ns.FormatDuration(st.elapsed or 0, true),
+                lockStr
+            ))
+        else
+            ns.Print(("%s · %s"):format(stateTxt, lockStr))
+        end
     elseif cmd == "tour" then
         if ns.Tour and ns.Tour.Show then ns.Tour.Show(1) end
     elseif cmd == "testdrop" then
         if ns.HUD and ns.HUD.ShowDropAlert then
+            local sampleIcon = (_G.C_Item and type(_G.C_Item.GetItemIconByID) == "function" and _G.C_Item.GetItemIconByID(647))
+                or "Interface\\Icons\\INV_Sword_19"
             ns.HUD.ShowDropAlert({
-                name = L.BIG_DROP_SAMPLE or "Edgemaster's Handguards",
+                name = L.BIG_DROP_SAMPLE or "Destiny",
                 quality = 4,
-                icon = 132958,
+                icon = sampleIcon,
                 qty = 1,
-                totalValue = 3700000,
+                totalValue = 4150000,
                 source = "ATR",
             })
         end
     else
-        ns.Print(L.SLASH_HELP or "/hf (window) · /hf toggle · /hf swap · /hf new · /hf reset · /hf tour · /hf lock|unlock")
+        ns.Print(L.SLASH_HELP_HEAD or "Commands:")
+        printRaw("  " .. (L.SLASH_HELP_1 or "|cffffcf54/hf|r window · |cffffcf54/hf show / hide|r HUD · |cffffcf54/hf swap|r style"))
+        printRaw("  " .. (L.SLASH_HELP_2 or "|cffffcf54/hf start / pause / new|r session · |cffffcf54/hf status|r summary"))
+        printRaw("  " .. (L.SLASH_HELP_3 or "|cffffcf54/hf reset|r instances · |cffffcf54/hf lock / unlock|r position · |cffffcf54/hf tour|r"))
     end
 end
 

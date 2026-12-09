@@ -36,11 +36,12 @@ test("load-time silence, defaults and schema 1->2 migration", function()
     eq(#env.state.frames, 1, "only boot driver at load time")
     env.FireEvent("ADDON_LOADED", "HIVEFarm")
     env.FireEvent("PLAYER_LOGIN")
-    eq(ns.db.schema, 2, "schema 2")
+    eq(ns.db.schema, 3, "schema 3")
     eq(ns.db.hud.shown, false, "HUD starts hidden by default on fresh install")
     eq(ns.db.tourSeen, false, "tourSeen starts false while first-launch tour is open")
     eq(ns.db.hud.mode, "compact", "compact tile is default HUD")
     eq(ns.db.hud.lockoutDisplay, "auto", "auto instance display is default")
+    eq(ns.db.hud.autoPauseIdle, true, "autoPauseIdle defaults to true")
     eq(ns.db.hud.dropAlert, true, "big-drop alert enabled by default")
     eq(ns.db.hud.dropAlertGold, 20, "20g big-drop threshold by default")
     eq(ns.db.prices.priority[1], "tsm", "TSM first in default priority")
@@ -55,10 +56,19 @@ test("load-time silence, defaults and schema 1->2 migration", function()
         session = { running = true, itemCopper = 6520000, items = { fake = { count = 1 } } },
     }
     local _, nsM = boot({ savedDB = oldDB })
-    eq(nsM.db.schema, 2, "migrated to schema 2")
+    eq(nsM.db.schema, 3, "migrated to schema 3")
     eq(nsM.db.hud.lockoutDisplay, "auto", "migration sets auto lockout display")
+    eq(nsM.db.hud.autoPauseIdle, true, "migration enables autoPauseIdle once")
     eq(nsM.Tracker.GetStats().itemCopper, 0, "accidental v0.1.0 bag-scan session cleared")
     eq(nsM.Tracker.GetStats().running, false, "migrated session starts idle")
+
+    -- Existing schema 2 DB with old default autoPauseIdle=false upgrades once to schema 3 (true);
+    -- explicit opt-out on schema 3 stays false forever.
+    local _, nsM2 = boot({ savedDB = { schema = 2, hud = { autoPauseIdle = false } } })
+    eq(nsM2.db.schema, 3, "schema 2 migrated to schema 3")
+    eq(nsM2.db.hud.autoPauseIdle, true, "schema 2->3 enables autoPauseIdle")
+    local _, nsM3 = boot({ savedDB = { schema = 3, hud = { autoPauseIdle = false } } })
+    eq(nsM3.db.hud.autoPauseIdle, false, "explicit schema 3 opt-out preserved")
 end)
 
 -- 2. Price source cascade, AH cut, BoP protection, error isolation, stale detection
@@ -1276,7 +1286,7 @@ test("price hygiene (#3): Trash-BoE protection, DE queue safety and persistent S
     assert(targetRow ~= nil, "goodBoE row located")
     targetRow:Click("LeftButton")
     eq(nsN.Prices.IsVendorOverride(20003), true, "Shift+click enables permanent vendor override")
-    eq(targetRow.src:GetText(), "VND*", "loot row displays VND* tag when permanent override is active")
+    eq(targetRow.src:GetText(), "Händler*", "loot row displays plain Händler* tag when permanent override is active")
     targetRow._scripts.OnEnter(targetRow)
     assert(table.concat(envN.GameTooltip.lines, "\n"):find("Dauerhaft auf Händlerpreis", 1, true),
         "loot tooltip shows permanent vendor override notice")
@@ -1411,7 +1421,7 @@ test("instance run timer pause, slim 2-row micro bar and safe Blizzard icon SetT
     ns.HUD.Refresh()
     eq(ns.Tracker.GetRunState().elapsed, 90, "run timer advances to 90s while running")
     eq(ns.Tracker.GetRunState().paused, false, "run timer is not paused while running")
-    eq(env.HIVEFarmHUD:GetHeight(), 56, "instance micro bar uses compact 2-row height (56px)")
+    eq(env.HIVEFarmHUD:GetHeight(), 58, "instance micro bar uses compact 2-row height (58px)")
     assert(env.HIVEFarmHUD:GetWidth() <= 280, "instance micro bar stays narrow (" .. tostring(env.HIVEFarmHUD:GetWidth()) .. ")")
 
     -- Click Pause -> BOTH session AND instance run timer freeze immediately!
@@ -1507,12 +1517,17 @@ test("instance run timer pause, slim 2-row micro bar and safe Blizzard icon SetT
     nsR.Media.SetIcon(probe, "gear")
     nsR.Media.SetTex(probe, 132789)
     nsR.Media.SetTex(probe, "Interface\\Icons\\Spell_Fire_Fire")
+    nsR.Media.SetTex(probe, "Interface\\AddOns\\HIVEFarm\\Media\\Zones\\stratholme")
+    nsR.Media.SetTex(probe, nsR.Media.ICON_ROUND)
     eq(calls[1].filter, "TRILINEAR", "addon TGA icon uses TRILINEAR")
     eq(calls[1].wrapH, nil, "addon TGA icon passes nil wrapH (matches WoW 1.60.1 convention)")
     eq(calls[2].path, 132789, "numeric Blizzard FileData ID passed through")
     eq(calls[2].filter, nil, "numeric Blizzard FileData ID NEVER passes TRILINEAR")
     eq(calls[3].path, "Interface\\Icons\\Spell_Fire_Fire", "Blizzard Interface\\Icons path passed through")
     eq(calls[3].filter, nil, "Blizzard Interface\\Icons path NEVER passes TRILINEAR")
+    eq(calls[4].path, "Interface\\AddOns\\HIVEFarm\\Media\\Zones\\stratholme", "Media\\Zones portrait passed through")
+    eq(calls[4].filter, nil, "Media\\Zones\\* boss portraits NEVER pass TRILINEAR")
+    eq(calls[5].filter, "TRILINEAR", "Media.ICON_ROUND brand TGA uses TRILINEAR")
 
     -- Disenchant button: useOnKeyDown=false (Forever 16001 ActionButtonUseKeyDown fix), real WoW spell icon, visible in Micro mode too
     local envD, nsD = boot({ now = 1700000000, locale = "deDE", enchanter = true })
@@ -1549,17 +1564,17 @@ test("instance run timer pause, slim 2-row micro bar and safe Blizzard icon SetT
     end
     assert(compactBox ~= nil and microBox ~= nil, "compactBox and microBox found")
     eq(compactBox.goalRow:IsShown(), true, "inline Gold Goal row visible in compact tile")
-    assert(compactBox.goalTxt:GetText():find("/ 50g", 1, true), "inline Gold Goal shows X / 50g")
+    assert(compactBox.goalTargetFs:GetText():find("/ 50g", 1, true), "inline Gold Goal shows X / 50g")
     compactBox.goalRow:Click()
     eq(compactBox.goalEdit:IsShown(), true, "clicking Gold Goal row opens inline editor")
     compactBox.goalEdit:SetText("200")
     compactBox.goalEdit._scripts.OnEnterPressed(compactBox.goalEdit)
     eq(nsD.db.hud.goldGoal, 200, "inline Gold Goal editor updates goldGoal live to 200g")
     eq(compactBox.goalEdit:IsShown(), false, "inline Gold Goal editor closes after Enter")
-    assert(compactBox.goalTxt:GetText():find("/ 200g", 1, true), "inline Gold Goal readout updates to / 200g")
+    assert(compactBox.goalTargetFs:GetText():find("/ 200g", 1, true), "inline Gold Goal readout updates to / 200g")
     nsD.db.hud.goldGoal = 50
     nsD.HUD.Refresh()
-    eq(compactBox.runIco._texture, "Interface\\Icons\\INV_Misc_Head_Troll_01", "compact run row uses real Zul'Farrak icon")
+    eq(compactBox.runIco._texture, "Interface\\AddOns\\HIVEFarm\\Media\\Zones\\zul-farrak", "compact run row uses custom Zul'Farrak endboss icon")
     eq(compactBox.lootRows[1]:IsMouseEnabled(), true, "HUD loot row accepts mouseover")
     local sawLink = nil
     envD.GameTooltip.SetHyperlink = function(_, lnk) sawLink = lnk end
@@ -1576,7 +1591,8 @@ test("instance run timer pause, slim 2-row micro bar and safe Blizzard icon SetT
     nsD.HUD.Refresh()
     eq(microBox.deSlot:IsShown(), true, "micro bar shows context DE action slot")
     eq(envD.HIVEFarmHUDDisenchantBtn:IsShown(), true, "DE overlay armed and shown in micro mode")
-    assert(envD.HIVEFarmHUDDisenchantBtn.label:GetText():find("Entzaubern %(1%)", 1), "DE overlay has formatted label")
+    eq(envD.HIVEFarmHUDDisenchantBtn.label:GetText(), "Entzaubern", "DE overlay has uniform action label")
+    eq(envD.HIVEFarmHUDDisenchantBtn.countFs:GetText(), "1×", "DE overlay uses dedicated dimmed N× counter")
     -- Simulate first-frame nil GetLeft -> C_Timer.After(0) retry preserves DE label
     local origGetLeft = microBox.deSlot.GetLeft
     microBox.deSlot.GetLeft = function() return nil end
@@ -1588,8 +1604,9 @@ test("instance run timer pause, slim 2-row micro bar and safe Blizzard icon SetT
     assert(retryTimer ~= nil and retryTimer.delay == 0, "first-frame 0s retry scheduled")
     retryTimer.cb()
     eq(envD.HIVEFarmHUDDisenchantBtn:IsShown(), true, "DE overlay shown after 0s retry")
-    assert(envD.HIVEFarmHUDDisenchantBtn.label:GetText():find("Entzaubern %(1%)", 1), "DE label preserved across 0s retry")
-    eq(microBox.runIco._texture, "Interface\\Icons\\INV_Misc_Head_Troll_01", "micro run row uses real Zul'Farrak icon")
+    eq(envD.HIVEFarmHUDDisenchantBtn.label:GetText(), "Entzaubern", "DE label preserved across 0s retry")
+    eq(envD.HIVEFarmHUDDisenchantBtn.countFs:GetText(), "1×", "DE N× counter preserved across 0s retry")
+    eq(microBox.runIco._texture, "Interface\\AddOns\\HIVEFarm\\Media\\Zones\\zul-farrak", "micro run row uses custom Zul'Farrak endboss icon")
     eq(microBox.total:GetText(), "26g/50g", "micro bar shows compact whole-gold goal progress 26g/50g")
     assert(microBox.goalEdit:GetFrameLevel() > microBox.gphHit:GetFrameLevel(), "micro goalEdit sits above gphHit")
     -- Opening micro goalEdit with showSessionTotal == false still widens bar enough for 66px edit box
@@ -1643,7 +1660,10 @@ test("Forever 5/h cap-pacing tooltip and account-wide slot-freed notification", 
     eq(env.HIVEFarmDropToast.val:GetText(), "4/5", "toast shows 4/5")
     local sawChat = false
     for i = 1, #env.state.chat do
-        if env.state.chat[i]:find("Instanz-Slot frei (4/5)", 1, true) then sawChat = true end
+        if env.state.chat[i]:find("Instanz-Slot frei", 1, true)
+            and env.state.chat[i]:find("(4/5 belegt)", 1, true) then
+            sawChat = true
+        end
     end
     assert(sawChat, "calm chat line printed for slot freed")
     env.HIVEFarmDropToast.anim:Finish()
@@ -1709,11 +1729,23 @@ test("Forever 5/h cap-pacing tooltip and account-wide slot-freed notification", 
     assert(hasPacingAt3, "12-min cap-pacing hint shown from 3/5 onward")
     assert(hasSlotsAt3, "pacing tooltip shows current 3/5 slot count")
 
-    -- Combat click-through disables mouse on runBlock & gphBlock too
+    -- Combat click-through disables mouse on runBlock & gphBlock, but keeps Start/Resume clickable
+    -- while no session is running (both Compact & Micro) so players can start mid-fight!
+    nsP.HUD.SetShown(true)
+    local microBox = envP.HIVEFarmHUD._children[2]
     envP.state.combat = true
     envP.FireEvent("PLAYER_REGEN_DISABLED")
     eq(compactBox.runBlock:IsMouseEnabled(), false, "runBlock respects combat click-through")
     eq(compactBox.gphBlock:IsMouseEnabled(), false, "gphBlock respects combat click-through")
+    eq(compactBox.playBtn:IsMouseEnabled(), true, "compact Start button stays clickable in combat while idle")
+    eq(microBox.playBtn:IsMouseEnabled(), true, "micro Start button stays clickable in combat while idle")
+
+    -- Clicking Start mid-fight starts the session cleanly and then enables click-through on Pause
+    compactBox.playBtn:Click("LeftButton")
+    eq(nsP.Tracker.GetStats().running, true, "session can be started directly in combat")
+    eq(compactBox.playBtn:IsMouseEnabled(), false, "once running in combat, Pause respects click-through")
+    eq(microBox.playBtn:IsMouseEnabled(), false, "micro Pause respects click-through once running in combat")
+    eq(nsP.Media.ZoneIcon("Maraudon"), "Interface\\AddOns\\HIVEFarm\\Media\\Zones\\maraudon", "Maraudon uses custom Princess Theradras endboss icon")
     envP.state.combat = false
     envP.FireEvent("PLAYER_REGEN_ENABLED")
     eq(compactBox.runBlock:IsMouseEnabled(), true, "runBlock mouse restored out of combat")
@@ -1724,19 +1756,20 @@ end)
 test("auto-pause on AFK/resting with Secret-Value guard, manual pause safety and loot auto-resume", function()
     local env, ns = boot({ now = 1700020000, locale = "deDE" })
     ns.HUD.SetShown(true)
-    eq(ns.db.hud.autoPauseIdle, false, "autoPauseIdle defaults to false")
+    eq(ns.db.hud.autoPauseIdle, true, "autoPauseIdle defaults to true")
 
     local orbLink = "|cffffffff|Hitem:12811::::::::60:::::::|h[Rechtschaffene Kugel]|h|r"
     env.state.items[12811] = { name = "Rechtschaffene Kugel", link = orbLink, quality = 1, icon = 134500, sellPrice = 10000, bindType = 0 }
 
     ns.Tracker.StartSession()
-    -- Disabled by default: AFK/resting does NOT pause
+    -- When explicitly disabled: AFK/resting does NOT pause
+    ns.db.hud.autoPauseIdle = false
     env.state.afk = true
     env.FireEvent("PLAYER_FLAGS_CHANGED", "player")
     eq(ns.Tracker.GetStats().running, true, "AFK does not pause when autoPauseIdle is off")
     env.state.afk = false
 
-    -- Enable autoPauseIdle
+    -- Re-enable autoPauseIdle
     ns.db.hud.autoPauseIdle = true
 
     -- Forever 16001 Secret-Value guard on UnitIsAFK & IsResting: must NEVER error or falsely pause!
@@ -1932,8 +1965,10 @@ test("consumable cost deduction and 2px gold goal bar with one-shot toast", func
     env.FireEvent("BAG_UPDATE_DELAYED")
     eq(ns.Tracker.GetStats().consumableCopper, 41500, "potion consumed after grace period counted")
 
-    -- 2px Gold Goal bar via Window EditBox + Tooltip + one-shot toast
+    -- Single borderless 4px Gold Goal bar in Compact HUD (topbar stays HIVE Red) + Micro topbar + Tooltip + one-shot toast
     local compactBox = env.HIVEFarmHUD._children[1]
+    local microBox = env.HIVEFarmHUD._children[2]
+    eq(compactBox.goalRow:IsShown(), false, "goalRow hidden when goldGoal == 0")
     eq(compactBox.accentFill:IsShown(), false, "accentFill hidden when goldGoal == 0")
 
     ns.Window.Show("session")
@@ -1943,8 +1978,10 @@ test("consumable cost deduction and 2px gold goal bar with one-shot toast", func
     eb:SetText("100")
     eb._scripts.OnEnterPressed(eb)
     eq(ns.db.hud.goldGoal, 100, "goldGoal updated to 100g via EditBox")
-    eq(compactBox.accentFill:IsShown(), true, "2px accentFill shown for active gold goal")
-    assert(compactBox.accentFill:GetWidth() > 100 and compactBox.accentFill:GetWidth() < 284, "accentFill width reflects ~56% progress")
+    eq(compactBox.accentFill:IsShown(), false, "Compact HUD keeps HIVE Red topbar (no duplicate progress bar)")
+    eq(compactBox.goalRow:IsShown(), true, "goalRow shown for active gold goal")
+    eq(compactBox.goalFill:IsShown(), true, "4px goalFill shown for active gold goal")
+    assert(compactBox.goalFill:GetWidth() > 100 and compactBox.goalFill:GetWidth() < 262, "goalFill width reflects ~56% progress")
     eq(ns.db.session.goalAlerted, false, "goalAlerted still false below 100%")
 
     -- Hover gphBlock -> shows Repair/Consumable breakdown + Gold goal progress & ETA
@@ -1954,18 +1991,23 @@ test("consumable cost deduction and 2px gold goal bar with one-shot toast", func
         local l = env.GameTooltip.lines[i]
         if l:find("Verbrauch", 1, true) then sawCosts = true end
         if l:find("100g", 1, true) then sawGoal = true end
-        if l:find("Noch ca.", 1, true) then sawEta = true end
+        if l:find("Restzeit", 1, true) then sawEta = true end
     end
     assert(sawCosts, "gphBlock tooltip shows Repair/Consumable breakdown")
     assert(sawGoal, "gphBlock tooltip shows gold goal progress")
     assert(sawEta, "gphBlock tooltip shows ETA")
 
-    -- Reach 100g net -> one-shot toast + emerald 100% bar
+    -- Reach 100g net -> one-shot toast + emerald 100% bar (and MicroBar topbar fills cleanly)
     env.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 50 Gold.")
     eq(ns.db.session.goalAlerted, true, "goalAlerted set at 100%")
     eq(env.HIVEFarmDropToast:IsShown(), true, "gold goal notice toast shown at 100%")
     eq(env.HIVEFarmDropToast.val:GetText(), "100g", "toast shows 100g goal")
-    eq(compactBox.accentFill:GetWidth(), 284, "accentFill spans full 284px track at 100%")
+    eq(compactBox.goalFill:GetWidth(), 262, "goalFill spans full 262px track at 100%")
+    ns.HUD.SetMode("micro")
+    eq(microBox.accentFill:IsShown(), false, "MicroBar keeps HIVE Red topbar intact (no hijacked topbar)")
+    eq(microBox.goalTrack:IsShown(), true, "MicroBar shows dedicated 3px Gold Goal track")
+    eq(microBox.goalFill:IsShown(), true, "MicroBar shows dedicated Gold Goal fill")
+    ns.HUD.SetMode("compact")
     env.HIVEFarmDropToast.anim:Finish()
 
     -- More loot past 100g does NOT re-trigger toast
@@ -2118,7 +2160,9 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
     -- Values: gray 2*2000=4000 + VND armor 2*3000=6000 + override 5000 = 15000 (1g 50s)
     eq(totalVal, 15000, "exact total sell value")
     eq(batchVal, 15000, "exact batch sell value")
-    assert(btn.label:GetText():find("Session%-Händlerloot verkaufen %(3", 1) ~= nil, "deDE button label shows batch count")
+    eq(btn.label:GetText(), "Händlerloot verkaufen", "deDE button label shows clean action")
+    eq(btn.count:GetText(), "3×", "deDE button count badge shows 3x")
+    eq(btn.value:GetText(), "+1g 50s", "deDE button gold payout shows +1g 50s")
 
     -- Combat blocks SellBatch cleanly
     env.state.combat = true
@@ -2127,10 +2171,13 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
     env.state.combat = false
     env.FireEvent("PLAYER_REGEN_ENABLED")
 
-    -- Click button -> sells exactly those 3 slots and preserves every protected slot (incl. session-only forcedVendor leather)!
+    -- Click button -> sells exactly those 3 slots; button stays subtly visible (dimmed "Alles verkauft") while merchant is open
     btn:Click("LeftButton")
     eq(#env.state.soldItems, 3, "sold 3 items on click")
-    eq(btn:IsShown(), false, "button hides once all eligible items sold")
+    eq(btn:IsShown(), true, "button stays subtly visible while merchant stays open")
+    eq(btn._disabled, true, "button dims once all eligible items sold")
+    eq(btn.value:GetText(), "Alles verkauft", "dimmed button shows Alles verkauft in active session")
+    eq(btn.count:IsShown(), false, "count hidden in empty state")
     assert(env.state.bags[0].items[2] ~= nil, "baseline VND slot preserved")
     assert(env.state.bags[0].items[3] ~= nil, "merged stack exceeding session count preserved")
     assert(env.state.bags[0].items[5] ~= nil, "session-only forcedVendor Trade Good (Heavy Leather) preserved at merchant")
@@ -2165,7 +2212,9 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
     eq(ns.db.session.items[staleGrnKey].source, nil, "clearing forcedVendor clears VND source even when metadata unloaded")
     env.state.items[20013] = savedMeta20013
     ns.Prices.InvalidateCache()
-    eq(btn:IsShown(), false, "merchant sell button hides live after untoggling ForceVendorItem")
+    eq(btn:IsShown(), true, "merchant sell button stays subtly visible after untoggling ForceVendorItem")
+    eq(btn._disabled, true, "merchant sell button returns to dimmed state when queue empties")
+    eq(btn.value:GetText(), "Alles verkauft", "dimmed status shows Alles verkauft")
 
     -- 12-Item Safety Cap (buyback buffer): put 15 gray items in bag 1
     env.state.soldItems = {}
@@ -2179,13 +2228,14 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
     eq(tot15, 30000, "3g total value")
     eq(bc15, 12, "batch capped at 12 slots")
     eq(bv15, 24000, "batch value reflects first 12 slots only")
-    assert(btn.label:GetText():find("%(12", 1) ~= nil, "button label displays capped batch count 12")
+    eq(btn.count:GetText(), "12/15", "button count badge displays capped batch ratio 12/15")
+    eq(btn.value:GetText(), "+2g 40s", "button gold payout displays capped batch value +2g 40s")
 
     -- Verify tooltip shows buyback cap hint
     btn._scripts.OnEnter(btn)
     local hasCapHint = false
     for i = 1, #env.GameTooltip.lines do
-        if tostring(env.GameTooltip.lines[i]):find("Max. 12", 1, true) then
+        if tostring(env.GameTooltip.lines[i]):find("Rückkauf-Schutz", 1, true) then
             hasCapHint = true
         end
     end
@@ -2195,26 +2245,95 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
     btn:Click("LeftButton")
     eq(#env.state.soldItems, 12, "first click sells max 12 items")
     eq(btn:IsShown(), true, "button stays visible for remaining 3 items")
-    assert(btn.label:GetText():find("%(3", 1) ~= nil, "button label updates to 3")
+    eq(btn.count:GetText(), "3×", "button count updates to 3x")
+    eq(btn.value:GetText(), "+60s", "button gold payout updates to +60s")
 
-    -- 2nd click sells remaining 3 -> button hides
+    -- 2nd click sells remaining 3 -> button stays subtly visible in dimmed "Alles verkauft" state until merchant closes
     btn:Click("LeftButton")
     eq(#env.state.soldItems, 15, "second click sells remaining 3 items")
-    eq(btn:IsShown(), false, "button hides after all batches sold")
+    eq(btn:IsShown(), true, "button stays visible in dimmed state after all batches sold")
+    eq(btn._disabled, true, "button disabled after all batches sold")
+    eq(btn.value:GetText(), "Alles verkauft", "dimmed button shows Alles verkauft")
 
     -- MERCHANT_CLOSED hides button even when items remain
     env.state.bags[1].items[1] = { itemID = 20001, stackCount = 1, hyperlink = grayLink }
     env.FireEvent("BAG_UPDATE_DELAYED")
     eq(btn:IsShown(), true, "button shown before close")
+    eq(btn._disabled, false, "button re-enabled when sellable item returns")
     env.FireEvent("MERCHANT_CLOSED")
     eq(btn:IsShown(), false, "MERCHANT_CLOSED hides merchant button")
 
-    -- Verify enUS locale merchant label too
-    local envEN = boot({ locale = "enUS" })
+    -- Verify enUS locale: persistent dimmed state when another addon auto-sells grays with no active session
+    local envEN, nsEN = boot({ enchanter = false, locale = "enUS" })
+    local blueBoP = "|cff0070dd|Hitem:20020::::::::60:::::::|h[Maraudon Boss Bracers]|h|r"
     envEN.state.items[20001] = { id = 20001, name = "Broken Claw", link = grayLink, quality = 0, icon = 134100, sellPrice = 2000, bindType = 0, classID = 15 }
+    envEN.state.items[20020] = { id = 20020, name = "Maraudon Boss Bracers", link = blueBoP, quality = 3, icon = 132600, sellPrice = 25000, bindType = 1, classID = 4 }
     envEN.state.bags[0] = { slots = 8, bagType = 0, items = { [1] = { itemID = 20001, stackCount = 1, hyperlink = grayLink } } }
     envEN.FireEvent("MERCHANT_SHOW")
-    assert(envEN.HIVEFarmMerchantSellBtn.label:GetText():find("Sell session vendor loot %(1", 1) ~= nil, "enUS merchant sell label")
+    eq(envEN.HIVEFarmMerchantSellBtn.label:GetText(), "Sell vendor loot", "enUS merchant sell label")
+    eq(envEN.HIVEFarmMerchantSellBtn.count:GetText(), "1×", "enUS merchant sell count")
+    eq(envEN.HIVEFarmMerchantSellBtn.value:GetText(), "+20s", "enUS merchant sell payout")
+    -- Another addon sells the gray item automatically -> button stays visible, dimmed with "No session"
+    envEN.state.bags[0].items[1] = nil
+    envEN.FireEvent("BAG_UPDATE_DELAYED")
+    eq(envEN.HIVEFarmMerchantSellBtn:IsShown(), true, "merchant button stays visible after another addon sells grays")
+    eq(envEN.HIVEFarmMerchantSellBtn._disabled, true, "merchant button dims when nothing left to sell")
+    eq(envEN.HIVEFarmMerchantSellBtn.value:GetText(), "No session", "enUS dimmed state shows No session when idle")
+    -- Starting a session while merchant stays open updates dimmed label live, and farmed BoP Blue stays queued even after grays sell
+    nsEN.Tracker.StartSession()
+    eq(envEN.HIVEFarmMerchantSellBtn.value:GetText(), "All sold", "enUS dimmed state flips to All sold once session starts")
+    envEN.FireEvent("MERCHANT_CLOSED")
+    -- Pre-existing copy of the same Blue BoP in slot 1 (own gear) MUST stay protected even across ResetSession!
+    envEN.state.bags[0].items[1] = { itemID = 20020, stackCount = 1, hyperlink = blueBoP }
+    nsEN.Tracker.ResetSession(true) -- snapshots bag 0:1 as baseline own gear
+    envEN.FireEvent("CHAT_MSG_LOOT", "You receive loot: " .. blueBoP .. ".")
+    envEN.state.bags[0].items[2] = { itemID = 20020, stackCount = 1, hyperlink = blueBoP }
+    envEN.state.bags[0].items[3] = { itemID = 20001, stackCount = 1, hyperlink = grayLink }
+    -- End the session BEFORE visiting the merchant (HUD goes back to Ready, session.items wiped!)
+    nsEN.Tracker.ResetSession(false)
+    eq(nsEN.db.session.running, false, "session ended (back on Ready)")
+    -- Open merchant: NEVER auto-sells; another addon sells the gray item -> farmed Blue BoP STILL stays queued on Sell button!
+    envEN.state.soldItems = {}
+    envEN.FireEvent("MERCHANT_SHOW")
+    eq(#envEN.state.soldItems, 0, "MERCHANT_SHOW never sells automatically")
+    envEN.state.bags[0].items[3] = nil -- another addon auto-sold the gray junk
+    envEN.FireEvent("BAG_UPDATE_DELAYED")
+    eq(envEN.HIVEFarmMerchantSellBtn:IsShown(), true, "sell button stays active for saved Blue BoP after grays sold")
+    eq(envEN.HIVEFarmMerchantSellBtn._disabled, false, "sell button stays enabled after session ended")
+    eq(envEN.HIVEFarmMerchantSellBtn.count:GetText(), "1×", "only the 1 farmed Blue BoP queued (own baseline slot 1 protected)")
+    eq(envEN.HIVEFarmMerchantSellBtn.value:GetText(), "+2g 50s", "Blue BoP vendor payout shown after session ended")
+    -- Even starting Session 2 and farming a 2nd Blue BoP + ending Session 2 preserves BOTH farmed Blues and protects slot 1!
+    envEN.FireEvent("MERCHANT_CLOSED")
+    nsEN.Tracker.StartSession()
+    envEN.FireEvent("CHAT_MSG_LOOT", "You receive loot: " .. blueBoP .. ".")
+    envEN.state.bags[0].items[4] = { itemID = 20020, stackCount = 1, hyperlink = blueBoP }
+    nsEN.Tracker.ResetSession(false)
+    envEN.FireEvent("MERCHANT_SHOW")
+    eq(envEN.HIVEFarmMerchantSellBtn.count:GetText(), "2×", "both Session 1 & Session 2 farmed Blue BoPs preserved")
+    eq(envEN.HIVEFarmMerchantSellBtn.value:GetText(), "+5g 00s", "combined 5g vendor payout for both farmed Blues")
+    -- Explicit click sells ONLY the 2 farmed Blues (slots 2 & 4), leaving own slot 1 untouched, and flips button to All sold!
+    envEN.HIVEFarmMerchantSellBtn:Click("LeftButton")
+    eq(#envEN.state.soldItems, 2, "explicit click sells both saved farmed Blues")
+    assert(envEN.state.bags[0].items[1] ~= nil, "own pre-existing Blue in slot 1 remains strictly untouched")
+    assert(envEN.state.bags[0].items[2] == nil and envEN.state.bags[0].items[4] == nil, "both farmed Blues sold")
+    eq(envEN.HIVEFarmMerchantSellBtn:IsShown(), true, "button stays subtly visible after selling saved Blues")
+    eq(envEN.HIVEFarmMerchantSellBtn._disabled, true, "button dims after selling saved Blues")
+    eq(envEN.HIVEFarmMerchantSellBtn.value:GetText(), "All sold", "shows All sold right after clicking Sell")
+    envEN.FireEvent("MERCHANT_CLOSED")
+    eq(envEN.HIVEFarmMerchantSellBtn:IsShown(), false, "enUS button hides on MERCHANT_CLOSED")
+
+    -- Manual removal from bags prunes pendingVendor so a later unrelated loot is never ambushed
+    nsEN.Tracker.StartSession()
+    envEN.FireEvent("CHAT_MSG_LOOT", "You receive loot: " .. blueBoP .. ".")
+    envEN.state.bags[0].items[5] = { itemID = 20020, stackCount = 1, hyperlink = blueBoP }
+    nsEN.Tracker.ResetSession(false)
+    envEN.state.bags[0].items[5] = nil -- manually sold/equipped/banked outside HIVE button
+    envEN.FireEvent("BAG_UPDATE_DELAYED")
+    envEN.state.bags[0].items[6] = { itemID = 20020, stackCount = 1, hyperlink = blueBoP } -- unrelated drop later outside session
+    envEN.FireEvent("MERCHANT_SHOW")
+    eq(envEN.HIVEFarmMerchantSellBtn._disabled, true, "pruned pendingVendor never ambushes later unrelated loot")
+    eq(envEN.HIVEFarmMerchantSellBtn.value:GetText(), "No session", "shows No session when nothing pending")
+    envEN.FireEvent("MERCHANT_CLOSED")
 end)
 
 -- 19. Shared 26px Context Bag Action (#6): Priority (Drop Junk > DE > Open) & Combat-Lockdown Taint Checks
@@ -2304,11 +2423,26 @@ test("Context Bag Action priority (Junk > DE > Open), safety guards and combat-l
     env.state.bags[0].items[3] = savedSlot3
     env.FireEvent("BAG_UPDATE_DELAYED")
 
-    -- Combat-lockdown test in Prio 1 (Junk mode): zero ADDON_ACTION_BLOCKED, click-through respected
+    -- Combat-lockdown test in Prio 1 (Junk mode): zero ADDON_ACTION_BLOCKED, click-through respected,
+    -- while HUD mode swap & options menu stay safely clickable even mid-combat (incl. first-time window build)
     env.state.combat = true
     env.FireEvent("PLAYER_REGEN_DISABLED")
     eq(junkBtn:IsShown(), false, "junkBtn hidden in combat")
     eq(junkBtn:IsMouseEnabled(), false, "junkBtn respects HUD.ApplyCombatMouse()")
+    local cBox, mBox
+    for i = 1, #env.state.frames do
+        local fr = env.state.frames[i]
+        if fr.swapBtn and fr.winBtn and fr.lootRows then cBox = fr end
+        if fr.swapBtn and fr.winBtn and fr.pipBox then mBox = fr end
+    end
+    assert(cBox and mBox, "compact & micro HUD frames found for combat mouse check")
+    eq(cBox.swapBtn:IsMouseEnabled(), true, "compact HUD swap button stays clickable in combat")
+    eq(cBox.winBtn:IsMouseEnabled(), true, "compact HUD options button stays clickable in combat")
+    eq(mBox.swapBtn:IsMouseEnabled(), true, "micro HUD swap button stays clickable in combat")
+    eq(mBox.winBtn:IsMouseEnabled(), true, "micro HUD options button stays clickable in combat")
+    ns.Window.Show("hud")
+    eq(env.HIVEFarmWindow:IsShown(), true, "options window opens cleanly mid-combat on first build without taint")
+    ns.Window.Toggle()
     local okCmb, cmbReason = ns.BagActions.DropJunk()
     eq(okCmb, false, "DropJunk blocked in combat")
     eq(cmbReason, "combat", "combat reason")
@@ -2353,7 +2487,10 @@ test("Context Bag Action priority (Junk > DE > Open), safety guards and combat-l
     eq(secBtn:GetAttribute("macrotext1"), "/use 0 6", "exact /use bag slot macro for Open")
     assert(env.state.stateDrivers[secBtn] and env.state.stateDrivers[secBtn].cond == "[combat] hide; show",
         "SecureStateDriver active for Open mode")
-    assert(secBtn.label:GetText():find("Öffnen %(1%)", 1) ~= nil, "deDE Open button label")
+    eq(secBtn.label:GetText(), "Öffnen", "deDE Open button label (uniform left-aligned action)")
+    eq(secBtn.valFs:IsShown(), false, "deDE Open button hides gold valFs")
+    eq(secBtn.countFs:IsShown(), true, "deDE Open button shows dimmed countFs")
+    eq(secBtn.countFs:GetText(), "1×", "deDE Open button right-aligned dimmed count")
 
     -- Combat-lockdown test in Prio 3 (Open mode): zero ADDON_ACTION_BLOCKED!
     env.state.combat = true
@@ -2435,7 +2572,10 @@ test("Context Bag Action priority (Junk > DE > Open), safety guards and combat-l
     envEN.state.bags[0].items[1] = nil
     envEN.state.bags[0].items[2] = nil
     envEN.FireEvent("BAG_UPDATE_DELAYED")
-    assert(envEN.HIVEFarmHUDDisenchantBtn.label:GetText():find("Open %(1%)", 1) ~= nil, "enUS Open label")
+    eq(envEN.HIVEFarmHUDDisenchantBtn.label:GetText(), "Open", "enUS Open button label (uniform left-aligned action)")
+    eq(envEN.HIVEFarmHUDDisenchantBtn.valFs:IsShown(), false, "enUS Open button hides gold valFs")
+    eq(envEN.HIVEFarmHUDDisenchantBtn.countFs:IsShown(), true, "enUS Open button shows dimmed countFs")
+    eq(envEN.HIVEFarmHUDDisenchantBtn.countFs:GetText(), "1×", "enUS Open button right-aligned dimmed count")
 end)
 
 -- 20. UI/UX polish: calm number formatting, window "New" needs confirmation, toggle rows clickable
@@ -2445,7 +2585,7 @@ test("UI polish: GPH/zero formatting, window New confirm, clickable toggle rows,
     eq(ns.FormatGold(45, true), "45c", "small non-zero copper keeps copper")
     eq(ns.FormatGPH(816000), "82g", "GPH >= 10g rounds to whole gold")
     eq(ns.FormatGPH(95050), "9g 50s", "GPH < 10g keeps silver")
-    eq(ns.FormatGPH(12345678), "1,235g", "GPH thousands separator")
+    eq(ns.FormatGPH(12345678), "1.235g", "GPH thousands separator (deDE)")
 
     -- Window "New" (session tab) asks "Sure?" first when there is data
     ns.Tracker.StartSession()
@@ -2494,10 +2634,12 @@ end)
 -- 21. Stats tab zone & dungeon icons (EN + deDE umlauts + vector fallback)
 test("stats zone icons: EN + deDE umlaut lookup, 20px cropped badge & vector fallback", function()
     local env, ns = boot({ locale = "deDE" })
-    eq(ns.Media.ZoneIcon("Stratholme"), "Interface\\Icons\\Spell_Fire_Fire", "Stratholme icon")
-    eq(ns.Media.ZoneIcon("Dire Maul"), "Interface\\Icons\\INV_Crown_01", "Dire Maul EN icon")
-    eq(ns.Media.ZoneIcon("Düsterbruch"), "Interface\\Icons\\INV_Crown_01", "Dire Maul deDE umlaut icon")
-    eq(ns.Media.ZoneIcon("Scholomance"), "Interface\\Icons\\INV_Misc_Bone_Skull_02", "Scholomance icon")
+    eq(ns.Media.ZoneIcon("Stratholme"), "Interface\\AddOns\\HIVEFarm\\Media\\Zones\\stratholme", "Stratholme endboss icon")
+    eq(ns.Media.ZoneIcon("Dire Maul"), "Interface\\AddOns\\HIVEFarm\\Media\\Zones\\dire-maul", "Dire Maul EN endboss icon")
+    eq(ns.Media.ZoneIcon("Düsterbruch"), "Interface\\AddOns\\HIVEFarm\\Media\\Zones\\dire-maul", "Dire Maul deDE umlaut endboss icon")
+    eq(ns.Media.ZoneIcon("Scholomance"), "Interface\\AddOns\\HIVEFarm\\Media\\Zones\\scholomance", "Scholomance endboss icon")
+    eq(ns.Media.ZoneIcon("Molten Core"), "Interface\\AddOns\\HIVEFarm\\Media\\Zones\\molten-core", "Molten Core EN endboss icon")
+    eq(ns.Media.ZoneIcon("Geschmolzener Kern"), "Interface\\AddOns\\HIVEFarm\\Media\\Zones\\molten-core", "Molten Core deDE endboss icon")
     eq(ns.Media.ZoneIcon("Winterspring"), "Interface\\Icons\\Spell_Frost_FrostNova", "Winterspring EN icon")
     eq(ns.Media.ZoneIcon("Winterquell"), "Interface\\Icons\\Spell_Frost_FrostNova", "Winterspring deDE icon")
     eq(ns.Media.ZoneIcon("Eastern Plaguelands"), "Interface\\Icons\\Spell_Shadow_PlagueCloud", "EPL EN icon")
@@ -2520,11 +2662,825 @@ test("stats zone icons: EN + deDE umlaut lookup, 20px cropped badge & vector fal
     end
     assert(statsPage ~= nil, "stats page found")
     eq(statsPage.rows[1]._zone.name, "Stratholme", "row 1 is Stratholme")
-    eq(statsPage.rows[1].ico._texture, "Interface\\Icons\\Spell_Fire_Fire", "row 1 uses WoW zone icon")
-    eq(statsPage.rows[1].ico:GetWidth(), 20, "known zone icon fills 20x20 inside badge")
+    eq(statsPage.rows[1].ico._texture, "Interface\\AddOns\\HIVEFarm\\Media\\Zones\\stratholme", "row 1 uses custom dungeon endboss icon")
+    eq(statsPage.rows[1].ico:GetWidth(), 22, "known zone icon fills 22x22 inside 24px badge")
     eq(statsPage.rows[2]._zone.name, "Geheime Farmzone", "row 2 is unknown zone")
     assert(tostring(statsPage.rows[2].ico._texture):find("Icons\\world", 1, true), "unknown zone falls back to world vector icon")
     eq(statsPage.rows[2].ico:GetWidth(), 14, "fallback vector icon stays 14x14")
+end)
+
+-- 23. Auto-pause teleport/zone hardening, stale corpse-run cleanup, non-Enchanter BoP vendor sell,
+--     price drag-and-drop reorder, and foreground interactive Tour (Compact <-> Micro)
+test("auto-pause zone/delayed check, stale run cleanup, non-Enchanter BoP sell, price DnD & interactive Tour", function()
+    -- (a) Auto-pause fires on ZONE_CHANGED_NEW_AREA, delayed 1s check after PLAYER_ENTERING_WORLD,
+    --     and active 1s ticker; stuck corpse-paused run finishes when porting alive to Orgrimmar
+    local env, ns = boot({ locale = "enUS", now = 1700000000, enchanter = false })
+    ns.db.hud.autoPauseIdle = true
+    ns.Tracker.StartSession()
+
+    -- Enter Zul'Farrak and die -> corpse-paused run
+    env.state.inInstance = true
+    env.state.instanceType = "party"
+    env.state.instanceID = 209
+    env.state.instanceName = "Zul'Farrak"
+    env.FireEvent("PLAYER_ENTERING_WORLD")
+    env.FireEvent("PLAYER_REGEN_DISABLED")
+    env.state.now = env.state.now + 120
+    env.state.inInstance = false
+    env.state.instanceType = "none"
+    env.state.deadOrGhost = true
+    env.FireEvent("PLAYER_ENTERING_WORLD")
+    eq(ns.Tracker.GetRunState().active, true, "corpse-paused run stays active while ghost outside")
+    eq(ns.Tracker.GetRunState().paused, true, "corpse-paused run is paused")
+
+    -- Hearthstone to an inn (Gadgetzan) alive, where IsResting() lags on initial PLAYER_ENTERING_WORLD frame!
+    env.state.deadOrGhost = false
+    env.state.resting = false
+    env.state.zoneName = "Tanaris"
+    env.FireEvent("PLAYER_ENTERING_WORLD")
+    eq(ns.Tracker.GetRunState().active, false, "stuck corpse-paused run finishes on alive loading screen outside instance")
+    eq(ns.Tracker.GetStats().running, true, "still running until resting state settles in non-capital inn")
+
+    -- 1s later IsResting() becomes true -> delayed C_Timer.After check pauses cleanly!
+    env.state.resting = true
+    local firedDelayed = false
+    for i = 1, #env.state.timers do
+        local tm = env.state.timers[i]
+        if tm and tm.delay == 1.0 and tm.cb then
+            tm.cb()
+            firedDelayed = true
+        end
+    end
+    eq(firedDelayed, true, "delayed 1s post-teleport resting check scheduled & ran")
+    eq(ns.Tracker.GetStats().running, false, "session auto-paused once resting settled after teleport")
+    eq(ns.Tracker.GetStats().autoPauseReason, "resting", "autoPauseReason is resting")
+
+    -- Leave inn -> ZONE_CHANGED_NEW_AREA resumes cleanly without waiting for PLAYER_UPDATE_RESTING
+    env.state.resting = false
+    env.state.zoneName = "Durotar"
+    env.FireEvent("ZONE_CHANGED_NEW_AREA")
+    eq(ns.Tracker.GetStats().running, true, "ZONE_CHANGED_NEW_AREA resumes after leaving inn")
+
+    -- Hearthstone/Portal straight into Orgrimmar pauses IMMEDIATELY via capital-city zone fallback even if IsResting() is false!
+    env.state.resting = false
+    env.state.zoneName = "Orgrimmar"
+    env.FireEvent("PLAYER_ENTERING_WORLD")
+    eq(ns.Tracker.GetStats().running, false, "Orgrimmar capital fallback pauses immediately even when IsResting() lags")
+    eq(ns.Tracker.GetStats().autoPauseReason, "resting", "Orgrimmar fallback sets resting autoPauseReason")
+    env.state.zoneName = "Durotar"
+    env.FireEvent("ZONE_CHANGED_NEW_AREA")
+    eq(ns.Tracker.GetStats().running, true, "leaving Orgrimmar auto-resumes cleanly")
+
+    -- Enter inn -> ZONE_CHANGED_INDOORS pauses cleanly
+    env.state.resting = true
+    env.FireEvent("ZONE_CHANGED_INDOORS")
+    eq(ns.Tracker.GetStats().running, false, "ZONE_CHANGED_INDOORS pauses when entering inn")
+
+    -- Active 1s ticker also catches resting transition while running
+    env.state.resting = false
+    env.FireEvent("ZONE_CHANGED_NEW_AREA")
+    eq(ns.Tracker.GetStats().running, true, "running outside")
+    env.state.resting = true
+    for i = 1, #env.state.tickers do env.state.tickers[i].cb() end
+    eq(ns.Tracker.GetStats().running, false, "active 1s ticker catches resting city auto-pause")
+
+    -- (b) Non-Enchanter BoP gear tagged ATR-DE is sellable at merchant; Enchanter BoP DE stays protected
+    local envNE, nsNE = boot({ locale = "enUS", enchanter = false })
+    local bopLink = "|cnIQ3:|Hitem:18083::::::::60:::::::|h[Jumanza Grips]|h|r"
+    envNE.state.items[18083] = { id = 18083, name = "Jumanza Grips", link = bopLink, quality = 3, icon = 132943, sellPrice = 10000, bindType = 1, classID = 4 }
+    envNE.Auctionator = { API = { v1 = {
+        GetAuctionPriceByItemLink = function() return nil end,
+        GetDisenchantPriceByItemLink = function(_, l) if l == bopLink then return 25000 end end,
+    } } }
+    nsNE.db.prices.bopUseDisenchant = true
+    envNE.state.bags[0] = { slots = 16, bagType = 0, items = {} }
+    nsNE.Tracker.StartSession()
+    envNE.FireEvent("CHAT_MSG_LOOT", "You receive loot: " .. bopLink .. ".")
+    envNE.state.bags[0].items[1] = { itemID = 18083, stackCount = 1, hyperlink = bopLink, isBound = true }
+    envNE.FireEvent("BAG_UPDATE_DELAYED")
+    envNE.FireEvent("MERCHANT_SHOW")
+    local neCands = nsNE.BagActions.GetMerchantQueue()
+    eq(#neCands, 1, "non-Enchanter BoP drop valued as ATR-DE is included in merchant sell batch")
+    eq(envNE.HIVEFarmMerchantSellBtn:IsShown(), true, "merchant sell button shown for non-Enchanter BoP drop")
+
+    -- (c) Price priority MovePriorityTo + drag-and-drop reorder in Prices tab
+    nsNE.Window.Show("prices")
+    local pricesPage
+    for i = 1, #envNE.state.frames do
+        local f = envNE.state.frames[i]
+        if f.srcRows and f._updateDragPreview then pricesPage = f; break end
+    end
+    assert(pricesPage ~= nil, "prices page with drag-and-drop found")
+    pricesPage.GetTop = function() return 600 end
+    -- Initial priority: tsm(1), auctionator(2), auctioneer(3), aux(4), vendor(5)
+    pricesPage.srcRows[2]._scripts.OnDragStart(pricesPage.srcRows[2])
+    pricesPage._updateDragPreview(520) -- relY = (600-74)-520 = 6 -> target slot 1
+    pricesPage.srcRows[2]._scripts.OnDragStop(pricesPage.srcRows[2])
+    eq(nsNE.db.prices.priority[1], "auctionator", "dragging row 2 to top moves auctionator to #1")
+    eq(nsNE.db.prices.priority[2], "tsm", "previous #1 shifts cleanly to #2")
+    eq(pricesPage._scripts.OnUpdate, nil, "OnUpdate cleared immediately after drag stop")
+
+    -- Cancelling drag via OnHide leaves order untouched and clears OnUpdate
+    pricesPage.srcRows[5]._scripts.OnDragStart(pricesPage.srcRows[5])
+    pricesPage._updateDragPreview(520)
+    pricesPage:Hide()
+    eq(nsNE.db.prices.priority[1], "auctionator", "OnHide cancels drag without reordering")
+    eq(pricesPage._scripts.OnUpdate, nil, "OnHide clears drag OnUpdate")
+
+    -- (d) Tour opens above Window (FULLSCREEN_DIALOG > DIALOG) and lets user swap Compact <-> Micro
+    local envT, nsT = boot({ locale = "enUS", fresh = true })
+    nsT.Window.Show("session")
+    nsT.Tour.Show()
+    eq(envT.HIVEFarmTour:GetFrameStrata(), "FULLSCREEN_DIALOG", "Tour strata sits above Window DIALOG")
+    eq(envT.HIVEFarmWindow:GetFrameStrata(), "DIALOG", "Window remains on DIALOG strata")
+    eq(nsT.Tour.GetSelectedMode(), "compact", "Tour defaults to compact tile preview")
+    eq(envT.HIVEFarmTour.demoCompact:IsShown(), true, "Compact preview visible initially")
+    eq(envT.HIVEFarmTour.demoMicro:IsShown(), false, "Micro preview hidden initially")
+
+    -- Swap via in-preview swap button -> Micro bar
+    envT.HIVEFarmTour.demoCompact.swapBtn:Click()
+    eq(nsT.Tour.GetSelectedMode(), "micro", "Tour swaps to micro bar")
+    eq(envT.HIVEFarmTour.demoCompact:IsShown(), false, "Compact preview hidden after swap")
+    eq(envT.HIVEFarmTour.demoMicro:IsShown(), true, "Micro preview visible after swap")
+    eq(nsT.db.hud.mode, "micro", "chosen micro style persisted to HUD config")
+
+    -- Click Show HUD -> closes Tour and shows HUD in chosen micro mode
+    envT.HIVEFarmTour.showHudBtn:Click()
+    eq(nsT.Tour.IsShown(), false, "Tour closes on Show HUD")
+    eq(nsT.db.hud.shown, true, "HUD shown after Tour Show HUD")
+    eq(nsT.db.hud.mode, "micro", "HUD opens in user-selected micro mode")
+end)
+
+-- 24. High-quality chat & minimap tooltip brand logo + consistent full-color WoW icons
+--     with keylines on Open (e.g. clams), Drop Junk and Vendor Sell buttons
+test("chat/tooltip brand logo and consistent full-color action icons (Open, Junk, Vendor Sell)", function()
+    local env, ns = boot({ locale = "deDE", now = 1700000000, enchanter = false })
+    ns.HUD.SetShown(true)
+
+    -- (a) High-quality 64px chat logo in ns.Print prefix and Minimap tooltip header
+    ns.Print("Testnachricht")
+    local lastChat = env.state.chat[#env.state.chat] or ""
+    assert(lastChat:find("|TInterface\\AddOns\\HIVEFarm\\Media\\Brand\\icon-64:0:0:0:-1|t ", 1, true),
+        "ns.Print prepends high-quality icon-64 chat texture")
+    assert(lastChat:find("HIVE", 1, true) and lastChat:find("Farm", 1, true) and lastChat:find("·", 1, true),
+        "ns.Print keeps HIVE Farm brand prefix")
+
+    local mmBtn = env.HIVEFarmMinimapButton
+    assert(mmBtn ~= nil, "minimap button exists")
+    mmBtn._scripts.OnEnter(mmBtn)
+    assert(env.GameTooltip.lines[1] and env.GameTooltip.lines[1]:find("Brand\\icon-64:14:14:0:0|t HIVE Farm", 1, true),
+        "minimap tooltip header includes high-quality brand logo")
+
+    -- (b) Open-container HUD button (clams): uses real item icon + 1px keyline, never monochrome vector
+    local clamLink = "|cffffffff|Hitem:7973::::::::60:::::::|h[Großmaulmuschel]|h|r"
+    local mysteryLink = "|cffffffff|Hitem:7974::::::::60:::::::|h[Geheimnisvolle Kiste]|h|r"
+    local junkLink = "|cff9d9d9d|Hitem:9999::::::::60:::::::|h[Zerbrochener Reißzahn]|h|r"
+    env.state.items[7973] = { id = 7973, name = "Großmaulmuschel", link = clamLink, quality = 1, icon = 134433, sellPrice = 50, bindType = 0, classID = 15 }
+    env.state.items[7974] = { id = 7974, name = "Geheimnisvolle Kiste", link = mysteryLink, quality = 1, icon = 134400, sellPrice = 0, bindType = 0, classID = 15 }
+    env.state.items[9999] = { id = 9999, name = "Zerbrochener Reißzahn", link = junkLink, quality = 0, icon = 133723, sellPrice = 2150, bindType = 0, classID = 15 }
+
+    env.state.bags[0] = { slots = 16, bagType = 0, items = {} }
+    ns.Tracker.StartSession()
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. clamLink .. " x2.")
+    env.state.bags[0].items[1] = { itemID = 7973, stackCount = 2, hyperlink = clamLink, hasLoot = true, iconFileID = 134433 }
+    env.FireEvent("BAG_UPDATE_DELAYED")
+    ns.HUD.Refresh()
+
+    local openBtn = env.HIVEFarmHUDDisenchantBtn
+    eq(openBtn:IsShown(), true, "open button shown for clams")
+    eq(openBtn.spellIco:IsShown(), true, "open button shows full-color Blizzard icon texture")
+    eq(openBtn.icoKeyline:IsShown(), true, "open button shows 1px keyline behind icon")
+    eq(openBtn.vecIco:IsShown(), false, "open button hides monochrome vector icon")
+    eq(openBtn.spellIco._texture, 134433, "open button uses actual clam item icon (134433)")
+    eq(openBtn.spellIco._vertexColor[1], 1, "open button item icon is untinted (r=1)")
+    eq(openBtn.spellIco._vertexColor[2], 1, "open button item icon is untinted (g=1)")
+    eq(openBtn.spellIco._vertexColor[3], 1, "open button item icon is untinted (b=1)")
+
+    -- Open fallback when item icon is missing / 134400 question mark -> INV_Box_01 (never 134400)
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. mysteryLink .. ".")
+    env.state.bags[0].items[1] = { itemID = 7974, stackCount = 1, hyperlink = mysteryLink, hasLoot = true }
+    env.FireEvent("BAG_UPDATE_DELAYED")
+    ns.HUD.Refresh()
+    eq(openBtn.spellIco._texture, "Interface\\Icons\\INV_Box_01", "open button falls back to full-color INV_Box_01 instead of 134400")
+
+    -- (c) Drop-Junk HUD button: uses real full-color item icon + keyline on separate texture from vector ico
+    for s = 1, 14 do
+        env.state.bags[0].items[s] = { itemID = 9999, stackCount = 1, hyperlink = junkLink, iconFileID = 133723 }
+    end
+    env.FireEvent("BAG_UPDATE_DELAYED")
+    ns.HUD.Refresh()
+    local compactBox = env.HIVEFarmHUD._children[1]
+    local junkBtn = compactBox.junkBtn
+    eq(junkBtn:IsShown(), true, "drop-junk button shown when <= 2 bag slots free")
+    assert(junkBtn.itemIco ~= junkBtn.ico, "junk button keeps Blizzard icon texture separate from TRILINEAR vector texture")
+    eq(junkBtn.itemIco:IsShown(), true, "junk button shows full-color item icon")
+    eq(junkBtn.itemIco.keyline:IsShown(), true, "junk button shows 1px keyline behind item icon")
+    eq(junkBtn.ico:IsShown(), false, "junk button hides monochrome vector icon")
+    eq(junkBtn.itemIco._texture, 133723, "junk button uses cheapest gray item's own icon")
+
+    -- (d) Vendor-Sell button above MerchantFrame: calm flat obsidian strip with keyline, single full-color WoW coin icon (zero double icons / heavy topbar)
+    env.FireEvent("MERCHANT_SHOW")
+    local merchBtn = env.HIVEFarmMerchantSellBtn
+    eq(merchBtn:IsShown(), true, "merchant sell button shown")
+    eq(merchBtn.brand, nil, "merchant button avoids double branding icon next to coin icon")
+    eq(merchBtn.accent, nil, "merchant button stays calm and flat without heavy topbar accent")
+    assert(merchBtn.border ~= nil and merchBtn.keyline ~= nil, "merchant button has clean outer keyline and border")
+    eq(merchBtn.ico._texture, "Interface\\Icons\\INV_Misc_Coin_01", "merchant button uses full-color INV_Misc_Coin_01 icon")
+    assert(merchBtn.ico.keyline ~= nil, "merchant button coin icon has 1px keyline")
+    eq(merchBtn.ico._vertexColor[1], 1, "merchant coin icon is untinted (r=1)")
+    eq(merchBtn.ico._vertexColor[2], 1, "merchant coin icon is untinted (g=1)")
+    eq(merchBtn.ico._vertexColor[3], 1, "merchant coin icon is untinted (b=1)")
+end)
+
+-- 25. Confirmed-AH vendor sell for recipes (classID 9, incl. rare <= 3 & near-vendor margin) & white Misc->Junk
+test("confirmed-AH vendor sell includes cheap/near-vendor green & rare recipes + white misc junk while protecting valuable/BoP/unlisted/trade goods", function()
+    local env, ns = boot({ locale = "deDE", enchanter = false })
+    local cheapRecipe      = "|cff1eff00|Hitem:40001::::::::60:::::::|h[Muster: Billige Stiefel]|h|r"
+    local noAHRecipe       = "|cff1eff00|Hitem:40002::::::::60:::::::|h[Formel: Kreuzfahrer]|h|r"
+    local staleRecipe      = "|cff1eff00|Hitem:40003::::::::60:::::::|h[Bauplan: Veralteter Helm]|h|r"
+    local rareCheapRecipe  = "|cff0070dd|Hitem:40004::::::::60:::::::|h[Muster: Stulpen des Schleicherleders]|h|r"
+    local bopRecipe        = "|cff1eff00|Hitem:40005::::::::60:::::::|h[Muster: BoP-Umhang]|h|r"
+    local miscJunk         = "|cffffffff|Hitem:40006::::::::60:::::::|h[Weißer Tierzahn]|h|r"
+    local miscOther        = "|cffffffff|Hitem:40007::::::::60:::::::|h[Rotes Bijou]|h|r"
+    local cheapTrade       = "|cffffffff|Hitem:40008::::::::60:::::::|h[Billiger Stoff]|h|r"
+    local rareValRecipe    = "|cff0070dd|Hitem:40009::::::::60:::::::|h[Rezept: Teures Elixier]|h|r"
+    local nearMarginRecipe = "|cff1eff00|Hitem:40010::::::::60:::::::|h[Muster: Knappe Marge]|h|r"
+
+    env.state.items[40001] = { id = 40001, name = "Muster: Billige Stiefel", link = cheapRecipe, quality = 2, icon = 134939, sellPrice = 2500, bindType = 0, classID = 9, subClassID = 0 }
+    env.state.items[40002] = { id = 40002, name = "Formel: Kreuzfahrer", link = noAHRecipe, quality = 2, icon = 134939, sellPrice = 2500, bindType = 0, classID = 9, subClassID = 0 }
+    env.state.items[40003] = { id = 40003, name = "Bauplan: Veralteter Helm", link = staleRecipe, quality = 2, icon = 134939, sellPrice = 2500, bindType = 0, classID = 9, subClassID = 0 }
+    env.state.items[40004] = { id = 40004, name = "Muster: Stulpen des Schleicherleders", link = rareCheapRecipe, quality = 3, icon = 134939, sellPrice = 4000, bindType = 0, classID = 9, subClassID = 0 }
+    env.state.items[40005] = { id = 40005, name = "Muster: BoP-Umhang", link = bopRecipe, quality = 2, icon = 134939, sellPrice = 2500, bindType = 1, classID = 9, subClassID = 0 }
+    env.state.items[40006] = { id = 40006, name = "Weißer Tierzahn", link = miscJunk, quality = 1, icon = 133723, sellPrice = 1200, bindType = 0, classID = 15, subClassID = 0 }
+    env.state.items[40007] = { id = 40007, name = "Rotes Bijou", link = miscOther, quality = 1, icon = 134134, sellPrice = 1200, bindType = 0, classID = 15, subClassID = 4 }
+    env.state.items[40008] = { id = 40008, name = "Billiger Stoff", link = cheapTrade, quality = 1, icon = 132903, sellPrice = 1200, bindType = 0, classID = 7, subClassID = 5 }
+    env.state.items[40009] = { id = 40009, name = "Rezept: Teures Elixier", link = rareValRecipe, quality = 3, icon = 134939, sellPrice = 4000, bindType = 0, classID = 9, subClassID = 0 }
+    env.state.items[40010] = { id = 40010, name = "Muster: Knappe Marge", link = nearMarginRecipe, quality = 2, icon = 134939, sellPrice = 4000, bindType = 0, classID = 9, subClassID = 0 }
+
+    local ahPrices = {
+        [cheapRecipe]      = { price = 2400, age = 0 },  -- fresh AH < vendor (25s) -> confirmed vendor
+        [noAHRecipe]       = nil,                        -- NO AH listing -> MUST stay protected!
+        [staleRecipe]      = { price = 2000, age = 5 },  -- stale AH (>= 2 days) -> MUST stay protected!
+        [rareCheapRecipe]  = { price = 4025, age = 0 },  -- blue recipe 40s 25c vs 40s vendor (+0.6%) -> confirmed vendor!
+        [bopRecipe]        = { price = 2000, age = 0 },  -- BoP recipe -> MUST stay protected!
+        [miscJunk]         = { price = 1200, age = 0 },  -- fresh AH == vendor -> confirmed vendor
+        [miscOther]        = { price = 1000, age = 0 },  -- Misc->Other (subClassID 4) -> MUST stay protected!
+        [cheapTrade]       = { price = 1000, age = 0 },  -- Trade Goods -> MUST stay protected!
+        [rareValRecipe]    = { price = 50000, age = 0 }, -- valuable blue recipe (5g vs 40s) -> MUST stay protected!
+        [nearMarginRecipe] = { price = 4350, age = 0 },  -- fresh AH 43s 50c (41s 33c net = +3.3% <= 5% & <= 5s) -> confirmed vendor!
+    }
+    env.Auctionator = { API = { v1 = {
+        GetAuctionPriceByItemLink = function(_, l) return ahPrices[l] and ahPrices[l].price or nil end,
+        GetAuctionAgeByItemLink = function(_, l) return ahPrices[l] and ahPrices[l].age or 0 end,
+    } } }
+    ns.Prices.OnAddonLoaded("Auctionator")
+    ns.Prices.InvalidateCache()
+
+    env.state.bags[0] = { slots = 16, bagType = 0, items = {} }
+    ns.Tracker.StartSession()
+
+    local allLinks = {
+        { 40001, cheapRecipe,      false },
+        { 40002, noAHRecipe,       false },
+        { 40003, staleRecipe,      false },
+        { 40004, rareCheapRecipe,  false },
+        { 40005, bopRecipe,        true  },
+        { 40006, miscJunk,         false },
+        { 40007, miscOther,        false },
+        { 40008, cheapTrade,       false },
+        { 40009, rareValRecipe,    false },
+        { 40010, nearMarginRecipe, false },
+    }
+    for i = 1, #allLinks do
+        local rec = allLinks[i]
+        env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. rec[2] .. ".")
+        env.state.bags[0].items[i] = { itemID = rec[1], stackCount = 1, hyperlink = rec[2], isBound = rec[3] }
+    end
+    env.FireEvent("BAG_UPDATE_DELAYED")
+    env.FireEvent("MERCHANT_SHOW")
+
+    local cands, totalVal = ns.BagActions.GetMerchantQueue()
+    eq(#cands, 4, "confirmed cheap/near-vendor green & rare recipes + white Misc->Junk are auto-sold")
+    eq(totalVal, 11700, "total sell value is 25s + 40s + 12s + 40s = 1g 17s")
+    local ids = {}
+    for i = 1, #cands do ids[cands[i].id] = true end
+    eq(ids[40001], true, "cheap green recipe with fresh AH <= vendor included")
+    eq(ids[40004], true, "rare blue recipe 40s 25c vs 40s vendor included")
+    eq(ids[40006], true, "white Misc->Junk with fresh AH <= vendor included")
+    eq(ids[40010], true, "near-vendor margin recipe (+3.3% / +1s 33c net) included")
+    eq(ids[40002], nil, "unlisted recipe protected")
+    eq(ids[40003], nil, "stale-AH recipe protected")
+    eq(ids[40005], nil, "BoP recipe protected")
+    eq(ids[40007], nil, "Misc->Other (Bijou/Idol) protected")
+    eq(ids[40008], nil, "Trade Goods protected")
+    eq(ids[40009], nil, "valuable blue recipe (5g) protected")
+
+    -- Verify merchant tooltip header includes HIVE Farm icon-64 prefix
+    env.HIVEFarmMerchantSellBtn._scripts.OnEnter(env.HIVEFarmMerchantSellBtn)
+    assert(env.GameTooltip.lines[1]:find("Media\\Brand\\icon%-64", 1) ~= nil, "merchant tooltip header includes HIVE Farm icon-64")
+end)
+
+-- 26. Group logout-reset inside instance (friend reset via /camp, fast PLAYER_CAMPING, /reload guard, solo guard)
+test("group logout-reset inside instance saves PB & counts new lockout while /reload and solo relog stay intact", function()
+    local env, ns = boot({ now = 1700000000, locale = "enUS" })
+    env.state.inGroup = true
+    env.state.isLeader = false
+    env.state.inInstance = true
+    env.state.instanceType = "party"
+    env.state.instanceID = 349
+    env.state.instanceName = "Maraudon"
+    ns.Tracker.StartSession()
+    env.FireEvent("ZONE_CHANGED_NEW_AREA")
+    env.FireEvent("PLAYER_REGEN_DISABLED") -- dirty + lockout 1/5
+    env.state.now = 1700000720 -- 12:00 run
+    eq(select(2, ns.Lockouts.GetSlots()), 1, "1 lockout slot before friend reset")
+
+    -- (a) Friend reset via /camp / ESC menu WITHOUT Lua Logout() hook; 20s offline; spawns back inside Maraudon
+    -- even if IsInGroup() hasn't populated yet on the initial PLAYER_LOGIN frame!
+    env.FireEvent("PLAYER_LOGOUT")
+    local env2, ns2 = stub.LoadAddon(addonDir, { now = 1700000740, savedDB = env.HIVEFarmDB, locale = "enUS" })
+    env2.state.inGroup = false -- simulates delayed group roster on PLAYER_LOGIN; wasInGroup saved on logout covers it!
+    env2.state.inInstance = true
+    env2.state.instanceType = "party"
+    env2.state.instanceID = 349
+    env2.state.instanceName = "Maraudon"
+    env2.FireEvent("ADDON_LOADED", "HIVEFarm")
+    env2.FireEvent("PLAYER_LOGIN")
+    env2.FireEvent("PLAYER_ENTERING_WORLD")
+
+    local bests = ns2.Tracker.GetBestRuns()
+    eq(#bests, 1, "Maraudon run 1 saved to bestRuns after friend logout-reset")
+    eq(bests[1].bestSec, 720, "exact 720s PB recorded without 20s offline gap")
+    local rs2 = ns2.Tracker.GetRunState()
+    eq(rs2.active, true, "fresh run 2 started automatically")
+    eq(rs2.elapsed, 0, "run 2 timer starts at 00:00")
+    eq(rs2.pb, 720, "run 2 compares against 12:00 PB (no longer First run)")
+
+    -- First pull of run 2 cleanly records lockout slot 2/5
+    env2.state.inGroup = true
+    env2.FireEvent("PLAYER_REGEN_DISABLED")
+    eq(select(2, ns2.Lockouts.GetSlots()), 2, "run 2 after inside friend-reset records lockout 2/5")
+
+    -- (b) Fast 5s friend reset with PLAYER_CAMPING event -> saves faster 600s PB!
+    env2.state.now = 1700001340 -- +600s (10:00)
+    env2.FireEvent("PLAYER_CAMPING")
+    env2.FireEvent("PLAYER_LOGOUT")
+    local env3, ns3 = stub.LoadAddon(addonDir, { now = 1700001345, savedDB = env2.HIVEFarmDB, locale = "enUS" })
+    env3.state.inGroup = true
+    env3.state.inInstance = true
+    env3.state.instanceType = "party"
+    env3.state.instanceID = 349
+    env3.state.instanceName = "Maraudon"
+    env3.FireEvent("ADDON_LOADED", "HIVEFarm")
+    env3.FireEvent("PLAYER_LOGIN")
+    env3.FireEvent("PLAYER_ENTERING_WORLD")
+    eq(ns3.Tracker.GetBestRuns()[1].bestSec, 600, "fast 5s PLAYER_CAMPING friend reset saves 600s new PB")
+    eq(ns3.Tracker.GetBestRuns()[1].count, 2, "2 Maraudon runs recorded")
+    env3.FireEvent("PLAYER_REGEN_DISABLED")
+    eq(select(2, ns3.Lockouts.GetSlots()), 3, "run 3 records lockout 3/5")
+
+    -- (c) Explicit /reload (C_UI.Reload) in group even with slow 15s loading screen MUST preserve run & lockouts!
+    env3.state.now = 1700001500 -- +155s into run 3
+    env3.C_UI.Reload()
+    env3.FireEvent("PLAYER_LOGOUT")
+    local env4, ns4 = stub.LoadAddon(addonDir, { now = 1700001515, savedDB = env3.HIVEFarmDB, locale = "enUS" })
+    env4.state.inGroup = true
+    env4.state.inInstance = true
+    env4.state.instanceType = "party"
+    env4.state.instanceID = 349
+    env4.state.instanceName = "Maraudon"
+    env4.FireEvent("ADDON_LOADED", "HIVEFarm")
+    env4.FireEvent("PLAYER_LOGIN")
+    env4.FireEvent("PLAYER_ENTERING_WORLD")
+    env4.FireEvent("PLAYER_REGEN_DISABLED")
+    eq(ns4.Tracker.GetBestRuns()[1].count, 2, "/reload in group does NOT falsely finish run")
+    eq(ns4.Tracker.GetRunState().elapsed, 155, "/reload preserves run 3 elapsed time")
+    eq(select(2, ns4.Lockouts.GetSlots()), 3, "/reload in group burns NO duplicate lockout")
+
+    -- (d) Solo relog (not in group) for 30s inside instance MUST preserve run & lockouts!
+    env4.state.inGroup = false
+    env4.state.now = 1700001600 -- +85s -> 240s into run 3
+    env4.FireEvent("PLAYER_CAMPING")
+    env4.FireEvent("PLAYER_LOGOUT")
+    local env5, ns5 = stub.LoadAddon(addonDir, { now = 1700001630, savedDB = env4.HIVEFarmDB, locale = "enUS" })
+    env5.state.inGroup = false
+    env5.state.inInstance = true
+    env5.state.instanceType = "party"
+    env5.state.instanceID = 349
+    env5.state.instanceName = "Maraudon"
+    env5.FireEvent("ADDON_LOADED", "HIVEFarm")
+    env5.FireEvent("PLAYER_LOGIN")
+    env5.FireEvent("PLAYER_ENTERING_WORLD")
+    env5.FireEvent("PLAYER_REGEN_DISABLED")
+    eq(ns5.Tracker.GetBestRuns()[1].count, 2, "solo relog inside instance does NOT falsely finish run")
+    eq(ns5.Tracker.GetRunState().elapsed, 240, "solo relog preserves run 3 elapsed time")
+    eq(select(2, ns5.Lockouts.GetSlots()), 3, "solo relog burns NO duplicate lockout")
+end)
+
+-- 27. Visual tuning pass invariants: DE/EN formatting, UI.MoneyColor, UI.Switch,
+--     Toast ATR-DE source, /hf status, Minimap dot & OnLeave alpha, Window contextual dimming
+test("visual tuning pass: locale formatting, MoneyColor, Toast DE source, /hf status, Minimap dot & settings dimming", function()
+    -- (a) Localized thousands + millions separators & FormatDelta edge cases
+    local envDE, nsDE = boot({ locale = "deDE", now = 1700000000 })
+    eq(nsDE.FormatGold(12345678900, true), "1.234.567g", "deDE millions grouping")
+    eq(nsDE.FormatGPH(12345678900), "1.234.568g", "deDE millions GPH grouping")
+    eq(nsDE.FormatDelta(0), "0:00", "FormatDelta(0) has no sign")
+    eq(nsDE.FormatDelta(-3912), "-1:05:12", "FormatDelta >= 1h formats H:MM:SS")
+    eq(nsDE.FormatDelta(3665), "+1:01:05", "FormatDelta positive >= 1h")
+    eq(nsDE.FormatDurationShort(33), "0:33", "FormatDurationShort omits leading zero")
+    eq(nsDE.FormatDurationShort(3912), "1:05:12", "FormatDurationShort >= 1h")
+
+    local _, nsEN = boot({ locale = "enUS", now = 1700000000 })
+    eq(nsEN.FormatGPH(12345678), "1,235g", "enUS thousands separator")
+    eq(nsEN.FormatGold(12345678900, true), "1,234,567g", "enUS millions grouping")
+
+    -- (b) UI.MoneyColor 4-tier WoW currency hierarchy (copper / silver / gold) + live HUD split verification
+    eq(nsDE.UI.MoneyColor(0, false), nsDE.UI.COLOR.text3, "0c stays muted text3")
+    eq(nsDE.UI.MoneyColor(45, false), nsDE.UI.COLOR.copper, "45c uses warm copper")
+    eq(nsDE.UI.MoneyColor(99, false), nsDE.UI.COLOR.copper, "99c uses warm copper")
+    eq(nsDE.UI.MoneyColor(100, false), nsDE.UI.COLOR.silver, "1s uses crisp silver")
+    eq(nsDE.UI.MoneyColor(1100, false), nsDE.UI.COLOR.silver, "11s uses crisp silver (never gold)")
+    eq(nsDE.UI.MoneyColor(9999, false), nsDE.UI.COLOR.silver, "99s 99c uses crisp silver")
+    eq(nsDE.UI.MoneyColor(10000, false), nsDE.UI.COLOR.goldCoin, ">= 1g row uses goldCoin")
+    eq(nsDE.UI.MoneyColor(10000, true), nsDE.UI.COLOR.gold, ">= 1g hero uses bright gold")
+
+    -- (c) Big-Drop Toast stays calm & clean (no AH-value suffix clutter) and shows sample/drop cleanly
+    nsDE.HUD.ShowDropAlert({
+        name = nsDE.L.BIG_DROP_SAMPLE, quality = 4, icon = "Interface\\Icons\\INV_Sword_19", qty = 1,
+        totalValue = 4150000, source = "ATR",
+    })
+    eq(envDE.HIVEFarmDropToast:IsShown(), true, "toast shown for big drop")
+    eq(envDE.HIVEFarmDropToast.kicker:GetText(), nsDE.Upper(nsDE.L.BIG_DROP_TITLE),
+        "toast kicker shows clean Valuable drop / Besonderer Fund without source suffix")
+    eq(envDE.HIVEFarmDropToast.name:GetText(), "Schicksal", "deDE big drop sample uses Destiny (Schicksal)")
+    eq(envDE.HIVEFarmDropToast.val:GetText(), "415g", "big drop toast formats realistic ~400g value")
+    if envDE.HIVEFarmDropToast.anim then envDE.HIVEFarmDropToast.anim:Finish() else envDE.HIVEFarmDropToast:Hide() end
+
+    -- (d) /hf status outputs single-line live summary with real gross/net values
+    nsDE.Tracker.StartSession()
+    envDE.state.now = envDE.state.now + 120
+    envDE.FireEvent("CHAT_MSG_MONEY", "Ihr plündert " .. envDE.GOLD_AMOUNT:format(12) .. ".")
+    local chatBefore = #envDE.state.chat
+    nsDE.HandleSlash("status")
+    eq(#envDE.state.chat, chatBefore + 1, "/hf status prints exactly one chat line")
+    local statusLine = envDE.state.chat[#envDE.state.chat]
+    assert(statusLine:find("Aktiv", 1, true), "/hf status includes running state")
+    assert(statusLine:find("12g", 1, true), "/hf status includes actual session total")
+
+    -- (e) Minimap live status dot tracks running / paused / ready, standalone round medallion, & collector Fit() mode
+    local mm = envDE.HIVEFarmMinimapButton
+    eq(mm:GetWidth(), 36, "minimap button uses HIVE-standard 36x36 standalone size")
+    eq(mm.plate:IsShown(), true, "standalone minimap button shows round plate")
+    eq(mm.ring:IsShown(), true, "standalone minimap button shows smooth ring")
+    eq(mm.icon._texture, nsDE.Media.ICON_ROUND, "standalone minimap uses circular-masked icon-round (0 overhang)")
+    eq(mm.hoverGlow._texture, nsDE.Media.CIRCLE, "standalone minimap hover highlight is circular (not square)")
+    eq(mm.statusDot:IsShown(), true, "minimap status dot shown while running")
+    nsDE.Tracker.TogglePause()
+    eq(mm.statusDot:IsShown(), true, "minimap status dot stays shown (amber) while paused")
+    nsDE.Tracker.ResetSession(false)
+    eq(mm.statusDot:IsShown(), false, "minimap status dot hidden when ready")
+    mm._scripts.OnEnter(mm)
+    eq(mm.ring._vertexColor[1], nsDE.UI.COLOR.ember[1], "standalone minimap hover highlights ring cleanly")
+    eq(mm.hoverGlow:IsShown(), true, "standalone minimap hoverGlow shown on OnEnter")
+    mm._scripts.OnLeave(mm)
+    eq(mm.ring._vertexColor[4], 0.92, "minimap OnLeave restores exact 0.92 ring alpha")
+    eq(mm.hoverGlow:IsShown(), false, "standalone minimap hoverGlow hidden on OnLeave")
+    -- Collector/EllesmereUI shrink (< 30px): hides plate & ring cleanly, switches to frameless icon, full hover alpha, omits Drag hint
+    mm:SetSize(24, 24)
+    mm:Fit()
+    eq(mm.plate:IsShown(), false, "collector dock hides round plate")
+    eq(mm.ring:IsShown(), false, "collector dock hides ring (zero border clash)")
+    eq(mm.icon._texture, nsDE.Media.ICON_FRAMELESS, "collector dock uses frameless Brand\\icon-frameless (no side bar)")
+    eq(mm.hoverGlow._vertexColor[4], 1, "collector dock hoverGlow resets vertex alpha to 1 (no alpha multiplication bug)")
+    eq(mm.hoverGlow:IsShown(), false, "collector dock hoverGlow hidden at rest")
+    -- Dock status dot stays cleanly inside the 24x24 button bounds (-2, -6, well clear of both logo ear and 1px hover border)
+    local skPt = mm.statusKey._points and mm.statusKey._points[#mm.statusKey._points]
+    assert(skPt and skPt[4] == -2 and skPt[5] == -6, "collector dock status dot stays cleanly inside button bounds (-2, -6)")
+    -- Hovering must NOT redundantly call SetTex on icon/hoverGlow when mode did not change
+    local texCalls = 0
+    local origSetTex = nsDE.Media.SetTex
+    nsDE.Media.SetTex = function(...) texCalls = texCalls + 1; return origSetTex(...) end
+    mm._scripts.OnEnter(mm)
+    eq(mm.hoverGlow:IsShown(), false, "collector dock hover uses pure 1px keyline without tile wash")
+    eq(mm.dockBorder.top:IsShown(), true, "collector dock 1px ember keyline shown on OnEnter")
+    local sawDrag = false
+    for i = 1, #envDE.GameTooltip.lines do
+        if tostring(envDE.GameTooltip.lines[i]):find("Ziehen", 1, true) then sawDrag = true end
+    end
+    eq(sawDrag, false, "collector dock tooltip omits Drag hint")
+    mm._scripts.OnLeave(mm)
+    eq(mm.hoverGlow:IsShown(), false, "collector dock hoverGlow stays hidden on OnLeave")
+    eq(mm.dockBorder.top:IsShown(), false, "collector dock 1px ember keyline hidden on OnLeave")
+    nsDE.Media.SetTex = origSetTex
+    eq(texCalls, 0, "minimap hover/leave performs zero redundant SetTex calls")
+    mm:SetSize(36, 36)
+    mm:Fit()
+
+    -- Live HUD + Window currency-color & width-stability guards (11s silver, 45c copper, >=1g gold across Split/Total/KPIs)
+    local skStandalone = mm.statusKey._points and mm.statusKey._points[#mm.statusKey._points]
+    assert(skStandalone and skStandalone[4] == -3 and skStandalone[5] == -12,
+        "standalone minimap status dot stays cleanly inside ring inner edge and well clear of logo (-3, -12)")
+
+    nsDE.HUD.SetShown(true)
+    nsDE.db.hud.showSplit = true
+    nsDE.HUD.SetMode("compact")
+    nsDE.Tracker.ResetSession(false)
+    nsDE.Tracker.StartSession()
+    envDE.state.now = envDE.state.now + 60
+    envDE.FireEvent("CHAT_MSG_MONEY", "Ihr plündert " .. envDE.SILVER_AMOUNT:format(11) .. ".")
+    nsDE.HUD.Refresh()
+    nsDE.Window.Show("session")
+    nsDE.Window.Refresh()
+    local compactF, microF, sessF
+    for i = 1, #envDE.state.frames do
+        local fr = envDE.state.frames[i]
+        if fr.splitVal1 and fr.totalVal then compactF = fr end
+        if fr.pipBox and fr.dotSep then microF = fr end
+        if fr.kpis and fr.lootRows then sessF = fr end
+    end
+    assert(compactF and microF and sessF, "compact HUD, micro HUD and Session tab frames located")
+    eq(compactF.splitVal1._textColor[1], nsDE.UI.COLOR.silver[1], "11s raw split renders in silver, never gold")
+    eq(compactF.totalVal._textColor[1], nsDE.UI.COLOR.silver[1], "11s compact session total renders in silver, never gold")
+    eq(sessF.kpis[2].val._textColor[1], nsDE.UI.COLOR.silver[1], "11s Session KPI 2 renders in silver, never gold")
+    nsDE.HUD.SetMode("micro")
+    nsDE.HUD.Refresh()
+    eq(microF.total._textColor[1], nsDE.UI.COLOR.silver[1], "11s micro session total renders in silver, never gold")
+    local microWWithoutAction = envDE.HIVEFarmHUD:GetWidth()
+    -- Now add >= 1g item loot & verify gold color across Split Items, Compact Total, Micro Total & KPI 2
+    envDE.state.items[7777] = { id = 7777, name = "Gold-Perle", link = "|cff0070dd|Hitem:7777::::::::60:::::::|h[Gold-Perle]|h|r", quality = 3, icon = 134120, sellPrice = 25000, bindType = 0, classID = 7 }
+    envDE.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. envDE.state.items[7777].link .. ".")
+    nsDE.HUD.SetShown(true)
+    nsDE.db.hud.showSplit = true
+    nsDE.HUD.SetMode("compact")
+    nsDE.HUD.Refresh()
+    nsDE.Window.Refresh()
+    eq(compactF.splitVal2._textColor[1], nsDE.UI.COLOR.goldCoin[1], ">= 1g items split renders in goldCoin")
+    eq(compactF.totalVal._textColor[1], nsDE.UI.COLOR.goldCoin[1], ">= 1g compact session total renders in goldCoin")
+    eq(sessF.kpis[2].val._textColor[1], nsDE.UI.COLOR.goldCoin[1], ">= 1g Session KPI 2 renders in goldCoin")
+    nsDE.HUD.SetMode("micro")
+    nsDE.HUD.Refresh()
+    eq(microF.total._textColor[1], nsDE.UI.COLOR.goldCoin[1], ">= 1g micro session total renders in goldCoin")
+    eq(envDE.HIVEFarmHUD:GetWidth(), microWWithoutAction, "micro bar keeps steady width across value/action updates")
+
+    -- Compact HUD loot ticker scroll & More/Less expand across > 3 drops
+    nsDE.db.hud.showLootTicker = true
+    nsDE.db.hud.lootLines = 3
+    nsDE.HUD.SetShown(true)
+    nsDE.db.hud.showSplit = true
+    nsDE.HUD.SetMode("compact")
+    for k = 1, 5 do
+        local iid = 7800 + k
+        envDE.state.items[iid] = {
+            id = iid, name = "Drop #" .. k,
+            link = ("|cffffffff|Hitem:%d::::::::60:::::::|h[Drop #%d]|h|r"):format(iid, k),
+            quality = 1, icon = 132903, sellPrice = 2000 * k, bindType = 0, classID = 7,
+        }
+        envDE.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. envDE.state.items[iid].link .. ".")
+    end
+    nsDE.HUD.Refresh()
+    eq(compactF.lootFoot:IsShown(), true, "HUD loot scroll/expand footer shows when drops exceed base rows")
+    eq(compactF.lootRows[3]:IsShown(), true, "collapsed HUD loot ticker shows 3rd row")
+    eq(compactF.lootRows[4]:IsShown(), false, "collapsed HUD loot ticker hides 4th row")
+    local firstBeforeScroll = compactF.lootRows[1]._item and compactF.lootRows[1]._item.name
+    compactF.lootBlock._scripts.OnMouseWheel(compactF.lootBlock, -1)
+    local firstAfterScroll = compactF.lootRows[1]._item and compactF.lootRows[1]._item.name
+    assert(firstAfterScroll ~= firstBeforeScroll, "mouse wheel scrolls compact HUD loot ticker")
+    -- New drop while scrolled keeps the viewport anchored on the same item (no jump)
+    envDE.state.items[7899] = {
+        id = 7899, name = "Drop #New",
+        link = "|cffffffff|Hitem:7899::::::::60:::::::|h[Drop #New]|h|r",
+        quality = 1, icon = 132903, sellPrice = 3000, bindType = 0, classID = 7,
+    }
+    envDE.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. envDE.state.items[7899].link .. ".")
+    nsDE.HUD.Refresh()
+    eq(compactF.lootRows[1]._item and compactF.lootRows[1]._item.name, firstAfterScroll,
+        "scrolled HUD loot viewport stays anchored when new drop arrives")
+    compactF.lootExpandBtn._scripts.OnClick(compactF.lootExpandBtn)
+    eq(compactF.lootRows[4]:IsShown(), true, "clicking More expands HUD loot ticker beyond 3 rows")
+    eq(compactF.lootRows[7]:IsShown(), true, "expanded HUD loot ticker displays 7th drop")
+    compactF.lootExpandBtn._scripts.OnClick(compactF.lootExpandBtn)
+    eq(compactF.lootRows[4]:IsShown(), false, "clicking Less collapses HUD loot ticker back to 3 rows")
+
+    -- >= 100g session rounding consistency: HUD split drops silver once total drops silver (40g + 76g = 116g, never > 116g)
+    -- and loot quantities consistently use N× (never xN) across HUD and Window
+    nsDE.Tracker.ResetSession(false)
+    nsDE.Tracker.StartSession()
+    envDE.state.now = envDE.state.now + 60
+    envDE.FireEvent("CHAT_MSG_MONEY", "Ihr plündert " .. envDE.GOLD_AMOUNT:format(40) .. ", " .. envDE.SILVER_AMOUNT:format(85) .. ".")
+    envDE.state.items[7950] = {
+        id = 7950, name = "Runenstoff",
+        link = "|cffffffff|Hitem:7950::::::::60:::::::|h[Runenstoff]|h|r",
+        quality = 1, icon = 132903, sellPrice = 190350, bindType = 0, classID = 7,
+    }
+    envDE.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. envDE.state.items[7950].link .. " x4.")
+    nsDE.db.hud.showSplit = true
+    nsDE.db.hud.showLootTicker = true
+    nsDE.HUD.SetMode("compact")
+    nsDE.HUD.Refresh()
+    nsDE.Window.Show("session")
+    nsDE.Window.Refresh()
+    eq(compactF.totalVal:GetText(), "116g", "116g 99s compact total floors to 116g")
+    eq(compactF.splitVal1:GetText(), "40g", "compact raw split matches whole-gold rounding >= 100g (40g)")
+    eq(compactF.splitVal2:GetText(), "76g", "compact items split matches whole-gold rounding >= 100g (76g; 40+76 <= 116)")
+    eq(compactF.lootRows[1].qty:GetText(), "4×", "compact HUD loot row uses dedicated right-aligned N× quantity column")
+    eq(sessF.lootRows[1].qty:GetText(), "4×", "Session window loot row uses unified N× quantity")
+    nsDE.Window.Show("stats")
+    nsDE.Window.Refresh()
+    local statsPageChk
+    for i = 1, #envDE.state.frames do
+        local f = envDE.state.frames[i]
+        if f.colHeads and f.kpis then statsPageChk = f; break end
+    end
+    assert(statsPageChk, "Stats tab frame located")
+    assert(not statsPageChk.kpis[1].val:GetText():find("*", 1, true), "Stats KPI 1 value omits duplicate asterisk")
+    assert(not statsPageChk.kpis[3].val:GetText():find("*", 1, true), "Stats KPI 3 value omits duplicate asterisk")
+
+    -- Clearing lifetime stats works even while a session is still paused/open (last spot clears cleanly and stays gone on ResetSession),
+    -- and removing an individual spot removes only that spot from both committed lifetime and open session
+    nsDE.Tracker.PauseSession()
+    local stBeforeSingle = nsDE.Tracker.GetLifetimeStats()
+    assert(#stBeforeSingle.zones >= 1, "paused session contributes spot to lifetime stats")
+    local targetSpotKey = stBeforeSingle.zones[1].key
+    eq(nsDE.Tracker.RemoveLifetimeZone(targetSpotKey), true, "RemoveLifetimeZone removes individual open-session spot")
+    local stAfterSingle = nsDE.Tracker.GetLifetimeStats()
+    local stillPresent = false
+    for i = 1, #stAfterSingle.zones do
+        if stAfterSingle.zones[i].key == targetSpotKey then stillPresent = true end
+    end
+    eq(stillPresent, false, "removed spot immediately disappears from lifetime stats even while session is paused")
+    nsDE.Tracker.StartSession()
+    envDE.state.now = envDE.state.now + 30
+    envDE.FireEvent("CHAT_MSG_MONEY", "Ihr plündert " .. envDE.GOLD_AMOUNT:format(5) .. ".")
+    nsDE.Tracker.PauseSession()
+    assert(#nsDE.Tracker.GetLifetimeStats().zones >= 1, "subsequent loot after spot removal tracks fresh earnings")
+    nsDE.Tracker.ResetLifetime()
+    local stAfterClearAll = nsDE.Tracker.GetLifetimeStats()
+    eq(#stAfterClearAll.zones, 0, "ResetLifetime clears even the last spot from an open/paused session")
+    eq(stAfterClearAll.total, 0, "ResetLifetime zeroes lifetime total immediately")
+    eq(stAfterClearAll.elapsed, 0, "ResetLifetime zeroes lifetime elapsed immediately")
+    nsDE.Tracker.ResetSession(false)
+    eq(#nsDE.Tracker.GetLifetimeStats().zones, 0, "cleared open-session earnings do NOT reappear after ResetSession")
+
+    -- Micro bar cap (312px) clamps extreme GPH + goal readout cleanly without overflowing
+    nsDE.Tracker.StartSession()
+    envDE.state.now = envDE.state.now + 60
+    nsDE.db.hud.goldGoal = 50000
+    envDE.FireEvent("CHAT_MSG_MONEY", "Ihr plündert " .. envDE.GOLD_AMOUNT:format(12345) .. ".")
+    nsDE.HUD.SetMode("micro")
+    nsDE.HUD.Refresh()
+    assert(envDE.HIVEFarmHUD:GetWidth() <= 312, "micro bar stays capped at <= 312px even on huge GPH + gold goal")
+    assert((microF.total:GetWidth() or 0) > 0, "capped micro bar explicitly clamps f.total width against right icons")
+    eq(microF.total._wordWrap, false, "micro f.total disables word wrap so cap clamping never wraps onto 2 lines")
+    eq(microF.bagFs._wordWrap, false, "micro f.bagFs disables word wrap so cap clamping never wraps onto 2 lines")
+    nsDE.db.hud.goldGoal = 0
+    nsDE.Tracker.ResetSession(false)
+
+    -- (f) Window live status pill + Session KPI sublines + HUD/Prices contextual dimming
+    nsDE.Tracker.StartSession()
+    envDE.state.now = envDE.state.now + 120
+    envDE.FireEvent("CHAT_MSG_MONEY", "Ihr plündert " .. envDE.GOLD_AMOUNT:format(15) .. ".")
+    nsDE.Window.Show("session")
+    eq(envDE.HIVEFarmWindow.statusPill:IsShown(), false, "window topbar live status pill hidden on Session tab (no duplicate KPI)")
+    nsDE.Window.Show("stats")
+    eq(envDE.HIVEFarmWindow.statusPill:IsShown(), true, "window topbar live status pill shown on non-Session tabs")
+    assert(envDE.HIVEFarmWindow.statusPill.fs:GetText():find("Live · ", 1, true), "window status pill clearly prefixes Live ·")
+    nsDE.Window.Show("session")
+    local sessPage
+    for i = 1, #envDE.state.frames do
+        local f = envDE.state.frames[i]
+        if f.lootRows and f.slotRows then sessPage = f; break end
+    end
+    assert(sessPage.kpis[2].sub:GetText():find("15g Gold", 1, true), "Session KPI 2 shows real rawCopper split")
+    assert(sessPage.kpis[4].sub:GetText() == nsDE.L.STATUS_ACTIVE, "Session KPI 4 shows Active status")
+
+    nsDE.Window.Show("hud")
+    local hudPage
+    for i = 1, #envDE.state.frames do
+        local f = envDE.state.frames[i]
+        if f.tFrame and f.partToggles then hudPage = f; break end
+    end
+    nsDE.HUD.SetMode("micro")
+    nsDE.Window.Refresh()
+    eq(hudPage.microHint:IsShown(), true, "HUD settings shows Micro mode active hint")
+    eq(hudPage.partToggles[2]._disabled, true, "Split toggle soft-disabled in Micro mode")
+    eq(hudPage.partToggles[7]._disabled, true, "Loot ticker toggle soft-disabled in Micro mode")
+    nsDE.db.hud.frameless = true
+    nsDE.Window.Refresh()
+    eq(hudPage.alphaSl._disabled, true, "Opacity slider soft-disabled in Frameless mode")
+
+    nsDE.Window.Show("prices")
+    local pricesPage
+    for i = 1, #envDE.state.frames do
+        local f = envDE.state.frames[i]
+        if f.srcRows and f.tsmSeg then pricesPage = f; break end
+    end
+    eq(pricesPage.tsmSeg._disabled, true, "TSM price source segmented soft-disabled when TSM inactive")
+    eq(pricesPage.tsmHint:IsShown(), true, "TSM inactive hint visible when TSM missing")
+
+    -- (g) Regression guard: ZERO unescaped WoW pipe escapes in ALL EN & deDE locale strings + /hf help
+    local function assertSafePipes(str, label)
+        if type(str) ~= "string" then return end
+        local stripped = str:gsub("||", ""):gsub("|cff%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T[^|]*|t", "")
+        assert(not stripped:find("|", 1, true), "unescaped WoW pipe in " .. label .. ": " .. str)
+    end
+    for k, v in pairs(nsDE.L) do assertSafePipes(v, "deDE." .. tostring(k)) end
+    for k, v in pairs(nsEN.L) do assertSafePipes(v, "enUS." .. tostring(k)) end
+    local helpBefore = #envDE.state.chat
+    nsDE.HandleSlash("help")
+    assert(#envDE.state.chat >= helpBefore + 4, "/hf help prints grouped command summary")
+    for i = helpBefore + 1, #envDE.state.chat do
+        assertSafePipes(envDE.state.chat[i], "chat /hf help line " .. i)
+    end
+
+    -- (h) Unified /h unit & RegisterStateDriver not re-invoked on repeated HUD refreshes
+    eq(nsDE.L.GPH_SUFFIX, "/h", "deDE uses unified /h unit")
+    eq(nsEN.L.GPH_SUFFIX, "/h", "enUS uses unified /h unit")
+    eq(nsDE.L.STATS_TIME, "Gesamtzeit", "deDE Stats tab distinguishes Gesamtzeit from Session Aktive Zeit")
+    local envReg, nsReg = boot({ locale = "deDE", now = 1700000000, enchanter = true })
+    local regCalls = 0
+    local origReg = envReg.RegisterStateDriver
+    envReg.RegisterStateDriver = function(...)
+        regCalls = regCalls + 1
+        return origReg(...)
+    end
+    local clamLink = "|cffffffff|Hitem:7973::::::::60:::::::|h[Großmaulmuschel]|h|r"
+    envReg.state.items[7973] = { id = 7973, name = "Großmaulmuschel", link = clamLink, quality = 1, icon = 134433, sellPrice = 50, bindType = 0, classID = 15 }
+    envReg.state.bags[0] = { slots = 16, bagType = 0, items = {} }
+    nsReg.HUD.SetShown(true)
+    nsReg.Tracker.StartSession()
+    envReg.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. clamLink .. ".")
+    envReg.state.bags[0].items[1] = { itemID = 7973, stackCount = 1, hyperlink = clamLink, hasLoot = true, iconFileID = 134433 }
+    envReg.FireEvent("BAG_UPDATE_DELAYED")
+    local afterFirst = regCalls
+    eq(afterFirst, 1, "RegisterStateDriver invoked once on initial overlay arm")
+    nsReg.HUD.Refresh()
+    nsReg.HUD.Refresh()
+    eq(regCalls, afterFirst, "RegisterStateDriver NOT redundantly re-invoked on subsequent refreshes")
+    eq(envReg.HIVEFarmHUDDisenchantBtn.valFs:IsShown(), false, "Open action hides valFs (uses dimmed count column)")
+    eq(envReg.HIVEFarmHUDDisenchantBtn.countFs:IsShown(), true, "Open action displays dimmed countFs")
+    eq(envReg.HIVEFarmHUDDisenchantBtn.countFs:GetText(), "1×", "Open action countFs renders uniform N× count")
+end)
+
+-- 28. Merchant tooltip full-batch BoP transparency & Stats KPI arithmetic alignment
+test("Merchant tooltip marks rare BoP pieces and Stats KPIs keep exact arithmetic alignment", function()
+    local env, ns = boot({ locale = "deDE", now = 1700000000, enchanter = false })
+    local bopBlue = "|cff0070dd|Hitem:50001::::::::60:::::::|h[Klinge des Bosses]|h|r"
+    local grayItem = "|cff9d9d9d|Hitem:50002::::::::60:::::::|h[Alter Knochen]|h|r"
+    env.state.items[50001] = { id = 50001, name = "Klinge des Bosses", link = bopBlue, quality = 3, icon = 135324, sellPrice = 32000, bindType = 1, classID = 2 }
+    env.state.items[50002] = { id = 50002, name = "Alter Knochen", link = grayItem, quality = 0, icon = 133723, sellPrice = 500, bindType = 0, classID = 15 }
+    env.Auctionator = { API = { v1 = {
+        GetDisenchantPriceByItemLink = function(_, l) if l == bopBlue then return 50000 end end,
+    } } }
+    ns.db.prices.bopUseDisenchant = true
+    env.state.bags[0] = { slots = 16, bagType = 0, items = {} }
+    ns.Tracker.StartSession()
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. bopBlue .. ".")
+    for s = 1, 11 do
+        env.state.bags[0].items[s] = { itemID = 50002, stackCount = 1, hyperlink = grayItem }
+    end
+    env.state.bags[0].items[12] = { itemID = 50001, stackCount = 1, hyperlink = bopBlue, isBound = true }
+    env.FireEvent("BAG_UPDATE_DELAYED")
+    env.FireEvent("MERCHANT_SHOW")
+    env.HIVEFarmMerchantSellBtn._scripts.OnEnter(env.HIVEFarmMerchantSellBtn)
+    local foundBoPTag, foundBoPWarn = false, false
+    for i = 1, #env.GameTooltip.lines do
+        local line = tostring(env.GameTooltip.lines[i])
+        if line:find("Klinge des Bosses", 1, true) and line:find("(BoP)", 1, true) then
+            foundBoPTag = true
+        end
+        if line:find("blaues BoP-Teil", 1, true) then
+            foundBoPWarn = true
+        end
+    end
+    assert(foundBoPTag, "Merchant tooltip lists 12th batch item with explicit (BoP) marker (never hidden behind +2 more)")
+    assert(foundBoPWarn, "Merchant tooltip warns clearly when rare BoP gear is in the sell batch")
+
+    -- Stats KPI arithmetic alignment: 68g 53s safe + 117g 51s AH/DE = 186g 04s total (never truncated to 117g + 68g 53s = 186g)
+    ns.Tracker.ResetSession(false)
+    ns.Tracker.ResetLifetime()
+    ns.db.lifetime = {
+        elapsed = 3600,
+        rawCopper = 385300,
+        vendorCopper = 300000,
+        ahEstCopper = 1175100,
+        costs = 0,
+        zones = {
+            ["inst:Stratholme"] = {
+                name = "Stratholme", isInstance = true,
+                rawCopper = 385300, vendorCopper = 300000, ahEstCopper = 1175100,
+                elapsed = 3600, runs = 1,
+            },
+        },
+    }
+    ns.Window.Show("stats")
+    local statsPage
+    for i = 1, #env.state.frames do
+        local f = env.state.frames[i]
+        if f.clearBtn and f.kpis and f.rows then statsPage = f; break end
+    end
+    eq(statsPage.kpis[1].val:GetText(), "186g 04s", "Stats Total KPI keeps silver precision below 1000g")
+    eq(statsPage.kpis[2].val:GetText(), "68g 53s", "Stats Safe KPI matches Total precision")
+    eq(statsPage.kpis[3].val:GetText(), "117g 51s", "Stats AH/DE KPI keeps silver so 68g 53s + 117g 51s == 186g 04s")
 end)
 
 if failed > 0 then

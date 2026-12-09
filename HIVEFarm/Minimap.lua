@@ -1,4 +1,6 @@
--- Minimap.lua: EllesmereUI/LibDBIcon-compatible minimap button + WoW AddonCompartment hooks.
+-- Minimap.lua: HIVE-unified minimap button (matches HIVE Guild Tools & HIVE Combat).
+-- Standalone: smooth dark obsidian circle + subtle ring; in button collectors (EllesmereUI/MBB):
+-- plate & ring hide cleanly so the HIVE Farm icon fits flush inside the dock without clashing borders.
 local _, ns = ...
 
 local M = {}
@@ -6,33 +8,149 @@ ns.MinimapButton = M
 
 local UI = ns.UI
 local C = UI.COLOR
+local CAP = ns.FOREVER_CAP or 5
 local button
+local selfPlaced, wasReparented = false, false
+
+local SHAPES_ROUND = {
+    ["ROUND"] = { true, true, true, true },
+    ["SQUARE"] = { false, false, false, false },
+    ["CORNER-TOPLEFT"] = { false, false, false, true },
+    ["CORNER-TOPRIGHT"] = { false, false, true, false },
+    ["CORNER-BOTTOMLEFT"] = { false, true, false, false },
+    ["CORNER-BOTTOMRIGHT"] = { true, false, false, false },
+    ["SIDE-LEFT"] = { false, true, false, true },
+    ["SIDE-RIGHT"] = { true, false, true, false },
+    ["SIDE-TOP"] = { false, false, true, true },
+    ["SIDE-BOTTOM"] = { true, true, false, false },
+    ["TRICORNER-TOPLEFT"] = { false, true, true, true },
+    ["TRICORNER-TOPRIGHT"] = { true, false, true, true },
+    ["TRICORNER-BOTTOMLEFT"] = { true, true, false, true },
+    ["TRICORNER-BOTTOMRIGHT"] = { true, true, true, false },
+}
+
+-- True when a button collector (EllesmereUI, MBB, MinimapButtonButton, ...) has adopted our button.
+local function ownedByCollector()
+    local map = _G.Minimap
+    if not (button and map) then return false end
+    if button.GetParent and button:GetParent() ~= map then
+        wasReparented = true
+        return true
+    end
+    local w = button.GetWidth and button:GetWidth() or 36
+    local h = button.GetHeight and button:GetHeight() or 36
+    if ns.PlainNum(w) and ns.PlainNum(h) and w > 0 and h > 0 and math.min(w, h) < 30 then
+        return true
+    end
+    if wasReparented then return false end
+    if selfPlaced and button.GetPoint then
+        local ok, pt, relTo = pcall(button.GetPoint, button, 1)
+        if ok and pt ~= nil and (relTo ~= map or pt ~= "CENTER") then
+            return true
+        end
+    end
+    return false
+end
 
 local function placeButton()
-    if not button or not Minimap or not ns.db then return end
+    local map = _G.Minimap
+    if not button or not map or not ns.db then return end
+    if ownedByCollector() then return end
+    local mw = map.GetWidth and map:GetWidth() or 140
+    local mh = map.GetHeight and map:GetHeight() or 140
+    if not ns.PlainNum(mw) or not ns.PlainNum(mh) or mw <= 0 or mh <= 0 then return end
     local deg = tonumber(ns.db.minimap.angle) or 215
     local rad = math.rad(deg)
-    local radius = ((Minimap.GetWidth and Minimap:GetWidth()) or 140) * 0.5 + 8
+    local x, y = math.cos(rad), math.sin(rad)
+    local w, h = mw * 0.5 + 5, mh * 0.5 + 5
+    local shape = type(_G.GetMinimapShape) == "function" and _G.GetMinimapShape() or "ROUND"
+    local quarter = (x < 0 and 2 or 1) + (y > 0 and 2 or 0)
+    local round = SHAPES_ROUND[shape]
+    if round and round[quarter] then
+        x, y = x * w, y * h
+    else
+        local dw, dh = math.sqrt(2 * w * w) - 10, math.sqrt(2 * h * h) - 10
+        x = math.max(-w, math.min(x * dw, w))
+        y = math.max(-h, math.min(y * dh, h))
+    end
     button:ClearAllPoints()
-    button:SetPoint("CENTER", Minimap, "CENTER", math.cos(rad) * radius, math.sin(rad) * radius)
+    button:SetPoint("CENTER", map, "CENTER", x, y)
+    selfPlaced, wasReparented = true, false
+end
+
+local function syncStatusDot()
+    if not button or not button.statusDot or not ns.Tracker then return end
+    local st = ns.Tracker.GetStats()
+    local isPaused = (not st.running) and (st.hasData or st.autoPauseReason ~= nil)
+    if st.running then
+        button.statusDot:SetVertexColor(C.ok[1], C.ok[2], C.ok[3], 1)
+        button.statusKey:Show()
+        button.statusDot:Show()
+    elseif isPaused then
+        button.statusDot:SetVertexColor(C.amber[1], C.amber[2], C.amber[3], 1)
+        button.statusKey:Show()
+        button.statusDot:Show()
+    else
+        button.statusKey:Hide()
+        button.statusDot:Hide()
+    end
 end
 
 local function showTooltip(owner, anchor, withDrag)
     local tip = _G.GameTooltip
     local L = ns.L
     if not tip or not owner then return end
-    tip:SetOwner(owner, anchor or "ANCHOR_LEFT")
+    tip:SetOwner(owner, anchor or UI.TipAnchor(owner, "SIDE"))
     tip:ClearLines()
-    if tip.AddDoubleLine then
-        tip:AddDoubleLine(ns.TITLE, ns.VERSION, C.gold[1], C.gold[2], C.gold[3], C.text3[1], C.text3[2], C.text3[3])
-    else
-        tip:AddLine(ns.TITLE, C.gold[1], C.gold[2], C.gold[3])
+
+    local chatIcon = (ns.Media and ns.Media.CHAT_ICON) or "Interface\\AddOns\\HIVEFarm\\Media\\Brand\\icon-64"
+    UI.TipHeader(tip, ns.TITLE, C.gold, ns.VERSION, C.text3, chatIcon)
+
+    -- Live session & lockout summary
+    local now = ns.Now()
+    if ns.Tracker and ns.Tracker.GetStats then
+        local st = ns.Tracker.GetStats(now)
+        local isPaused = (not st.running) and (st.hasData or st.autoPauseReason ~= nil)
+        local statusTxt, statusCol
+        if st.running then
+            statusTxt = ("%s · %s"):format(L.STATUS_ACTIVE, ns.FormatDuration(st.elapsed, true))
+            statusCol = C.okText
+        elseif isPaused then
+            statusTxt = ("%s · %s"):format(L.PAUSED, ns.FormatDuration(st.elapsed, true))
+            statusCol = C.amber
+        else
+            statusTxt = L.READY
+            statusCol = C.text3
+        end
+        UI.TipRow(tip, L.SESSION_LABEL, statusTxt, C.text2, statusCol)
+
+        if st.hasData or st.running or isPaused then
+            local useNet = ns.db and ns.db.prices and (ns.db.prices.deductRepairs or ns.db.prices.deductConsumables)
+            local gph = useNet and st.netGph or st.gph
+            local total = useNet and st.net or st.gross
+            UI.TipRow(tip, L.TIP_MINIMAP_EARNINGS,
+                ("%s%s · %s"):format(ns.FormatGPH(gph), L.GPH_SUFFIX, ns.FormatGold(total, true)),
+                C.text2, UI.MoneyColor(math.max(gph or 0, total or 0), true))
+        end
     end
-    tip:AddLine(L.MINIMAP_LEFT, C.text2[1], C.text2[2], C.text2[3])
-    tip:AddLine(L.MINIMAP_RIGHT, C.text2[1], C.text2[2], C.text2[3])
-    tip:AddLine(L.MINIMAP_SHIFT, C.text2[1], C.text2[2], C.text2[3])
+
+    if ns.Lockouts and ns.Lockouts.GetSlots then
+        local slots, lockCount = ns.Lockouts.GetSlots(now)
+        local lc = (lockCount >= CAP and C.emberRim) or (lockCount >= CAP - 1 and C.amber) or C.text2
+        local lockTxt = ("%d/%d"):format(lockCount, CAP)
+        if lockCount > 0 and slots[1] then
+            local nextIn = math.max(0, ns.LOCKOUT_WINDOW - (now - slots[1].time))
+            lockTxt = lockTxt .. " · " .. L.NEXT_FREE:format(ns.FormatDuration(nextIn))
+        end
+        UI.TipRow(tip, L.LOCKOUTS_LABEL, lockTxt, C.text2, lc)
+    end
+
+    UI.TipSpacer(tip)
+    UI.TipHint(tip, L.TIP_KEY_LCLICK, L.TIP_ACT_SHOW_HUD)
+    UI.TipHint(tip, L.TIP_KEY_RCLICK, L.TIP_ACT_MENU)
+    UI.TipHint(tip, L.TIP_KEY_SHIFT, L.TIP_ACT_SWAP)
     if withDrag then
-        tip:AddLine(L.MINIMAP_DRAG, C.text3[1], C.text3[2], C.text3[3])
+        UI.TipHint(tip, L.TIP_KEY_DRAG, L.TIP_ACT_DRAG)
     end
     tip:Show()
 end
@@ -48,41 +166,179 @@ local function handleClick(btn)
 end
 
 local function build()
-    if button or type(CreateFrame) ~= "function" or not Minimap then return end
-    button = CreateFrame("Button", "HIVEFarmMinimapButton", Minimap)
-    button:SetSize(32, 32)
+    local map = _G.Minimap
+    if button or type(CreateFrame) ~= "function" or not map then return end
+    button = CreateFrame("Button", "HIVEFarmMinimapButton", map)
+    button:SetSize(36, 36)
     button:SetFrameStrata("MEDIUM")
+    if map.GetFrameLevel and button.SetFrameLevel then
+        button:SetFrameLevel((map:GetFrameLevel() or 1) + 8)
+    end
     button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     button:RegisterForDrag("LeftButton")
 
-    local bg = button:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints(button)
-    UI.SetColor(bg, C.void, 0.96)
-    local border = UI.Border(button, C.edge2, 0.85)
-    UI.OuterKeyline(button, 0.85)
+    -- Standalone chrome: smooth round obsidian plate + thin circular ring (matches HIVE Guild Tools / Combat)
+    local plate = UI.Unsnap(button:CreateTexture(nil, "BACKGROUND"))
+    plate:SetAllPoints(button)
+    ns.Media.SetTex(plate, ns.Media.CIRCLE)
+    plate:SetVertexColor(C.void[1], C.void[2], C.void[3], 0.96)
+
+    local ring = UI.Unsnap(button:CreateTexture(nil, "BORDER"))
+    ring:SetAllPoints(button)
+    ns.Media.SetTex(ring, ns.Media.RING)
+    ring:SetVertexColor(C.edge2[1], C.edge2[2], C.edge2[3], 0.92)
 
     local icon = UI.Unsnap(button:CreateTexture(nil, "ARTWORK"))
-    icon:SetSize(24, 24)
-    icon:SetPoint("CENTER", 0, 0)
-    ns.Media.SetTex(icon, ns.Media.ICON)
+    ns.Media.SetTex(icon, ns.Media.ICON_ROUND)
+
+    -- Circular hover sheen standalone, soft full-tile wash + 1px HIVE ember keyline inside collector docks
+    local hoverGlow = UI.Unsnap(button:CreateTexture(nil, "ARTWORK", nil, 1))
+    hoverGlow:SetAllPoints(icon)
+    ns.Media.SetTex(hoverGlow, ns.Media.CIRCLE)
+    hoverGlow:SetVertexColor(1, 1, 1, 0.08)
+    hoverGlow:Hide()
+
+    local dockBorder = UI.Border(button, C.ember, 0.90)
+    dockBorder:SetShown(false)
+
+    button.plate = plate
+    button.ring = ring
     button.icon = icon
+    button.hoverGlow = hoverGlow
+    button.dockBorder = dockBorder
+
+    -- Round live session status dot strictly inside ring (r = 15.5px < 18px) and well clear of logo (+2.5px gap)
+    local statusKey = UI.Unsnap(button:CreateTexture(nil, "OVERLAY"))
+    statusKey:SetSize(5, 5)
+    statusKey:SetPoint("TOPRIGHT", button, "TOPRIGHT", -3, -12)
+    ns.Media.SetTex(statusKey, ns.Media.CIRCLE)
+    statusKey:SetVertexColor(0, 0, 0, 0.95)
+    statusKey:Hide()
+
+    local statusDot = UI.Unsnap(button:CreateTexture(nil, "OVERLAY", nil, 1))
+    statusDot:SetSize(3, 3)
+    statusDot:SetPoint("CENTER", statusKey, "CENTER", 0, 0)
+    ns.Media.SetTex(statusDot, ns.Media.CIRCLE)
+    statusDot:Hide()
+    button.statusKey = statusKey
+    button.statusDot = statusDot
+
+    button._hovered = false
+    button._pressed = false
+    button._texMode = nil
+
+    local function syncVisuals()
+        local w = button.GetWidth and button:GetWidth() or 36
+        local h = button.GetHeight and button:GetHeight() or 36
+        local size = math.min(w, h)
+        local compact = (size < 30) or ownedByCollector()
+        button._compact = compact
+        local pressY = button._pressed and -1 or 0
+        local mode = compact and "compact" or "standalone"
+
+        if button._texMode ~= mode then
+            button._texMode = mode
+            plate:SetShown(not compact)
+            ring:SetShown(not compact)
+            hoverGlow:ClearAllPoints()
+            if compact then
+                ns.Media.SetTex(icon, ns.Media.ICON_FRAMELESS)
+                hoverGlow:SetAllPoints(button)
+                hoverGlow:SetColorTexture(1, 1, 1, 0)
+                hoverGlow:SetVertexColor(1, 1, 1, 1)
+                statusKey:SetSize(4, 4)
+                statusKey:ClearAllPoints()
+                statusKey:SetPoint("TOPRIGHT", button, "TOPRIGHT", -2, -6)
+                statusDot:SetSize(3, 3)
+            else
+                -- Strictly circular-masked medallion (r=55.5 < ring inner r=57.5 -> 0 pixels outside circle)
+                ns.Media.SetTex(icon, ns.Media.ICON_ROUND)
+                hoverGlow:SetAllPoints(icon)
+                ns.Media.SetTex(hoverGlow, ns.Media.CIRCLE)
+                hoverGlow:SetVertexColor(1, 1, 1, 0.08)
+                -- Keep dot cleanly inside circular ring (r=15.5px < 16.2px inner edge) with +2.5px logo clearance
+                statusKey:SetSize(5, 5)
+                statusKey:ClearAllPoints()
+                statusKey:SetPoint("TOPRIGHT", button, "TOPRIGHT", -3, -12)
+                statusDot:SetSize(3, 3)
+            end
+        end
+
+        icon:ClearAllPoints()
+        if compact then
+            local inset = math.max(3, math.floor(size * 0.125 + 0.5))
+            icon:SetPoint("TOPLEFT", inset, -inset + pressY)
+            icon:SetPoint("BOTTOMRIGHT", -inset, inset + pressY)
+            dockBorder:SetShown(button._hovered)
+        else
+            dockBorder:SetShown(false)
+            icon:SetPoint("TOPLEFT", 0, pressY)
+            icon:SetPoint("BOTTOMRIGHT", 0, pressY)
+            if button._hovered then
+                plate:SetVertexColor(C.stone[1], C.stone[2], C.stone[3], 0.98)
+                ring:SetVertexColor(C.ember[1], C.ember[2], C.ember[3], 0.95)
+            else
+                plate:SetVertexColor(C.void[1], C.void[2], C.void[3], 0.96)
+                ring:SetVertexColor(C.edge2[1], C.edge2[2], C.edge2[3], 0.92)
+            end
+        end
+        hoverGlow:SetShown((not compact) and button._hovered)
+    end
+    function button:Fit() syncVisuals() end
+    button:SetScript("OnSizeChanged", function() syncVisuals() end)
+    syncVisuals()
+
+    -- Keep EllesmereUI flyout child boxes behind our icon after clicks (prevents grayed-out icon bug)
+    button:SetScript("PostClick", function(self)
+        if not self.GetChildren or not self.GetFrameLevel then return end
+        local level = math.max(0, (self:GetFrameLevel() or 1) - 1)
+        for _, child in ipairs({ self:GetChildren() }) do
+            if child.SetFrameLevel then child:SetFrameLevel(level) end
+        end
+    end)
 
     button:SetScript("OnClick", function(_, btn) handleClick(btn) end)
+    button:SetScript("OnMouseDown", function()
+        button._pressed = true
+        syncVisuals()
+    end)
+    button:SetScript("OnMouseUp", function()
+        button._pressed = false
+        syncVisuals()
+    end)
+    button:SetScript("OnHide", function(self)
+        button._pressed = false
+        button._hovered = false
+        self:SetScript("OnUpdate", nil)
+        syncVisuals()
+    end)
+    button:SetScript("OnShow", function()
+        placeButton()
+        syncVisuals()
+    end)
     button:SetScript("OnEnter", function(self)
-        border:SetColor(C.ember, 1)
-        showTooltip(self, "ANCHOR_LEFT", true)
+        button._hovered = true
+        syncVisuals()
+        showTooltip(self, nil, not ownedByCollector())
     end)
     button:SetScript("OnLeave", function()
-        border:SetColor(C.edge2, 1)
+        button._pressed = false
+        button._hovered = false
+        syncVisuals()
         if _G.GameTooltip then _G.GameTooltip:Hide() end
     end)
 
     button:SetScript("OnDragStart", function(self)
+        if ownedByCollector() then return end
+        if _G.GameTooltip then _G.GameTooltip:Hide() end
         self:SetScript("OnUpdate", function()
-            if not Minimap or not Minimap.GetCenter or not GetCursorPosition then return end
-            local mx, my = Minimap:GetCenter()
-            local scale = (Minimap.GetEffectiveScale and Minimap:GetEffectiveScale()) or 1
+            if not _G.Minimap or not _G.Minimap.GetCenter or not GetCursorPosition or ownedByCollector() then return end
+            local mx, my = _G.Minimap:GetCenter()
+            local scale = (_G.Minimap.GetEffectiveScale and _G.Minimap:GetEffectiveScale()) or 1
             local cx, cy = GetCursorPosition()
+            if not (ns.PlainNum(mx) and ns.PlainNum(my) and ns.PlainNum(cx) and ns.PlainNum(cy) and ns.PlainNum(scale) and scale > 0) then
+                return
+            end
             cx, cy = cx / scale, cy / scale
             local angle = math.deg(math.atan2(cy - my, cx - mx))
             if ns.db then ns.db.minimap.angle = angle end
@@ -93,13 +349,21 @@ local function build()
         self:SetScript("OnUpdate", nil)
     end)
 
+    if type(map.HookScript) == "function" then
+        pcall(map.HookScript, map, "OnSizeChanged", function() placeButton() end)
+    end
+
     M.Refresh()
 end
 
 function M.Refresh()
     if not button or not ns.db then return end
     button:SetShown(ns.db.minimap.show and true or false)
-    if ns.db.minimap.show then placeButton() end
+    if ns.db.minimap.show then
+        placeButton()
+        if button.Fit then button:Fit() end
+    end
+    syncStatusDot()
 end
 
 -- AddonCompartment globals (referenced in HIVEFarm.toc)
@@ -108,7 +372,7 @@ function HIVEFarm_OnAddonCompartmentClick(_, btn)
 end
 
 function HIVEFarm_OnAddonCompartmentEnter(_, menuBtn)
-    showTooltip(menuBtn, "ANCHOR_LEFT", false)
+    showTooltip(menuBtn, nil, false)
 end
 
 function HIVEFarm_OnAddonCompartmentLeave()
@@ -116,3 +380,4 @@ function HIVEFarm_OnAddonCompartmentLeave()
 end
 
 ns.On("LOGIN", function() build() end)
+ns.On("TRACKER_UPDATED", function() syncStatusDot() end)

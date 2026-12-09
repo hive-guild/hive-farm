@@ -112,7 +112,7 @@ end
 local function getItemInfoSafe(itemLink, itemID)
     local fn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
     if type(fn) ~= "function" then return nil end
-    local ok, name, link, quality, _, _, _, _, _, _, icon, sellPrice, classID, _, bindType = pcall(fn, itemLink or itemID)
+    local ok, name, link, quality, _, _, _, _, _, _, icon, sellPrice, classID, subClassID, bindType = pcall(fn, itemLink or itemID)
     if not ok or not ns.PlainStr(name) then
         if itemID and C_Item and C_Item.RequestLoadItemDataByID then
             pcall(C_Item.RequestLoadItemDataByID, itemID)
@@ -120,12 +120,14 @@ local function getItemInfoSafe(itemLink, itemID)
         return nil
     end
     local cid = ns.PlainNum(classID) and classID or nil
-    if not cid then
+    local scid = ns.PlainNum(subClassID) and subClassID or nil
+    if not cid or scid == nil then
         local instFn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
         if type(instFn) == "function" then
-            local okI, _, _, _, _, _, instClassID = pcall(instFn, itemLink or itemID)
-            if okI and ns.PlainNum(instClassID) then
-                cid = instClassID
+            local okI, _, _, _, _, _, instClassID, instSubClassID = pcall(instFn, itemLink or itemID)
+            if okI then
+                if not cid and ns.PlainNum(instClassID) then cid = instClassID end
+                if scid == nil and ns.PlainNum(instSubClassID) then scid = instSubClassID end
             end
         end
     end
@@ -136,6 +138,7 @@ local function getItemInfoSafe(itemLink, itemID)
         icon = ns.Plain(icon) and icon or nil,
         sellPrice = safeNum(sellPrice) or 0,
         classID = cid,
+        subClassID = scid,
         bindType = ns.PlainNum(bindType) and bindType or 0,
     }
 end
@@ -338,6 +341,9 @@ function Prices.Evaluate(itemLink, itemID)
         foundVal, foundSrc, isAH, isStale = vendor, "VND", false, false
     end
 
+    local hadFreshAH = (isAH == true) and (not isStale)
+    local ahBelowVendor = false
+
     -- Trash-BoE protection: slow-moving or stale green/blue equippable BoEs fall back to DE (for Enchanters) or Vendor
     local isTrashBoE = isAH and db.protectTrashBoE ~= false
         and (meta.quality == 2 or meta.quality == 3)
@@ -355,16 +361,25 @@ function Prices.Evaluate(itemLink, itemID)
         foundVal, foundSrc, isAH = val, src, false
     end
 
-    -- Never value a tradeable item below its guaranteed vendor floor
-    if vendor > foundVal then
-        foundVal, foundSrc, isAH, isStale = vendor, "VND", false, false
-    elseif isAH and db.deductAHCut then
-        local afterCut = math.floor(foundVal * 0.95 + 0.5)
-        if afterCut < vendor then
-            foundVal, foundSrc, isAH = vendor, "VND", false
-        else
-            foundVal = afterCut
+    local isVendorMarginClass = (meta.classID == 2 or meta.classID == 4 or meta.classID == 9
+        or (meta.classID == 15 and meta.subClassID == 0))
+    local vendorFloor = vendor
+    if isVendorMarginClass and vendor > 0 then
+        -- Within <= 5% and <= 5s over vendor (after AH cut when enabled): AH listing/deposit isn't worth it
+        vendorFloor = vendor + math.min(500, math.floor(vendor * 0.05 + 0.5))
+    end
+
+    -- Never value a tradeable item below its guaranteed vendor floor (or within negligible AH margin for gear/recipes/misc-junk)
+    if isAH then
+        local netAH = db.deductAHCut and math.floor(foundVal * 0.95 + 0.5) or foundVal
+        if vendor > 0 and netAH <= vendorFloor then
+            if hadFreshAH then ahBelowVendor = true end
+            foundVal, foundSrc, isAH, isStale = vendor, "VND", false, false
+        elseif db.deductAHCut then
+            foundVal = netAH
         end
+    elseif vendor > foundVal then
+        foundVal, foundSrc, isAH, isStale = vendor, "VND", false, false
     end
 
     local res = {
@@ -373,10 +388,24 @@ function Prices.Evaluate(itemLink, itemID)
         isAH = isAH,
         stale = isStale and true or false,
         saleRate = saleRate,
+        ahBelowVendor = ahBelowVendor,
         meta = meta,
     }
     if meta then cache[key] = res end
     return res.value, res.source, res.isAH, res.stale, res.saleRate, meta
+end
+
+-- True only when a fresh (non-stale) AH source confirmed the item is worth <= vendor price.
+-- Prevents auto-vendoring rare recipes or misc items merely because no AH scan/listing exists.
+function Prices.IsConfirmedVendor(itemLink, itemID)
+    local key = itemLink or (itemID and tostring(itemID))
+    if not key then return false end
+    local hit = cache[key]
+    if not hit then
+        Prices.Evaluate(itemLink, itemID)
+        hit = cache[key]
+    end
+    return hit ~= nil and hit.ahBelowVendor == true
 end
 
 function Prices.MovePriority(index, delta)
@@ -385,6 +414,19 @@ function Prices.MovePriority(index, delta)
     local target = index + delta
     if index < 1 or index > #p or target < 1 or target > #p then return end
     p[index], p[target] = p[target], p[index]
+    Prices.InvalidateCache()
+    ns.Emit("PRICES_UPDATED")
+end
+
+function Prices.MovePriorityTo(fromIndex, toIndex)
+    if not ns.db then return end
+    local p = ns.db.prices.priority
+    if type(p) ~= "table" then return end
+    if fromIndex < 1 or fromIndex > #p or toIndex < 1 or toIndex > #p or fromIndex == toIndex then
+        return
+    end
+    local item = table.remove(p, fromIndex)
+    table.insert(p, toIndex, item)
     Prices.InvalidateCache()
     ns.Emit("PRICES_UPDATED")
 end

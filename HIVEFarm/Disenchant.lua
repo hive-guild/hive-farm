@@ -225,16 +225,18 @@ function DE.GetCandidate(key)
 end
 
 local DE_THEME = {
-    bg = { 0.16, 0.11, 0.24 },
-    bgAlpha = 0.96,
-    hoverBg = { 0.22, 0.14, 0.33 },
-    border = { 0.64, 0.36, 0.92 },
-    borderAlpha = 0.95,
-    hoverBorder = { 0.78, 0.52, 1.0 },
+    bg = { 0.110, 0.078, 0.165 },      -- #1c142a (arcaneBg, subtle flat tint without boxed border)
+    bgAlpha = 0.50,
+    hoverBg = { 0.157, 0.110, 0.239 }, -- #281c3d
+    border = { 0.639, 0.361, 0.922 },  -- #a35ceb (arcaneEdge, shown on hover only)
+    borderAlpha = 0,
+    hoverBorder = { 0.780, 0.520, 1.000 },
+    hoverBorderAlpha = 0.72,
+    accentBar = { 0.639, 0.361, 0.922 },
     icon = "disenchant",
     useSpellIcon = true,
-    icoCol = { 0.82, 0.62, 1.0 },
-    textCol = { 0.91, 0.82, 1.0 },
+    icoCol = { 0.800, 0.580, 1.000 },
+    textCol = { 0.933, 0.941, 0.953 }, -- #eef0f3 (crisp white label, arcane count, gold payout)
 }
 
 local function inCombat()
@@ -249,8 +251,9 @@ function DE.HideSecureOverlay(btn)
         return
     end
     deferredOverlays[btn] = nil
-    if type(UnregisterStateDriver) == "function" then
+    if btn._driverRegistered and type(UnregisterStateDriver) == "function" then
         pcall(UnregisterStateDriver, btn, "visibility")
+        btn._driverRegistered = false
     end
     if btn.SetAttribute then
         btn:SetAttribute("type1", nil)
@@ -291,6 +294,7 @@ function DE.SyncSecureMacro(btn, slot, visible, strata, spec)
     if w > 0 and h > 0 then
         btn:SetSize(w, h)
         btn._width = w
+        btn._height = h
     end
 
     if slot.GetLeft and slot.GetBottom then
@@ -329,17 +333,21 @@ function DE.SyncSecureMacro(btn, slot, visible, strata, spec)
     end
     btn._targetKey = spec.targetKey
     btn:Show()
-    if type(RegisterStateDriver) == "function" then
+    if not btn._driverRegistered and type(RegisterStateDriver) == "function" then
         pcall(RegisterStateDriver, btn, "visibility", "[combat] hide; show")
+        btn._driverRegistered = true
     end
     return true
 end
 
 -- Positions & arms a UIParent-parented SecureActionButton for the next Disenchant candidate.
-function DE.SyncSecureOverlay(btn, slot, visible, strata, label)
+function DE.SyncSecureOverlay(btn, slot, visible, strata, label, valText, valCol, frameless, countText)
     if not btn then return false end
     if inCombat() then
-        deferredOverlays[btn] = { slot = slot, visible = visible and true or false, strata = strata, label = label }
+        deferredOverlays[btn] = {
+            slot = slot, visible = visible and true or false, strata = strata,
+            label = label, valText = valText, valCol = valCol, frameless = frameless, countText = countText,
+        }
         return false
     end
 
@@ -355,18 +363,25 @@ function DE.SyncSecureOverlay(btn, slot, visible, strata, label)
         macro = ("/cast %s\n/use %d %d"):format(spell, nextItem.bag, nextItem.slot),
         targetKey = nextItem.key,
         label = label,
+        valText = valText,
+        valCol = valCol,
+        countText = countText,
+        frameless = frameless,
     })
 end
 
 function DE.CreateSecureButton(name, width, height)
     local UI = ns.UI
+    local C = UI.COLOR
     local btn = CreateFrame("Button", name, UIParent, "SecureActionButtonTemplate")
     btn:SetSize(width, height)
     btn._defaultW = width
     btn._defaultH = height
     btn._width = width
+    btn._height = height
     btn._mode = "disenchant"
     btn._theme = DE_THEME
+    btn._frameless = false
     btn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     if btn.SetAttribute then
         btn:SetAttribute("useOnKeyDown", false)
@@ -378,6 +393,12 @@ function DE.CreateSecureButton(name, width, height)
     UI.SetColor(btn.bg, DE_THEME.bg, DE_THEME.bgAlpha)
     btn.border = UI.Border(btn, DE_THEME.border, DE_THEME.borderAlpha)
 
+    btn.accentBar = btn:CreateTexture(nil, "ARTWORK")
+    btn.accentBar:SetPoint("TOPLEFT", btn, "TOPLEFT", 1, -1)
+    btn.accentBar:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 1, 1)
+    btn.accentBar:SetWidth(2)
+    UI.SetColor(btn.accentBar, DE_THEME.accentBar, 0.95)
+
     -- Separate Blizzard-icon vs addon-TRILINEAR texture objects so neither ever switches filter mode
     btn.spellIco = UI.Unsnap(btn:CreateTexture(nil, "ARTWORK"))
     btn.spellIco:SetSize(16, 16)
@@ -388,23 +409,30 @@ function DE.CreateSecureButton(name, width, height)
     btn.icoKeyline:SetColorTexture(0, 0, 0, 0.9)
 
     btn.vecIco = UI.Unsnap(btn:CreateTexture(nil, "ARTWORK"))
-    btn.vecIco:SetSize(13, 13)
+    btn.vecIco:SetSize(12, 12)
     btn.vecIco:Hide()
 
     btn.ico = btn.spellIco
     btn._icoSize = 16
 
-    local function applyIcon(self, th)
-        if th and th.useSpellIcon then
-            self._icoSize = 16
-            ns.Media.SetTex(self.spellIco, DE.GetSpellIcon())
+    local function applyIcon(self, th, spec)
+        local blizzTex = (spec and spec.icon)
+            or (th and th.blizzIcon)
+            or (th and th.useSpellIcon and DE.GetSpellIcon())
+            or nil
+        if blizzTex then
+            local bh = self._height or self._defaultH or height
+            local sz = (ns.PlainNum(bh) and bh <= 24) and 15 or 16
+            self._icoSize = sz
+            self.spellIco:SetSize(sz, sz)
+            ns.Media.SetTex(self.spellIco, blizzTex)
             self.spellIco:SetVertexColor(1, 1, 1, 1)
             self.spellIco:Show()
             self.icoKeyline:Show()
             self.vecIco:Hide()
             self.ico = self.spellIco
         else
-            self._icoSize = 13
+            self._icoSize = 12
             ns.Media.SetTex(self.vecIco, ns.Media.Icon((th and th.icon) or DE_THEME.icon))
             local ic = (th and th.icoCol) or DE_THEME.icoCol
             self.vecIco:SetVertexColor(ic[1], ic[2], ic[3], 1)
@@ -414,20 +442,85 @@ function DE.CreateSecureButton(name, width, height)
             self.ico = self.vecIco
         end
     end
-    applyIcon(btn, DE_THEME)
+    applyIcon(btn, DE_THEME, nil)
 
     btn.label = UI.Text(btn, 13, DE_THEME.textCol, "strong")
+    btn.valFs = UI.Text(btn, 13, C.gold, "num")
+    btn.valFs:SetJustifyH("RIGHT")
+    btn.valFs:Hide()
+    btn.countFs = UI.Text(btn, 13, C.text2, "num")
+    btn.countFs:SetJustifyH("RIGHT")
+    btn.countFs:Hide()
 
-    function btn:SetLabelText(text)
+    local function restAlphas(self, th)
+        if self._frameless then return 0, 0 end
+        return th.bgAlpha or DE_THEME.bgAlpha, th.borderAlpha or DE_THEME.borderAlpha
+    end
+
+    function btn:SetLabelText(text, valText, valCol, countText)
         local t = text or ""
+        local bh = self._height or self._defaultH or height
+        local fsz = (ns.PlainNum(bh) and bh <= 24) and 12 or 13
+        UI.SetFloatingLegibility(self.label, self._frameless, fsz, "strong")
+        UI.SetFloatingLegibility(self.valFs, self._frameless, fsz, "num")
+        UI.SetFloatingLegibility(self.countFs, self._frameless, fsz, "num")
         self.label:SetText(t)
-        local rawW = self.label.GetStringWidth and self.label:GetStringWidth() or 0
-        local estW = (rawW and rawW > 0) and rawW or (#t * 6.5)
-        local tw = math.max(20, math.ceil(estW))
         local bw = self._width or width
         local icoW = self._icoSize or 16
+        if valText and valText ~= "" then
+            self.valFs:SetText(valText)
+            local vc = valCol or C.gold
+            self.valFs:SetTextColor(vc[1], vc[2], vc[3], 1)
+            self.valFs:ClearAllPoints()
+            self.valFs:SetPoint("RIGHT", self, "RIGHT", -10, 0)
+            self.valFs:Show()
+            local leftAnchor = self.valFs
+            if countText and countText ~= "" then
+                self.countFs:SetText(countText)
+                local cc = self._frameless and { 0.82, 0.86, 0.92 } or C.text2
+                self.countFs:SetTextColor(cc[1], cc[2], cc[3], 1)
+                self.countFs:ClearAllPoints()
+                self.countFs:SetPoint("RIGHT", self.valFs, "LEFT", -6, 0)
+                self.countFs:Show()
+                leftAnchor = self.countFs
+            else
+                self.countFs:SetText("")
+                self.countFs:Hide()
+            end
+            self.ico:ClearAllPoints()
+            self.ico:SetPoint("LEFT", self, "LEFT", 9, 0)
+            self.label:ClearAllPoints()
+            self.label:SetPoint("LEFT", self.ico, "RIGHT", 6, 0)
+            self.label:SetPoint("RIGHT", leftAnchor, "LEFT", -6, 0)
+            self.label:SetJustifyH("LEFT")
+            self.label:SetWordWrap(false)
+            return
+        elseif countText and countText ~= "" then
+            self.valFs:Hide()
+            self.countFs:SetText(countText)
+            local cc = self._frameless and { 0.82, 0.86, 0.92 } or C.text2
+            self.countFs:SetTextColor(cc[1], cc[2], cc[3], 1)
+            self.countFs:ClearAllPoints()
+            self.countFs:SetPoint("RIGHT", self, "RIGHT", -10, 0)
+            self.countFs:Show()
+            self.ico:ClearAllPoints()
+            self.ico:SetPoint("LEFT", self, "LEFT", 9, 0)
+            self.label:ClearAllPoints()
+            self.label:SetPoint("LEFT", self.ico, "RIGHT", 6, 0)
+            self.label:SetPoint("RIGHT", self.countFs, "LEFT", -6, 0)
+            self.label:SetJustifyH("LEFT")
+            self.label:SetWordWrap(false)
+            return
+        end
+        self.valFs:Hide()
+        self.countFs:SetText("")
+        self.countFs:Hide()
+        self.label:SetJustifyH("CENTER")
+        local rawW = self.label.GetStringWidth and self.label:GetStringWidth() or 0
+        local estW = (rawW and rawW > 0) and rawW or (#t * 6.5)
+        local tw = math.max(18, math.ceil(estW))
         local total = icoW + 6 + tw
-        local startX = math.max(6, math.floor((bw - total) / 2))
+        local startX = math.max(8, math.floor((bw - total) / 2))
         self.ico:ClearAllPoints()
         self.ico:SetPoint("LEFT", self, "LEFT", startX, 0)
         self.label:ClearAllPoints()
@@ -438,23 +531,32 @@ function DE.CreateSecureButton(name, width, height)
         local th = (spec and spec.theme) or DE_THEME
         self._mode = (spec and spec.mode) or "disenchant"
         self._theme = th
+        self._frameless = spec and spec.frameless and true or false
         self._onLeftClick = spec and spec.onLeftClick or nil
         self._onRightClick = spec and spec.onRightClick or nil
         self._onTooltip = spec and spec.onTooltip or nil
-        UI.SetColor(self.bg, th.bg or DE_THEME.bg, th.bgAlpha or DE_THEME.bgAlpha)
-        self.border:SetColor(th.border or DE_THEME.border, th.borderAlpha or DE_THEME.borderAlpha)
-        applyIcon(self, th)
+        local bgA, bdA = restAlphas(self, th)
+        UI.SetColor(self.bg, th.bg or DE_THEME.bg, bgA)
+        self.border:SetColor(th.border or DE_THEME.border, bdA)
+        local ac = th.accentBar or th.border or DE_THEME.accentBar
+        UI.SetColor(self.accentBar, ac, 0.95)
+        self.accentBar:SetShown(not self._frameless)
+        applyIcon(self, th, spec)
         local tc = th.textCol or DE_THEME.textCol
         self.label:SetTextColor(tc[1], tc[2], tc[3], 1)
         if spec and spec.label ~= nil then
-            self:SetLabelText(spec.label)
+            self:SetLabelText(spec.label, spec.valText, spec.valCol, spec.countText)
         end
     end
 
     btn:SetScript("OnEnter", function(self)
         local th = self._theme or DE_THEME
-        UI.SetColor(self.bg, th.hoverBg or DE_THEME.hoverBg, 1)
-        self.border:SetColor(th.hoverBorder or DE_THEME.hoverBorder, 1)
+        if self._frameless then
+            self.label:SetTextColor(1, 1, 1, 1)
+        else
+            UI.SetColor(self.bg, th.hoverBg or DE_THEME.hoverBg, 1)
+            self.border:SetColor(th.hoverBorder or DE_THEME.hoverBorder, th.hoverBorderAlpha or 0.95)
+        end
         if self._onTooltip then
             self._onTooltip(self)
         else
@@ -463,8 +565,11 @@ function DE.CreateSecureButton(name, width, height)
     end)
     btn:SetScript("OnLeave", function(self)
         local th = self._theme or DE_THEME
-        UI.SetColor(self.bg, th.bg or DE_THEME.bg, th.bgAlpha or DE_THEME.bgAlpha)
-        self.border:SetColor(th.border or DE_THEME.border, th.borderAlpha or DE_THEME.borderAlpha)
+        local bgA, bdA = restAlphas(self, th)
+        UI.SetColor(self.bg, th.bg or DE_THEME.bg, bgA)
+        self.border:SetColor(th.border or DE_THEME.border, bdA)
+        local tc = th.textCol or DE_THEME.textCol
+        self.label:SetTextColor(tc[1], tc[2], tc[3], 1)
         if _G.GameTooltip then _G.GameTooltip:Hide() end
     end)
     btn:SetScript("PostClick", function(self, mouseBtn)
@@ -488,23 +593,29 @@ end
 function DE.ShowTooltip(owner)
     local tip = _G.GameTooltip
     local L = ns.L
-    local C = ns.UI and ns.UI.COLOR
+    local UI = ns.UI
+    local C = UI and UI.COLOR
     local cand = queue[1]
     if not tip or not owner or not L or not C then return end
-    tip:SetOwner(owner, "ANCHOR_TOP")
+    local rightTag = (#queue > 0) and ((#queue == 1 and (L.LOOT_COUNT_ONE or "1 item")) or (L.LOOT_COUNT_FMT or "%d items"):format(#queue)) or nil
+    tip:SetOwner(owner, UI.TipAnchor(owner))
     tip:ClearLines()
-    tip:AddLine(L.DE_TIP_TITLE, 0.80, 0.58, 1.0)
+    UI.TipHeader(tip, L.DE_TIP_TITLE, C.arcane, rightTag, C.text2, DE.GetSpellIcon(), true)
     if inCombat() then
         tip:AddLine(L.DE_TIP_COMBAT, C.amber[1], C.amber[2], C.amber[3], true)
     elseif cand then
-        local qr, qg, qb = ns.UI.QualityColor(cand.quality)
-        tip:AddLine(L.DE_TIP_NEXT:format(cand.name or "Item"), qr, qg, qb)
-        tip:AddLine(L.DE_TIP_GAIN:format(
-            ns.FormatGold(cand.deValue, true),
-            ns.FormatGold(cand.altValue, true),
-            ns.FormatGold(cand.gain, true)
-        ), C.text2[1], C.text2[2], C.text2[3])
-        tip:AddLine(L.DE_TIP_CLICK, C.text3[1], C.text3[2], C.text3[3], true)
+        local qr, qg, qb = UI.QualityTextColor(cand.quality)
+        local itemLeft = UI.TipIcon(cand.icon or 134400, true) .. (cand.name or "Item")
+        UI.TipRow(tip, itemLeft, "+" .. ns.FormatGold(cand.gain, true), { qr, qg, qb }, UI.MoneyColor(cand.gain, true))
+        UI.TipRow(tip, L.TIP_DE_EXPECTED or "Disenchant", ns.FormatGold(cand.deValue, true), C.text2, C.arcane)
+        UI.TipRow(tip, L.TIP_DE_ALT or "Alt", ns.FormatGold(cand.altValue, true), C.text2, C.text2)
+        if #queue > 1 then
+            UI.TipSpacer(tip)
+            UI.TipRow(tip, (L.TIP_DE_QUEUE_FMT or "Queue (%d)"):format(#queue), "+" .. ns.FormatGold(totalGain, true), C.text2, UI.MoneyColor(totalGain, true))
+        end
+        UI.TipSpacer(tip)
+        UI.TipHint(tip, L.TIP_KEY_LCLICK or "Left-click", L.TIP_ACT_DISENCHANT or "Disenchant")
+        UI.TipHint(tip, L.TIP_KEY_RCLICK or "Right-click", L.TIP_ACT_SKIP or "Skip item")
     end
     tip:Show()
 end
@@ -537,7 +648,7 @@ ns.On("LOGIN_DATA", function()
                 if req.spec then
                     DE.SyncSecureMacro(btn, req.slot, true, req.strata, req.spec)
                 else
-                    DE.SyncSecureOverlay(btn, req.slot, true, req.strata, req.label)
+                    DE.SyncSecureOverlay(btn, req.slot, true, req.strata, req.label, req.valText, req.valCol, req.frameless, req.countText)
                 end
             else
                 DE.HideSecureOverlay(btn)

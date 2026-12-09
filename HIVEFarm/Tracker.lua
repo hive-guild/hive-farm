@@ -7,7 +7,7 @@ local Tracker = {}
 ns.Tracker = Tracker
 
 local MIN_PB_SECONDS = 30
-local MAX_RECENT = 8
+local MAX_RECENT = 200
 
 local freeBagSlots = nil
 local lastMoney = nil
@@ -22,7 +22,6 @@ local inMail = false
 local inBank = false
 local inAuction = false
 local blockPushedUntil = 0
-local pendingLogout = false
 local pendingItemLoads = {}
 local pbFlashUntil = 0
 local consumableSnap = nil
@@ -375,12 +374,13 @@ end
 
 local function accumulateSessionInto(dst, s, now)
     if type(s) ~= "table" then return end
+    local trim = type(s.statsTrim) == "table" and s.statsTrim or nil
     local live = (s.running and ns.PlainNum(s.resumedAt) and now >= s.resumedAt) and (now - s.resumedAt) or 0
-    local el = math.max(0, (s.elapsed or 0) + live)
+    local el = math.max(0, (s.elapsed or 0) + live - (trim and trim.elapsed or 0))
     dst.elapsed = (dst.elapsed or 0) + el
-    dst.rawCopper = (dst.rawCopper or 0) + (s.rawCopper or 0)
-    dst.repairCopper = (dst.repairCopper or 0) + (s.repairCopper or 0)
-    dst.consumableCopper = (dst.consumableCopper or 0) + (s.consumableCopper or 0)
+    dst.rawCopper = (dst.rawCopper or 0) + math.max(0, (s.rawCopper or 0) - (trim and trim.rawCopper or 0))
+    dst.repairCopper = (dst.repairCopper or 0) + math.max(0, (s.repairCopper or 0) - (trim and trim.repairCopper or 0))
+    dst.consumableCopper = (dst.consumableCopper or 0) + math.max(0, (s.consumableCopper or 0) - (trim and trim.consumableCopper or 0))
 
     local function zoneRec(zk)
         local z = dst.zones[zk]
@@ -404,59 +404,101 @@ local function accumulateSessionInto(dst, s, now)
         return z
     end
 
+    local tZoneEl = trim and trim.zoneElapsed
+    local activeKey = (s.running and s.activeZoneKey and ns.PlainNum(s.activeZoneSince) and now >= s.activeZoneSince)
+        and s.activeZoneKey or nil
+    local activeDt = activeKey and (now - s.activeZoneSince) or 0
+    local seenActive = false
     if type(s.zoneElapsed) == "table" then
         for zk, sec in pairs(s.zoneElapsed) do
-            if ns.PlainNum(sec) and sec > 0 then
-                local z = zoneRec(zk)
-                z.elapsed = (z.elapsed or 0) + sec
+            if ns.PlainNum(sec) then
+                local tot = sec + ((zk == activeKey) and activeDt or 0)
+                if zk == activeKey then seenActive = true end
+                local netSec = math.max(0, tot - (tZoneEl and tZoneEl[zk] or 0))
+                if netSec > 0 then
+                    local z = zoneRec(zk)
+                    z.elapsed = (z.elapsed or 0) + netSec
+                end
             end
         end
     end
-    if s.running and s.activeZoneKey and ns.PlainNum(s.activeZoneSince) and now >= s.activeZoneSince then
-        local dt = now - s.activeZoneSince
-        if dt > 0 then
-            local z = zoneRec(s.activeZoneKey)
-            z.elapsed = (z.elapsed or 0) + dt
+    if activeKey and not seenActive and activeDt > 0 then
+        local netSec = math.max(0, activeDt - (tZoneEl and tZoneEl[activeKey] or 0))
+        if netSec > 0 then
+            local z = zoneRec(activeKey)
+            z.elapsed = (z.elapsed or 0) + netSec
         end
     end
 
+    local tZoneRaw = trim and trim.zoneRaw
     if type(s.zoneRaw) == "table" then
         for zk, amt in pairs(s.zoneRaw) do
             if ns.PlainNum(amt) and amt > 0 then
-                local z = zoneRec(zk)
-                z.rawCopper = z.rawCopper + amt
+                local netAmt = math.max(0, amt - (tZoneRaw and tZoneRaw[zk] or 0))
+                if netAmt > 0 then
+                    local z = zoneRec(zk)
+                    z.rawCopper = z.rawCopper + netAmt
+                end
             end
         end
     end
 
+    local tZoneItems = trim and trim.zoneItems
     if type(s.items) == "table" then
-        for _, entry in pairs(s.items) do
+        for itemKey, entry in pairs(s.items) do
             local unit = entry.unitValue or 0
-            local total = entry.totalValue or 0
             local isVendor = (entry.source == "VND")
-            if isVendor then
-                dst.vendorCopper = (dst.vendorCopper or 0) + total
-            else
-                dst.ahEstCopper = (dst.ahEstCopper or 0) + total
-            end
+            local itTrim = tZoneItems and tZoneItems[itemKey]
             if type(entry.zoneCounts) == "table" and next(entry.zoneCounts) then
+                local sumZones = 0
                 for zk, cnt in pairs(entry.zoneCounts) do
                     if ns.PlainNum(cnt) and cnt > 0 then
-                        local z = zoneRec(zk)
-                        local val = unit * cnt
+                        sumZones = sumZones + cnt
+                        local netCnt = math.max(0, cnt - (itTrim and itTrim[zk] or 0))
+                        if netCnt > 0 then
+                            local val = unit * netCnt
+                            local z = zoneRec(zk)
+                            if isVendor then
+                                dst.vendorCopper = (dst.vendorCopper or 0) + val
+                                z.vendorCopper = z.vendorCopper + val
+                            else
+                                dst.ahEstCopper = (dst.ahEstCopper or 0) + val
+                                z.ahEstCopper = z.ahEstCopper + val
+                            end
+                        end
+                    end
+                end
+                local unzoned = math.max(0, (entry.count or 0) - sumZones)
+                if unzoned > 0 then
+                    local netUnz = math.max(0, unzoned - (itTrim and itTrim["__none__"] or 0))
+                    if netUnz > 0 then
+                        local val = unit * netUnz
+                        if isVendor then
+                            dst.vendorCopper = (dst.vendorCopper or 0) + val
+                        else
+                            dst.ahEstCopper = (dst.ahEstCopper or 0) + val
+                        end
+                    end
+                end
+            else
+                local zk = entry.zoneKey or "__none__"
+                local cnt = entry.count or 0
+                local netCnt = math.max(0, cnt - (itTrim and itTrim[zk] or 0))
+                if netCnt > 0 then
+                    local val = unit * netCnt
+                    if isVendor then
+                        dst.vendorCopper = (dst.vendorCopper or 0) + val
+                    else
+                        dst.ahEstCopper = (dst.ahEstCopper or 0) + val
+                    end
+                    if entry.zoneKey then
+                        local z = zoneRec(entry.zoneKey)
                         if isVendor then
                             z.vendorCopper = z.vendorCopper + val
                         else
                             z.ahEstCopper = z.ahEstCopper + val
                         end
                     end
-                end
-            elseif entry.zoneKey then
-                local z = zoneRec(entry.zoneKey)
-                if isVendor then
-                    z.vendorCopper = z.vendorCopper + total
-                else
-                    z.ahEstCopper = z.ahEstCopper + total
                 end
             end
         end
@@ -616,8 +658,69 @@ local function isPlayerResting()
     return false
 end
 
+local function isInFarmInstance()
+    if type(IsInInstance) ~= "function" then return false end
+    local ok, inInst, instType = pcall(IsInInstance)
+    return ok and inInst == true and (instType == "party" or instType == "raid")
+end
+
+local CAPITAL_CITIES = {
+    ["orgrimmar"] = true,
+    ["stormwind city"] = true,
+    ["sturmwind"] = true,
+    ["ironforge"] = true,
+    ["eisenschmiede"] = true,
+    ["darnassus"] = true,
+    ["undercity"] = true,
+    ["unterstadt"] = true,
+    ["thunder bluff"] = true,
+    ["donnerfels"] = true,
+}
+
+local function isCapitalCityZone()
+    if isInFarmInstance() then return false end
+    local z
+    if type(GetRealZoneText) == "function" then
+        local ok, v = pcall(GetRealZoneText)
+        if ok and ns.PlainStr(v) and v ~= "" then z = v end
+    end
+    if not z and type(GetZoneText) == "function" then
+        local ok, v = pcall(GetZoneText)
+        if ok and ns.PlainStr(v) and v ~= "" then z = v end
+    end
+    if not z then return false end
+    local trimmed = z:match("^%s*(.-)%s*$")
+    if not trimmed or trimmed == "" then return false end
+    local norm = trimmed:gsub("Ä", "ä"):gsub("Ö", "ö"):gsub("Ü", "ü"):lower()
+    return CAPITAL_CITIES[norm] == true
+end
+
+local function isPlayerInCityOrResting()
+    return isPlayerResting() or isCapitalCityZone()
+end
+
+local function isPlayerDeadOrGhost()
+    if type(UnitIsDeadOrGhost) ~= "function" then return false end
+    local ok, v = pcall(UnitIsDeadOrGhost, "player")
+    return ok and v == true
+end
+
+local function finishStaleRunOutside(now, fromLoadingScreen)
+    if not ns.db or type(ns.db.run) ~= "table" then return end
+    if isInFarmInstance() then return end
+    -- Keep corpse-paused run while ghost-walking back to the portal, but end it once the player
+    -- ports/zones into a city (resting) or finishes a loading screen alive outside the instance.
+    if isPlayerInCityOrResting() or (fromLoadingScreen and not isPlayerDeadOrGhost()) then
+        Tracker.FinishRun(now or ns.Now())
+    end
+end
+
 function Tracker.CheckIdleAutoPause()
     local s = ensureSession()
+    local resting = isPlayerInCityOrResting()
+    if resting then
+        finishStaleRunOutside(ns.Now(), false)
+    end
     if not (ns.db and ns.db.hud and ns.db.hud.autoPauseIdle) then
         if s.autoPauseReason ~= nil then
             s.autoPauseReason = nil
@@ -626,7 +729,6 @@ function Tracker.CheckIdleAutoPause()
         return
     end
     local afk = isPlayerAFK()
-    local resting = isPlayerResting()
     local idleReason = afk and "afk" or (resting and "resting" or nil)
     if idleReason then
         if s.running then
@@ -657,6 +759,9 @@ function Tracker.ResetSession(startImmediately)
     if type(ns.db.session) == "table" then
         flushActiveZoneTime(ns.db.session, now)
         commitSessionToLifetime(ns.db.session, now)
+        if ns.BagActions and ns.BagActions.PersistSessionVendorLoot then
+            ns.BagActions.PersistSessionVendorLoot()
+        end
     end
     ns.db.session = newSession(startImmediately and true or false, now)
     if startImmediately then
@@ -755,6 +860,7 @@ function Tracker.GetLifetimeStats(now, instancesOnly, sortBy)
         ahEstCopper = snap.ahEstCopper,
         repairCopper = snap.repairCopper,
         consumableCopper = snap.consumableCopper,
+        costs = costs,
         confirmed = confirmed,
         total = total,
         avgGph = avgGph,
@@ -763,8 +869,42 @@ function Tracker.GetLifetimeStats(now, instancesOnly, sortBy)
     }
 end
 
+local function ensureStatsTrim(s)
+    if type(s.statsTrim) ~= "table" then
+        s.statsTrim = {
+            elapsed = 0,
+            rawCopper = 0,
+            repairCopper = 0,
+            consumableCopper = 0,
+            zoneElapsed = {},
+            zoneRaw = {},
+            zoneItems = {},
+        }
+    end
+    local trim = s.statsTrim
+    if type(trim.zoneElapsed) ~= "table" then trim.zoneElapsed = {} end
+    if type(trim.zoneRaw) ~= "table" then trim.zoneRaw = {} end
+    if type(trim.zoneItems) ~= "table" then trim.zoneItems = {} end
+    return trim
+end
+
+local function flushRunningSessionForTrim(s, now)
+    if type(s) ~= "table" or not s.running then return end
+    if ns.PlainNum(s.resumedAt) and now >= s.resumedAt then
+        s.elapsed = (s.elapsed or 0) + (now - s.resumedAt)
+        s.resumedAt = now
+    end
+    local curKey = s.activeZoneKey
+    flushActiveZoneTime(s, now)
+    if curKey then
+        s.activeZoneKey = curKey
+        s.activeZoneSince = now
+    end
+end
+
 function Tracker.ResetLifetime()
     if not ns.db then ns.InitDB() end
+    local now = ns.Now()
     ns.db.lifetime = {
         elapsed = 0,
         rawCopper = 0,
@@ -774,7 +914,152 @@ function Tracker.ResetLifetime()
         consumableCopper = 0,
         zones = {},
     }
+    -- Also trim the current active/paused session's accumulated contribution from stats
+    -- without disrupting the live HUD/session itself (and prevent re-commit on session reset).
+    local s = ns.db.session
+    if type(s) == "table" then
+        flushRunningSessionForTrim(s, now)
+        local trim = {
+            elapsed = s.elapsed or 0,
+            rawCopper = s.rawCopper or 0,
+            repairCopper = s.repairCopper or 0,
+            consumableCopper = s.consumableCopper or 0,
+            zoneElapsed = {},
+            zoneRaw = {},
+            zoneItems = {},
+        }
+        if type(s.zoneElapsed) == "table" then
+            for zk, sec in pairs(s.zoneElapsed) do
+                if ns.PlainNum(sec) and sec > 0 then trim.zoneElapsed[zk] = sec end
+            end
+        end
+        if type(s.zoneRaw) == "table" then
+            for zk, amt in pairs(s.zoneRaw) do
+                if ns.PlainNum(amt) and amt > 0 then trim.zoneRaw[zk] = amt end
+            end
+        end
+        if type(s.items) == "table" then
+            for itemKey, entry in pairs(s.items) do
+                local map = {}
+                if type(entry.zoneCounts) == "table" and next(entry.zoneCounts) then
+                    local sumZones = 0
+                    for zk, cnt in pairs(entry.zoneCounts) do
+                        if ns.PlainNum(cnt) and cnt > 0 then
+                            map[zk] = cnt
+                            sumZones = sumZones + cnt
+                        end
+                    end
+                    local unz = math.max(0, (entry.count or 0) - sumZones)
+                    if unz > 0 then map["__none__"] = unz end
+                else
+                    local zk = entry.zoneKey or "__none__"
+                    if (entry.count or 0) > 0 then map[zk] = entry.count end
+                end
+                if next(map) then trim.zoneItems[itemKey] = map end
+            end
+        end
+        s.statsTrim = trim
+    end
     ns.Emit("TRACKER_UPDATED")
+end
+
+function Tracker.RemoveLifetimeZone(zoneKey)
+    if not ns.PlainStr(zoneKey) or zoneKey == "" then return false end
+    if not ns.db then ns.InitDB() end
+    local now = ns.Now()
+    local lt = ensureLifetime()
+    local removed = false
+
+    local z = lt.zones and lt.zones[zoneKey]
+    if type(z) == "table" then
+        local prevGross = (lt.rawCopper or 0) + (lt.vendorCopper or 0) + (lt.ahEstCopper or 0)
+        local zGross = (z.rawCopper or 0) + (z.vendorCopper or 0) + (z.ahEstCopper or 0)
+        local prevEl = lt.elapsed or 0
+        local zEl = z.elapsed or 0
+        lt.elapsed = math.max(0, prevEl - zEl)
+        lt.rawCopper = math.max(0, (lt.rawCopper or 0) - (z.rawCopper or 0))
+        lt.vendorCopper = math.max(0, (lt.vendorCopper or 0) - (z.vendorCopper or 0))
+        lt.ahEstCopper = math.max(0, (lt.ahEstCopper or 0) - (z.ahEstCopper or 0))
+        lt.zones[zoneKey] = nil
+        if not next(lt.zones) then
+            lt.elapsed = 0
+            lt.rawCopper = 0
+            lt.vendorCopper = 0
+            lt.ahEstCopper = 0
+            lt.repairCopper = 0
+            lt.consumableCopper = 0
+        else
+            local keepRatio = (prevEl > 0 and zEl > 0) and math.max(0, math.min(1, lt.elapsed / prevEl))
+                or ((prevGross > 0 and zGross > 0) and math.max(0, math.min(1, (prevGross - zGross) / prevGross)) or 1)
+            if keepRatio < 1 then
+                lt.repairCopper = math.floor((lt.repairCopper or 0) * keepRatio + 0.5)
+                lt.consumableCopper = math.floor((lt.consumableCopper or 0) * keepRatio + 0.5)
+            end
+        end
+        removed = true
+    end
+
+    local s = ns.db.session
+    if type(s) == "table" then
+        flushRunningSessionForTrim(s, now)
+        local trim = ensureStatsTrim(s)
+        local sessEl = (type(s.zoneElapsed) == "table" and s.zoneElapsed[zoneKey]) or 0
+        local prevEl = trim.zoneElapsed[zoneKey] or 0
+        if sessEl > prevEl then
+            trim.zoneElapsed[zoneKey] = sessEl
+            trim.elapsed = math.min(s.elapsed or 0, (trim.elapsed or 0) + (sessEl - prevEl))
+            removed = true
+        end
+        local sessRaw = (type(s.zoneRaw) == "table" and s.zoneRaw[zoneKey]) or 0
+        local prevRaw = trim.zoneRaw[zoneKey] or 0
+        if sessRaw > prevRaw then
+            trim.zoneRaw[zoneKey] = sessRaw
+            trim.rawCopper = math.min(s.rawCopper or 0, (trim.rawCopper or 0) + (sessRaw - prevRaw))
+            removed = true
+        end
+        if type(s.items) == "table" then
+            for itemKey, entry in pairs(s.items) do
+                local cnt = 0
+                if type(entry.zoneCounts) == "table" and next(entry.zoneCounts) then
+                    cnt = entry.zoneCounts[zoneKey] or 0
+                elseif entry.zoneKey == zoneKey then
+                    cnt = entry.count or 0
+                end
+                if cnt > 0 then
+                    local map = trim.zoneItems[itemKey]
+                    if type(map) ~= "table" then
+                        map = {}
+                        trim.zoneItems[itemKey] = map
+                    end
+                    if cnt > (map[zoneKey] or 0) then
+                        map[zoneKey] = cnt
+                        removed = true
+                    end
+                end
+            end
+        end
+        -- If removing this zone leaves zero remaining spots in stats, also clear residual session time/costs
+        local probe = { elapsed = 0, rawCopper = 0, vendorCopper = 0, ahEstCopper = 0, repairCopper = 0, consumableCopper = 0, zones = {} }
+        accumulateSessionInto(probe, s, now)
+        local hasOtherSpot = false
+        for _, pz in pairs(probe.zones) do
+            if ((pz.rawCopper or 0) + (pz.vendorCopper or 0) + (pz.ahEstCopper or 0)) > 0 or (pz.runs or 0) > 0 then
+                hasOtherSpot = true
+                break
+            end
+        end
+        if not hasOtherSpot then
+            trim.elapsed = s.elapsed or 0
+            trim.rawCopper = s.rawCopper or 0
+            trim.repairCopper = s.repairCopper or 0
+            trim.consumableCopper = s.consumableCopper or 0
+        end
+    end
+
+    if removed then
+        ns.Emit("TRACKER_UPDATED")
+    end
+    return removed
 end
 
 -- ---------------------------------------------------------------------------
@@ -1103,7 +1388,7 @@ local function canAutoResumeOnLoot(s)
         return false
     end
     -- Never auto-resume while the idle/city condition is still active (e.g. opening clams or DE in town).
-    if isPlayerResting() or isPlayerAFK() then
+    if isPlayerInCityOrResting() or isPlayerAFK() then
         return false
     end
     return true
@@ -1304,6 +1589,8 @@ function Tracker.StartRun(instID, name, now)
         resumedAt = (not startPaused) and t or nil,
         hadActivity = false,
         wasLogout = false,
+        wasReload = false,
+        wasInGroup = false,
         corpsePaused = false,
         sessionPaused = startPaused and true or false,
     }
@@ -1396,7 +1683,8 @@ function Tracker.FinishRun(now, forceIfActivity)
             pbFlashUntil = t + 12
             if oldBest and ns.L and ns.L.MSG_NEW_PB then
                 local diff = oldBest - duration
-                ns.Print(ns.L.MSG_NEW_PB:format(rec.name, ns.FormatDuration(duration), ns.FormatDuration(diff)))
+                local diffStr = ns.FormatDurationShort and ns.FormatDurationShort(diff) or ns.FormatDuration(diff)
+                ns.Print(ns.L.MSG_NEW_PB:format(rec.name, ns.FormatDuration(duration), diffStr))
             end
         end
     end
@@ -1449,7 +1737,10 @@ function Tracker.GetBestRuns()
             out[#out + 1] = rec
         end
     end
-    table.sort(out, function(a, b) return (a.name or "") < (b.name or "") end)
+    table.sort(out, function(a, b)
+        if a.bestSec ~= b.bestSec then return a.bestSec < b.bestSec end
+        return (a.name or "") < (b.name or "")
+    end)
     return out
 end
 
@@ -1479,7 +1770,9 @@ function Tracker.OnLogout()
         end
         r.resumedAt = nil
         r.loggedOutAt = now
-        r.wasLogout = pendingLogout
+        r.wasReload = ns.pendingReload and true or false
+        r.wasLogout = (not r.wasReload) and (ns.pendingLogout and true or false)
+        r.wasInGroup = (type(IsInGroup) == "function" and IsInGroup()) and true or false
     end
 end
 
@@ -1515,9 +1808,11 @@ function Tracker.OnLogin()
             local okG, name, _, _, _, _, _, _, instID = pcall(GetInstanceInfo)
             local sameInst = okG and ns.PlainNum(instID) and (instID == r.instanceID)
             local offlineGap = (ns.PlainNum(r.loggedOutAt) and now >= r.loggedOutAt) and (now - r.loggedOutAt) or 0
-            local inGroup = type(IsInGroup) == "function" and IsInGroup()
-            if not sameInst or (r.wasLogout and r.hadActivity and inGroup and offlineGap >= 10) then
-                Tracker.FinishRun(now)
+            local inGroup = (type(IsInGroup) == "function" and IsInGroup()) or (r.wasInGroup == true)
+            local gapMin = r.wasLogout and 3 or 8
+            local isGroupLogoutReset = (not r.wasReload) and r.hadActivity and inGroup and (offlineGap >= gapMin)
+            if not sameInst or isGroupLogoutReset then
+                Tracker.FinishRun(r.loggedOutAt or now)
                 Tracker.StartRun(instID, ns.PlainStr(name) and name or "Instance", now)
             else
                 if not r.sessionPaused and not r.corpsePaused then
@@ -1525,7 +1820,9 @@ function Tracker.OnLogin()
                 else
                     r.resumedAt = nil
                 end
+                r.wasReload = false
                 r.wasLogout = false
+                r.wasInGroup = false
                 r.loggedOutAt = nil
             end
         end
@@ -1581,14 +1878,35 @@ ns.On("LOGIN_DATA", function()
             local ok, m = pcall(GetMoney)
             if ok and ns.PlainNum(m) then lastMoney = m end
         end
-        switchActiveZone(ensureSession(), ns.Now())
+        local now = ns.Now()
+        switchActiveZone(ensureSession(), now)
+        finishStaleRunOutside(now, true)
         Tracker.RefreshBagSpace()
         Tracker.SnapshotConsumables()
         Tracker.CheckIdleAutoPause()
+        -- After teleports (e.g. Hearthstone/Portal to Orgrimmar), IsResting() can flip slightly
+        -- after PLAYER_ENTERING_WORLD; schedule a single follow-up check only when auto-pause is on.
+        local curSess = ensureSession()
+        if (curSess.running or curSess.autoPauseReason ~= nil)
+            and ns.db and ns.db.hud and ns.db.hud.autoPauseIdle
+            and C_Timer and type(C_Timer.After) == "function" then
+            C_Timer.After(1.0, function()
+                if ns.Tracker and ns.Tracker.CheckIdleAutoPause then
+                    ns.Tracker.CheckIdleAutoPause()
+                end
+            end)
+        end
         ns.Emit("TRACKER_UPDATED")
     end)
     ns.RegisterEvent("ZONE_CHANGED_NEW_AREA", function()
         switchActiveZone(ensureSession(), ns.Now())
+        Tracker.CheckIdleAutoPause()
+    end)
+    ns.RegisterEvent("ZONE_CHANGED", function()
+        Tracker.CheckIdleAutoPause()
+    end)
+    ns.RegisterEvent("ZONE_CHANGED_INDOORS", function()
+        Tracker.CheckIdleAutoPause()
     end)
     ns.RegisterEvent("CHAT_MSG_LOOT", function(_, msg) Tracker.OnChatLoot(msg) end)
     ns.RegisterEvent("CHAT_MSG_MONEY", function(_, msg) Tracker.OnChatMoney(msg) end)
@@ -1656,9 +1974,6 @@ ns.On("LOGIN_DATA", function()
     ns.RegisterEvent("AUCTION_HOUSE_CLOSED", function() inAuction = false; blockPushedUntil = monoNow() + 1.5; Tracker.SnapshotConsumables() end)
 
     if type(hooksecurefunc) == "function" then
-        pcall(hooksecurefunc, "Logout", function() pendingLogout = true end)
-        pcall(hooksecurefunc, "Quit", function() pendingLogout = true end)
-        pcall(hooksecurefunc, "CancelLogout", function() pendingLogout = false end)
         pcall(hooksecurefunc, "RepairAllItems", function(useGuild)
             if inMerchant and not useGuild then
                 local cost = readRepairCost()

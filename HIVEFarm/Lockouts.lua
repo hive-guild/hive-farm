@@ -234,8 +234,12 @@ function Lockouts.GetCurrentInstance()
     return (cur and cur.inside) and cur or nil
 end
 
+local function isInAnyGroup()
+    return type(IsInGroup) == "function" and IsInGroup() and true or false
+end
+
 local function isNonLeaderInGroup()
-    if type(IsInGroup) ~= "function" or not IsInGroup() then return false end
+    if not isInAnyGroup() then return false end
     if type(UnitIsGroupLeader) == "function" then
         return not UnitIsGroupLeader("player")
     end
@@ -250,11 +254,18 @@ function Lockouts.OnZoneCheck()
 
     if isFarmInstance() then
         local instID, name = getInstanceMeta()
-        -- Same unreset instance for THIS character (/reload, DC, or walking back in after corpse-run/vendor).
-        -- Only treat an unannounced reset as likely when a non-leader logged out offline >= 10s during a
-        -- dirty group run (group logout-reset where CHAT_MSG_SYSTEM cannot be received while offline).
-        local likelyLogoutReset = cur and not cur.inside and cur.dirty and not cur.wasDeadExit
-            and cur.wasOfflineReset and isNonLeaderInGroup()
+        -- Same unreset instance for THIS character (/reload, solo DC, or walking back in after corpse-run/vendor).
+        -- Detect group logout-resets both when spawning back inside the freshly reset instance AND when
+        -- teleported outside and walking back in (explicit /reload is always excluded via wasReload).
+        local offlineGap = (cur and ns.PlainNum(cur.loggedOutAt) and now >= cur.loggedOutAt)
+            and (now - cur.loggedOutAt) or 0
+        local gapMin = (cur and cur.wasLogout) and 3 or 8
+        local inGrp = isInAnyGroup() or (cur and cur.wasInGroup == true)
+        local insideLogoutReset = cur and cur.inside and cur.dirty and (not cur.wasReload)
+            and inGrp and (offlineGap >= gapMin)
+        local outsideLogoutReset = cur and (not cur.inside) and cur.dirty and (not cur.wasDeadExit)
+            and cur.wasOfflineReset and (isNonLeaderInGroup() or (cur.wasInGroup == true))
+        local likelyLogoutReset = insideLogoutReset or outsideLogoutReset
         local isSameUnreset = cur and cur.instanceID == instID
             and ns.PlainNum(cur.enteredAt) and cur.enteredAt >= resetAt
             and (now - cur.enteredAt) < WINDOW
@@ -265,6 +276,9 @@ function Lockouts.OnZoneCheck()
             cur.inside = true
             cur.exitedAt = nil
             cur.loggedOutAt = nil
+            cur.wasReload = false
+            cur.wasLogout = false
+            cur.wasInGroup = false
             cur.wasOfflineReset = false
             cur.wasDeadExit = false
             cur.name = name
@@ -281,6 +295,9 @@ function Lockouts.OnZoneCheck()
                 inside = true,
                 exitedAt = nil,
                 loggedOutAt = nil,
+                wasReload = false,
+                wasLogout = false,
+                wasInGroup = false,
                 wasOfflineReset = false,
                 wasDeadExit = false,
             })
@@ -291,9 +308,12 @@ function Lockouts.OnZoneCheck()
             cur.inside = false
             local dead = isDeadOrGhost()
             local offlineGap = (ns.PlainNum(cur.loggedOutAt) and now >= cur.loggedOutAt) and (now - cur.loggedOutAt) or 0
-            cur.wasOfflineReset = (not dead) and (offlineGap >= 10)
+            local gapMin = cur.wasLogout and 3 or 8
+            cur.wasOfflineReset = (not dead) and (not cur.wasReload) and (offlineGap >= gapMin)
             cur.exitedAt = ns.PlainNum(cur.loggedOutAt) and cur.loggedOutAt or now
             cur.loggedOutAt = nil
+            cur.wasReload = false
+            cur.wasLogout = false
             cur.wasDeadExit = dead
             ns.Emit("INSTANCE_EXITED", cur.instanceID, cur.name, cur.dirty, now, dead)
         end
@@ -486,26 +506,78 @@ function Lockouts.CanReset(allowCapOverride)
     return true, "ok", nextIn
 end
 
+function Lockouts.ShowLockoutTooltip(owner)
+    local tip = _G.GameTooltip
+    local L = ns.L
+    local UI = ns.UI
+    local C = UI and UI.COLOR
+    if not tip or not owner or not L or not C then return end
+    local now = ns.Now()
+    local list, count, free = Lockouts.GetSlots(now)
+    local cntCol = (count >= CAP and C.emberRim) or (count >= CAP - 1 and C.amber) or (count > 0 and C.gold) or C.okText
+    tip:SetOwner(owner, UI.TipAnchor(owner))
+    tip:ClearLines()
+    UI.TipHeader(tip, L.TIP_LOCKOUT_TITLE or L.LOCKOUTS_LABEL, C.gold, ("%d/%d"):format(count, CAP), cntCol)
+    if count == 0 then
+        tip:AddLine(L.TIP_LOCKOUT_ALL_FREE or L.ALL_FREE, C.okText[1], C.okText[2], C.okText[3])
+    else
+        for i = 1, count do
+            local e = list[i]
+            local leftSec = math.max(0, WINDOW - (now - (e.time or now)))
+            local label = ("%d. %s"):format(i, e.name or "Instance")
+            if e.char and e.char ~= "" then
+                label = label .. " · " .. e.char
+            end
+            local right = (L.TIP_LOCKOUT_SLOT_FREE or "free in %s"):format(ns.FormatDuration(leftSec))
+            UI.TipRow(tip, label, right, i == 1 and C.text or C.text2, i == 1 and C.gold or C.text3)
+        end
+        UI.TipSpacer(tip)
+        if free == 0 then
+            tip:AddLine(L.LOCKOUTS_FULL, C.emberRim[1], C.emberRim[2], C.emberRim[3])
+        elseif free == 1 then
+            tip:AddLine(L.TIP_LOCKOUT_FREE_ONE or "1 slot free", C.okText[1], C.okText[2], C.okText[3])
+        else
+            tip:AddLine((L.TIP_LOCKOUT_FREE_N or "%d slots free"):format(free), C.okText[1], C.okText[2], C.okText[3])
+        end
+    end
+    tip:Show()
+end
+
 function Lockouts.ResetTooltip(owner)
     local tip = _G.GameTooltip
     local L = ns.L
-    local C = ns.UI and ns.UI.COLOR
+    local UI = ns.UI
+    local C = UI and UI.COLOR
     if not tip or not owner or not L or not C then return end
     local ok, reason, nextIn = Lockouts.CanReset(false)
-    local title, body = L.RESET_BTN, L.TIP_RESET_OK
+    local _, count = Lockouts.GetSlots()
+    local title = L.TIP_RESET_TITLE or L.RESET_BTN
+    local titleCol = C.gold
+    local body = L.TIP_RESET_OK
+    local bodyCol = C.text2
     if not ok then
-        if reason == "combat" then body = L.TIP_RESET_COMBAT
-        elseif reason == "inside" then body = L.TIP_RESET_INSIDE
-        elseif reason == "leader" then body = L.TIP_RESET_LEADER
+        if reason == "combat" then
+            body = L.TIP_RESET_COMBAT
+            bodyCol = C.amber
+        elseif reason == "inside" then
+            body = L.TIP_RESET_INSIDE
+        elseif reason == "leader" then
+            body = L.TIP_RESET_LEADER
         elseif reason == "capped" then
             title = L.LOCKOUTS_FULL
+            titleCol = C.emberRim
             body = L.TIP_RESET_CAPPED:format(ns.FormatDuration(nextIn or 0))
         end
     end
-    tip:SetOwner(owner, "ANCHOR_TOP")
+    local cntCol = (count >= CAP and C.emberRim) or (count >= CAP - 1 and C.amber) or C.text2
+    tip:SetOwner(owner, UI.TipAnchor(owner))
     tip:ClearLines()
-    tip:AddLine(title, C.gold[1], C.gold[2], C.gold[3])
-    tip:AddLine(body, C.text2[1], C.text2[2], C.text2[3], true)
+    UI.TipHeader(tip, title, titleCol, ("%d/%d"):format(count, CAP), cntCol)
+    tip:AddLine(body, bodyCol[1], bodyCol[2], bodyCol[3], true)
+    if not ok and reason == "capped" then
+        UI.TipSpacer(tip)
+        UI.TipHint(tip, L.TIP_SHIFT_FORCE_KEY or "Shift-click", L.TIP_SHIFT_FORCE_ACT or "Try anyway")
+    end
     tip:Show()
 end
 
@@ -563,7 +635,12 @@ ns.On("LOGIN", function()
     end)
     ns.RegisterEvent("PLAYER_LOGOUT", function()
         local cur = getActive()
-        if cur and cur.inside then cur.loggedOutAt = ns.Now() end
+        if cur and cur.inside then
+            cur.loggedOutAt = ns.Now()
+            cur.wasReload = ns.pendingReload and true or false
+            cur.wasLogout = (not cur.wasReload) and (ns.pendingLogout and true or false)
+            cur.wasInGroup = isInAnyGroup()
+        end
     end)
     Lockouts.OnZoneCheck()
 end)

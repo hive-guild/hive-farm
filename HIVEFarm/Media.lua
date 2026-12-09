@@ -11,10 +11,20 @@ Media.FONT_STRONG = BASE .. "Fonts\\Inter-SemiBold.ttf"
 Media.FONT_NUM    = BASE .. "Fonts\\Inter-SemiBold.ttf"
 
 Media.ICON = BASE .. "Brand\\icon"
+Media.ICON_ROUND = BASE .. "Brand\\icon-round"
+Media.ICON_FRAMELESS = BASE .. "Brand\\icon-frameless"
+Media.CHAT_ICON = BASE .. "Brand\\icon-64"
 Media.WORDMARK = BASE .. "Brand\\wordmark"
 Media.WORDMARK_COORDS = { 0, 153 / 256, 0, 36 / 64 }
 Media.WORDMARK_RATIO = 153 / 36
 Media.SHEEN = BASE .. "Shapes\\sheen"
+Media.CIRCLE = BASE .. "Shapes\\circle"
+Media.RING = BASE .. "Shapes\\ring"
+
+-- Full-color WoW Classic/Forever fallback icons for inventory action buttons (never TRILINEAR)
+Media.ICON_MERCHANT = "Interface\\Icons\\INV_Misc_Coin_01"
+Media.ICON_OPEN = "Interface\\Icons\\INV_Box_01"
+Media.ICON_JUNK = "Interface\\Icons\\INV_Misc_Bag_08"
 
 local iconCache = {}
 function Media.Icon(name)
@@ -32,9 +42,11 @@ end
 -- NEVER pass TRILINEAR/CLAMP to Blizzard FileData IDs or Interface\Icons\ BLPs: in WoW Forever
 -- 1.60.1 build 71346, async BLP loading (Disk Queue 0) can ACCESS_VIOLATION on numeric FileData IDs
 -- when forced into TRILINEAR mode.
+local ZONES_PREFIX = BASE .. "Zones\\"
+
 function Media.SetTex(tex, path)
     if not tex or not tex.SetTexture then return end
-    if type(path) == "string" and path:sub(1, #BASE) == BASE then
+    if type(path) == "string" and path:sub(1, #BASE) == BASE and path:sub(1, #ZONES_PREFIX) ~= ZONES_PREFIX then
         local ok = pcall(tex.SetTexture, tex, path, nil, nil, "TRILINEAR")
         if ok then return end
     end
@@ -45,65 +57,71 @@ function Media.SetIcon(tex, name)
     Media.SetTex(tex, Media.Icon(name))
 end
 
--- Iconic WoW Classic / Forever built-in textures for dungeons, raids & major farm zones (EN + deDE).
--- Unknown zones fall back to the crisp dungeon/world vector icon in Window.lua.
+-- Hand-painted 64x64 Endboss portraits (Media\Zones\<slug>.tga) for all Classic & Forever
+-- dungeons and raids (EN + deDE), plus Blizzard built-in icons for open-world farm zones.
 local ICON_PREFIX = "Interface\\Icons\\"
-local ZONE_ICONS = {
+local ZONE_BOSS = {
     -- Dungeons
-    ["stratholme"] = "Spell_Fire_Fire",
-    ["dire maul"] = "INV_Crown_01",
-    ["düsterbruch"] = "INV_Crown_01",
-    ["scholomance"] = "INV_Misc_Bone_Skull_02",
-    ["blackrock depths"] = "Spell_Fire_LavaSpawn",
-    ["schwarzfelstiefen"] = "Spell_Fire_LavaSpawn",
-    ["blackrock spire"] = "INV_Misc_Head_Dragon_01",
-    ["schwarzfelsspitze"] = "INV_Misc_Head_Dragon_01",
-    ["lower blackrock spire"] = "INV_Misc_Head_Dragon_01",
-    ["upper blackrock spire"] = "INV_Misc_Head_Dragon_01",
-    ["maraudon"] = "INV_Misc_Flower_02",
-    ["zul'farrak"] = "INV_Misc_Head_Troll_01",
-    ["scarlet monastery"] = "INV_Helmet_52",
-    ["das scharlachrote kloster"] = "INV_Helmet_52",
-    ["sunken temple"] = "INV_Misc_Head_Dragon_Green",
-    ["the temple of atal'hakkar"] = "INV_Misc_Head_Dragon_Green",
-    ["der tempel von atal'hakkar"] = "INV_Misc_Head_Dragon_Green",
-    ["versunkener tempel"] = "INV_Misc_Head_Dragon_Green",
-    ["uldaman"] = "INV_Pick_02",
-    ["razorfen downs"] = "Spell_Shadow_RaiseDead",
-    ["hügel der klingenhauer"] = "Spell_Shadow_RaiseDead",
-    ["razorfen kraul"] = "Ability_Hunter_Pet_Boar",
-    ["kral der klingenhauer"] = "Ability_Hunter_Pet_Boar",
-    ["gnomeregan"] = "INV_Misc_Gear_01",
-    ["the stockade"] = "INV_Misc_Key_03",
-    ["stormwind stockade"] = "INV_Misc_Key_03",
-    ["das verlies"] = "INV_Misc_Key_03",
-    ["blackfathom deeps"] = "Spell_Frost_SummonWaterElemental_2",
-    ["tiefschwarze grotte"] = "Spell_Frost_SummonWaterElemental_2",
-    ["shadowfang keep"] = "Ability_Mount_BlackDireWolf",
-    ["burg schattenfang"] = "Ability_Mount_BlackDireWolf",
-    ["the deadmines"] = "INV_Misc_Bandana_03",
-    ["deadmines"] = "INV_Misc_Bandana_03",
-    ["die todesminen"] = "INV_Misc_Bandana_03",
-    ["wailing caverns"] = "Ability_Hunter_Pet_WindSerpent",
-    ["die höhlen des wehklagens"] = "Ability_Hunter_Pet_WindSerpent",
-    ["ragefire chasm"] = "Spell_Fire_Volcano",
-    ["der flammenschlund"] = "Spell_Fire_Volcano",
-    ["blackmaw hold"] = "INV_Misc_Head_Dragon_Black",
-    ["the shaper's terrace"] = "INV_Misc_Gem_Bloodstone_02",
+    ["stratholme"] = "stratholme",
+    ["dire maul"] = "dire-maul",
+    ["düsterbruch"] = "dire-maul",
+    ["scholomance"] = "scholomance",
+    ["blackrock depths"] = "blackrock-depths",
+    ["schwarzfelstiefen"] = "blackrock-depths",
+    ["blackrock spire"] = "blackrock-spire",
+    ["schwarzfelsspitze"] = "blackrock-spire",
+    ["lower blackrock spire"] = "blackrock-spire",
+    ["upper blackrock spire"] = "blackrock-spire",
+    ["untere schwarzfelsspitze"] = "blackrock-spire",
+    ["obere schwarzfelsspitze"] = "blackrock-spire",
+    ["maraudon"] = "maraudon",
+    ["zul'farrak"] = "zul-farrak",
+    ["scarlet monastery"] = "scarlet-monastery",
+    ["das scharlachrote kloster"] = "scarlet-monastery",
+    ["sunken temple"] = "sunken-temple",
+    ["the temple of atal'hakkar"] = "sunken-temple",
+    ["der tempel von atal'hakkar"] = "sunken-temple",
+    ["versunkener tempel"] = "sunken-temple",
+    ["uldaman"] = "uldaman",
+    ["razorfen downs"] = "razorfen-downs",
+    ["hügel der klingenhauer"] = "razorfen-downs",
+    ["razorfen kraul"] = "razorfen-kraul",
+    ["kral der klingenhauer"] = "razorfen-kraul",
+    ["gnomeregan"] = "gnomeregan",
+    ["the stockade"] = "stockade",
+    ["stormwind stockade"] = "stockade",
+    ["das verlies"] = "stockade",
+    ["blackfathom deeps"] = "blackfathom-deeps",
+    ["tiefschwarze grotte"] = "blackfathom-deeps",
+    ["shadowfang keep"] = "shadowfang-keep",
+    ["burg schattenfang"] = "shadowfang-keep",
+    ["the deadmines"] = "deadmines",
+    ["deadmines"] = "deadmines",
+    ["die todesminen"] = "deadmines",
+    ["wailing caverns"] = "wailing-caverns",
+    ["die höhlen des wehklagens"] = "wailing-caverns",
+    ["ragefire chasm"] = "ragefire-chasm",
+    ["der flammenschlund"] = "ragefire-chasm",
+    ["blackmaw hold"] = "blackmaw-hold",
+    ["the shaper's terrace"] = "shapers-terrace",
+    ["shaper's terrace"] = "shapers-terrace",
     -- Raids
-    ["molten core"] = "Spell_Fire_Volcano",
-    ["geschmolzener kern"] = "Spell_Fire_Volcano",
-    ["onyxia's lair"] = "INV_Misc_Head_Dragon_Black",
-    ["onyxias hort"] = "INV_Misc_Head_Dragon_Black",
-    ["blackwing lair"] = "INV_Misc_Head_Dragon_Red",
-    ["pechschwingenhort"] = "INV_Misc_Head_Dragon_Red",
-    ["zul'gurub"] = "INV_Misc_Coin_17",
-    ["ruins of ahn'qiraj"] = "INV_Misc_AhnQirajTrinket_01",
-    ["ruinen von ahn'qiraj"] = "INV_Misc_AhnQirajTrinket_01",
-    ["temple of ahn'qiraj"] = "INV_Misc_AhnQirajTrinket_01",
-    ["tempel von ahn'qiraj"] = "INV_Misc_AhnQirajTrinket_01",
-    ["ahn'qiraj"] = "INV_Misc_AhnQirajTrinket_01",
-    ["naxxramas"] = "Spell_Shadow_DeathAndDecay",
+    ["molten core"] = "molten-core",
+    ["geschmolzener kern"] = "molten-core",
+    ["onyxia's lair"] = "onyxia",
+    ["onyxias hort"] = "onyxia",
+    ["blackwing lair"] = "blackwing-lair",
+    ["pechschwingenhort"] = "blackwing-lair",
+    ["zul'gurub"] = "zul-gurub",
+    ["ruins of ahn'qiraj"] = "ahn-qiraj",
+    ["ruinen von ahn'qiraj"] = "ahn-qiraj",
+    ["temple of ahn'qiraj"] = "ahn-qiraj",
+    ["tempel von ahn'qiraj"] = "ahn-qiraj",
+    ["ahn'qiraj"] = "ahn-qiraj",
+    ["naxxramas"] = "naxxramas",
+}
+
+local ZONE_ICONS = {
     -- Open-World Farm Zones
     ["winterspring"] = "Spell_Frost_FrostNova",
     ["winterquell"] = "Spell_Frost_FrostNova",
@@ -159,6 +177,8 @@ end
 function Media.ZoneIcon(name)
     local key = normZoneName(name)
     if not key then return nil end
+    local boss = ZONE_BOSS[key]
+    if boss then return ZONES_PREFIX .. boss end
     local tex = ZONE_ICONS[key]
     if not tex then return nil end
     return ICON_PREFIX .. tex

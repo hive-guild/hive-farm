@@ -9,16 +9,23 @@ ns.BagActions = BA
 local MAX_SELL_BATCH = 12
 local LOW_BAG_THRESHOLD = 2
 
+local MERCHANT_ICON_FALLBACK = "Interface\\Icons\\INV_Misc_Coin_01"
+local OPEN_ICON_FALLBACK = "Interface\\Icons\\INV_Box_01"
+local JUNK_ICON_FALLBACK = "Interface\\Icons\\INV_Misc_Bag_08"
+
 local OPEN_THEME = {
-    bg = { 0.08, 0.16, 0.23 },
-    bgAlpha = 0.96,
-    hoverBg = { 0.11, 0.22, 0.32 },
-    border = { 0.30, 0.64, 1.00 },
-    borderAlpha = 0.92,
-    hoverBorder = { 0.50, 0.78, 1.00 },
+    bg = { 0.071, 0.129, 0.188 },      -- #122130 (skyBg, subtle flat tint without boxed border)
+    bgAlpha = 0.50,
+    hoverBg = { 0.102, 0.188, 0.278 }, -- #1a3047
+    border = { 0.302, 0.639, 1.000 },  -- #4da3ff (sky, shown on hover only)
+    borderAlpha = 0,
+    hoverBorder = { 0.502, 0.761, 1.000 },
+    hoverBorderAlpha = 0.72,
+    accentBar = { 0.302, 0.639, 1.000 },
     icon = "open",
-    icoCol = { 0.52, 0.82, 1.00 },
-    textCol = { 0.84, 0.94, 1.00 },
+    blizzIcon = OPEN_ICON_FALLBACK,
+    icoCol = { 0.520, 0.820, 1.000 },
+    textCol = { 0.933, 0.941, 0.953 }, -- #eef0f3
 }
 
 local merchantOpen = false
@@ -27,6 +34,8 @@ local merchantQueue = {}
 local merchantTotal = 0
 local merchantBatchCount = 0
 local merchantBatchValue = 0
+local lastMerchantSessionCtx = nil
+local soldDuringMerchantVisit = false
 
 local cheapestJunk = nil
 local scannedLowBags = false
@@ -47,12 +56,19 @@ local function itemKey(link, itemID)
     return link or tostring(itemID)
 end
 
-local function getItemClassID(itemLink, itemID)
+local function getItemClassInfo(itemLink, itemID)
     local fn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
-    if type(fn) ~= "function" then return nil end
-    local ok, _, _, _, _, _, classID = pcall(fn, itemLink or itemID)
-    if ok and ns.PlainNum(classID) then return classID end
-    return nil
+    if type(fn) ~= "function" then return nil, nil end
+    local ok, _, _, _, _, _, classID, subClassID = pcall(fn, itemLink or itemID)
+    if ok then
+        return ns.PlainNum(classID) and classID or nil, ns.PlainNum(subClassID) and subClassID or nil
+    end
+    return nil, nil
+end
+
+local function getItemClassID(itemLink, itemID)
+    local cid = getItemClassInfo(itemLink, itemID)
+    return cid
 end
 
 local function getSkipOpenMap()
@@ -72,6 +88,19 @@ local function stackOf(info)
         return math.floor(info.stackCount)
     end
     return 1
+end
+
+local function resolveItemIcon(info, meta, sessEntry, fallback)
+    if info and ns.PlainNum(info.iconFileID) and info.iconFileID > 0 and info.iconFileID ~= 134400 then
+        return info.iconFileID
+    end
+    if meta and meta.icon and meta.icon ~= 134400 then
+        return meta.icon
+    end
+    if sessEntry and sessEntry.icon and sessEntry.icon ~= 134400 then
+        return sessEntry.icon
+    end
+    return fallback
 end
 
 local function isLockedTooltipText(txt)
@@ -145,8 +174,76 @@ local function freeSlots()
 end
 
 -- ---------------------------------------------------------------------------
--- #1 Smart Session Vendor Sell (strict rules + 12-slot buyback safety net)
+-- #1 Smart Session Vendor Sell (strict rules + 12-slot buyback safety net
+--    + per-char pendingVendor persistence for farmed loot after session ends)
 -- ---------------------------------------------------------------------------
+local function getPendingVendor(create)
+    if not ns.db then return nil end
+    if type(ns.db.pendingVendor) ~= "table" then
+        if not create then return nil end
+        ns.db.pendingVendor = {}
+    end
+    local ck = ns.CharKey()
+    local tbl = ns.db.pendingVendor[ck]
+    if type(tbl) ~= "table" then
+        if not create then return nil end
+        tbl = {}
+        ns.db.pendingVendor[ck] = tbl
+    end
+    return tbl
+end
+
+local function cursorBusy()
+    if type(CursorHasItem) == "function" then
+        local ok, has = pcall(CursorHasItem)
+        if ok and has then return true end
+    end
+    return false
+end
+
+function BA.PrunePendingVendor()
+    local pv = getPendingVendor(false)
+    if not pv or not next(pv) then return end
+    if cursorBusy() then return end
+    if not C_Container or type(C_Container.GetContainerNumSlots) ~= "function"
+        or type(C_Container.GetContainerItemInfo) ~= "function" then
+        return
+    end
+
+    local inBags = {}
+    local maxBag = tonumber(NUM_BAG_SLOTS) or 4
+    for bag = 0, maxBag do
+        local okN, numSlots = pcall(C_Container.GetContainerNumSlots, bag)
+        if okN and ns.PlainNum(numSlots) and numSlots > 0 then
+            for slot = 1, numSlots do
+                local okI, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
+                if okI and type(info) == "table" and ns.PlainNum(info.itemID) then
+                    local link = ns.PlainStr(info.hyperlink) and info.hyperlink or nil
+                    local key = itemKey(link, info.itemID)
+                    local entry = key and pv[key] or nil
+                    if entry then
+                        local prot = entry.protectedSlots and entry.protectedSlots[bag .. ":" .. slot]
+                        if not prot then
+                            inBags[key] = (inBags[key] or 0) + stackOf(info)
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    for key, entry in pairs(pv) do
+        local avail = inBags[key] or 0
+        if avail <= 0 then
+            pv[key] = nil
+        elseif type(entry) ~= "table" or not ns.PlainNum(entry.count) or entry.count <= 0 then
+            pv[key] = nil
+        elseif entry.count > avail then
+            entry.count = avail
+        end
+    end
+end
+
 function BA.ScanMerchant()
     local cands = {}
     local totalVal = 0
@@ -163,7 +260,9 @@ function BA.ScanMerchant()
     local baseline = type(session) == "table" and type(session.baselineSlots) == "table" and session.baselineSlots or nil
     local vendorOverrides = ns.db and ns.db.prices and type(ns.db.prices.vendorOverrides) == "table"
         and ns.db.prices.vendorOverrides or nil
-    local usedPerKey = {}
+    local pendingTbl = getPendingVendor(false)
+    local usedSession = {}
+    local usedPending = {}
     local maxBag = tonumber(NUM_BAG_SLOTS) or 4
 
     for bag = 0, maxBag do
@@ -174,40 +273,79 @@ function BA.ScanMerchant()
                 if okI and type(info) == "table" and ns.PlainNum(info.itemID) and not info.isLocked then
                     local link = ns.PlainStr(info.hyperlink) and info.hyperlink or nil
                     local meta = ns.Prices and ns.Prices.GetItemMeta and ns.Prices.GetItemMeta(link, info.itemID)
-                    local classID = getItemClassID(link, info.itemID)
+                    local classID, subClassID = getItemClassInfo(link, info.itemID)
+                    if not classID and meta then classID = meta.classID end
+                    if subClassID == nil and meta then subClassID = meta.subClassID end
                     local sellPrice = meta and meta.sellPrice or 0
 
                     if meta and sellPrice > 0 and meta.bindType ~= 4 and classID ~= 12 then
                         local count = stackOf(info)
                         local key = itemKey(link, info.itemID)
+                        local slotKey = bag .. ":" .. slot
                         local eligible = false
+                        local fromSession = false
+                        local fromPending = false
                         local isGray = (meta.quality == 0)
+                        local isBoP = (meta.bindType == 1) or (info.isBound == true)
 
                         if isGray then
                             -- Rule 1: Gray junk is always sellable (even if not in session.items)
                             eligible = true
-                        elseif meta.quality > 0 and meta.quality < 4 and type(sessionItems) == "table" then
-                            -- Rule 2: Strictly session-looted VND/forced/override items (never Epics, never baseline/merged, never DE)
-                            local sessEntry = key and sessionItems[key] or nil
-                            local isBaselineSlot = baseline and (baseline[bag .. ":" .. slot] == key)
-                            if sessEntry and not isBaselineSlot then
-                                local allowed = sessEntry.count or 0
-                                local used = usedPerKey[key] or 0
-                                local hasOverride = (vendorOverrides ~= nil and vendorOverrides[info.itemID] == true)
-                                local isEquippable = (classID == 2 or classID == 4)
-                                local isRareBoE = (meta.quality == 3) and (meta.bindType ~= 1) and (not info.isBound)
-                                -- Non-gear is only auto-sold via persistent Shift-click (vendorOverrides).
-                                -- Gear with stale AH fallback or Rare BoEs are never auto-sold unless explicitly marked.
-                                local autoGearVendor = isEquippable and (sessEntry.source == "VND")
-                                    and (not sessEntry.stale) and (not isRareBoE)
-                                local isVendor = hasOverride
-                                    or (isEquippable and sessEntry.forcedVendor == true)
-                                    or autoGearVendor
-                                local isDE = ns.Disenchant and ns.Disenchant.GetCandidate
-                                    and (ns.Disenchant.GetCandidate(key) ~= nil)
-                                if isVendor and not isDE and count <= (allowed - used) then
-                                    usedPerKey[key] = used + count
-                                    eligible = true
+                        elseif meta.quality > 0 and meta.quality < 4 then
+                            local isDE = ns.Disenchant and ns.Disenchant.GetCandidate
+                                and (ns.Disenchant.GetCandidate(key) ~= nil)
+                            -- Rule 2: Active session vendor drops (never Epics, never baseline/merged, never DE)
+                            if type(sessionItems) == "table" then
+                                local sessEntry = key and sessionItems[key] or nil
+                                local isBaselineSlot = baseline and (baseline[slotKey] == key)
+                                if sessEntry and not isBaselineSlot then
+                                    local allowed = sessEntry.count or 0
+                                    local used = usedSession[key] or 0
+                                    local hasOverride = (vendorOverrides ~= nil and vendorOverrides[info.itemID] == true)
+                                    local isEquippable = (classID == 2 or classID == 4)
+                                    local isRareBoE = (meta.quality == 3) and (not isBoP)
+                                    local isEnchanter = ns.Disenchant and ns.Disenchant.IsEnchanter
+                                        and ns.Disenchant.IsEnchanter()
+                                    local nonEnchanterBoPDE = isBoP and (not isEnchanter)
+                                        and (sessEntry.source == "ATR-DE" or sessEntry.source == "TSM-DE")
+                                    -- Gear with stale AH fallback or Rare BoEs are never auto-sold unless explicitly marked.
+                                    -- Non-Enchanters can neither trade nor DE BoP gear, so session BoP gear is always sellable.
+                                    local autoGearVendor = isEquippable
+                                        and (sessEntry.source == "VND" or nonEnchanterBoPDE)
+                                        and (not sessEntry.stale) and (not isRareBoE)
+                                    -- Non-gear: common/uncommon/rare non-BoP recipes (classID 9, quality <= 3) and white/green Misc->Junk
+                                    -- (classID 15, subClassID 0, quality <= 2) are only auto-sold when a FRESH AH price explicitly
+                                    -- confirms they are at or negligibly above vendor floor (never on missing/stale scans or Epics/Trade Goods).
+                                    local eligibleNonGear = ((classID == 9) and (meta.quality <= 3))
+                                        or ((classID == 15) and (subClassID == 0) and (meta.quality <= 2))
+                                    local confirmedAHVendor = (not isEquippable) and (not isBoP)
+                                        and eligibleNonGear and (not info.hasLoot)
+                                        and (sessEntry.source == "VND") and (not sessEntry.stale)
+                                        and ns.Prices and ns.Prices.IsConfirmedVendor
+                                        and ns.Prices.IsConfirmedVendor(link, info.itemID)
+                                    local isVendor = hasOverride
+                                        or (isEquippable and sessEntry.forcedVendor == true)
+                                        or autoGearVendor
+                                        or confirmedAHVendor
+                                    if isVendor and not isDE and count <= (allowed - used) then
+                                        usedSession[key] = used + count
+                                        eligible = true
+                                        fromSession = true
+                                    end
+                                end
+                            end
+
+                            -- Rule 3: Saved vendor drops from ended farm sessions (stays queued until sold or gone)
+                            if not eligible and pendingTbl and key then
+                                local pvEntry = pendingTbl[key]
+                                if type(pvEntry) == "table" and ns.PlainNum(pvEntry.count) and pvEntry.count > 0 then
+                                    local isProt = pvEntry.protectedSlots and pvEntry.protectedSlots[slotKey]
+                                    local usedP = usedPending[key] or 0
+                                    if not isProt and not isDE and count <= (pvEntry.count - usedP) then
+                                        usedPending[key] = usedP + count
+                                        eligible = true
+                                        fromPending = true
+                                    end
                                 end
                             end
                         end
@@ -227,6 +365,9 @@ function BA.ScanMerchant()
                                 unitPrice = sellPrice,
                                 totalValue = val,
                                 isGray = isGray,
+                                isBoP = isBoP,
+                                fromSession = fromSession,
+                                fromPending = fromPending,
                             }
                             totalVal = totalVal + val
                         end
@@ -257,6 +398,47 @@ function BA.ScanMerchant()
     return cands, totalVal, batchCount, batchVal
 end
 
+-- Called right before Tracker.ResetSession clears session.items so farmed vendor loot
+-- (including dungeon BoP Blues) stays queued on the merchant Sell button after the session ends.
+function BA.PersistSessionVendorLoot()
+    local cands = BA.ScanMerchant()
+    local session = ns.db and ns.db.session
+    local baseline = type(session) == "table" and type(session.baselineSlots) == "table" and session.baselineSlots or nil
+    local pendingSlots = {}
+    for i = 1, #cands do
+        if cands[i].fromPending then
+            pendingSlots[cands[i].bag .. ":" .. cands[i].slot] = true
+        end
+    end
+    local added = 0
+    local pv = nil
+    for i = 1, #cands do
+        local c = cands[i]
+        if c.fromSession and not c.isGray and c.key then
+            pv = pv or getPendingVendor(true)
+            if pv then
+                local entry = pv[c.key]
+                if type(entry) ~= "table" then
+                    entry = { count = 0, id = c.id, protectedSlots = {} }
+                    pv[c.key] = entry
+                end
+                entry.count = (entry.count or 0) + (c.stackCount or 1)
+                if baseline then
+                    if type(entry.protectedSlots) ~= "table" then entry.protectedSlots = {} end
+                    for slotKey, baseKey in pairs(baseline) do
+                        if baseKey == c.key and not pendingSlots[slotKey] then
+                            entry.protectedSlots[slotKey] = true
+                        end
+                    end
+                end
+                added = added + (c.stackCount or 1)
+            end
+        end
+    end
+    BA.PrunePendingVendor()
+    return added
+end
+
 function BA.GetMerchantQueue()
     return merchantQueue, merchantTotal, merchantBatchCount, merchantBatchValue
 end
@@ -265,41 +447,81 @@ function BA.IsMerchantOpen()
     return merchantOpen
 end
 
+local function hasSessionContext()
+    local s = ns.db and ns.db.session
+    if type(s) ~= "table" then return false end
+    if s.running == true or s.startedAt ~= nil then return true end
+    return type(s.items) == "table" and next(s.items) ~= nil
+end
+
 function BA.ShowMerchantTooltip(owner)
     local tip = _G.GameTooltip
     local L = ns.L
-    local C = ns.UI and ns.UI.COLOR
+    local UI = ns.UI
+    local C = UI and UI.COLOR
     if not tip or not owner or not L or not C then return end
-    tip:SetOwner(owner, "ANCHOR_TOP")
+    local chatIcon = (ns.Media and ns.Media.CHAT_ICON) or "Interface\\AddOns\\HIVEFarm\\Media\\Brand\\icon-64"
+    local rightTag, rightCol
+    if merchantBatchCount > 0 then
+        if #merchantQueue > MAX_SELL_BATCH then
+            rightTag = ("%d / %d"):format(merchantBatchCount, #merchantQueue)
+            rightCol = C.amber
+        else
+            rightTag = ("%d×"):format(merchantBatchCount)
+            rightCol = C.text2
+        end
+    end
+    tip:SetOwner(owner, UI.TipAnchor(owner))
     tip:ClearLines()
-    tip:AddLine(L.MERCHANT_SELL_TIP_TITLE, C.gold[1], C.gold[2], C.gold[3])
+    UI.TipHeader(tip, L.MERCHANT_SELL_BTN, C.gold, rightTag, rightCol, chatIcon, false)
     if inCombat() then
         tip:AddLine(L.MERCHANT_SELL_TIP_COMBAT, C.amber[1], C.amber[2], C.amber[3], true)
     elseif merchantBatchCount > 0 then
-        local shown = math.min(merchantBatchCount, 10)
+        local shown = math.min(merchantBatchCount, MAX_SELL_BATCH)
+        local rareBoPCount = 0
         for i = 1, shown do
             local c = merchantQueue[i]
-            local qr, qg, qb = ns.UI.QualityColor(c.quality)
-            local qty = (c.stackCount and c.stackCount > 1) and (" x" .. c.stackCount) or ""
-            if tip.AddDoubleLine then
-                tip:AddDoubleLine(
-                    (c.name or "Item") .. qty,
-                    ns.FormatGold(c.totalValue, true),
-                    qr, qg, qb, C.goldCoin[1], C.goldCoin[2], C.goldCoin[3]
-                )
-            else
-                tip:AddLine((c.name or "Item") .. qty .. " · " .. ns.FormatGold(c.totalValue, true), qr, qg, qb)
+            local qr, qg, qb = UI.QualityTextColor(c.quality)
+            local qty = (c.stackCount and c.stackCount > 1) and (" " .. c.stackCount .. "×") or ""
+            local bopTag = (c.isBoP and (c.quality or 0) >= 2) and " |cff9ca6b8(BoP)|r" or ""
+            if c.isBoP and c.quality == 3 then
+                rareBoPCount = rareBoPCount + 1
             end
+            local itemLeft = UI.TipIcon(c.icon or 134400, true) .. (c.name or "Item") .. qty .. bopTag
+            UI.TipRow(tip, itemLeft, ns.FormatGold(c.totalValue, true), { qr, qg, qb }, UI.MoneyColor(c.totalValue, false))
         end
         if merchantBatchCount > shown then
             tip:AddLine(L.MERCHANT_SELL_TIP_MORE:format(merchantBatchCount - shown), C.text3[1], C.text3[2], C.text3[3])
         end
-        tip:AddLine(L.MERCHANT_SELL_TIP_TOTAL:format(
-            merchantBatchCount, ns.FormatGold(merchantBatchValue, true)
-        ), C.text[1], C.text[2], C.text[3])
-        if #merchantQueue > MAX_SELL_BATCH then
-            tip:AddLine(L.MERCHANT_SELL_TIP_CAP:format(#merchantQueue - MAX_SELL_BATCH), C.amber[1], C.amber[2], C.amber[3], true)
+        if rareBoPCount > 0 then
+            UI.TipSpacer(tip)
+            local warn = (rareBoPCount == 1) and L.MERCHANT_SELL_TIP_BOP_ONE
+                or L.MERCHANT_SELL_TIP_BOP_FMT:format(rareBoPCount)
+            tip:AddLine(warn, C.amber[1], C.amber[2], C.amber[3], true)
         end
+        UI.TipSpacer(tip)
+        UI.TipRow(
+            tip,
+            (L.TIP_MERCHANT_THIS_CLICK or "This click (%d)"):format(merchantBatchCount),
+            "+" .. ns.FormatGold(merchantBatchValue, true),
+            C.text,
+            UI.MoneyColor(merchantBatchValue, true)
+        )
+        if #merchantQueue > MAX_SELL_BATCH then
+            UI.TipRow(
+                tip,
+                L.TIP_MERCHANT_BUYBACK or "Buyback cap",
+                (L.TIP_MERCHANT_MORE_READY or "%d more ready"):format(#merchantQueue - MAX_SELL_BATCH),
+                C.amber,
+                C.text2
+            )
+        end
+        UI.TipSpacer(tip)
+        UI.TipHint(tip, L.TIP_KEY_LCLICK or "Left-click", L.TIP_ACT_SELL_BATCH or "Sell this batch")
+    elseif hasSessionContext() or soldDuringMerchantVisit then
+        tip:AddLine(L.MERCHANT_SELL_TIP_EMPTY, C.okText[1], C.okText[2], C.okText[3], true)
+    else
+        tip:AddLine(L.MERCHANT_SELL_TIP_NO_SESSION, C.text2[1], C.text2[2], C.text2[3], true)
     end
     tip:Show()
 end
@@ -308,16 +530,41 @@ local function paintMerchantBtn(btn, hover)
     local UI = ns.UI
     local C = UI.COLOR
     if btn._disabled then
-        UI.SetColor(btn.bg, C.void, 0.85)
-        btn.border:SetColor(C.edge, 0.65)
-        btn.label:SetTextColor(C.text3[1], C.text3[2], C.text3[3], 0.55)
-        btn.ico:SetAlpha(0.45)
+        local isDone = btn._isDone
+        local isCombatHold = btn._isCombatHold
+        UI.SetColor(btn.bg, C.void, hover and 0.92 or (isDone and 0.88 or 0.86))
+        UI.SetColor(btn.valueDiv, C.edge, 0.35)
+        if isCombatHold then
+            btn.border:SetColor(C.amber, 0.65)
+        elseif isDone then
+            btn.border:SetColor(C.ok, 0.58)
+        else
+            btn.border:SetColor(C.edge, hover and 0.82 or 0.58)
+        end
+        btn.label:SetTextColor(C.textDim[1], C.textDim[2], C.textDim[3], 1)
+        btn.count:SetTextColor(C.textDim[1], C.textDim[2], C.textDim[3], isCombatHold and 0.75 or 1)
+        if isDone then
+            btn.value:SetTextColor(C.okText[1], C.okText[2], C.okText[3], 0.82)
+            if btn.doneDot then btn.doneDot:Show() end
+        else
+            btn.value:SetTextColor(C.textDim[1], C.textDim[2], C.textDim[3], 1)
+            if btn.doneDot then btn.doneDot:Hide() end
+        end
+        btn.ico:SetAlpha(hover and 0.58 or (isDone and 0.50 or 0.42))
+        if btn.ico.keyline then btn.ico.keyline:SetAlpha(0.45) end
     else
-        UI.SetColor(btn.bg, hover and C.stone3 or C.night, hover and 0.98 or 0.95)
-        btn.border:SetColor(hover and C.gold or C.itemEdge, hover and 1 or 0.90)
-        local tc = hover and C.white or C.gold
+        UI.SetColor(btn.bg, hover and C.stone2 or C.night, hover and 0.98 or 0.96)
+        UI.SetColor(btn.valueDiv, C.edge2, hover and 0.85 or 0.55)
+        btn.border:SetColor(hover and C.gold or C.edge2, hover and 0.98 or 0.88)
+        local tc = hover and C.white or C.text
         btn.label:SetTextColor(tc[1], tc[2], tc[3], 1)
+        local cc = btn._hasMore and C.amber or (hover and C.text or C.text2)
+        btn.count:SetTextColor(cc[1], cc[2], cc[3], 1)
+        local vc = btn._valCol or C.gold
+        btn.value:SetTextColor(vc[1], vc[2], vc[3], 1)
+        if btn.doneDot then btn.doneDot:Hide() end
         btn.ico:SetAlpha(1)
+        if btn.ico.keyline then btn.ico.keyline:SetAlpha(0.9) end
     end
 end
 
@@ -328,44 +575,105 @@ local function ensureMerchantButton()
 
     local UI = ns.UI
     local C = UI.COLOR
-    local w, h = 332, 26
+    local w, h = 338, 34
     local btn = CreateFrame("Button", "HIVEFarmMerchantSellBtn", mf)
     btn:SetSize(w, h)
-    btn:SetPoint("BOTTOMLEFT", mf, "TOPLEFT", 2, 4)
+    btn:SetPoint("BOTTOMLEFT", mf, "TOPLEFT", 0, 4)
+    btn:SetPoint("BOTTOMRIGHT", mf, "TOPRIGHT", 0, 4)
     btn:SetFrameStrata("HIGH")
+    if mf.GetFrameLevel and btn.SetFrameLevel then
+        btn:SetFrameLevel((mf:GetFrameLevel() or 10) + 10)
+    end
+    if btn.SetClampedToScreen then btn:SetClampedToScreen(true) end
     btn:Hide()
 
-    btn.keyline = UI.OuterKeyline(btn, 0.85)
+    btn.keyline = UI.OuterKeyline(btn, 0.90)
     btn.bg = btn:CreateTexture(nil, "BACKGROUND")
     btn.bg:SetAllPoints(btn)
-    btn.sheen = UI.AddSheen(btn, 14)
-    btn.border = UI.Border(btn, C.itemEdge, 0.90)
+    btn.sheen = UI.AddSheen(btn, 18)
 
-    btn.ico = UI.Unsnap(btn:CreateTexture(nil, "ARTWORK"))
-    btn.ico:SetSize(16, 16)
-    ns.Media.SetIcon(btn.ico, "coins")
-    btn.ico:SetVertexColor(C.gold[1], C.gold[2], C.gold[3], 1)
+    btn.border = UI.Border(btn, C.edge2, 0.88)
 
-    btn.label = UI.Text(btn, 12, C.gold, "strong")
+    -- Left: single clean full-color WoW coin icon + action label (calm flat obsidian strip without heavy topbar chrome)
+    btn.ico = UI.ItemIcon(btn, 18)
+    btn.ico:SetPoint("LEFT", btn, "LEFT", 10, 0)
+    ns.Media.SetTex(btn.ico, (ns.Media and ns.Media.ICON_MERCHANT) or MERCHANT_ICON_FALLBACK)
+    btn.ico:SetVertexColor(1, 1, 1, 1)
+
+    -- Right: single subtle divider + count tag + bold payout (flat obsidian surface, zero nested inner box)
+    btn.value = UI.Text(btn, 13, C.gold, "num")
+    btn.value:SetPoint("RIGHT", btn, "RIGHT", -10, 0)
+    btn.value:SetJustifyH("RIGHT")
+
+    btn.doneDot = btn:CreateTexture(nil, "ARTWORK")
+    btn.doneDot:SetSize(5, 5)
+    btn.doneDot:SetPoint("RIGHT", btn.value, "LEFT", -5, 0)
+    UI.SetColor(btn.doneDot, C.ok, 1)
+    btn.doneDot:Hide()
+
+    btn.count = UI.Text(btn, 12, C.text2, "num")
+    btn.count:SetPoint("RIGHT", btn.value, "LEFT", -7, 0)
+    btn.count:SetJustifyH("RIGHT")
+
+    btn.valueDiv = UI.VRule(btn, 16)
+    btn.valueDiv:SetPoint("RIGHT", btn.count, "LEFT", -9, 0)
+
+    btn.label = UI.Text(btn, 12, C.text, "strong")
+    btn.label:SetPoint("LEFT", btn.ico, "RIGHT", 7, 0)
+    btn.label:SetPoint("RIGHT", btn.valueDiv, "LEFT", -8, 0)
+    btn.label:SetJustifyH("LEFT")
+    btn.label:SetWordWrap(false)
+
     btn._width = w
     btn._disabled = false
+    btn._hasMore = false
+    btn._isDone = false
+    btn._isCombatHold = false
+    btn._valCol = C.gold
 
-    function btn:SetLabelText(text)
-        local t = text or ""
-        self.label:SetText(t)
-        local rawW = self.label.GetStringWidth and self.label:GetStringWidth() or 0
-        local estW = (rawW and rawW > 0) and rawW or (#t * 6.5)
-        local tw = math.max(20, math.ceil(estW))
-        local total = 16 + 7 + tw
-        local startX = math.max(8, math.floor(((self._width or w) - total) / 2))
-        self.ico:ClearAllPoints()
-        self.ico:SetPoint("LEFT", self, "LEFT", startX, 0)
-        self.label:ClearAllPoints()
-        self.label:SetPoint("LEFT", self.ico, "RIGHT", 7, 0)
+    function btn:SetOffer(labelText, countNum, valueText, hasMore, totalQueued, batchCopper)
+        local lt = labelText or ""
+        local n = tonumber(countNum) or 0
+        local tot = tonumber(totalQueued) or n
+        local ct = (hasMore and tot > n) and ("%d/%d"):format(n, tot) or ("%d×"):format(n)
+        local vt = "+" .. (valueText or "0g")
+        self._hasMore = hasMore and true or false
+        self._isDone = false
+        self._isCombatHold = false
+        self._valCol = UI.MoneyColor(batchCopper or 0, true)
+        self.label:SetText(lt)
+        self.count:SetText(ct)
+        self.count:Show()
+        self.value:SetText(vt)
+        ns.Media.SetFont(self.value, 13, "num")
+        self.valueDiv:ClearAllPoints()
+        self.valueDiv:SetPoint("RIGHT", self.count, "LEFT", -9, 0)
+        paintMerchantBtn(self, false)
     end
 
-    function btn:SetSoftDisabled(dis)
+    function btn:SetEmpty(labelText, statusText, isDone)
+        local lt = labelText or ""
+        local st = statusText or ""
+        self._hasMore = false
+        self._isDone = isDone and true or false
+        self._isCombatHold = false
+        self.label:SetText(lt)
+        self.count:SetText("")
+        self.count:Hide()
+        self.value:SetText(st)
+        ns.Media.SetFont(self.value, 12, "strong")
+        self.valueDiv:ClearAllPoints()
+        if self._isDone then
+            self.valueDiv:SetPoint("RIGHT", self.doneDot, "LEFT", -8, 0)
+        else
+            self.valueDiv:SetPoint("RIGHT", self.value, "LEFT", -9, 0)
+        end
+        paintMerchantBtn(self, false)
+    end
+
+    function btn:SetSoftDisabled(dis, combatHold)
         self._disabled = dis and true or false
+        self._isCombatHold = (dis and combatHold) and true or false
         paintMerchantBtn(self, false)
     end
 
@@ -385,6 +693,7 @@ local function ensureMerchantButton()
     if mf.HookScript then
         mf:HookScript("OnHide", function()
             merchantOpen = false
+            soldDuringMerchantVisit = false
             btn:Hide()
         end)
     end
@@ -395,19 +704,33 @@ end
 
 function BA.RefreshMerchantButton()
     if not merchantOpen then
+        lastMerchantSessionCtx = nil
         if merchantBtn then merchantBtn:Hide() end
         return false
     end
     local _, _, batchCount, batchVal = BA.ScanMerchant()
-    if batchCount <= 0 then
-        if merchantBtn then merchantBtn:Hide() end
-        return false
-    end
     local btn = ensureMerchantButton()
     if not btn then return false end
     local L = ns.L
-    btn:SetLabelText(L.MERCHANT_SELL_BTN:format(batchCount, ns.FormatGold(batchVal, true)))
-    btn:SetSoftDisabled(inCombat())
+    local hasSess = hasSessionContext()
+    lastMerchantSessionCtx = hasSess
+    if batchCount <= 0 then
+        local isDone = hasSess or soldDuringMerchantVisit
+        local status = isDone and L.MERCHANT_SELL_EMPTY_DONE or L.MERCHANT_SELL_EMPTY_IDLE
+        btn:SetEmpty(L.MERCHANT_SELL_BTN, status, isDone)
+        btn:SetSoftDisabled(true, false)
+        btn:Show()
+        return false
+    end
+    btn:SetOffer(
+        L.MERCHANT_SELL_BTN,
+        batchCount,
+        ns.FormatGold(batchVal, true),
+        #merchantQueue > MAX_SELL_BATCH,
+        #merchantQueue,
+        batchVal
+    )
+    btn:SetSoftDisabled(inCombat(), true)
     btn:Show()
     return true
 end
@@ -419,6 +742,7 @@ function BA.SellBatch()
     end
     local cands = BA.ScanMerchant()
     local limit = math.min(#cands, MAX_SELL_BATCH)
+    local pv = getPendingVendor(false)
     local sold, soldValue = 0, 0
     for i = 1, limit do
         local c = cands[i]
@@ -426,7 +750,16 @@ function BA.SellBatch()
         if ok then
             sold = sold + 1
             soldValue = soldValue + (c.totalValue or 0)
+            if c.fromPending and pv and c.key and type(pv[c.key]) == "table" then
+                pv[c.key].count = (pv[c.key].count or 0) - (c.stackCount or 1)
+                if pv[c.key].count <= 0 then
+                    pv[c.key] = nil
+                end
+            end
         end
+    end
+    if sold > 0 then
+        soldDuringMerchantVisit = true
     end
     if ns.Tracker and ns.Tracker.RefreshBagSpace then
         ns.Tracker.RefreshBagSpace()
@@ -469,6 +802,7 @@ function BA.ScanJunk()
                                 link = link,
                                 name = meta.name or ("Item #" .. tostring(info.itemID)),
                                 quality = 0,
+                                icon = resolveItemIcon(info, meta, nil, (ns.Media and ns.Media.ICON_JUNK) or JUNK_ICON_FALLBACK),
                                 stackCount = count,
                                 unitPrice = unitPrice,
                                 totalValue = totalVal,
@@ -546,18 +880,25 @@ end
 function BA.ShowJunkTooltip(owner)
     local tip = _G.GameTooltip
     local L = ns.L
-    local C = ns.UI and ns.UI.COLOR
+    local UI = ns.UI
+    local C = UI and UI.COLOR
     if not tip or not owner or not L or not C then return end
-    tip:SetOwner(owner, "ANCHOR_TOP")
+    local free = freeSlots()
+    local freeTag = free and L.BAGS_LOW:format(free) or nil
+    local jIco = (cheapestJunk and cheapestJunk.icon) or (ns.Media and ns.Media.ICON_JUNK) or JUNK_ICON_FALLBACK
+    tip:SetOwner(owner, UI.TipAnchor(owner))
     tip:ClearLines()
-    tip:AddLine(L.JUNK_TIP_TITLE, C.amber[1], C.amber[2], C.amber[3])
+    UI.TipHeader(tip, L.JUNK_TIP_TITLE, C.amber, freeTag, C.emberRim, jIco, true)
     if inCombat() then
         tip:AddLine(L.JUNK_TIP_COMBAT, C.amber[1], C.amber[2], C.amber[3], true)
     elseif cheapestJunk then
-        local qr, qg, qb = ns.UI.QualityColor(0)
-        local qty = (cheapestJunk.stackCount and cheapestJunk.stackCount > 1) and (" x" .. cheapestJunk.stackCount) or ""
-        tip:AddLine(L.JUNK_TIP_ITEM:format((cheapestJunk.name or "Item") .. qty, ns.FormatGold(cheapestJunk.totalValue or 0, true)), qr, qg, qb)
-        tip:AddLine(L.JUNK_TIP_CLICK, C.text3[1], C.text3[2], C.text3[3], true)
+        local qr, qg, qb = UI.QualityTextColor(0)
+        local qty = (cheapestJunk.stackCount and cheapestJunk.stackCount > 1) and (" " .. cheapestJunk.stackCount .. "×") or ""
+        local val = cheapestJunk.totalValue or 0
+        UI.TipRow(tip, UI.TipIcon(jIco, true) .. (cheapestJunk.name or "Item") .. qty, ns.FormatGold(val, true), { qr, qg, qb }, UI.MoneyColor(val, false))
+        tip:AddLine(L.JUNK_TIP_CLICK, C.text2[1], C.text2[2], C.text2[3], true)
+        UI.TipSpacer(tip)
+        UI.TipHint(tip, L.TIP_KEY_LCLICK or "Left-click", L.TIP_ACT_DELETE_JUNK or "Delete gray stack")
     end
     tip:Show()
 end
@@ -610,7 +951,7 @@ function BA.ScanOpenables()
                             id = info.itemID,
                             name = (meta and meta.name) or sessEntry.name or ("Item #" .. tostring(info.itemID)),
                             quality = (meta and meta.quality) or sessEntry.quality or 1,
-                            icon = (meta and meta.icon) or sessEntry.icon or 134400,
+                            icon = resolveItemIcon(info, meta, sessEntry, (ns.Media and ns.Media.ICON_OPEN) or OPEN_ICON_FALLBACK),
                             stackCount = count,
                         }
                     end
@@ -647,21 +988,27 @@ end
 function BA.ShowOpenTooltip(owner)
     local tip = _G.GameTooltip
     local L = ns.L
-    local C = ns.UI and ns.UI.COLOR
+    local UI = ns.UI
+    local C = UI and UI.COLOR
     local cand = openQueue[1]
     if not tip or not owner or not L or not C then return end
-    tip:SetOwner(owner, "ANCHOR_TOP")
+    local rightTag = (openCount > 0) and ((openCount == 1 and (L.LOOT_COUNT_ONE or "1 item")) or (L.LOOT_COUNT_FMT or "%d items"):format(openCount)) or nil
+    local openIco = (cand and cand.icon) or (ns.Media and ns.Media.ICON_OPEN) or OPEN_ICON_FALLBACK
+    tip:SetOwner(owner, UI.TipAnchor(owner))
     tip:ClearLines()
-    tip:AddLine(L.OPEN_TIP_TITLE, C.sky[1], C.sky[2], C.sky[3])
+    UI.TipHeader(tip, L.OPEN_TIP_TITLE, C.sky, rightTag, C.text2, openIco, true)
     if inCombat() then
         tip:AddLine(L.OPEN_TIP_COMBAT, C.amber[1], C.amber[2], C.amber[3], true)
     elseif cand then
-        local qr, qg, qb = ns.UI.QualityColor(cand.quality)
-        tip:AddLine(L.DE_TIP_NEXT:format(cand.name or "Item"), qr, qg, qb)
+        local qr, qg, qb = UI.QualityTextColor(cand.quality)
+        local qty = (cand.stackCount and cand.stackCount > 1) and (" " .. cand.stackCount .. "×") or ""
+        tip:AddLine(UI.TipIcon(openIco, true) .. (cand.name or "Item") .. qty, qr, qg, qb)
         if openCount > 1 then
             tip:AddLine(L.OPEN_TIP_COUNT:format(openCount), C.text2[1], C.text2[2], C.text2[3])
         end
-        tip:AddLine(L.OPEN_TIP_CLICK, C.text3[1], C.text3[2], C.text3[3], true)
+        UI.TipSpacer(tip)
+        UI.TipHint(tip, L.TIP_KEY_LCLICK or "Left-click", L.TIP_ACT_OPEN or "Open container")
+        UI.TipHint(tip, L.TIP_KEY_RCLICK or "Right-click", L.TIP_ACT_SKIP or "Skip item")
     end
     tip:Show()
 end
@@ -670,10 +1017,10 @@ local function hudSignature(lowBags)
     local j = lowBags and cheapestJunk or nil
     local o = openQueue[1]
     if not j and not o then return "" end
-    return ("%s|%d:%d:%d|%d:%s:%d:%d"):format(
+    return ("%s|%d:%d:%d:%s|%d:%s:%d:%d:%s"):format(
         lowBags and "1" or "0",
-        j and j.bag or -1, j and j.slot or -1, j and j.totalValue or -1,
-        openCount, o and o.key or "", o and o.bag or -1, o and o.slot or -1
+        j and j.bag or -1, j and j.slot or -1, j and j.totalValue or -1, tostring(j and j.icon or ""),
+        openCount, o and o.key or "", o and o.bag or -1, o and o.slot or -1, tostring(o and o.icon or "")
     )
 end
 
@@ -743,8 +1090,11 @@ function BA.GetHudAction()
                 mode = "open",
                 macro = ("/use %d %d"):format(nextOpen.bag, nextOpen.slot),
                 targetKey = nextOpen.key,
-                label = L.HUD_OPEN_BTN:format(openCount),
+                label = L.HUD_OPEN_NAME or "Open",
+                countText = ("%d×"):format(openCount),
+                icon = nextOpen.icon or (ns.Media and ns.Media.ICON_OPEN) or OPEN_ICON_FALLBACK,
                 theme = OPEN_THEME,
+                frameless = hudCfg and hudCfg.frameless and true or false,
                 onLeftClick = function(btn)
                     if btn and btn._targetKey then
                         pendingOpen = { key = btn._targetKey, at = ns.Now() }
@@ -769,12 +1119,20 @@ end
 ns.On("SESSION_ITEMS_CHANGED", onDataChanged)
 ns.On("PRICES_UPDATED", onDataChanged)
 ns.On("DISENCHANT_UPDATED", onDataChanged)
+ns.On("TRACKER_UPDATED", function()
+    if not merchantOpen then return end
+    if hasSessionContext() ~= lastMerchantSessionCtx then
+        BA.RefreshMerchantButton()
+    end
+end)
 
 ns.On("LOGIN_DATA", function()
     ns.RegisterEvent("PLAYER_ENTERING_WORLD", function()
+        BA.PrunePendingVendor()
         BA.ScanHudActions()
     end)
     ns.RegisterEvent("BAG_UPDATE_DELAYED", function()
+        BA.PrunePendingVendor()
         BA.ScanHudActions()
         if merchantOpen then
             BA.RefreshMerchantButton()
@@ -782,10 +1140,13 @@ ns.On("LOGIN_DATA", function()
     end)
     ns.RegisterEvent("MERCHANT_SHOW", function()
         merchantOpen = true
+        soldDuringMerchantVisit = false
+        BA.PrunePendingVendor()
         BA.RefreshMerchantButton()
     end)
     ns.RegisterEvent("MERCHANT_CLOSED", function()
         merchantOpen = false
+        soldDuringMerchantVisit = false
         if merchantBtn then merchantBtn:Hide() end
     end)
     ns.RegisterEvent("UI_ERROR_MESSAGE", function(_, errType, errMsg)

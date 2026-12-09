@@ -19,8 +19,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOGO_SRC = os.path.join(ROOT, "docs", "art", "logo-2c-ohne-text-ecke.png")
 OUT_PNG = os.path.join(ROOT, "docs", "art", "logo-512.png")
 OUT_TGA = os.path.join(ROOT, "HIVEFarm", "Media", "Brand", "icon.tga")
+OUT_TGA_CHAT = os.path.join(ROOT, "HIVEFarm", "Media", "Brand", "icon-64.tga")
+OUT_TGA_ROUND = os.path.join(ROOT, "HIVEFarm", "Media", "Brand", "icon-round.tga")
+OUT_TGA_FRAMELESS = os.path.join(ROOT, "HIVEFarm", "Media", "Brand", "icon-frameless.tga")
 ICON_DIR = os.path.join(ROOT, "HIVEFarm", "Media", "Icons")
 SHAPE_DIR = os.path.join(ROOT, "HIVEFarm", "Media", "Shapes")
+ZONE_SRC_DIR = os.path.join(ROOT, "docs", "art", "zones")
+ZONE_DIR = os.path.join(ROOT, "HIVEFarm", "Media", "Zones")
 
 # --- UI icons -------------------------------------------------------------------------------
 # One visual language on a 24-unit grid: uniform 2.25 stroke (= 6 px at 64, 1.5 px at 16),
@@ -38,7 +43,7 @@ def _stroke(body, width=SW):
     )
 
 
-def _gear(teeth=8, r_tip=9.0, r_root=6.9, tip_half=8.5, root_half=14.0, hole=3.4):
+def _gear(teeth=8, r_tip=9.0, r_root=6.9, tip_half=8.5, root_half=14.0, hole=4.2):
     """Clean n-tooth gear: trapezoid teeth, softened by a thin round-join stroke, masked hole."""
     import math
     pts = []
@@ -150,6 +155,26 @@ ICONS = {
         f'<path d="M6.75 4.5 H18 L15 8.25 L18 12 H6.75 Z" fill="{W}" stroke="{W}" '
         'stroke-width="2.25" stroke-linejoin="round"/>'
     ),
+    # Personal best trophy cup (clean silhouette readable at 12 px).
+    "trophy": _stroke(
+        '<path d="M7.5 4.5 H16.5 V10.5 A4.5 4.5 0 0 1 12 15 A4.5 4.5 0 0 1 7.5 10.5 Z"/>'
+        '<path d="M7.5 6.75 H4.5 V9 A3 3 0 0 0 7.5 12"/>'
+        '<path d="M16.5 6.75 H19.5 V9 A3 3 0 0 1 16.5 12"/>'
+        '<path d="M12 15 V19.5"/>'
+        '<path d="M8.25 19.5 H15.75"/>'
+    ),
+    # Padlock for locked HUD cue and disabled Reset state.
+    "lock": _stroke(
+        '<rect x="5.25" y="10.5" width="13.5" height="9.75" rx="1.5"/>'
+        '<path d="M8.25 10.5 V7.5 A3.75 3.75 0 0 1 15.75 7.5 V10.5"/>'
+    ) + f'<circle cx="12" cy="15.25" r="1.4" fill="{W}"/>',
+    # Three ascending comparison bars for Spot Comparison header.
+    "chart": _stroke(
+        '<path d="M4.5 19.5 V13.5"/>'
+        '<path d="M12 19.5 V6"/>'
+        '<path d="M19.5 19.5 V10.5"/>',
+        2.6,
+    ),
 }
 
 
@@ -187,6 +212,67 @@ def round_mask(size, radius):
     return mask.resize((size, size), Image.Resampling.LANCZOS)
 
 
+def circle_mask(size, radius):
+    ss = size * 4
+    mask = Image.new("L", (ss, ss), 0)
+    draw = ImageDraw.Draw(mask)
+    c = ss / 2.0
+    r = radius * 4.0
+    draw.ellipse([c - r, c - r, c + r, c + r], fill=255)
+    return mask.resize((size, size), Image.Resampling.BOX)
+
+
+def extract_motif_transparent(png512):
+    """Extracts the HIVE knight + golden coins without the obsidian card or left yellow bar."""
+    from collections import deque
+    w, h = png512.size
+    # Strip the left vertical card stripe (x < 42) and outer card bezel (14px)
+    sub = png512.crop((42, 14, w - 14, h - 14)).convert("RGBA")
+    sw, sh = sub.size
+    px = sub.load()
+    visited = [[False] * sw for _ in range(sh)]
+    q = deque()
+    for x in range(sw):
+        for y in (0, sh - 1):
+            r, g, b, _ = px[x, y]
+            if max(r, g, b) < 48:
+                visited[y][x] = True
+                q.append((x, y))
+    for y in range(sh):
+        for x in (0, sw - 1):
+            if not visited[y][x]:
+                r, g, b, _ = px[x, y]
+                if max(r, g, b) < 48:
+                    visited[y][x] = True
+                    q.append((x, y))
+    while q:
+        cx, cy = q.popleft()
+        px[cx, cy] = (0, 0, 0, 0)
+        for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
+            if 0 <= nx < sw and 0 <= ny < sh and not visited[ny][nx]:
+                r, g, b, _ = px[nx, ny]
+                if max(r, g, b) < 48:
+                    visited[ny][nx] = True
+                    q.append((nx, ny))
+    # Softly de-halo 1px border pixels touching transparent background
+    for y in range(1, sh - 1):
+        for x in range(1, sw - 1):
+            r, g, b, a = px[x, y]
+            if a == 0:
+                continue
+            lum = max(r, g, b)
+            if lum < 90 and (
+                px[x - 1, y][3] == 0 or px[x + 1, y][3] == 0
+                or px[x, y - 1][3] == 0 or px[x, y + 1][3] == 0
+            ):
+                na = int(round(255 * max(0.0, (lum - 28) / 62.0)))
+                px[x, y] = (r, g, b, na)
+    bbox = sub.getbbox()
+    if bbox:
+        sub = sub.crop(bbox)
+    return sub
+
+
 def build_logo():
     img = Image.open(LOGO_SRC).convert("RGBA")
     box = detect_card_bounds(img)
@@ -199,6 +285,30 @@ def build_logo():
     tga128 = cropped.resize((128, 128), Image.Resampling.LANCZOS)
     tga128.putalpha(round_mask(128, 9))
     tga128.save(OUT_TGA, format="TGA")
+
+    tga64 = cropped.resize((64, 64), Image.Resampling.LANCZOS)
+    tga64.putalpha(round_mask(64, 5))
+    tga64.save(OUT_TGA_CHAT, format="TGA")
+
+    motif = extract_motif_transparent(png512)
+    mw, mh = motif.size
+    # Frameless transparent mark (128x128, centered with subtle 6% pad, zero dark square card)
+    fl_canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
+    fl_scale = min(464 / mw, 464 / mh)
+    fl_sz = (int(round(mw * fl_scale)), int(round(mh * fl_scale)))
+    fl_motif = motif.resize(fl_sz, Image.Resampling.LANCZOS)
+    fl_canvas.alpha_composite(fl_motif, ((512 - fl_sz[0]) // 2, (512 - fl_sz[1]) // 2))
+    fl_canvas.resize((128, 128), Image.Resampling.LANCZOS).save(OUT_TGA_FRAMELESS, format="TGA")
+
+    # Round standalone minimap medallion (128x128, strictly clipped inside r=56 < ring inner r=57.7)
+    rd_canvas = Image.new("RGBA", (512, 512), (11, 13, 17, 255))
+    rd_scale = min(344 / mw, 344 / mh)
+    rd_sz = (int(round(mw * rd_scale)), int(round(mh * rd_scale)))
+    rd_motif = motif.resize(rd_sz, Image.Resampling.LANCZOS)
+    rd_canvas.alpha_composite(rd_motif, ((512 - rd_sz[0]) // 2, (512 - rd_sz[1]) // 2))
+    rd128 = rd_canvas.resize((128, 128), Image.Resampling.LANCZOS)
+    rd128.putalpha(circle_mask(128, 55.5))
+    rd128.save(OUT_TGA_ROUND, format="TGA")
     return box
 
 
@@ -230,12 +340,49 @@ def build_sheen():
             px[x, y] = (238, 240, 245, alpha)
     im.save(os.path.join(SHAPE_DIR, "sheen.tga"), format="TGA")
 
+    # Smooth 128x128 circle & ring for standalone minimap button (matches HIVE Guild Tools / Combat)
+    shapes = {
+        "circle": '<circle cx="64" cy="64" r="61" fill="#ffffff"/>',
+        "ring": '<circle cx="64" cy="64" r="59.5" fill="none" stroke="#ffffff" stroke-width="3.6"/>',
+    }
+    for name, body in shapes.items():
+        svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">{body}</svg>'
+        png = subprocess.run(
+            ["rsvg-convert", "-w", "128", "-h", "128"],
+            input=svg.encode(), check=True, capture_output=True,
+        ).stdout
+        Image.open(io.BytesIO(png)).convert("RGBA").save(os.path.join(SHAPE_DIR, f"{name}.tga"), format="TGA")
+
+
+def build_zones():
+    os.makedirs(ZONE_DIR, exist_ok=True)
+    if not os.path.isdir(ZONE_SRC_DIR):
+        return 0
+    built = 0
+    for fn in sorted(os.listdir(ZONE_SRC_DIR)):
+        if not fn.lower().endswith(".png"):
+            continue
+        slug = os.path.splitext(fn)[0]
+        src = os.path.join(ZONE_SRC_DIR, fn)
+        im = Image.open(src).convert("RGBA")
+        w, h = im.size
+        # Tight center-square crop (94%) so the boss face fills WoW's 0.08..0.92 icon viewport cleanly
+        side = int(round(min(w, h) * 0.94))
+        x0 = max(0, (w - side) // 2)
+        y0 = max(0, int(round((h - side) * 0.42)))
+        cropped = im.crop((x0, y0, min(w, x0 + side), min(h, y0 + side)))
+        tga64 = cropped.resize((64, 64), Image.Resampling.LANCZOS)
+        tga64.save(os.path.join(ZONE_DIR, f"{slug}.tga"), format="TGA")
+        built += 1
+    return built
+
 
 def main():
     box = build_logo()
     build_icons()
     build_sheen()
-    print(f"build_media ok: logo crop={box}, {len(ICONS)} icons + sheen built")
+    zones = build_zones()
+    print(f"build_media ok: logo crop={box}, {len(ICONS)} icons + {zones} zone icon(s) + sheen built")
 
 
 if __name__ == "__main__":

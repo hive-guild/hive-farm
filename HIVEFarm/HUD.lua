@@ -10,22 +10,29 @@ local UI = ns.UI
 local C = UI.COLOR
 local CAP = ns.FOREVER_CAP or 5
 local TILE_W = 286
-local TOAST_W = 360
+local TOAST_W = 392
 
 local root, compactBox, microBox, deBtn, dropToast
 local built = false
 local inCombat = false
 local confirmResetUntil = 0
 local lastFrameless = nil
+local lootExpanded = false
+local lootOffset = 0
+local lastRecentTop = nil
+local LOOT_MAX_EXPANDED = 8
 local dropQueue = {}
 local dropShowing = false
 
-local function showTip(owner, title, body)
+local function showTip(owner, title, body, titleCol)
     local tip = _G.GameTooltip
     if not tip or not owner then return end
-    tip:SetOwner(owner, "ANCHOR_TOP")
+    tip:SetOwner(owner, UI.TipAnchor(owner))
     tip:ClearLines()
-    if title then tip:AddLine(title, C.gold[1], C.gold[2], C.gold[3]) end
+    if title then
+        local tc = titleCol or C.gold
+        tip:AddLine(title, tc[1], tc[2], tc[3])
+    end
     if body then tip:AddLine(body, C.text2[1], C.text2[2], C.text2[3], true) end
     tip:Show()
 end
@@ -38,6 +45,37 @@ local function resetTooltip(owner)
     if ns.Lockouts and ns.Lockouts.ResetTooltip then
         ns.Lockouts.ResetTooltip(owner)
     end
+end
+
+local function showLockoutTooltip(owner)
+    if ns.Lockouts and ns.Lockouts.ShowLockoutTooltip then
+        ns.Lockouts.ShowLockoutTooltip(owner)
+    end
+end
+
+local function showNewSessionTooltip(owner)
+    local tip = _G.GameTooltip
+    local L = ns.L
+    if not tip or not owner or not L then return end
+    local confirming = ns.Now() < confirmResetUntil
+    local st = ns.Tracker and ns.Tracker.GetStats and ns.Tracker.GetStats() or {}
+    tip:SetOwner(owner, UI.TipAnchor(owner))
+    tip:ClearLines()
+    UI.TipHeader(tip, L.BTN_NEW_SESSION, confirming and C.emberRim or C.gold)
+    tip:AddLine(confirming and L.TIP_NEW_CONFIRM or L.TIP_NEW_SESSION, C.text2[1], C.text2[2], C.text2[3], true)
+    if st.hasData then
+        local useNet = ns.db and ns.db.prices and (ns.db.prices.deductRepairs or ns.db.prices.deductConsumables)
+        local tot = useNet and st.net or st.gross
+        UI.TipSpacer(tip)
+        UI.TipRow(
+            tip,
+            L.TIP_NEW_CURRENT or "Current",
+            ("%s (%s)"):format(ns.FormatGold(tot or 0, true), ns.FormatDuration(st.elapsed or 0, true)),
+            C.text2,
+            C.text
+        )
+    end
+    tip:Show()
 end
 
 local function startRootDrag()
@@ -65,32 +103,34 @@ local function showRunTooltip(owner)
     local run = ns.Tracker.GetRunState()
     if not run or not run.active then return end
     local _, lockCount, _, nextFreeIn = ns.Lockouts.GetSlots()
+    local ztex = run.name and ns.Media.ZoneIcon and ns.Media.ZoneIcon(run.name) or nil
+    local isBlizzZone = type(ztex) == "string" and ztex:find("^Interface\\Icons\\") ~= nil
+    local rightTag = run.paused and L.PAUSED or (run.delta and ns.FormatDelta(run.delta) or ns.FormatDuration(run.elapsed))
+    local rightCol = run.paused and C.amber or (run.pb and (run.pace == "ahead" and C.okText or C.amber) or C.text2)
 
-    tip:SetOwner(owner, "ANCHOR_TOP")
+    tip:SetOwner(owner, UI.TipAnchor(owner))
     tip:ClearLines()
-    tip:AddLine(run.name or L.RUN_LABEL, C.gold[1], C.gold[2], C.gold[3])
-    local curTxt = L.TIP_RUN_CURRENT:format(ns.FormatDuration(run.elapsed))
-    if run.paused then
-        curTxt = curTxt .. " · " .. L.PAUSED
-    end
-    local curCol = run.paused and C.amber or C.text
-    tip:AddLine(curTxt, curCol[1], curCol[2], curCol[3])
-    if run.pb and run.avg and (run.count or 0) > 0 then
-        tip:AddLine(L.TIP_RUN_BEST_AVG:format(
-            ns.FormatDuration(run.pb), ns.FormatDuration(run.avg), run.count
-        ), C.text2[1], C.text2[2], C.text2[3])
-    elseif run.pb then
-        tip:AddLine(L.TIP_RUN_BEST_ONLY:format(ns.FormatDuration(run.pb)), C.text2[1], C.text2[2], C.text2[3])
+    UI.TipHeader(tip, run.name or L.RUN_LABEL, C.gold, rightTag, rightCol, ztex, isBlizzZone)
+    UI.TipRow(tip, L.RUN_LABEL, ns.FormatDuration(run.elapsed), C.text2, run.paused and C.amber or C.text)
+    if run.pb then
+        local pbRight = ns.FormatDuration(run.pb)
+        if run.delta then
+            pbRight = pbRight .. " (" .. ns.FormatDelta(run.delta) .. ")"
+        end
+        UI.TipRow(tip, L.PB_LABEL, pbRight, C.text2, C.text)
+        if run.avg and (run.count or 0) > 0 then
+            UI.TipRow(tip, (L.TIP_RUN_AVG or "Avg (%d)"):format(run.count), ns.FormatDuration(run.avg), C.text2, C.text2)
+        end
     else
         tip:AddLine(L.TIP_RUN_FIRST, C.text3[1], C.text3[2], C.text3[3])
     end
 
     if lockCount >= 3 then
-        tip:AddLine(" ")
+        UI.TipSpacer(tip)
         local hc = lockCount >= CAP - 1 and C.amber or C.gold
         tip:AddLine(L.TIP_PACING_HEAD, hc[1], hc[2], hc[3])
         local nextStr = nextFreeIn and L.NEXT_FREE:format(ns.FormatDuration(nextFreeIn)) or L.ALL_FREE
-        tip:AddLine(L.TIP_PACING_SLOTS:format(lockCount, CAP, nextStr), C.text2[1], C.text2[2], C.text2[3])
+        UI.TipRow(tip, L.LOCKOUTS_LABEL, ("%d/%d · %s"):format(lockCount, CAP, nextStr), C.text2, C.text)
         if run.elapsed < 720 then
             tip:AddLine(L.TIP_PACING_UNDER:format(ns.FormatDuration(720 - run.elapsed)), C.amber[1], C.amber[2], C.amber[3], true)
         else
@@ -111,42 +151,63 @@ local function showGphTooltip(owner)
     local shownTotal = useNet and stats.net or stats.gross
     local shownGph = useNet and stats.netGph or stats.gph
 
-    tip:SetOwner(owner, "ANCHOR_TOP")
+    local stateTag, stateCol
+    if stats.running then
+        stateTag = ns.FormatDuration(stats.elapsed, true)
+        stateCol = C.okText
+    elseif stats.hasData or stats.autoPauseReason then
+        stateTag = (stats.autoPauseReason == "afk" and L.PAUSED_AFK)
+            or (stats.autoPauseReason == "resting" and L.PAUSED_CITY)
+            or L.PAUSED
+        stateCol = C.amber
+    else
+        stateTag = L.READY
+        stateCol = C.text3
+    end
+
+    tip:SetOwner(owner, UI.TipAnchor(owner))
     tip:ClearLines()
-    tip:AddLine(L.SESSION_LABEL, C.gold[1], C.gold[2], C.gold[3])
-    tip:AddLine(L.TIP_SESSION_SPLIT:format(
-        ns.FormatGold(stats.rawCopper, true), ns.FormatGold(stats.itemCopper, true)
-    ), C.text2[1], C.text2[2], C.text2[3])
+    UI.TipHeader(tip, L.SESSION_LABEL, C.gold, stateTag, stateCol)
+    UI.TipRow(tip, L.KPI_GPH, ns.FormatGPH(shownGph) .. L.GPH_SUFFIX, C.text2, UI.MoneyColor(shownGph, true))
+    UI.TipRow(tip, L.RAW_GOLD, ns.FormatGold(stats.rawCopper, true), C.text2, UI.MoneyColor(stats.rawCopper, false))
+    UI.TipRow(tip, L.ITEMS_VALUE, ns.FormatGold(stats.itemCopper, true), C.text2, UI.MoneyColor(stats.itemCopper, false))
 
     local repC = stats.repairCopper or 0
     local consC = stats.consumableCopper or 0
     if repC > 0 or consC > 0 then
-        tip:AddLine(L.TIP_COSTS_FMT:format(
-            ns.FormatGold(repC, true), ns.FormatGold(consC, true)
-        ), C.amber[1], C.amber[2], C.amber[3])
-        tip:AddLine(L.TIP_NET_FMT:format(ns.FormatGold(stats.net, true)), C.okText[1], C.okText[2], C.okText[3])
+        if repC > 0 then
+            UI.TipRow(tip, L.REPAIRS, "-" .. ns.FormatGold(repC, true), C.text2, C.amber)
+        end
+        if consC > 0 then
+            UI.TipRow(tip, L.CONSUMABLES or "Consumables", "-" .. ns.FormatGold(consC, true), C.text2, C.amber)
+        end
+        UI.TipRow(tip, L.NET_VALUE, ns.FormatGold(stats.net, true), C.text2, C.okText)
     end
 
     local goalGold = tonumber(cfg.goldGoal) or 0
     if goalGold > 0 then
         local goalCopper = goalGold * 10000
         local pct = math.floor(math.min(100, (shownTotal / goalCopper) * 100) + 0.5)
-        tip:AddLine(" ")
-        tip:AddLine(L.TIP_GOAL_PROGRESS:format(
-            ns.FormatGold(shownTotal, true), ("%dg"):format(goalGold), pct
-        ), C.gold[1], C.gold[2], C.gold[3])
+        UI.TipSpacer(tip)
+        UI.TipRow(
+            tip,
+            ("%s (%d%%)"):format(L.GOLD_GOAL_LABEL, pct),
+            ("%s / %dg"):format(ns.FormatGold(shownTotal, true), goalGold),
+            C.text2,
+            shownTotal >= goalCopper and C.okText or UI.MoneyColor(shownTotal, true)
+        )
         if shownTotal >= goalCopper then
             tip:AddLine(L.TIP_GOAL_DONE, C.okText[1], C.okText[2], C.okText[3])
         elseif shownGph > 0 then
             local rem = goalCopper - shownTotal
             local etaSec = math.ceil(rem * 3600 / shownGph)
-            tip:AddLine(L.TIP_GOAL_ETA:format(ns.FormatDuration(etaSec, etaSec >= 3600)),
-                C.text2[1], C.text2[2], C.text2[3])
+            UI.TipRow(tip, L.TIP_GOAL_REMAINING or "ETA", "~" .. ns.FormatDuration(etaSec, etaSec >= 3600), C.text2, C.text2)
         else
             tip:AddLine(L.TIP_GOAL_ETA_WAIT, C.text3[1], C.text3[2], C.text3[3])
         end
         if L.TIP_GOAL_CLICK and owner ~= (compactBox and compactBox.gphBlock) then
-            tip:AddLine(L.TIP_GOAL_CLICK, C.text3[1], C.text3[2], C.text3[3])
+            UI.TipSpacer(tip)
+            UI.TipHint(tip, L.TIP_KEY_LCLICK or "Left-click", L.TIP_GOAL_CLICK)
         end
     end
     tip:Show()
@@ -210,12 +271,14 @@ local function closeGoalEditors()
         compactBox.goalEdit:Hide()
         if compactBox.goalEdit.ClearFocus then compactBox.goalEdit:ClearFocus() end
         compactBox.goalTxt:Show()
+        compactBox.goalTargetFs:Show()
         compactBox.goalPct:Show()
     end
     if microBox and microBox.goalEdit and microBox.goalEdit:IsShown() then
         microBox.goalEdit:Hide()
         if microBox.goalEdit.ClearFocus then microBox.goalEdit:ClearFocus() end
         if ns.db and ns.db.hud and ns.db.hud.showSessionTotal then
+            microBox.dotSep:Show()
             microBox.total:Show()
         end
     end
@@ -228,7 +291,7 @@ local function handleNewSessionClick(btn)
         confirmResetUntil = now + 4
         HUD.Refresh()
         if btn and _G.GameTooltip and _G.GameTooltip.IsOwned and _G.GameTooltip:IsOwned(btn) then
-            showTip(btn, ns.L.BTN_NEW_SESSION, ns.L.TIP_NEW_CONFIRM)
+            showNewSessionTooltip(btn)
         end
         if C_Timer and type(C_Timer.After) == "function" then
             C_Timer.After(4.1, function()
@@ -259,20 +322,12 @@ local function showLootRowTooltip(owner)
     local tip = _G.GameTooltip
     local it = owner and owner._item
     if not tip or not owner or not it then return end
-    local anchor = "ANCHOR_LEFT"
-    if owner.GetCenter and UIParent and UIParent.GetWidth then
-        local cx = owner:GetCenter()
-        local sw = UIParent:GetWidth()
-        if ns.PlainNum(cx) and ns.PlainNum(sw) and sw > 0 and cx < sw * 0.5 then
-            anchor = "ANCHOR_RIGHT"
-        end
-    end
     local link = it.link
     if not link and it.key and ns.db and type(ns.db.session) == "table" and type(ns.db.session.items) == "table" then
         local entry = ns.db.session.items[it.key]
         if entry then link = entry.link end
     end
-    tip:SetOwner(owner, anchor)
+    tip:SetOwner(owner, UI.TipAnchor(owner, "SIDE"))
     tip:ClearLines()
     if ns.PlainStr(link) and link ~= "" and tip.SetHyperlink then
         local ok = pcall(tip.SetHyperlink, tip, link)
@@ -280,17 +335,22 @@ local function showLootRowTooltip(owner)
             tip:SetText(it.name or "Item")
         end
     else
-        local qr, qg, qb = UI.QualityColor(it.quality)
+        local qr, qg, qb = UI.QualityTextColor(it.quality)
         tip:AddLine(it.name or "Item", qr, qg, qb)
+    end
+    if ns.PlainNum(it.totalValue) and it.totalValue > 0 then
+        local L = ns.L or {}
+        local srcTag = it.source and (" (" .. tostring(it.source) .. ")") or ""
+        UI.TipSpacer(tip)
+        UI.TipRow(tip, L.TIP_VALUATION or ns.TITLE, ns.FormatGold(it.totalValue, true) .. srcTag, C.text3, UI.MoneyColor(it.totalValue, false))
     end
     local cand = it.key and ns.Disenchant and ns.Disenchant.GetCandidate and ns.Disenchant.GetCandidate(it.key)
     if cand and ns.L and ns.L.DE_TIP_ROW then
-        tip:AddLine(" ")
         tip:AddLine(ns.L.DE_TIP_ROW:format(
             ns.FormatGold(cand.gain, true),
             ns.FormatGold(cand.deValue, true),
             ns.FormatGold(cand.altValue, true)
-        ), 0.80, 0.58, 1.0, true)
+        ), C.arcane[1], C.arcane[2], C.arcane[3], true)
     end
     tip:Show()
 end
@@ -382,6 +442,13 @@ local function buildCompact(parent)
     f.sub:SetPoint("LEFT", f.title, "RIGHT", 6, 0)
     f.sub:SetText(L.ADDON_SUB)
 
+    f.lockIco = UI.Unsnap(f.head:CreateTexture(nil, "ARTWORK"))
+    f.lockIco:SetSize(12, 12)
+    f.lockIco:SetPoint("LEFT", f.sub, "RIGHT", 6, 0)
+    ns.Media.SetIcon(f.lockIco, "lock")
+    f.lockIco:SetVertexColor(C.text3[1], C.text3[2], C.text3[3], 0.65)
+    f.lockIco:Hide()
+
     -- 3 sleek borderless ghost buttons: [Compact Bar], [Gear Settings], [× Hide]
     f.closeBtn = UI.IconButton(f.head, 24, "close", C.text3, C.emberRim, function()
         HUD.SetShown(false)
@@ -401,9 +468,9 @@ local function buildCompact(parent)
     f.swapBtn:SetPoint("RIGHT", f.winBtn, "LEFT", -2, 0)
     wireTip(f.swapBtn, L.MODE_MICRO, L.TIP_SWAP_TO_MICRO)
 
-    -- Open, calm GPH & Session area (soft obsidian wash, no nested wireframe box)
+    -- Open, calm GPH & Session area (soft obsidian wash, subtle bottom hairline — no nested box)
     f.gphBlock = CreateFrame("Frame", nil, f)
-    f.gphBlock:SetWidth(TILE_W - 20)
+    f.gphBlock:SetWidth(TILE_W - 2)
     f.gphBlock:EnableMouse(true)
     f.gphBlock:RegisterForDrag("LeftButton")
     f.gphBlock:SetScript("OnDragStart", startRootDrag)
@@ -412,38 +479,60 @@ local function buildCompact(parent)
     f.gphBlock:SetScript("OnLeave", hideTip)
     f.gphBg = f.gphBlock:CreateTexture(nil, "BACKGROUND")
     f.gphBg:SetAllPoints(f.gphBlock)
-    UI.SetColor(f.gphBg, C.void, 0.42)
+    UI.SetColor(f.gphBg, C.void, 0.62)
+    f.gphBotLine = f.gphBlock:CreateTexture(nil, "ARTWORK")
+    f.gphBotLine:SetPoint("BOTTOMLEFT", 0, 0)
+    f.gphBotLine:SetPoint("BOTTOMRIGHT", 0, 0)
+    f.gphBotLine:SetHeight(1)
+    UI.SetColor(f.gphBotLine, C.edge, 0.38)
 
     f.dot = f.gphBlock:CreateTexture(nil, "ARTWORK")
-    f.dot:SetSize(7, 7)
-    f.dot:SetPoint("TOPLEFT", 10, -10)
+    f.dot:SetSize(6, 6)
+    f.dot:SetPoint("TOPLEFT", 11, -10)
     UI.SetColor(f.dot, C.edge2, 1)
+    f.dotKey = f.gphBlock:CreateTexture(nil, "BORDER")
+    f.dotKey:SetPoint("TOPLEFT", f.dot, "TOPLEFT", -1, 1)
+    f.dotKey:SetPoint("BOTTOMRIGHT", f.dot, "BOTTOMRIGHT", 1, -1)
+    f.dotKey:SetColorTexture(0, 0, 0, 0.85)
 
     f.clock = UI.Text(f.gphBlock, 12, C.text2, "num")
     f.clock:SetPoint("LEFT", f.dot, "RIGHT", 7, 0)
 
     f.bagWarn = UI.Text(f.gphBlock, 12, C.amber, "strong")
-    f.bagWarn:SetPoint("TOPRIGHT", -10, -7)
+    f.bagWarn:SetPoint("RIGHT", f.gphBlock, "TOPRIGHT", -11, -13)
     f.bagIco = UI.Unsnap(f.gphBlock:CreateTexture(nil, "ARTWORK"))
     f.bagIco:SetSize(12, 12)
     f.bagIco:SetPoint("RIGHT", f.bagWarn, "LEFT", -4, 0)
     ns.Media.SetIcon(f.bagIco, "bag")
 
     f.gph = UI.Text(f.gphBlock, 24, C.gold, "num")
-    f.gph:SetPoint("TOPLEFT", 10, -26)
+    f.gph:SetPoint("TOPLEFT", 11, -24)
+    f.gphUnit = UI.Text(f.gphBlock, 13, C.text3, "body")
+    f.gphUnit:SetPoint("BOTTOMLEFT", f.gph, "BOTTOMRIGHT", 2, 3)
+    f.gphUnit:SetText(L.GPH_SUFFIX)
 
-    f.totalVal = UI.Text(f.gphBlock, 15, C.text, "num")
-    f.totalVal:SetPoint("TOPRIGHT", -10, -27)
+    f.totalVal = UI.Text(f.gphBlock, 16, C.text, "num")
+    f.totalVal:SetPoint("TOPRIGHT", -11, -26)
     f.totalLbl = UI.Text(f.gphBlock, 12, C.text3, "body")
     f.totalLbl:SetPoint("TOPRIGHT", f.totalVal, "BOTTOMRIGHT", 0, -2)
     f.totalLbl:SetText(L.SESSION_LABEL)
 
-    f.splitFs = UI.Text(f.gphBlock, 12, C.text2, "body")
-    f.splitFs:SetPoint("TOPLEFT", 10, -56)
+    -- Tiered split row (separate FontStrings so colors stay sharp in WoW, frameless & previews)
+    f.splitLbl1 = UI.Text(f.gphBlock, 12, C.text3, "body")
+    f.splitLbl1:SetPoint("TOPLEFT", 11, -56)
+    f.splitVal1 = UI.Text(f.gphBlock, 12, C.goldCoin, "num")
+    f.splitVal1:SetPoint("LEFT", f.splitLbl1, "RIGHT", 4, 0)
+    f.splitDot = UI.Text(f.gphBlock, 12, C.edge2, "body")
+    f.splitDot:SetPoint("LEFT", f.splitVal1, "RIGHT", 5, 0)
+    f.splitDot:SetText("·")
+    f.splitLbl2 = UI.Text(f.gphBlock, 12, C.text3, "body")
+    f.splitLbl2:SetPoint("LEFT", f.splitDot, "RIGHT", 5, 0)
+    f.splitVal2 = UI.Text(f.gphBlock, 12, C.text, "num")
+    f.splitVal2:SetPoint("LEFT", f.splitLbl2, "RIGHT", 4, 0)
 
-    -- Inline clickable Gold Goal row + slim progress bar inside GPH well (only shown when goldGoal > 0)
+    -- Inline clickable Gold Goal row + borderless 4px progress track inside GPH well
     f.goalRow = CreateFrame("Button", nil, f.gphBlock)
-    f.goalRow:SetSize(TILE_W - 40, 22)
+    f.goalRow:SetSize(TILE_W - 24, 24)
     if f.goalRow.RegisterForClicks then f.goalRow:RegisterForClicks("LeftButtonUp") end
     f.goalRow:RegisterForDrag("LeftButton")
     f.goalRow:SetScript("OnDragStart", startRootDrag)
@@ -454,16 +543,19 @@ local function buildCompact(parent)
     f.goalHl:SetPoint("BOTTOMRIGHT", 3, -1)
     UI.SetColor(f.goalHl, C.stone3, 0)
     f.goalIco = UI.Unsnap(f.goalRow:CreateTexture(nil, "ARTWORK"))
-    f.goalIco:SetSize(11, 11)
-    f.goalIco:SetPoint("TOPLEFT", 0, -2)
+    f.goalIco:SetSize(12, 12)
+    f.goalIco:SetPoint("TOPLEFT", 0, -1)
     ns.Media.SetIcon(f.goalIco, "target")
     f.goalIco:SetVertexColor(C.gold[1], C.gold[2], C.gold[3], 1)
     f.goalTxt = UI.Text(f.goalRow, 12, C.gold, "num")
     f.goalTxt:SetPoint("LEFT", f.goalIco, "RIGHT", 5, 0)
+    f.goalTargetFs = UI.Text(f.goalRow, 12, C.text3, "body")
+    f.goalTargetFs:SetPoint("LEFT", f.goalTxt, "RIGHT", 4, 0)
     f.goalPct = UI.Text(f.goalRow, 12, C.text3, "num")
-    f.goalPct:SetPoint("TOPRIGHT", 0, 0)
+    f.goalPct:SetPoint("RIGHT", f.goalRow, "TOPRIGHT", 0, -7)
     f.goalEdit = createGoalEditBox(f.goalRow, 86, 17, function()
         f.goalTxt:Show()
+        f.goalTargetFs:Show()
         f.goalPct:Show()
     end)
     f.goalEdit:SetPoint("LEFT", f.goalIco, "RIGHT", 4, 0)
@@ -482,6 +574,7 @@ local function buildCompact(parent)
         hideTip()
         openGoalEdit(f.goalEdit, function()
             f.goalTxt:Hide()
+            f.goalTargetFs:Hide()
             f.goalPct:Hide()
         end)
     end)
@@ -491,11 +584,10 @@ local function buildCompact(parent)
     f.goalTrack:SetHeight(4)
     local gtBg = f.goalTrack:CreateTexture(nil, "BACKGROUND")
     gtBg:SetAllPoints(f.goalTrack)
-    UI.SetColor(gtBg, C.night, 0.95)
-    UI.Border(f.goalTrack, C.edge, 0.70)
+    UI.SetColor(gtBg, C.stone2, 0.95)
     f.goalFill = f.goalTrack:CreateTexture(nil, "ARTWORK")
-    f.goalFill:SetPoint("TOPLEFT", 1, -1)
-    f.goalFill:SetPoint("BOTTOMLEFT", 1, 1)
+    f.goalFill:SetPoint("TOPLEFT", 0, 0)
+    f.goalFill:SetPoint("BOTTOMLEFT", 0, 0)
     f.goalFill:SetWidth(1)
     UI.SetColor(f.goalFill, C.gold, 0.95)
 
@@ -514,9 +606,8 @@ local function buildCompact(parent)
 
     f.newBtn = UI.ActionButton(f.ctrlBlock, 90, 28, "clear", L.BTN_NEW_SHORT, "stone", handleNewSessionClick)
     f.newBtn:SetPoint("RIGHT", 0, 0)
-    wireTip(f.newBtn, L.BTN_NEW_SESSION, function()
-        return (ns.Now() < confirmResetUntil) and L.TIP_NEW_CONFIRM or L.TIP_NEW_SESSION
-    end)
+    f.newBtn:HookScript("OnEnter", showNewSessionTooltip)
+    f.newBtn:HookScript("OnLeave", hideTip)
 
     -- Shared 26px context bag-action slot (Drop Junk > Disenchant > Open Container; never 2 buttons at once)
     f.deSlot = CreateFrame("Frame", nil, f)
@@ -529,7 +620,8 @@ local function buildCompact(parent)
         end
     end)
     f.junkBtn:SetPoint("TOPLEFT", f.deSlot, "TOPLEFT", 0, 0)
-    f.junkBtn:SetPalette({ 0.22, 0.14, 0.06 }, { 0.30, 0.19, 0.08 }, C.amber, C.gold, C.gold, C.amber, 0.85)
+    f.junkBtn:SetAccentBar(C.amber, 0.95)
+    f.junkBtn:SetPalette(C.amberBg, { 0.212, 0.141, 0.059 }, C.amber, C.gold, C.text, C.amber, 0, 0.50)
     f.junkBtn:HookScript("OnEnter", function(self)
         if ns.BagActions and ns.BagActions.ShowJunkTooltip then
             ns.BagActions.ShowJunkTooltip(self)
@@ -538,7 +630,7 @@ local function buildCompact(parent)
     f.junkBtn:HookScript("OnLeave", hideTip)
     f.junkBtn:Hide()
 
-    -- Instance Run Timer & PB row (only when inside instance)
+    -- Instance Run Timer & PB row (4 separate FontStrings + trophy icon -> 0 jitter, 0 green bug, +38px DE room)
     f.runBlock = CreateFrame("Frame", nil, f)
     f.runBlock:SetWidth(TILE_W - 20)
     f.runBlock:EnableMouse(true)
@@ -571,15 +663,32 @@ local function buildCompact(parent)
     f.runVecIco:SetVertexColor(C.gold[1], C.gold[2], C.gold[3], 1)
     f.runIco = f.runVecIco
 
-    f.runLeft = UI.Text(f.runBlock, 12, C.text, "strong")
-    f.runLeft:SetPoint("LEFT", f.runIco, "RIGHT", 6, 0)
-    f.runLeft:SetWidth(132)
-    f.runLeft:SetJustifyH("LEFT")
-    f.runLeft:SetWordWrap(false)
-    f.runRight = UI.Text(f.runBlock, 12, C.okText, "num")
-    f.runRight:SetPoint("RIGHT", f.runBlock, "RIGHT", -2, -1)
+    f.runTime = UI.Text(f.runBlock, 12, C.text, "num")
+    f.runTime:SetPoint("LEFT", f.runIco, "RIGHT", 6, 0)
+    f.runTime:SetWidth(38)
+    f.runTime:SetJustifyH("LEFT")
 
-    -- Smart Instance Lockouts + calm icon Reset button
+    f.runZone = UI.Text(f.runBlock, 12, C.text2, "body")
+    f.runZone:SetPoint("LEFT", f.runTime, "RIGHT", 3, 0)
+    f.runZone:SetWidth(112)
+    f.runZone:SetJustifyH("LEFT")
+    f.runZone:SetWordWrap(false)
+
+    f.runDelta = UI.Text(f.runBlock, 12, C.okText, "num")
+    f.runDelta:SetPoint("RIGHT", f.runBlock, "RIGHT", -2, -1)
+    f.runDelta:SetJustifyH("RIGHT")
+
+    f.runPb = UI.Text(f.runBlock, 12, C.text3, "num")
+    f.runPb:SetPoint("RIGHT", f.runDelta, "LEFT", -5, 0)
+    f.runPb:SetJustifyH("RIGHT")
+
+    f.runPbIco = UI.Unsnap(f.runBlock:CreateTexture(nil, "ARTWORK"))
+    f.runPbIco:SetSize(12, 12)
+    f.runPbIco:SetPoint("RIGHT", f.runPb, "LEFT", -4, 0)
+    ns.Media.SetIcon(f.runPbIco, "trophy")
+    f.runPbIco:SetVertexColor(C.gold[1], C.gold[2], C.gold[3], 0.82)
+
+    -- Smart Instance Lockouts + calm icon Reset button + Lockout-Pip tooltip hit area
     f.lockBlock = CreateFrame("Frame", nil, f)
     f.lockBlock:SetWidth(TILE_W - 20)
     f.lockLine = f.lockBlock:CreateTexture(nil, "ARTWORK")
@@ -588,37 +697,70 @@ local function buildCompact(parent)
     f.lockLine:SetHeight(1)
     UI.SetColor(f.lockLine, C.edge, 0.50)
 
+    f.lockTipHit = CreateFrame("Frame", nil, f.lockBlock)
+    f.lockTipHit:SetPoint("TOPLEFT", 0, -4)
+    f.lockTipHit:SetSize(162, 48)
+    f.lockTipHit:EnableMouse(true)
+    f.lockTipHit:RegisterForDrag("LeftButton")
+    f.lockTipHit:SetScript("OnDragStart", startRootDrag)
+    f.lockTipHit:SetScript("OnDragStop", stopRootDrag)
+    f.lockTipHit:SetScript("OnEnter", showLockoutTooltip)
+    f.lockTipHit:SetScript("OnLeave", hideTip)
+
     f.lockTitle = UI.Text(f.lockBlock, 12, C.text2, "strong")
     f.lockTitle:SetPoint("TOPLEFT", 2, -8)
+    f.lockCountFs = UI.Text(f.lockBlock, 12, C.text2, "num")
+    f.lockCountFs:SetPoint("LEFT", f.lockTitle, "RIGHT", 5, 0)
     f.lockMeta = UI.Text(f.lockBlock, 12, C.text3, "num")
     f.lockMeta:SetPoint("TOPRIGHT", -2, -8)
 
     f.pips = {}
     for i = 1, CAP do
         local track = CreateFrame("Frame", nil, f.lockBlock)
-        track:SetSize(28, 9)
-        track:SetPoint("TOPLEFT", 2 + (i - 1) * 32, -30)
+        track:SetSize(28, 8)
+        track:SetPoint("TOPLEFT", 2 + (i - 1) * 32, -35)
         local bg = track:CreateTexture(nil, "BACKGROUND")
         bg:SetAllPoints(track)
-        UI.SetColor(bg, C.void, 0.95)
-        UI.Border(track, C.edge2, 0.70)
+        UI.SetColor(bg, C.void, 0.90)
+        local bd = UI.Border(track, C.edge, 0.55)
         local fill = track:CreateTexture(nil, "ARTWORK")
-        fill:SetPoint("TOPLEFT", 1, -1)
-        fill:SetPoint("BOTTOMRIGHT", -1, 1)
+        fill:SetPoint("TOPLEFT", 0, 0)
+        fill:SetPoint("BOTTOMRIGHT", 0, 0)
+        fill._bg = bg
+        fill._bd = bd
+        fill._bdAlpha = 0.55
         f.pips[i] = fill
     end
 
-    -- 104px: fits the capped countdown label ("Warte 07:30" / "Wait 59:59") inside the tile
+    -- 104px: fits the capped countdown label ("Warte 07:30" / "Wait 59:59") + 12px lock icon
     f.resetBtn = UI.ActionButton(f.lockBlock, 104, 24, "reset", L.RESET_BTN, "stone", function()
         ns.Lockouts.TriggerReset(false)
     end)
-    f.resetBtn:SetPoint("TOPRIGHT", 0, -23)
+    f.resetBtn:SetPoint("TOPRIGHT", 0, -27)
     f.resetBtn:HookScript("OnEnter", resetTooltip)
     f.resetBtn:HookScript("OnLeave", hideTip)
 
-    -- Optional short Loot Ticker
+    -- Optional Loot Ticker (mouse-wheel scrollable through all session drops + 1-click More/Less expand)
     f.lootBlock = CreateFrame("Frame", nil, f)
     f.lootBlock:SetWidth(TILE_W - 20)
+    f.lootBlock:EnableMouse(true)
+    if f.lootBlock.EnableMouseWheel then f.lootBlock:EnableMouseWheel(true) end
+    f.lootBlock:SetScript("OnMouseWheel", function(_, delta)
+        local st = ns.Tracker and ns.Tracker.GetStats and ns.Tracker.GetStats() or nil
+        local recent = st and st.recent or nil
+        if not recent or #recent == 0 then return end
+        local cfg = ns.db and ns.db.hud
+        local baseRows = math.min((cfg and cfg.lootLines) or 3, 5)
+        local maxRows = lootExpanded and LOOT_MAX_EXPANDED or baseRows
+        local maxOff = math.max(0, #recent - maxRows)
+        if maxOff == 0 then return end
+        local step = (ns.PlainNum(delta) and delta > 0) and -1 or 1
+        local nextOff = math.max(0, math.min(maxOff, lootOffset + step))
+        if nextOff ~= lootOffset then
+            lootOffset = nextOff
+            HUD.Refresh()
+        end
+    end)
     f.lootLine = f.lootBlock:CreateTexture(nil, "ARTWORK")
     f.lootLine:SetPoint("TOPLEFT", 0, 0)
     f.lootLine:SetPoint("TOPRIGHT", 0, 0)
@@ -626,7 +768,7 @@ local function buildCompact(parent)
     UI.SetColor(f.lootLine, C.edge, 0.50)
 
     f.lootRows = {}
-    for i = 1, 5 do
+    for i = 1, LOOT_MAX_EXPANDED do
         local r = CreateFrame("Frame", nil, f.lootBlock)
         r:SetSize(TILE_W - 20, 20)
         r:SetPoint("TOPLEFT", 0, -8 - (i - 1) * 22)
@@ -654,17 +796,54 @@ local function buildCompact(parent)
         r.name:SetWordWrap(false)
         r.val = UI.Text(r, 12, C.goldCoin, "num")
         r.val:SetPoint("RIGHT", -1, 0)
+        r.qty = UI.Text(r, 12, C.text3, "num")
+        r.qty:SetPoint("RIGHT", r.val, "LEFT", -6, 0)
+        r.qty:SetJustifyH("RIGHT")
+        r.qty:Hide()
         f.lootRows[i] = r
     end
+
+    -- Quiet centered expand footer (shown only when more drops exist than base rows; mouse wheel also scrolls)
+    f.lootFoot = CreateFrame("Frame", nil, f.lootBlock)
+    f.lootFoot:SetSize(TILE_W - 20, 18)
+    f.lootFoot:Hide()
+
+    local expBtn = CreateFrame("Button", nil, f.lootFoot)
+    expBtn:SetAllPoints(f.lootFoot)
+    expBtn.lbl = UI.Text(expBtn, 12, C.text2, "strong")
+    expBtn.lbl:SetPoint("CENTER", expBtn, "CENTER", -7, 0)
+    expBtn.lbl:SetJustifyH("CENTER")
+    expBtn.ico = UI.Unsnap(expBtn:CreateTexture(nil, "ARTWORK"))
+    expBtn.ico:SetSize(12, 12)
+    expBtn.ico:SetPoint("LEFT", expBtn.lbl, "RIGHT", 3, 0)
+    ns.Media.SetIcon(expBtn.ico, "chevron-down")
+    expBtn.ico:SetVertexColor(C.text3[1], C.text3[2], C.text3[3], 0.90)
+    expBtn:SetScript("OnEnter", function(self)
+        self.lbl:SetTextColor(C.white[1], C.white[2], C.white[3], 1)
+        self.ico:SetVertexColor(C.white[1], C.white[2], C.white[3], 1)
+        showTip(self, lootExpanded and (L.LOOT_LESS or "Less") or (L.LOOT_MORE or "More"),
+            lootExpanded and L.LOOT_TIP_COLLAPSE or L.LOOT_TIP_EXPAND, C.gold)
+    end)
+    expBtn:SetScript("OnLeave", function(self)
+        self.lbl:SetTextColor(C.text2[1], C.text2[2], C.text2[3], 1)
+        self.ico:SetVertexColor(C.text3[1], C.text3[2], C.text3[3], 0.90)
+        hideTip()
+    end)
+    expBtn:SetScript("OnClick", function()
+        lootExpanded = not lootExpanded
+        if not lootExpanded then lootOffset = 0 end
+        HUD.Refresh()
+    end)
+    f.lootExpandBtn = expBtn
 
     return f
 end
 
 -- ---------------------------------------------------------------------------
--- Slim Micro Bar (~232-246px wide: 1 sleek 34px row in world, 2 tight 56px rows in instances)
+-- Slim Micro Bar (~216-248px wide: 1 sleek 34px row in world, 2 tight 58px rows in instances)
 -- ---------------------------------------------------------------------------
-local MICRO_BASE_W = 232
-local MICRO_INST_W = 248
+local MICRO_BASE_W = 256
+local MICRO_MAX_W = 312
 
 local function measureTextW(fs, fallback)
     local w = fs and fs.GetStringWidth and fs:GetStringWidth() or 0
@@ -716,6 +895,7 @@ local function buildMicro(parent)
         function() return ns.Tracker.GetStats().running and L.TIP_PAUSE or L.TIP_START end)
 
     f.sep1 = UI.VRule(f.row1, 14)
+    UI.SetColor(f.sep1, C.edge2, 0.72)
     f.sep1:SetPoint("LEFT", f.playBtn, "RIGHT", 6, 0)
 
     f.gphHit = CreateFrame("Button", nil, f.row1)
@@ -733,17 +913,27 @@ local function buildMicro(parent)
     f.gph:SetPoint("LEFT", f.sep1, "RIGHT", 7, 0)
     f.gph:SetJustifyH("LEFT")
 
+    f.gphUnit = UI.Text(f.row1, 12, C.text3, "body")
+    f.gphUnit:SetPoint("BOTTOMLEFT", f.gph, "BOTTOMRIGHT", 1, 1)
+    f.gphUnit:SetText(L.GPH_UNIT_SHORT or "/h")
+
+    f.dotSep = UI.Text(f.row1, 12, { 0.361, 0.408, 0.478 }, "body")
+    f.dotSep:SetPoint("LEFT", f.gphUnit, "RIGHT", 5, 0)
+    f.dotSep:SetText("·")
+
     f.total = UI.Text(f.row1, 12, C.text2, "num")
-    f.total:SetPoint("LEFT", f.gph, "RIGHT", 8, 0)
+    f.total:SetPoint("LEFT", f.dotSep, "RIGHT", 5, 0)
     f.total:SetJustifyH("LEFT")
+    f.total:SetWordWrap(false)
 
     f.goalEdit = createGoalEditBox(f.row1, 66, 18, function()
         if ns.db and ns.db.hud and ns.db.hud.showSessionTotal then
+            f.dotSep:Show()
             f.total:Show()
         end
         HUD.Refresh()
     end)
-    f.goalEdit:SetPoint("LEFT", f.gph, "RIGHT", 6, 0)
+    f.goalEdit:SetPoint("LEFT", f.gphUnit, "RIGHT", 6, 0)
     if f.goalEdit.SetFrameLevel and f.gphHit.GetFrameLevel then
         f.goalEdit:SetFrameLevel((f.gphHit:GetFrameLevel() or 1) + 5)
     end
@@ -751,6 +941,7 @@ local function buildMicro(parent)
         if ns.db and ns.db.hud and (tonumber(ns.db.hud.goldGoal) or 0) > 0 then
             hideTip()
             openGoalEdit(f.goalEdit, function()
+                f.dotSep:Hide()
                 f.total:Hide()
             end)
             HUD.Refresh()
@@ -777,13 +968,14 @@ local function buildMicro(parent)
     wireTip(f.swapBtn, L.MODE_COMPACT, L.TIP_SWAP_TO_COMPACT)
 
     f.sepEnd = UI.VRule(f.row1, 14)
+    UI.SetColor(f.sepEnd, C.edge2, 0.72)
     f.sepEnd:SetPoint("RIGHT", f.swapBtn, "LEFT", -5, 0)
 
     -- Row 2 (only shown in instances / with lockouts or low bags): Run Timer + Low Bags | Pips + x/5 + Reset
     f.row2 = CreateFrame("Frame", nil, f)
     f.row2:SetPoint("TOPLEFT", f.row1, "BOTTOMLEFT", 0, 0)
     f.row2:SetPoint("TOPRIGHT", f.row1, "BOTTOMRIGHT", 0, 0)
-    f.row2:SetHeight(24)
+    f.row2:SetHeight(26)
 
     f.rowRule = f.row2:CreateTexture(nil, "ARTWORK")
     f.rowRule:SetPoint("TOPLEFT", f.row2, "TOPLEFT", 8, 0)
@@ -813,7 +1005,7 @@ local function buildMicro(parent)
     f.runIcoKey:Hide()
 
     f.runVecIco = UI.Unsnap(f.row2:CreateTexture(nil, "ARTWORK"))
-    f.runVecIco:SetSize(11, 11)
+    f.runVecIco:SetSize(12, 12)
     f.runVecIco:SetPoint("LEFT", f.row2, "LEFT", 8, 0)
     ns.Media.SetIcon(f.runVecIco, "dungeon")
     f.runVecIco:SetVertexColor(C.gold[1], C.gold[2], C.gold[3], 1)
@@ -824,12 +1016,27 @@ local function buildMicro(parent)
     f.runFs:SetJustifyH("LEFT")
     f.runFs:SetWordWrap(false)
 
+    f.bagHit = CreateFrame("Frame", nil, f.row2)
+    f.bagHit:SetHeight(22)
+    f.bagHit:EnableMouse(true)
+    f.bagHit:RegisterForDrag("LeftButton")
+    f.bagHit:SetScript("OnDragStart", startRootDrag)
+    f.bagHit:SetScript("OnDragStop", stopRootDrag)
+    f.bagHit:SetScript("OnEnter", function(self)
+        local free = ns.Tracker and ns.Tracker.GetFreeBagSlots and ns.Tracker.GetFreeBagSlots()
+        if ns.PlainNum(free) then
+            showTip(self, L.BAGS_LOW:format(free), L.JUNK_TIP_TITLE, free <= 2 and C.emberRim or C.amber)
+        end
+    end)
+    f.bagHit:SetScript("OnLeave", hideTip)
+
     f.bagIco = UI.Unsnap(f.row2:CreateTexture(nil, "ARTWORK"))
-    f.bagIco:SetSize(11, 11)
+    f.bagIco:SetSize(12, 12)
     ns.Media.SetIcon(f.bagIco, "bag")
     f.bagFs = UI.Text(f.row2, 12, C.amber, "strong")
-    f.bagFs:SetPoint("LEFT", f.bagIco, "RIGHT", 3, 0)
+    f.bagFs:SetPoint("LEFT", f.bagIco, "RIGHT", 4, 0)
     f.bagFs:SetJustifyH("LEFT")
+    f.bagFs:SetWordWrap(false)
 
     f.resetBtn = UI.IconButton(f.row2, 20, "reset", C.emberRim, C.white, function()
         ns.Lockouts.TriggerReset(false)
@@ -839,23 +1046,45 @@ local function buildMicro(parent)
     f.resetBtn:HookScript("OnLeave", hideTip)
 
     f.pipBox = CreateFrame("Frame", nil, f.row2)
-    f.pipBox:SetSize(76, 20)
+    f.pipBox:SetSize(80, 20)
+    f.pipBox:EnableMouse(true)
+    f.pipBox:RegisterForDrag("LeftButton")
+    f.pipBox:SetScript("OnDragStart", startRootDrag)
+    f.pipBox:SetScript("OnDragStop", stopRootDrag)
+    f.pipBox:SetScript("OnEnter", showLockoutTooltip)
+    f.pipBox:SetScript("OnLeave", hideTip)
     f.pips = {}
     for i = 1, CAP do
         local track = CreateFrame("Frame", nil, f.pipBox)
-        track:SetSize(8, 6)
-        track:SetPoint("LEFT", (i - 1) * 10, 0)
+        track:SetSize(9, 6)
+        track:SetPoint("LEFT", (i - 1) * 11, 0)
         local bg = track:CreateTexture(nil, "BACKGROUND")
         bg:SetAllPoints(track)
-        UI.SetColor(bg, C.void, 0.95)
-        UI.Border(track, C.edge2, 0.70)
+        UI.SetColor(bg, C.void, 0.90)
+        local bd = UI.Border(track, C.edge, 0.50)
         local fill = track:CreateTexture(nil, "ARTWORK")
-        fill:SetPoint("TOPLEFT", 1, -1)
-        fill:SetPoint("BOTTOMRIGHT", -1, 1)
+        fill:SetPoint("TOPLEFT", 0, 0)
+        fill:SetPoint("BOTTOMRIGHT", 0, 0)
+        fill._bg = bg
+        fill._bd = bd
+        fill._bdAlpha = 0.50
         f.pips[i] = fill
     end
     f.lockTxt = UI.Text(f.pipBox, 12, C.text2, "num")
-    f.lockTxt:SetPoint("LEFT", CAP * 10 + 4, 0)
+    f.lockTxt:SetPoint("LEFT", CAP * 11 + 4, 0)
+
+    -- Dedicated borderless 3px Gold Goal progress bar (keeps HIVE Red topbar intact, matching Compact HUD)
+    f.goalTrack = CreateFrame("Frame", nil, f)
+    f.goalTrack:SetHeight(3)
+    local gtBg = f.goalTrack:CreateTexture(nil, "BACKGROUND")
+    gtBg:SetAllPoints(f.goalTrack)
+    UI.SetColor(gtBg, C.stone2, 0.92)
+    f.goalFill = f.goalTrack:CreateTexture(nil, "ARTWORK")
+    f.goalFill:SetPoint("TOPLEFT", 0, 0)
+    f.goalFill:SetPoint("BOTTOMLEFT", 0, 0)
+    f.goalFill:SetWidth(1)
+    UI.SetColor(f.goalFill, C.gold, 0.95)
+    f.goalTrack:Hide()
 
     -- Shared 24px context bag-action slot (Drop Junk > Disenchant > Open Container)
     f.deSlot = CreateFrame("Frame", nil, f)
@@ -868,7 +1097,8 @@ local function buildMicro(parent)
         end
     end)
     f.junkBtn:SetPoint("TOPLEFT", f.deSlot, "TOPLEFT", 0, 0)
-    f.junkBtn:SetPalette({ 0.22, 0.14, 0.06 }, { 0.30, 0.19, 0.08 }, C.amber, C.gold, C.gold, C.amber, 0.85)
+    f.junkBtn:SetAccentBar(C.amber, 0.95)
+    f.junkBtn:SetPalette(C.amberBg, { 0.212, 0.141, 0.059 }, C.amber, C.gold, C.text, C.amber, 0, 0.50)
     f.junkBtn:HookScript("OnEnter", function(self)
         if ns.BagActions and ns.BagActions.ShowJunkTooltip then
             ns.BagActions.ShowJunkTooltip(self)
@@ -888,7 +1118,7 @@ local showNextDrop
 local function buildDropToast()
     if dropToast or type(CreateFrame) ~= "function" then return end
     local t = CreateFrame("Frame", "HIVEFarmDropToast", UIParent)
-    t:SetSize(TOAST_W, 58)
+    t:SetSize(TOAST_W, 78)
     t:SetPoint("TOP", UIParent, "TOP", 0, -148)
     t:SetFrameStrata("HIGH")
     t:EnableMouse(false)
@@ -898,18 +1128,24 @@ local function buildDropToast()
     t.bg = t:CreateTexture(nil, "BACKGROUND")
     t.bg:SetAllPoints(t)
     UI.SetColor(t.bg, C.night, 0.96)
-    t.sheen = UI.AddSheen(t, 26)
-    t.border = UI.Border(t, C.gold, 0.72)
+    t.sheen = UI.AddSheen(t, 24)
+    t.border = UI.Border(t, C.edge2, 0.88)
 
-    t.edge = t:CreateTexture(nil, "ARTWORK")
+    t.topHi = t:CreateTexture(nil, "ARTWORK")
+    t.topHi:SetPoint("TOPLEFT", 1, -1)
+    t.topHi:SetPoint("TOPRIGHT", -1, -1)
+    t.topHi:SetHeight(1)
+    UI.SetColor(t.topHi, C.gold, 0.45)
+
+    t.edge = t:CreateTexture(nil, "ARTWORK", nil, 1)
     t.edge:SetPoint("TOPLEFT", 1, -1)
     t.edge:SetPoint("BOTTOMLEFT", 1, 1)
     t.edge:SetWidth(3)
     UI.SetColor(t.edge, C.gold, 1)
 
     t.iconBox = CreateFrame("Frame", nil, t)
-    t.iconBox:SetSize(38, 38)
-    t.iconBox:SetPoint("LEFT", 12, 0)
+    t.iconBox:SetSize(44, 44)
+    t.iconBox:SetPoint("LEFT", 14, 0)
     t.iconBorder = UI.Border(t.iconBox, C.gold, 0.90)
     -- Separate Blizzard-icon vs addon-TRILINEAR texture objects so neither ever switches filter mode
     t.addonIcon = UI.Unsnap(t.iconBox:CreateTexture(nil, "ARTWORK"))
@@ -924,17 +1160,17 @@ local function buildDropToast()
     t.itemIcon:Hide()
     t.icon = t.itemIcon
 
-    t.kicker = UI.Text(t, 12, C.gold, "caps")
-    t.kicker:SetPoint("TOPLEFT", t.iconBox, "TOPRIGHT", 11, -1)
+    t.val = UI.Text(t, 18, C.gold, "num")
+    t.val:SetPoint("RIGHT", -16, 0)
 
-    t.name = UI.Text(t, 14, C.text, "strong")
-    t.name:SetPoint("BOTTOMLEFT", t.iconBox, "BOTTOMRIGHT", 11, 1)
-    t.name:SetWidth(200)
+    t.kicker = UI.Text(t, 12, C.gold, "caps")
+    t.kicker:SetPoint("TOPLEFT", t.iconBox, "TOPRIGHT", 13, 3)
+
+    t.name = UI.Text(t, 15, C.text, "strong")
+    t.name:SetPoint("BOTTOMLEFT", t.iconBox, "BOTTOMRIGHT", 13, -3)
+    t.name:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", -98, 14)
     t.name:SetJustifyH("LEFT")
     t.name:SetWordWrap(false)
-
-    t.val = UI.Text(t, 17, C.gold, "num")
-    t.val:SetPoint("RIGHT", -12, 0)
 
     if t.CreateAnimationGroup then
         local ag = t:CreateAnimationGroup()
@@ -980,7 +1216,8 @@ showNextDrop = function()
     if entry.kind == "notice" then
         local ac = entry.accentColor or C.ok
         local tc = entry.titleColor or C.text
-        t.border:SetColor(ac, 0.72)
+        t.border:SetColor(C.edge2, 0.88)
+        UI.SetColor(t.topHi, ac, 0.45)
         UI.SetColor(t.edge, ac, 1)
         local nIcon = entry.icon or (ns.Media and ns.Media.ICON) or 134400
         local isAddonTex = type(nIcon) == "string" and nIcon:find("AddOns\\HIVEFarm\\Media\\", 1, true) ~= nil
@@ -1000,31 +1237,31 @@ showNextDrop = function()
         t.val:SetTextColor(ac[1], ac[2], ac[3], 1)
     else
         local qr, qg, qb = UI.QualityTextColor(entry.quality)
-        t.border:SetColor(C.gold, 0.72)
-        UI.SetColor(t.edge, C.gold, 1)
+        local rr, rg, rb = UI.QualityColor(entry.quality)
+        local railCol = (ns.PlainNum(entry.quality) and entry.quality >= 3) and { qr, qg, qb } or C.gold
+        t.border:SetColor(C.edge2, 0.88)
+        UI.SetColor(t.topHi, C.gold, 0.45)
+        UI.SetColor(t.edge, railCol, 1)
         ns.Media.SetTex(t.itemIcon, entry.icon or 134400)
         t.itemIcon:SetVertexColor(1, 1, 1, 1)
         t.itemIcon:Show()
         t.addonIcon:Hide()
         t.icon = t.itemIcon
-        t.iconBorder:SetColor({ qr, qg, qb }, 0.90)
-        -- Plain-language value basis instead of internal source codes (ATR/TSM/VND/DE)
-        local src = entry.source
-        local basis = (src == "VND" and L.TOAST_SRC_VENDOR) or (src == "DE" and L.TOAST_SRC_DE)
-            or (src and L.TOAST_SRC_AH) or nil
-        t.kicker:SetText(ns.Upper(L.BIG_DROP_TITLE) .. (basis and (" · " .. ns.Upper(basis)) or ""))
+        t.iconBorder:SetColor({ rr, rg, rb }, 0.90)
+        t.kicker:SetText(ns.Upper(L.BIG_DROP_TITLE))
         t.kicker:SetTextColor(C.gold[1], C.gold[2], C.gold[3], 1)
-        local qtyStr = (entry.qty and entry.qty > 1) and (" x" .. entry.qty) or ""
+        local qtyStr = (entry.qty and entry.qty > 1) and (" " .. entry.qty .. "×") or ""
         t.name:SetText((entry.name or "Item") .. qtyStr)
         t.name:SetTextColor(qr, qg, qb, 1)
         t.val:SetText(ns.FormatGold(entry.totalValue or 0, true))
-        t.val:SetTextColor(C.gold[1], C.gold[2], C.gold[3], 1)
+        local vc = UI.MoneyColor(entry.totalValue or 0, true)
+        t.val:SetTextColor(vc[1], vc[2], vc[3], 1)
     end
 
     -- Name uses all space left of the value (no early "..." cut-off)
     local vw = t.val.GetStringWidth and t.val:GetStringWidth() or 0
     if not ns.PlainNum(vw) or vw <= 0 then vw = 60 end
-    t.name:SetWidth(math.max(120, TOAST_W - 12 - 38 - 11 - math.ceil(vw) - 12 - 12))
+    t.name:SetWidth(math.max(140, TOAST_W - 12 - 40 - 11 - math.ceil(vw) - 14 - 12))
 
     dropShowing = true
     t:SetAlpha(1)
@@ -1083,23 +1320,51 @@ local function applyFloatingLegibility(frameless)
         UI.SetFloatingLegibility(cf.clock, frameless, 12, "num")
         UI.SetFloatingLegibility(cf.bagWarn, frameless, 12, "strong")
         UI.SetFloatingLegibility(cf.gph, frameless, 24, "num")
-        UI.SetFloatingLegibility(cf.totalVal, frameless, 15, "num")
+        UI.SetFloatingLegibility(cf.gphUnit, frameless, 13, "body")
+        UI.SetFloatingLegibility(cf.totalVal, frameless, 16, "num")
         UI.SetFloatingLegibility(cf.totalLbl, frameless, 12, "body")
-        UI.SetFloatingLegibility(cf.splitFs, frameless, 12, "body")
+        UI.SetFloatingLegibility(cf.splitLbl1, frameless, 12, "body")
+        UI.SetFloatingLegibility(cf.splitVal1, frameless, 12, "num")
+        -- Keep tiny middot separator crisp without thick outline blob in frameless mode
+        ns.Media.SetFont(cf.splitDot, 12, "strong", "")
+        if frameless then
+            cf.splitDot:SetShadowOffset(1, -1)
+            cf.splitDot:SetShadowColor(0, 0, 0, 0.95)
+        else
+            cf.splitDot:SetShadowOffset(0, 0)
+        end
+        UI.SetFloatingLegibility(cf.splitLbl2, frameless, 12, "body")
+        UI.SetFloatingLegibility(cf.splitVal2, frameless, 12, "num")
         UI.SetFloatingLegibility(cf.goalTxt, frameless, 12, "num")
+        UI.SetFloatingLegibility(cf.goalTargetFs, frameless, 12, "body")
         UI.SetFloatingLegibility(cf.goalPct, frameless, 12, "num")
-        UI.SetFloatingLegibility(cf.runLeft, frameless, 12, "strong")
-        UI.SetFloatingLegibility(cf.runRight, frameless, 12, "num")
+        UI.SetFloatingLegibility(cf.runTime, frameless, 12, "num")
+        UI.SetFloatingLegibility(cf.runZone, frameless, 12, "body")
+        UI.SetFloatingLegibility(cf.runPb, frameless, 12, "num")
+        UI.SetFloatingLegibility(cf.runDelta, frameless, 12, "num")
         UI.SetFloatingLegibility(cf.lockTitle, frameless, 12, "strong")
+        UI.SetFloatingLegibility(cf.lockCountFs, frameless, 12, "num")
         UI.SetFloatingLegibility(cf.lockMeta, frameless, 12, "num")
         for i = 1, #cf.lootRows do
             UI.SetFloatingLegibility(cf.lootRows[i].name, frameless, 12, "body")
+            UI.SetFloatingLegibility(cf.lootRows[i].qty, frameless, 12, "num")
             UI.SetFloatingLegibility(cf.lootRows[i].val, frameless, 12, "num")
+        end
+        if cf.lootExpandBtn and cf.lootExpandBtn.lbl then
+            UI.SetFloatingLegibility(cf.lootExpandBtn.lbl, frameless, 12, "strong")
         end
     end
     local mf = microBox
     if mf then
         UI.SetFloatingLegibility(mf.gph, frameless, 14, "num")
+        UI.SetFloatingLegibility(mf.gphUnit, frameless, 12, "body")
+        ns.Media.SetFont(mf.dotSep, 12, "strong", "")
+        if frameless then
+            mf.dotSep:SetShadowOffset(1, -1)
+            mf.dotSep:SetShadowColor(0, 0, 0, 0.95)
+        else
+            mf.dotSep:SetShadowOffset(0, 0)
+        end
         UI.SetFloatingLegibility(mf.total, frameless, 12, "num")
         UI.SetFloatingLegibility(mf.runFs, frameless, 12, "num")
         UI.SetFloatingLegibility(mf.bagFs, frameless, 12, "strong")
@@ -1107,82 +1372,88 @@ local function applyFloatingLegibility(frameless)
     end
 end
 
-local function updatePips(pips, count)
+local function updatePips(pips, count, frameless)
     local isFull = count >= CAP
     local isWarn = not isFull and count >= CAP - 1
     for i = 1, CAP do
+        local p = pips[i]
         if i <= count then
-            UI.SetColor(pips[i], isFull and C.ember or (isWarn and C.amber or C.gold), 1)
+            UI.SetColor(p, isFull and C.ember or (isWarn and C.amber or C.gold), 1)
+            if p._bg then UI.SetColor(p._bg, C.void, 0) end
+            if p._bd then p._bd:SetColor(C.edge, 0) end
         else
-            UI.SetColor(pips[i], C.stone2, 0.55)
+            UI.SetColor(p, C.void, 0)
+            if p._bg then UI.SetColor(p._bg, C.void, frameless and 0 or 0.90) end
+            if p._bd then
+                p._bd:SetColor(frameless and C.text2 or C.edge, frameless and 0.65 or (p._bdAlpha or 0.55))
+            end
         end
     end
 end
 
-local function styleCompactButtons(f, stats, confirming)
+local function styleCompactButtons(f, stats, confirming, frameless)
     local L = ns.L
     if stats.running then
         f.playBtn:SetAction("pause", L.BTN_PAUSE)
         f.playBtn:SetPalette(C.stone2, C.stone3, C.edge2, C.gold, C.text, C.gold, 0.65)
     else
         f.playBtn:SetAction("play", stats.hasData and L.BTN_RESUME or L.BTN_START)
-        f.playBtn:SetPalette({ 0.08, 0.19, 0.13 }, { 0.11, 0.25, 0.18 }, C.ok, C.okText, C.okText, C.okText, 0.60)
+        f.playBtn:SetPalette(C.okBg, { 0.11, 0.27, 0.18 }, C.ok, C.okText, frameless and C.okText or C.white, C.okText, 0.75)
     end
+    f.playBtn:SetFrameless(frameless)
+
     if confirming then
+        f.newBtn:SetSoftDisabled(false)
         f.newBtn:SetAction("clear", L.BTN_CONFIRM)
-        f.newBtn:SetPalette(C.emberSol, C.ember, C.emberRim, C.emberRim, C.white, C.white, 0.90)
+        f.newBtn:SetPalette(C.emberSol, C.emberHover, C.emberRim, C.emberRim, C.white, C.white, 0.90)
+        f.newBtn:SetFrameless(false)
     else
         f.newBtn:SetAction("clear", L.BTN_NEW_SHORT)
         f.newBtn:SetPalette(C.stone2, C.stone3, C.edge, C.edge2, C.text2, C.text3, 0.65)
+        f.newBtn:SetSoftDisabled(not stats.hasData)
+        f.newBtn:SetFrameless(frameless)
     end
 end
 
-local function styleResetButton(btn, isMicro)
+local function styleResetButton(btn, isMicro, frameless)
     local L = ns.L
     local ok, reason, nextIn = ns.Lockouts.CanReset(false)
     btn:SetSoftDisabled(not ok)
     if isMicro then
+        btn:SetIcon(ok and "reset" or "lock")
         if ok then
-            btn:SetPalette({ 0.20, 0.09, 0.12 }, 0.88, C.emberSol, C.emberRim, C.emberRim, C.white, 0.65)
+            btn:SetPalette(C.emberBg, frameless and 0 or 0.88, C.emberSol, C.emberRim, C.emberRim, C.white, frameless and 0 or 0.65)
         end
+        btn:SetFrameless(frameless)
     else
+        local icoName = ok and "reset" or "lock"
         if not ok and reason == "capped" then
-            btn:SetAction("reset", L.RESET_LOCKED:format(ns.FormatDuration(nextIn or 0)))
+            btn:SetAction(icoName, L.RESET_LOCKED:format(ns.FormatDuration(nextIn or 0)))
         else
-            btn:SetAction("reset", L.RESET_BTN)
+            btn:SetAction(icoName, L.RESET_BTN)
         end
         if ok then
-            btn:SetPalette({ 0.19, 0.09, 0.12 }, C.emberSol, C.emberSol, C.emberRim, C.text, C.emberRim, 0.65)
+            btn:SetPalette(C.emberBg, C.emberSol, C.emberSol, C.emberRim, C.text, C.emberRim, 0.65)
         end
+        btn:SetFrameless(frameless)
     end
 end
 
-local function updateAccentGoalBar(f, cfg, shownTotal, barWidth)
-    local totalW = barWidth or TILE_W
+local function updateAccentGoalBar(f, cfg, shownTotal)
     local goalGold = tonumber(cfg.goldGoal) or 0
-    if goalGold > 0 then
-        local goalCopper = goalGold * 10000
-        local pct = math.max(0, math.min(1, shownTotal / goalCopper))
-        local reached = shownTotal >= goalCopper
-        if not cfg.frameless then
-            f.accent:Show()
-            UI.SetColor(f.accent, C.edge, 0.55)
-            local fillW = math.floor((totalW - 2) * pct + 0.5)
-            if fillW > 0 then
-                f.accentFill:SetWidth(fillW)
-                UI.SetColor(f.accentFill, reached and C.ok or C.gold, 0.95)
-                f.accentFill:Show()
-            else
-                f.accentFill:Hide()
-            end
-        else
-            f.accent:Hide()
-            f.accentFill:Hide()
-        end
-    else
-        f.accent:SetShown(not cfg.frameless)
-        UI.SetColor(f.accent, C.ember, 0.90)
+    if cfg.frameless then
+        f.accent:Hide()
         f.accentFill:Hide()
+        return
+    end
+    f.accent:Show()
+    f.accentFill:Hide()
+    if goalGold > 0 then
+        local reached = shownTotal >= goalGold * 10000
+        -- Both Compact HUD and MicroBar keep the HIVE Red signature topbar (emerald at 100%)
+        UI.SetColor(f.accent, reached and C.ok or C.ember, reached and 0.95 or 0.90)
+    else
+        UI.SetColor(f.accent, C.ember, 0.90)
     end
 end
 
@@ -1230,21 +1501,30 @@ local function getHudAction(cfg)
     return nil
 end
 
-local function syncHudActionButton(f, hudAct)
+local function syncHudActionButton(f, hudAct, frameless)
     local L = ns.L
     if hudAct and hudAct.kind == "junk" then
         if deBtn then ns.Disenchant.HideSecureOverlay(deBtn) end
-        f.junkBtn:SetAction("clear", L.HUD_DROP_JUNK:format(ns.FormatGold(hudAct.item.totalValue or 0, true)))
+        local junkIco = (hudAct.item and hudAct.item.icon)
+            or (ns.Media and ns.Media.ICON_JUNK)
+            or "Interface\\Icons\\INV_Misc_Bag_08"
+        local val = (hudAct.item and hudAct.item.totalValue) or 0
+        f.junkBtn:SetFrameless(frameless)
+        f.junkBtn:SetItemAction(junkIco, L.HUD_DROP_JUNK_NAME or "Drop junk", ns.FormatGold(val, true), UI.MoneyColor(val, false))
+        f.junkBtn:RefreshLayout()
         f.junkBtn:Show()
     elseif hudAct and hudAct.kind == "disenchant" then
         f.junkBtn:Hide()
         if deBtn then
-            local lbl = L.DE_BTN:format(hudAct.count, ns.FormatGold(hudAct.gain, true))
-            ns.Disenchant.SyncSecureOverlay(deBtn, f.deSlot, true, "MEDIUM", lbl)
+            local countStr = ("%d×"):format(hudAct.count)
+            local gainStr = "+" .. ns.FormatGold(hudAct.gain or 0, true)
+            ns.Disenchant.SyncSecureOverlay(deBtn, f.deSlot, true, "MEDIUM",
+                L.DE_BTN_NAME or "Disenchant", gainStr, UI.MoneyColor(hudAct.gain or 0, true), frameless, countStr)
         end
     elseif hudAct and hudAct.kind == "open" then
         f.junkBtn:Hide()
         if deBtn then
+            if hudAct.spec then hudAct.spec.frameless = frameless and true or false end
             ns.Disenchant.SyncSecureMacro(deBtn, f.deSlot, true, "MEDIUM", hudAct.spec)
         end
     else
@@ -1261,23 +1541,29 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn)
     local L = ns.L
     local f = compactBox
     local now = ns.Now()
-    local alpha = cfg.frameless and 0 or (cfg.bgAlpha or 0.90)
+    local fl = cfg.frameless and true or false
+    local alpha = fl and 0 or (cfg.bgAlpha or 0.90)
     local useNet = ns.db.prices.deductRepairs or ns.db.prices.deductConsumables
     local shownTotal = useNet and stats.net or stats.gross
+    local metaCol = fl and { 0.82, 0.86, 0.92 } or C.text3
 
     UI.SetColor(f.bg, C.night, alpha)
-    f.keyline:SetShown(not cfg.frameless and alpha >= 0.25)
-    f.sheen:SetShown(not cfg.frameless and alpha >= 0.4)
-    f.border:SetShown(not cfg.frameless)
+    f.keyline:SetShown(not fl and alpha >= 0.25)
+    f.sheen:SetShown(not fl and alpha >= 0.4)
+    f.border:SetShown(not fl)
     updateAccentGoalBar(f, cfg, shownTotal)
-    UI.SetColor(f.headBg, C.void, cfg.frameless and 0 or math.min(0.85, alpha * 0.85))
-    f.headRule:SetShown(not cfg.frameless)
-    UI.SetColor(f.gphBg, C.void, cfg.frameless and 0 or math.min(0.55, alpha * 0.48))
+    UI.SetColor(f.headBg, C.void, fl and 0 or math.min(0.85, alpha * 0.85))
+    f.headRule:SetShown(not fl)
+    UI.SetColor(f.gphBg, C.void, fl and 0 or math.min(0.68, alpha * 0.68))
+    f.gphBotLine:SetShown(not fl)
+    ns.Media.SetTex(f.icon, fl and ns.Media.ICON_FRAMELESS or ns.Media.ICON)
+    f.sub:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
+    f.lockIco:SetShown(cfg.locked and true or false)
 
     if stats.running then
         UI.SetColor(f.dot, C.ok, 1)
         f.clock:SetText(ns.FormatDuration(stats.elapsed, true))
-        f.clock:SetTextColor(C.text2[1], C.text2[2], C.text2[3], 1)
+        f.clock:SetTextColor(C.text[1], C.text[2], C.text[3], 1)
     elseif stats.hasData or stats.autoPauseReason then
         UI.SetColor(f.dot, C.amber, 1)
         local pauseLbl = L.PAUSED
@@ -1291,26 +1577,36 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn)
     else
         UI.SetColor(f.dot, C.edge2, 1)
         f.clock:SetText(L.READY)
-        f.clock:SetTextColor(C.text3[1], C.text3[2], C.text3[3], 1)
+        local rc = fl and C.text2 or C.textDim
+        f.clock:SetTextColor(rc[1], rc[2], rc[3], 1)
     end
 
-    local y = 47
+    local y = 41
 
     -- Calm GPH & Session well
     f.gphBlock:ClearAllPoints()
-    f.gphBlock:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -y)
+    f.gphBlock:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -y)
     local shownGph = useNet and stats.netGph or stats.gph
-    f.gph:SetText(ns.FormatGPH(shownGph) .. " " .. L.GPH_SUFFIX)
-    if stats.running or stats.hasData then
-        f.gph:SetTextColor(C.gold[1], C.gold[2], C.gold[3], 1)
+    local isLiveOrData = stats.running or stats.hasData
+    f.gph:SetText(ns.FormatGPH(shownGph))
+    f.gphUnit:SetText(L.GPH_SUFFIX)
+    if isLiveOrData then
+        local gc = shownGph > 0 and UI.MoneyColor(shownGph, true) or (fl and C.text2 or C.textDim)
+        f.gph:SetTextColor(gc[1], gc[2], gc[3], 1)
+        f.gphUnit:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
     else
-        f.gph:SetTextColor(C.text3[1], C.text3[2], C.text3[3], 1)
+        local dc = fl and C.text2 or C.textDim
+        f.gph:SetTextColor(dc[1], dc[2], dc[3], 1)
+        f.gphUnit:SetTextColor(dc[1], dc[2], dc[3], 1)
     end
 
     f.totalVal:SetShown(cfg.showSessionTotal)
     f.totalLbl:SetShown(cfg.showSessionTotal)
     if cfg.showSessionTotal then
         f.totalVal:SetText(ns.FormatGold(shownTotal, true))
+        local tc = (isLiveOrData and shownTotal > 0) and UI.MoneyColor(shownTotal, false) or (fl and C.text2 or C.textDim)
+        f.totalVal:SetTextColor(tc[1], tc[2], tc[3], 1)
+        f.totalLbl:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
     end
 
     local lowBags = ns.PlainNum(stats.freeBagSlots) and stats.freeBagSlots <= 6
@@ -1323,19 +1619,47 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn)
         f.bagIco:SetVertexColor(c[1], c[2], c[3], 1)
     end
 
-    f.splitFs:SetShown(cfg.showSplit)
+    local showSplit = cfg.showSplit
+    f.splitLbl1:SetShown(showSplit)
+    f.splitVal1:SetShown(showSplit)
+    f.splitDot:SetShown(showSplit)
+    f.splitLbl2:SetShown(showSplit)
+    f.splitVal2:SetShown(showSplit)
     local wellH = 58
-    if cfg.showSplit then
+    if showSplit then
+        local wholeSplit = math.abs(shownTotal or 0) >= 1000000
+        local function fmtSplit(c)
+            if wholeSplit then
+                local v = c or 0
+                local sign = v < 0 and -1 or 1
+                local g = math.floor(math.abs(v) / 10000)
+                if g >= 100 then
+                    return ns.FormatGold(sign * g * 10000, true), g * 10000
+                end
+                return ("%s%dg"):format(sign < 0 and "-" or "", g), g * 10000
+            end
+            return ns.FormatGold(c or 0, true), c or 0
+        end
+        f.splitLbl1:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
+        f.splitLbl2:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
+        local splitDotCol = fl and C.text2 or C.edge2
+        f.splitDot:SetTextColor(splitDotCol[1], splitDotCol[2], splitDotCol[3], 1)
+        f.splitLbl1:SetText(L.RAW_GOLD)
+        local rawTxt, rawColVal = fmtSplit(stats.rawCopper)
+        f.splitVal1:SetText(rawTxt)
+        local rc1 = rawColVal > 0 and UI.MoneyColor(rawColVal, false) or metaCol
+        f.splitVal1:SetTextColor(rc1[1], rc1[2], rc1[3], 1)
         if useNet and (stats.deductedCosts or 0) > 0 then
-            f.splitFs:SetText(("%s %s · %s %s"):format(
-                L.RAW_GOLD, ns.FormatGold(stats.rawCopper, true),
-                L.NET_VALUE, ns.FormatGold(stats.net, true)
-            ))
+            f.splitLbl2:SetText(L.NET_VALUE)
+            local netTxt = fmtSplit(stats.net)
+            f.splitVal2:SetText(netTxt)
+            f.splitVal2:SetTextColor(C.okText[1], C.okText[2], C.okText[3], 1)
         else
-            f.splitFs:SetText(("%s %s · %s %s"):format(
-                L.RAW_GOLD, ns.FormatGold(stats.rawCopper, true),
-                L.ITEMS_VALUE, ns.FormatGold(stats.itemCopper, true)
-            ))
+            f.splitLbl2:SetText(L.ITEMS_VALUE)
+            local itemTxt, itemColVal = fmtSplit(stats.itemCopper)
+            f.splitVal2:SetText(itemTxt)
+            local ic2 = itemColVal > 0 and UI.MoneyColor(itemColVal, false) or metaCol
+            f.splitVal2:SetTextColor(ic2[1], ic2[2], ic2[3], 1)
         end
         wellH = 78
     end
@@ -1348,17 +1672,20 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn)
         local ratio = math.max(0, math.min(1, shownTotal / goalCopper))
         local pct = math.floor(ratio * 100 + 0.5)
         local reached = shownTotal >= goalCopper
-        local gc = reached and C.okText or C.gold
+        local icoCol = reached and C.okText or C.gold
+        local txtCol = reached and C.okText or (shownTotal > 0 and UI.MoneyColor(shownTotal, true) or metaCol)
         f.goalRow:ClearAllPoints()
-        f.goalRow:SetPoint("TOPLEFT", f.gphBlock, "TOPLEFT", 10, -(wellH - 2))
-        f.goalIco:SetVertexColor(gc[1], gc[2], gc[3], 1)
-        f.goalTxt:SetText(("%s / %dg"):format(ns.FormatGold(shownTotal, true), goalGold))
-        f.goalTxt:SetTextColor(gc[1], gc[2], gc[3], 1)
+        f.goalRow:SetPoint("TOPLEFT", f.gphBlock, "TOPLEFT", 11, -(wellH - 2))
+        f.goalIco:SetVertexColor(icoCol[1], icoCol[2], icoCol[3], 1)
+        f.goalTxt:SetText(ns.FormatGold(shownTotal, true))
+        f.goalTxt:SetTextColor(txtCol[1], txtCol[2], txtCol[3], 1)
+        f.goalTargetFs:SetText(("/ %dg"):format(goalGold))
+        f.goalTargetFs:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
         f.goalPct:SetText(("%d%%"):format(pct))
-        local pc = reached and C.okText or C.text3
+        local pc = reached and C.okText or metaCol
         f.goalPct:SetTextColor(pc[1], pc[2], pc[3], 1)
-        f.goalTrack:SetShown(not cfg.frameless)
-        local trackInnerW = (TILE_W - 40) - 2
+        f.goalTrack:SetShown(not fl)
+        local trackInnerW = TILE_W - 24
         local fillW = math.floor(trackInnerW * ratio + 0.5)
         if fillW > 0 then
             f.goalFill:SetWidth(fillW)
@@ -1367,7 +1694,7 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn)
         else
             f.goalFill:Hide()
         end
-        wellH = wellH + 28
+        wellH = wellH + 30
     end
 
     f.gphBlock:SetHeight(wellH)
@@ -1376,7 +1703,7 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn)
     -- Action row
     f.ctrlBlock:ClearAllPoints()
     f.ctrlBlock:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -y)
-    styleCompactButtons(f, stats, now < confirmResetUntil)
+    styleCompactButtons(f, stats, now < confirmResetUntil, fl)
     y = y + 36
 
     -- Shared 26px context bag action (Prio 1: Drop Junk > Prio 2: Disenchant > Prio 3: Open Container)
@@ -1389,47 +1716,64 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn)
         y = y + 32
     end
 
-    -- Instance Run Timer & PB row
+    -- Instance Run Timer & PB row (4 separate FontStrings + 12px trophy icon)
     local showRun = cfg.showRunTimer and (run.active or run.pbFlash)
     f.runBlock:SetShown(showRun)
     if showRun then
         f.runBlock:ClearAllPoints()
         f.runBlock:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -y)
-        f.runBlock:SetHeight(28)
-        f.runLine:SetShown(not cfg.frameless)
+        f.runBlock:SetHeight(30)
+        f.runLine:SetShown(not fl)
         if run.active then
-            -- "12:34  Stratholme" (live time first, instance name dimmed; amber while paused)
             local icoW = applyRunIcon(f, run.name, run.paused, 12, 16)
-            f.runLeft:ClearAllPoints()
-            f.runLeft:SetPoint("LEFT", f.runIco, "RIGHT", 6, 0)
-            local nm = run.name and ("  |cff" .. UI.Hex(C.text3) .. run.name .. "|r") or ""
-            f.runLeft:SetText(ns.FormatDuration(run.elapsed) .. nm)
-            local txtCol = run.paused and C.amber or C.text
-            f.runLeft:SetTextColor(txtCol[1], txtCol[2], txtCol[3], 1)
+            f.runTime:ClearAllPoints()
+            f.runTime:SetPoint("LEFT", f.runIco, "RIGHT", 6, 0)
+            f.runTime:SetText(ns.FormatDuration(run.elapsed))
+            local timeW = (run.elapsed and run.elapsed >= 3600) and 52 or 38
+            f.runTime:SetWidth(timeW)
+            local timeCol = run.paused and C.amber or C.text
+            f.runTime:SetTextColor(timeCol[1], timeCol[2], timeCol[3], 1)
+
+            f.runZone:SetText(run.name or "")
+            f.runZone:SetTextColor(C.text2[1], C.text2[2], C.text2[3], 1)
+            f.runZone:Show()
+
+            local rightUsed
             if run.pb then
-                local rc = run.paused and C.amber or (run.pace == "ahead" and C.okText or C.amber)
-                f.runRight:SetText(("|cff%s%s %s|r  %s"):format(UI.Hex(C.text3), L.PB_LABEL,
-                    ns.FormatDuration(run.pb), ns.FormatDelta(run.delta)))
-                f.runRight:SetTextColor(rc[1], rc[2], rc[3], 1)
+                local deltaStr = ns.FormatDelta(run.delta or 0)
+                local dc = run.paused and C.amber or ((run.delta or 0) == 0 and C.text2 or (run.pace == "ahead" and C.okText or C.amber))
+                f.runDelta:SetText(deltaStr)
+                f.runDelta:SetTextColor(dc[1], dc[2], dc[3], 1)
+                f.runDelta:Show()
+                f.runPb:SetText(ns.FormatDuration(run.pb))
+                f.runPb:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
+                f.runPb:Show()
+                f.runPbIco:Show()
+                rightUsed = measureTextW(f.runDelta, 32) + 5 + measureTextW(f.runPb, 34) + 4 + 12 + 8
             else
-                f.runRight:SetText(run.paused and L.PAUSED or L.NO_PB_YET)
-                local rc = run.paused and C.amber or C.text3
-                f.runRight:SetTextColor(rc[1], rc[2], rc[3], 1)
+                f.runPbIco:Hide()
+                f.runPb:Hide()
+                f.runDelta:SetText(run.paused and L.PAUSED or L.NO_PB_YET)
+                local rc = run.paused and C.amber or metaCol
+                f.runDelta:SetTextColor(rc[1], rc[2], rc[3], 1)
+                f.runDelta:Show()
+                rightUsed = measureTextW(f.runDelta, 52) + 8
             end
-            -- Long instance names give way to the best-time readout instead of running into it
-            local rw = f.runRight.GetStringWidth and f.runRight:GetStringWidth() or 0
-            if not ns.PlainNum(rw) or rw <= 0 then rw = 120 end
-            f.runLeft:SetWidth(math.max(60, (TILE_W - 20) - (icoW + 8) - math.ceil(rw) - 12))
+            local zoneW = math.max(52, (TILE_W - 20) - (icoW + 8 + timeW + 3) - rightUsed)
+            f.runZone:SetWidth(zoneW)
         else
             applyRunIcon(f, nil, false, 12, 16)
-            f.runLeft:ClearAllPoints()
-            f.runLeft:SetPoint("LEFT", f.runIco, "RIGHT", 6, 0)
-            f.runLeft:SetWidth(TILE_W - 44)
-            f.runLeft:SetText(L.NEW_PB)
-            f.runRight:SetText("")
-            f.runLeft:SetTextColor(C.gold[1], C.gold[2], C.gold[3], 1)
+            f.runTime:ClearAllPoints()
+            f.runTime:SetPoint("LEFT", f.runIco, "RIGHT", 6, 0)
+            f.runTime:SetWidth(TILE_W - 44)
+            f.runTime:SetText(L.NEW_PB)
+            f.runTime:SetTextColor(C.gold[1], C.gold[2], C.gold[3], 1)
+            f.runZone:Hide()
+            f.runPbIco:Hide()
+            f.runPb:Hide()
+            f.runDelta:Hide()
         end
-        y = y + 30
+        y = y + 32
     end
 
     -- Smart Instance Lockouts + calm icon Reset button
@@ -1438,42 +1782,83 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn)
     if showInst then
         f.lockBlock:ClearAllPoints()
         f.lockBlock:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -y)
-        f.lockLine:SetShown(not cfg.frameless)
-        f.lockTitle:SetText(("%s %d/%d"):format(L.LOCKOUTS_LABEL, lockCount, CAP))
+        f.lockLine:SetShown(not fl)
+        f.lockTitle:SetText(L.LOCKOUTS_LABEL)
+        f.lockCountFs:SetText(("%d/%d"):format(lockCount, CAP))
+        local lc = (lockCount >= CAP and C.emberRim) or (lockCount >= CAP - 1 and C.amber) or C.text2
+        f.lockCountFs:SetTextColor(lc[1], lc[2], lc[3], 1)
         f.lockMeta:SetText(nextFreeIn and L.NEXT_FREE:format(ns.FormatDuration(nextFreeIn)) or L.ALL_FREE)
-        updatePips(f.pips, lockCount)
+        f.lockMeta:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
+        updatePips(f.pips, lockCount, fl)
         f.resetBtn:SetShown(cfg.showResetBtn)
         if cfg.showResetBtn then
-            styleResetButton(f.resetBtn, false)
+            styleResetButton(f.resetBtn, false, fl)
         end
-        f.lockBlock:SetHeight(52)
-        y = y + 54
+        f.lockBlock:SetHeight(56)
+        y = y + 58
     end
 
-    -- Optional short Loot Ticker
+    -- Optional Loot Ticker (scrollable across all drops + expandable 3 <-> 8 rows when more exist)
     local recent = stats.recent or {}
-    local maxRows = math.min(cfg.lootLines or 3, 5)
-    local showLoot = cfg.showLootTicker and (#recent > 0)
+    local totalDrops = #recent
+    if totalDrops == 0 then
+        lootExpanded = false
+        lootOffset = 0
+        lastRecentTop = nil
+    else
+        -- Keep scrolled viewport anchored on the same item when new drops arrive at index 1
+        if lootOffset > 0 and lastRecentTop and recent[1] ~= lastRecentTop then
+            for k = 2, totalDrops do
+                if recent[k] == lastRecentTop then
+                    lootOffset = lootOffset + (k - 1)
+                    break
+                end
+            end
+        end
+        lastRecentTop = recent[1]
+    end
+    local baseRows = math.min(cfg.lootLines or 3, 5)
+    local maxRows = lootExpanded and LOOT_MAX_EXPANDED or baseRows
+    local showLoot = cfg.showLootTicker and (totalDrops > 0)
     f.lootBlock:SetShown(showLoot)
     if showLoot then
+        local maxOff = math.max(0, totalDrops - maxRows)
+        if lootOffset > maxOff then lootOffset = maxOff end
+        if lootOffset < 0 then lootOffset = 0 end
         f.lootBlock:ClearAllPoints()
         f.lootBlock:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -y)
-        f.lootLine:SetShown(not cfg.frameless)
-        local shown = math.min(maxRows, #recent)
+        f.lootLine:SetShown(not fl)
+        local shown = math.min(maxRows, totalDrops - lootOffset)
         local tip = _G.GameTooltip
-        for i = 1, 5 do
+        for i = 1, #f.lootRows do
             local r = f.lootRows[i]
             local prevItem = r._item
             if i <= shown then
-                local it = recent[i]
+                local it = recent[lootOffset + i]
                 r._item = it
                 r:Show()
                 ns.Media.SetTex(r.icon, it.icon or 134400)
-                local qtyStr = (it.qty and it.qty > 1) and (" x" .. it.qty) or ""
-                r.name:SetText((it.name or "?") .. qtyStr)
-                local qr, qg, qb = UI.QualityTextColor(it.quality)
-                r.name:SetTextColor(qr, qg, qb, 1)
-                r.val:SetText(ns.FormatGold(it.totalValue or 0, true))
+                local hasQty = (it.qty and it.qty > 1)
+                r.name:SetText(it.name or "?")
+                if fl and it.quality == 0 then
+                    r.name:SetTextColor(0.80, 0.83, 0.88, 1)
+                elseif fl and it.quality == 3 then
+                    r.name:SetTextColor(0.42, 0.76, 1.0, 1)
+                else
+                    local qr, qg, qb = UI.QualityTextColor(it.quality)
+                    r.name:SetTextColor(qr, qg, qb, 1)
+                end
+                local val = it.totalValue or 0
+                r.val:SetText(ns.FormatGold(val, true))
+                local vc = UI.MoneyColor(val, false)
+                r.val:SetTextColor(vc[1], vc[2], vc[3], 1)
+                r.qty:SetText(hasQty and (it.qty .. "×") or "")
+                r.qty:SetShown(hasQty)
+                local qc = fl and metaCol or C.text3
+                r.qty:SetTextColor(qc[1], qc[2], qc[3], 1)
+                local vw = measureTextW(r.val, 36)
+                local qw = hasQty and (measureTextW(r.qty, 18) + 6) or 0
+                r.name:SetWidth(math.max(84, (TILE_W - 20) - 24 - vw - qw - 10))
                 if tip and tip.IsOwned and tip:IsOwned(r) and prevItem ~= it then
                     showLootRowTooltip(r)
                 end
@@ -1483,66 +1868,105 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn)
                 r:Hide()
             end
         end
+        local showFoot = (totalDrops > baseRows)
+        f.lootFoot:SetShown(showFoot)
         local lootH = 12 + shown * 22
+        if showFoot then
+            f.lootFoot:ClearAllPoints()
+            f.lootFoot:SetPoint("TOPLEFT", f.lootBlock, "TOPLEFT", 0, -(8 + shown * 22 + 2))
+            f.lootExpandBtn.lbl:SetText(lootExpanded and (L.LOOT_LESS or "Less") or (L.LOOT_MORE or "More"))
+            ns.Media.SetIcon(f.lootExpandBtn.ico, lootExpanded and "chevron-up" or "chevron-down")
+            lootH = lootH + 20
+        end
         f.lootBlock:SetHeight(lootH)
         y = y + lootH
     end
 
-    f:SetHeight(y + 4)
-    root:SetSize(TILE_W, y + 4)
+    local prevW = root.GetWidth and root:GetWidth() or 0
+    local prevH = root.GetHeight and root:GetHeight() or 0
+    local newH = y + 4
+    f:SetHeight(newH)
+    root:SetSize(TILE_W, newH)
     if microBox and microBox.junkBtn then microBox.junkBtn:Hide() end
-    syncHudActionButton(f, hudAct)
+    syncHudActionButton(f, hudAct, fl)
+    if showAction and (prevW ~= TILE_W or prevH ~= newH)
+        and C_Timer and type(C_Timer.After) == "function" and not root._overlayResyncPending then
+        root._overlayResyncPending = true
+        C_Timer.After(0, function()
+            root._overlayResyncPending = false
+            if built and root:IsShown() and not inCombat and ns.db and ns.db.hud and ns.db.hud.mode ~= "micro" then
+                syncHudActionButton(compactBox, getHudAction(ns.db.hud), ns.db.hud.frameless and true or false)
+            end
+        end)
+    end
 end
 
 local function layoutMicro(stats, run, lockCount)
     local cfg = ns.db.hud
+    local L = ns.L
     local f = microBox
-    local alpha = cfg.frameless and 0 or (cfg.bgAlpha or 0.90)
+    local fl = cfg.frameless and true or false
+    local alpha = fl and 0 or (cfg.bgAlpha or 0.90)
     local useNet = ns.db.prices.deductRepairs or ns.db.prices.deductConsumables
     local shownGph = useNet and stats.netGph or stats.gph
     local shownTotal = useNet and stats.net or stats.gross
+    local isLiveOrData = stats.running or stats.hasData
+    local metaCol = fl and { 0.82, 0.86, 0.92 } or C.text3
 
     UI.SetColor(f.bg, C.night, alpha)
-    f.keyline:SetShown(not cfg.frameless and alpha >= 0.25)
-    f.sheen:SetShown(not cfg.frameless and alpha >= 0.4)
-    f.border:SetShown(not cfg.frameless)
+    f.keyline:SetShown(not fl and alpha >= 0.25)
+    f.sheen:SetShown(not fl and alpha >= 0.4)
+    f.border:SetShown(not fl)
+    ns.Media.SetTex(f.icon, fl and ns.Media.ICON_FRAMELESS or ns.Media.ICON)
 
     if stats.running then
         f.playBtn:SetIcon("pause")
-        f.playBtn:SetPalette(C.stone2, 0.85, C.edge2, C.gold, C.gold, C.white, 0.60)
+        f.playBtn:SetPalette(C.stone2, fl and 0 or 0.85, C.edge2, C.gold, C.gold, C.white, fl and 0 or 0.60)
     else
         f.playBtn:SetIcon("play")
-        f.playBtn:SetPalette({ 0.08, 0.19, 0.13 }, 0.95, C.ok, C.okText, C.okText, C.white, 0.60)
+        f.playBtn:SetPalette(C.okBg, fl and 0 or 0.95, C.ok, C.okText, C.okText, C.white, fl and 0 or 0.72)
     end
+    f.playBtn:SetFrameless(fl)
 
-    f.sep1:SetShown(not cfg.frameless)
-    f.sepEnd:SetShown(not cfg.frameless)
+    f.sep1:SetShown(not fl)
+    f.sepEnd:SetShown(not fl)
 
-    f.gph:SetText(ns.FormatGPH(shownGph) .. "/h")
-    if stats.running or stats.hasData then
-        f.gph:SetTextColor(C.gold[1], C.gold[2], C.gold[3], 1)
+    f.gph:SetText(ns.FormatGPH(shownGph))
+    f.gphUnit:SetText(L.GPH_UNIT_SHORT or "/h")
+    if isLiveOrData then
+        local gc = shownGph > 0 and UI.MoneyColor(shownGph, true) or (fl and C.text2 or C.textDim)
+        f.gph:SetTextColor(gc[1], gc[2], gc[3], 1)
+        f.gphUnit:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
     else
-        f.gph:SetTextColor(C.text3[1], C.text3[2], C.text3[3], 1)
+        local dc = fl and C.text2 or C.textDim
+        f.gph:SetTextColor(dc[1], dc[2], dc[3], 1)
+        f.gphUnit:SetTextColor(dc[1], dc[2], dc[3], 1)
     end
-    local gphW = measureTextW(f.gph, 36)
+    local gphW = measureTextW(f.gph, 24) + 1 + measureTextW(f.gphUnit, 14)
 
     local editingTotal = f.goalEdit and f.goalEdit:IsShown()
-    f.total:SetShown(cfg.showSessionTotal and not editingTotal)
+    local showTot = cfg.showSessionTotal and not editingTotal
+    f.dotSep:SetShown(showTot)
+    local microDotCol = fl and C.text2 or { 0.361, 0.408, 0.478 }
+    f.dotSep:SetTextColor(microDotCol[1], microDotCol[2], microDotCol[3], 1)
+    f.total:SetShown(showTot)
     local totW = 0
-    if cfg.showSessionTotal then
-        local goalGold = tonumber(cfg.goldGoal) or 0
+    local goalGold = tonumber(cfg.goldGoal) or 0
+    if showTot then
+        f.total:SetWidth(0)
         if goalGold > 0 then
             local reached = shownTotal >= goalGold * 10000
             local curStr = (shownTotal >= 10000) and ("%dg"):format(math.floor(shownTotal / 10000))
                 or ns.FormatGold(shownTotal, true)
             f.total:SetText(("%s/%dg"):format(curStr, goalGold))
-            local tc = reached and C.okText or C.goldCoin
+            local tc = reached and C.okText or (shownTotal > 0 and UI.MoneyColor(shownTotal, false) or metaCol)
             f.total:SetTextColor(tc[1], tc[2], tc[3], 1)
         else
             f.total:SetText(ns.FormatGold(shownTotal, true))
-            f.total:SetTextColor(C.text2[1], C.text2[2], C.text2[3], 1)
+            local tc = (isLiveOrData and shownTotal > 0) and UI.MoneyColor(shownTotal, false) or (fl and C.text2 or C.textDim)
+            f.total:SetTextColor(tc[1], tc[2], tc[3], 1)
         end
-        totW = 8 + measureTextW(f.total, 20)
+        totW = 14 + measureTextW(f.total, 20)
     end
     local totalSlotW = math.max(totW, editingTotal and 74 or 0)
     f.gphHit:SetWidth(gphW + totalSlotW + 6)
@@ -1558,8 +1982,9 @@ local function layoutMicro(stats, run, lockCount)
     f.row2:SetShown(showRow2)
 
     local row2MinW = 0
+    local row2LeftW = 0
     if showRow2 then
-        f.rowRule:SetShown(not cfg.frameless)
+        f.rowRule:SetShown(not fl)
 
         if not showRun then
             f.runZoneIco:Hide()
@@ -1570,11 +1995,11 @@ local function layoutMicro(stats, run, lockCount)
         f.runHit:SetShown(showRun)
         local leftW = 8
         if showRun then
-            local icoW = applyRunIcon(f, run.name, run.paused, 11, 14)
+            local icoW = applyRunIcon(f, run.name, run.paused, 12, 14)
             f.runFs:ClearAllPoints()
             f.runFs:SetPoint("LEFT", f.runIco, "RIGHT", 5, 0)
             f.runFs:SetText(ns.FormatDuration(run.elapsed))
-            local rc = run.paused and C.amber or ((run.pb and run.pace == "behind") and C.amber or C.okText)
+            local rc = run.paused and C.amber or C.text
             f.runFs:SetTextColor(rc[1], rc[2], rc[3], 1)
             local rw = measureTextW(f.runFs, 36)
             f.runHit:SetWidth(icoW + 5 + rw + 6)
@@ -1583,9 +2008,11 @@ local function layoutMicro(stats, run, lockCount)
 
         f.bagIco:SetShown(lowBags)
         f.bagFs:SetShown(lowBags)
+        f.bagHit:SetShown(lowBags)
         if lowBags then
+            f.bagFs:SetWidth(0)
             local bc = stats.freeBagSlots <= 2 and C.emberRim or C.amber
-            f.bagFs:SetText(tostring(stats.freeBagSlots))
+            f.bagFs:SetText(L.BAGS_LOW:format(stats.freeBagSlots))
             f.bagFs:SetTextColor(bc[1], bc[2], bc[3], 1)
             f.bagIco:SetVertexColor(bc[1], bc[2], bc[3], 1)
             f.bagIco:ClearAllPoints()
@@ -1595,26 +2022,31 @@ local function layoutMicro(stats, run, lockCount)
             else
                 f.bagIco:SetPoint("LEFT", f.row2, "LEFT", 8, 0)
             end
-            leftW = leftW + 11 + 3 + measureTextW(f.bagFs, 12)
+            local bagW = 12 + 4 + measureTextW(f.bagFs, 14)
+            f.bagHit:ClearAllPoints()
+            f.bagHit:SetPoint("LEFT", f.bagIco, "LEFT", -2, 0)
+            f.bagHit:SetWidth(bagW + 4)
+            leftW = leftW + bagW
         end
+        row2LeftW = leftW
 
         f.resetBtn:SetShown(showReset)
         if showReset then
-            styleResetButton(f.resetBtn, true)
+            styleResetButton(f.resetBtn, true, fl)
         end
 
         f.pipBox:SetShown(showInst)
         local rightW = 8
         if showInst then
-            updatePips(f.pips, lockCount)
+            updatePips(f.pips, lockCount, fl)
             f.lockTxt:SetText(("%d/%d"):format(lockCount, CAP))
             f.pipBox:ClearAllPoints()
             if showReset then
                 f.pipBox:SetPoint("RIGHT", f.resetBtn, "LEFT", -6, 0)
-                rightW = 6 + 20 + 6 + 76
+                rightW = 6 + 20 + 6 + 80
             else
                 f.pipBox:SetPoint("RIGHT", f.row2, "RIGHT", -8, 0)
-                rightW = 8 + 76
+                rightW = 8 + 80
             end
         end
         row2MinW = leftW + 12 + rightW
@@ -1623,55 +2055,122 @@ local function layoutMicro(stats, run, lockCount)
     local hudAct = getHudAction(cfg)
     local showAction = (hudAct ~= nil)
 
-    local rawW = math.max(showRow2 and MICRO_INST_W or MICRO_BASE_W, row1MinW, row2MinW)
-    local w = math.ceil(rawW / 8) * 8
-    local h = showRow2 and 56 or 34
+    -- Steady base width (256px) capped at 312px; clamp overflow text cleanly against right dividers when capped
+    local rawW = math.max(MICRO_BASE_W, row1MinW, row2MinW)
+    local w = math.min(MICRO_MAX_W, math.ceil(rawW / 8) * 8)
+    if showTot then
+        local availTotW = math.max(24, w - (66 + gphW + 14 + 10 + 76))
+        if (totW - 14) > availTotW then
+            f.total:SetWidth(availTotW)
+            f.gphHit:SetWidth(math.max(40, w - 66 - 76 - 4))
+        end
+    end
+    if showRow2 and lowBags and row2MinW > w then
+        local curBagTxtW = measureTextW(f.bagFs, 14)
+        local availBagW = math.max(20, curBagTxtW - (row2MinW - w))
+        f.bagFs:SetWidth(availBagW)
+        f.bagHit:SetWidth(12 + 4 + availBagW + 4)
+    end
+    local baseH = showRow2 and 58 or 34
+    local showGoalBar = (goalGold > 0) and not fl
+    f.goalTrack:SetShown(showGoalBar)
+    if showGoalBar then
+        local ratio = math.max(0, math.min(1, shownTotal / (goalGold * 10000)))
+        local reached = shownTotal >= goalGold * 10000
+        local inlineGoal = showRow2 and not showInst and ((w - row2LeftW - 22) >= 56)
+        local trackW, trackH
+        f.goalTrack:ClearAllPoints()
+        if inlineGoal then
+            trackW = w - row2LeftW - 22
+            trackH = 5
+            f.goalTrack:SetPoint("RIGHT", f.row2, "RIGHT", -8, 0)
+        else
+            trackW = w - 14
+            trackH = 3
+            f.goalTrack:SetPoint("TOPLEFT", f, "TOPLEFT", 7, -(baseH - 1))
+            baseH = baseH + 6
+        end
+        f.goalTrack:SetSize(trackW, trackH)
+        local fillW = math.floor(trackW * ratio + 0.5)
+        if fillW > 0 then
+            f.goalFill:SetWidth(fillW)
+            UI.SetColor(f.goalFill, reached and C.ok or C.gold, 0.95)
+            f.goalFill:Show()
+        else
+            f.goalFill:Hide()
+        end
+    end
+    local h = baseH
 
     f.deSlot:SetShown(showAction)
     if showAction then
         local slotW = w - 12
         f.deSlot:SetSize(slotW, 24)
         f.deSlot:ClearAllPoints()
-        f.deSlot:SetPoint("TOPLEFT", f, "TOPLEFT", 6, -(h - 1))
+        f.deSlot:SetPoint("TOPLEFT", f, "TOPLEFT", 6, -(baseH + 2))
         f.junkBtn:SetSize(slotW, 24)
-        h = h + 28
+        h = baseH + 31
     end
 
+    local prevW = root.GetWidth and root:GetWidth() or 0
+    local prevH = root.GetHeight and root:GetHeight() or 0
     f:SetSize(w, h)
     root:SetSize(w, h)
-    updateAccentGoalBar(f, cfg, shownTotal, w)
+    updateAccentGoalBar(f, cfg, shownTotal)
     if compactBox and compactBox.junkBtn then compactBox.junkBtn:Hide() end
-    syncHudActionButton(f, hudAct)
+    syncHudActionButton(f, hudAct, fl)
+    if showAction and (prevW ~= w or prevH ~= h)
+        and C_Timer and type(C_Timer.After) == "function" and not root._overlayResyncPending then
+        root._overlayResyncPending = true
+        C_Timer.After(0, function()
+            root._overlayResyncPending = false
+            if built and root:IsShown() and not inCombat and ns.db and ns.db.hud and ns.db.hud.mode == "micro" then
+                syncHudActionButton(microBox, getHudAction(ns.db.hud), ns.db.hud.frameless and true or false)
+            end
+        end)
+    end
 end
 
 function HUD.ApplyCombatMouse()
     if not root or not ns.db then return end
     local pass = inCombat and ns.db.hud.clickThroughCombat
     local on = not pass
+    local sessionRunning = type(ns.db.session) == "table" and ns.db.session.running == true
+    -- Always allow starting/resuming a session plus swapping HUD mode & opening options mid-fight
+    -- (pure non-secure Lua frames, zero combat taint); once running, click-through protects against accidental pauses/drags.
+    local playOn = on or (not sessionRunning)
     root:EnableMouse(on)
     if compactBox then
         compactBox.closeBtn:EnableMouse(on)
-        compactBox.winBtn:EnableMouse(on)
-        compactBox.swapBtn:EnableMouse(on)
-        compactBox.playBtn:EnableMouse(on)
+        compactBox.winBtn:EnableMouse(true)
+        compactBox.swapBtn:EnableMouse(true)
+        compactBox.playBtn:EnableMouse(playOn)
         compactBox.newBtn:EnableMouse(on)
         compactBox.resetBtn:EnableMouse(on)
         compactBox.gphBlock:EnableMouse(on)
         compactBox.runBlock:EnableMouse(on)
+        if compactBox.lockTipHit then compactBox.lockTipHit:EnableMouse(on) end
         if compactBox.goalRow then compactBox.goalRow:EnableMouse(on) end
         if compactBox.junkBtn then compactBox.junkBtn:EnableMouse(on) end
+        if compactBox.lootBlock then
+            compactBox.lootBlock:EnableMouse(on)
+            if compactBox.lootBlock.EnableMouseWheel then compactBox.lootBlock:EnableMouseWheel(on) end
+        end
+        if compactBox.lootExpandBtn then compactBox.lootExpandBtn:EnableMouse(on) end
         for i = 1, #compactBox.lootRows do
             compactBox.lootRows[i]:EnableMouse(on)
         end
     end
     if microBox then
-        microBox.playBtn:EnableMouse(on)
+        microBox.playBtn:EnableMouse(playOn)
         microBox.resetBtn:EnableMouse(on)
-        microBox.swapBtn:EnableMouse(on)
-        microBox.winBtn:EnableMouse(on)
+        microBox.swapBtn:EnableMouse(true)
+        microBox.winBtn:EnableMouse(true)
         microBox.closeBtn:EnableMouse(on)
         if microBox.gphHit then microBox.gphHit:EnableMouse(on) end
         if microBox.runHit then microBox.runHit:EnableMouse(on) end
+        if microBox.bagHit then microBox.bagHit:EnableMouse(on) end
+        if microBox.pipBox then microBox.pipBox:EnableMouse(on) end
         if microBox.junkBtn then microBox.junkBtn:EnableMouse(on) end
     end
 end
@@ -1774,6 +2273,9 @@ local function build()
             local hasConfirm = (confirmResetUntil > 0)
             if not (running or hasRun or hasLocks or hasPB or hasConfirm) then
                 return
+            end
+            if running and db.hud and db.hud.autoPauseIdle and ns.Tracker and ns.Tracker.CheckIdleAutoPause then
+                ns.Tracker.CheckIdleAutoPause()
             end
             if hasConfirm and ns.Now() >= confirmResetUntil then
                 confirmResetUntil = 0
