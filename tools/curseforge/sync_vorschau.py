@@ -22,6 +22,7 @@ import sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DRAFT = os.path.join(ROOT, "docs", "curseforge", "description-draft.md")
 OUT = os.path.join(ROOT, "docs", "curseforge", "vorschau.html")
+TOC = os.path.join(ROOT, "HIVEFarm", "HIVEFarm.toc")
 
 # Live-verified via CurseForge author portal PUT/GET sanitizer checks on 2026-12-09.
 # CurseForge strips padding, margin*, max-width, min-width, height, and border-top.
@@ -198,7 +199,7 @@ __CF_BODY__
         <img src="https://media.forgecdn.net/avatars/2285/897/639324318200178566.png" alt="HIVE Farm avatar">
         <div>
           <div class="wowup-title">HIVE Farm – Gold per Hour, Lockouts &amp; Run Timer</div>
-          <div class="wowup-sub">By flyleaf_ &middot; HIVE Farm 0.9.0 &middot; WoW Forever 1.60.1</div>
+          <div class="wowup-sub">By flyleaf_ &middot; HIVE Farm __VERSION__ &middot; WoW Forever 1.60.1</div>
         </div>
       </div>
       <div class="wowup-tabs"><span class="on">Description</span><span>Changelog</span><span>Previews</span></div>
@@ -316,12 +317,26 @@ def strip_for_wowup(body):
     return re.sub(r'\s+style="[^"]*"', "", body)
 
 
+def read_toc_version():
+    with open(TOC, "r", encoding="utf-8") as fh:
+        for line in fh:
+            m = re.match(r"^##\s*Version:\s*(.+?)\s*$", line)
+            if m:
+                return m.group(1)
+    raise SystemExit(f"Could not find '## Version:' in {TOC}")
+
+
 def render():
     with open(DRAFT, "r", encoding="utf-8") as fh:
         body = fh.read().strip()
     validate(body)
     wowup_body = strip_for_wowup(body)
-    return TEMPLATE.replace("__CF_BODY__", body).replace("__WOWUP_BODY__", wowup_body)
+    version = read_toc_version()
+    return (
+        TEMPLATE.replace("__VERSION__", version)
+        .replace("__CF_BODY__", body)
+        .replace("__WOWUP_BODY__", wowup_body)
+    )
 
 
 def main():

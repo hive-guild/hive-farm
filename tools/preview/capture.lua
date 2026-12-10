@@ -372,15 +372,15 @@ end
 -- ---------------------------------------------------------------------------
 local ITEMS = {
     -- id = { deDE name, enUS name, quality, icon, sellPrice, bindType, classID, ahPrice, dePrice }
-    [14047] = { "Runenstoff", "Runecloth", 1, 132903, 400, 0, 7, 12000 },
-    [12811] = { "Rechtschaffene Kugel", "Righteous Orb", 2, 134120, 10000, 0, 7, 285000 },
-    [14344] = { "Großer glänzender Splitter", "Large Brilliant Shard", 3, 132886, 10000, 0, 7, 46000 },
-    [7910]  = { "Sternrubin", "Star Ruby", 2, 134134, 5000, 0, 7, 21000 },
-    [12364] = { "Riesiger Smaragd", "Huge Emerald", 3, 134118, 10000, 0, 7, 92000 },
+    [14047] = { "Runenstoff", "Runecloth", 1, 132903, 400, 0, 7, 1200 },
+    [12811] = { "Rechtschaffene Kugel", "Righteous Orb", 2, 134120, 10000, 0, 7, 220000 },
+    [14344] = { "Großer glänzender Splitter", "Large Brilliant Shard", 3, 132886, 10000, 0, 7, 38000 },
+    [7910]  = { "Sternrubin", "Star Ruby", 2, 134134, 5000, 0, 7, 18000 },
+    [12364] = { "Riesiger Smaragd", "Huge Emerald", 3, 134118, 10000, 0, 7, 45000 },
     [9999]  = { "Zerbrochener Reißzahn", "Broken Fang", 0, 133723, 2150, 0, 15, nil },
     [15234] = { "Stiefel des Affen", "Boots of the Monkey", 2, 132535, 8000, 2, 4, 9000, 25000 },
-    [10003] = { "Schulterstücke der verlorenen Weissagung", "Mantle of Lost Hope", 3, 135033, 15000, 1, 4, nil, 52000 },
-    [10002] = { "Gürtel des Ödnisläufers", "Wastewalker Belt", 2, 132502, 7000, 2, 4, 8000, 23000 },
+    [10003] = { "Schulterstücke der verlorenen Weissagung", "Mantle of Lost Hope", 3, 135033, 15000, 1, 4, nil, 48000 },
+    [10002] = { "Gürtel des Ödnisläufers", "Wastewalker Belt", 2, 132502, 7000, 2, 4, 8000, 22000 },
     [647]   = { "Schicksal", "Destiny", 4, 135293, 35000, 2, 2, 4350000 },
     [7973]  = { "Großmaulmuschel", "Big-mouth Clam", 1, 134433, 50, 0, 15, nil },
 }
@@ -513,7 +513,8 @@ local function runWorldSession(env, ns, withBigDrop)
     env.state.now = env.state.now + 120
 end
 
--- Rich env: 3 finished instance runs (PBs, lockouts), world farming, 4th run active, enchanter DE queue, low bags
+-- Rich env: realistic Forever farm rates (Maraudon ~75g/h, Zul'Farrak ~70g/h, Winterspring ~35g/h),
+-- 3 finished instance runs (PBs, lockouts), world farming, 4th run active, enchanter DE queue, low bags
 local function instanceEnv(locale)
     local de = locale == "deDE"
     local env, ns = boot({ locale = locale, now = 1700000000, money = 2500000, enchanter = true })
@@ -525,77 +526,114 @@ local function instanceEnv(locale)
     local WORLD2 = de and "Östliche Pestländer" or "Eastern Plaguelands"
     local STRAT = "Stratholme"
     local DM = de and "Düsterbruch" or "Dire Maul"
-    local SCHOLO = "Scholomance"
+    local ZF = "Zul'Farrak"
     local MARA = "Maraudon"
     local BRD = de and "Schwarzfelstiefen" or "Blackrock Depths"
 
     -- Earlier lifetime runs (2h ago, so lockouts expired cleanly before the live session)
+    env.state.zoneName = WORLD1
     ns.Tracker.StartSession()
+    -- Winterspring (12:00 -> 7g 00s = 35g/h)
+    env.state.now = env.state.now + 720
+    money(env, 2, 48, 0)
+    loot(env, 14047, 16)
+    loot(env, 7910)
+    loot(env, 9999, 4)
+
+    -- Maraudon run #1 (13:20 -> 16g 67s = 75g/h)
     enterInstance(env, 349, MARA)
-    env.state.now = env.state.now + 740
-    money(env, 12, 40, 0)
-    loot(env, 12364, 2)
+    env.state.now = env.state.now + 800
+    money(env, 7, 94, 0)
+    loot(env, 12364)
     loot(env, 7910, 2)
-    leaveAndReset(env, ns, WORLD1, MARA)
-    env.state.now = env.state.now + 120
+    loot(env, 14047, 7)
+    loot(env, 9999)
+    leaveAndReset(env, ns, WORLD2, MARA)
+
+    -- Eastern Plaguelands (14:00 -> 7g 47s = 32g/h)
+    env.state.now = env.state.now + 840
+    money(env, 2, 95, 0)
+    loot(env, 14047, 15)
+    loot(env, 7910)
+    loot(env, 9999, 5)
+
+    -- Stratholme (22:00 -> 23g 47s = 64g/h)
+    enterInstance(env, 329, STRAT)
+    env.state.now = env.state.now + 1320
+    money(env, 8, 25, 0)
+    loot(env, 14344, 3)
+    loot(env, 7910, 2)
+    loot(env, 14047, 8)
+    leaveAndReset(env, ns, WORLD2, STRAT)
+
+    -- Blackrock Depths (14:30 -> 12g 57s = 52g/h)
     enterInstance(env, 230, BRD)
-    env.state.now = env.state.now + 690
-    money(env, 14, 85, 0)
-    loot(env, 14047, 14)
+    env.state.now = env.state.now + 870
+    money(env, 6, 36, 0)
     loot(env, 14344)
-    leaveAndReset(env, ns, WORLD2, BRD)
+    loot(env, 14047, 14)
+    loot(env, 9999, 4)
+    leaveAndReset(env, ns, WORLD1, BRD)
+
     ns.Tracker.ResetSession()
     env.state.now = env.state.now + 7200
     ns.Lockouts.Prune()
 
+    -- Live session (58:30 total, 4/5 instance lockouts, realistic ~63g/h)
     env.state.zoneName = WORLD1
     ns.Tracker.StartSession()
-    env.state.now = env.state.now + 360
-    money(env, 4, 10, 0)
-    loot(env, 14047, 8)
+    -- Winterspring (08:00 -> 4g 67s = 35g/h; lifetime total 20:00 -> 11g 67s = 35g/h)
+    env.state.now = env.state.now + 480
+    money(env, 1, 77, 0)
+    loot(env, 14047, 9)
     loot(env, 7910)
+    loot(env, 9999)
 
-    -- Run 1: Stratholme 13:40
+    -- Run 1: Maraudon 13:20 (16g 67s = 75g/h; lifetime 2 runs 26:40 -> 33g 33s = 75g/h)
     local t0 = env.state.now
-    enterInstance(env, 329, STRAT)
-    env.state.now = t0 + 820
-    money(env, 11, 30, 0)
-    loot(env, 12811)
-    loot(env, 14344, 2)
-    leaveAndReset(env, ns, WORLD2, STRAT)
-    env.state.now = env.state.now + 60
-    money(env, 2, 5, 0)
-    loot(env, 14047, 5)
-
-    -- Run 2: Dire Maul 9:20
-    env.state.now = t0 + 15 * 60
-    enterInstance(env, 429, DM)
-    env.state.now = t0 + 15 * 60 + 560
-    money(env, 7, 80, 0)
+    enterInstance(env, 349, MARA)
+    env.state.now = t0 + 800
+    money(env, 7, 77, 0)
     loot(env, 12364)
+    loot(env, 7910, 2)
+    loot(env, 14047, 8)
+    loot(env, 9999)
+    leaveAndReset(env, ns, WORLD2, MARA)
+    -- Brief Eastern Plaguelands stop (01:00 -> 53s = 32g/h; lifetime 15:00 -> 8g 00s = 32g/h)
+    env.state.now = env.state.now + 60
+    money(env, 0, 30, 0)
+    loot(env, 14047, 2)
+
+    -- Run 2: Zul'Farrak 12:15 (14g 29s = 70g/h)
+    enterInstance(env, 209, ZF)
+    env.state.now = env.state.now + 735
+    money(env, 8, 42, 0)
+    loot(env, 14344)
+    loot(env, 14047, 14)
+    loot(env, 9999, 3)
+    leaveAndReset(env, ns, WORLD2, ZF)
+
+    -- Run 3: Dire Maul 13:40 (13g 21s = 58g/h)
+    enterInstance(env, 429, DM)
+    env.state.now = env.state.now + 820
+    money(env, 4, 80, 0)
+    loot(env, 12364)
+    loot(env, 14344)
+    loot(env, 14047, 3)
+    loot(env, 9999)
     leaveAndReset(env, ns, WORLD2, DM)
 
-    -- Run 3: Scholomance 12:55
-    env.state.now = t0 + 27 * 60
-    enterInstance(env, 289, SCHOLO)
-    env.state.now = t0 + 27 * 60 + 775
-    money(env, 9, 15, 0)
-    loot(env, 14344)
-    loot(env, 9999, 2)
-    leaveAndReset(env, ns, WORLD2, SCHOLO)
-
-    -- Run 4: Stratholme again, currently 10:30 in (PB 13:40 -> ahead)
-    env.state.now = t0 + 42 * 60
-    enterInstance(env, 329, STRAT)
+    -- Run 4: Zul'Farrak again, currently 10:15 in (PB 12:15 -> -2:00 ahead, ~70g/h combined)
+    enterInstance(env, 209, ZF)
     env.state.now = env.state.now + 300
-    money(env, 6, 45, 0)
+    money(env, 5, 42, 0)
     loot(env, 15234)
     loot(env, 10003)
     loot(env, 10002)
-    loot(env, 14047, 3)
+    loot(env, 14047, 4)
     setBags(env, 4, { 15234, 10003, 10002 })
     env.FireEvent("BAG_UPDATE_DELAYED")
-    env.state.now = env.state.now + 330
+    env.state.now = env.state.now + 315
     env.FireEvent("LOOT_OPENED")
     refreshAll(ns)
     return env, ns

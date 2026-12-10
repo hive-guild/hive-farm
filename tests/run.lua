@@ -4187,6 +4187,142 @@ test("32. Skip [x] keeps hover across 1s ticks, uses crisp >=12px icon and avoid
     eq(#ns.Disenchant.GetQueue(), 0, "skip click removes armed _targetKey item")
 end)
 
+-- 33. Unreset instance visibility after >60m/no-loot exits, delayed portal reconciliation, fast-loot activity & Drop Toast layout
+test("Unreset instance keeps Reset visible after >60m exit, portal drift reconciles, fast-loot counts, Drop Toast centered", function()
+    local env, ns = boot({ now = 1700000000, locale = "enUS" })
+    ns.HUD.SetShown(true)
+    ns.db.hud.lockoutDisplay = "auto"
+    ns.db.hud.showResetBtn = true
+    ns.HUD.Refresh()
+
+    local cBox, mBox
+    for i = 1, #env.state.frames do
+        local fr = env.state.frames[i]
+        if fr.lockBlock and fr.resetBtn and fr.lootRows then cBox = fr end
+        if fr.pipBox and fr.resetBtn and fr.row2 then mBox = fr end
+    end
+    assert(cBox and mBox, "compact & micro HUD boxes located")
+    eq(cBox.lockBlock:IsShown(), false, "lockBlock hidden initially in open world with 0 lockouts")
+
+    -- Scenario A: Enter Zul'Farrak, loot/fight -> stay >60m so hourly lockout slot expires while inside -> walk out
+    ns.Tracker.StartSession()
+    env.state.inInstance = true
+    env.state.instanceType = "party"
+    env.state.instanceID = 209
+    env.state.instanceName = "Zul'Farrak"
+    env.FireEvent("PLAYER_ENTERING_WORLD")
+    env.FireEvent("ZONE_CHANGED_NEW_AREA")
+    env.FireEvent("LOOT_READY") -- fast-loot addons may fire LOOT_READY without LOOT_OPENED
+    eq(select(2, ns.Lockouts.GetSlots()), 1, "LOOT_READY inside instance records lockout slot 1")
+    eq(cBox.lockBlock:IsShown(), true, "lockBlock shown inside Zul'Farrak")
+    eq(cBox.resetBtn._disabled, true, "Reset button disabled while inside instance")
+
+    -- 68 minutes pass while still inside Zul'Farrak -> hourly lockout prunes back to 0/5
+    env.state.now = env.state.now + 4127
+    ns.Lockouts.Prune()
+    eq(select(2, ns.Lockouts.GetSlots()), 0, "hourly lockout expired after 68m inside")
+    ns.HUD.Refresh()
+    eq(cBox.lockBlock:IsShown(), true, "lockBlock stays shown while still inside")
+
+    -- Walk outside Zul'Farrak -> 0/5 lockouts, run finished, yet unreset instance MUST keep Reset visible & enabled!
+    env.state.inInstance = false
+    env.state.instanceType = "none"
+    env.state.zoneName = "Tanaris"
+    env.FireEvent("PLAYER_ENTERING_WORLD")
+    env.FireEvent("ZONE_CHANGED_NEW_AREA")
+    eq(ns.Lockouts.HasUnresetInstance(), true, "HasUnresetInstance is true immediately after stepping out")
+    eq(cBox.lockBlock:IsShown(), true, "Compact HUD keeps lockBlock visible outside unreset dungeon even at 0/5")
+    eq(cBox.resetBtn:IsShown(), true, "Compact HUD Reset button visible outside unreset dungeon")
+    eq(cBox.resetBtn._disabled, false, "Compact HUD Reset button enabled outside unreset dungeon")
+    eq(ns.Lockouts.CanReset(false), true, "CanReset returns true outside")
+
+    -- Micro Bar also keeps row2 + enabled Reset button visible
+    ns.HUD.SetMode("micro")
+    eq(mBox.row2:IsShown(), true, "Micro Bar row2 stays visible outside unreset dungeon")
+    eq(mBox.resetBtn:IsShown(), true, "Micro Bar Reset button visible outside unreset dungeon")
+    eq(mBox.resetBtn._disabled, false, "Micro Bar Reset button enabled outside unreset dungeon")
+    ns.HUD.SetMode("compact")
+
+    -- Clicking Reset -> INSTANCE_RESET_SUCCESS clears activeInstance -> lockBlock collapses cleanly in auto mode
+    cBox.resetBtn:Click("LeftButton")
+    eq(env.state.resetCalls, 1, "ResetInstances called on click")
+    env.FireEvent("CHAT_MSG_SYSTEM", env.INSTANCE_RESET_SUCCESS:format("Zul'Farrak"))
+    eq(ns.Lockouts.HasUnresetInstance(), false, "HasUnresetInstance clears after INSTANCE_RESET_SUCCESS")
+    eq(cBox.lockBlock:IsShown(), false, "lockBlock collapses cleanly once unreset instance is reset and 0/5")
+
+    -- Scenario B: Delayed portal flip (PLAYER_ENTERING_WORLD fires while IsInInstance() is still true, then flips)
+    env.state.now = env.state.now + 30
+    env.state.inInstance = true
+    env.state.instanceType = "party"
+    env.state.instanceID = 349
+    env.state.instanceName = "Maraudon"
+    env.FireEvent("PLAYER_ENTERING_WORLD")
+    env.FireEvent("ZONE_CHANGED_NEW_AREA")
+    -- No combat/loot inside (stealth/herb/check run) -> lockCount stays 0
+    eq(select(2, ns.Lockouts.GetSlots()), 0, "no combat/loot -> 0 lockouts")
+    -- Portal transition: PLAYER_ENTERING_WORLD fires BEFORE IsInInstance() flips to false (no ZONE_CHANGED_NEW_AREA)
+    env.state.now = env.state.now + 120
+    local timersBefore = #env.state.timers
+    env.FireEvent("PLAYER_ENTERING_WORLD")
+    assert(#env.state.timers > timersBefore, "post-portal 1s reconcile timer scheduled")
+    eq(ns.Lockouts.GetCurrentInstance() ~= nil, true, "still tracked inside before flip settles")
+    -- 1s later IsInInstance() has flipped to false -> follow-up reconcile timer detects exit cleanly!
+    env.state.inInstance = false
+    env.state.instanceType = "none"
+    env.state.zoneName = "Desolace"
+    env.state.now = env.state.now + 1
+    env.state.timers[#env.state.timers].cb()
+    eq(ns.Lockouts.GetCurrentInstance(), nil, "1s reconcile detects delayed exit from Maraudon")
+    eq(ns.Lockouts.HasUnresetInstance(), true, "no-loot exit still marks Maraudon as unreset")
+    eq(cBox.lockBlock:IsShown(), true, "Compact HUD shows Reset for unreset no-loot run after delayed flip")
+    eq(cBox.resetBtn._disabled, false, "Reset button enabled after delayed flip")
+
+    -- After 60 min without resetting, HasUnresetInstance expires cleanly so world HUD stays uncluttered
+    env.state.now = env.state.now + 3601
+    eq(ns.Lockouts.HasUnresetInstance(), false, "unreset instance indicator expires cleanly after 60 min")
+    ns.HUD.Refresh()
+    eq(cBox.lockBlock:IsShown(), false, "lockBlock hides cleanly once unreset indicator expires")
+
+    -- Scenario C: CHAT_MSG_MONEY inside instance counts as activity & ZONE_CHANGED reconciles exit immediately
+    env.state.inInstance = true
+    env.state.instanceType = "party"
+    env.state.instanceID = 209
+    env.state.instanceName = "Zul'Farrak"
+    env.FireEvent("ZONE_CHANGED")
+    eq(ns.Lockouts.GetCurrentInstance() ~= nil, true, "ZONE_CHANGED reconciles missed instance entry")
+    env.FireEvent("CHAT_MSG_MONEY", "You loot 1 Gold, 20 Silver, 0 Copper")
+    eq(select(2, ns.Lockouts.GetSlots()), 1, "CHAT_MSG_MONEY inside instance records lockout slot")
+    env.state.inInstance = false
+    env.state.instanceType = "none"
+    env.FireEvent("ZONE_CHANGED")
+    eq(ns.Lockouts.GetCurrentInstance(), nil, "ZONE_CHANGED reconciles missed instance exit")
+    eq(cBox.resetBtn._disabled, false, "Reset enabled immediately after ZONE_CHANGED exit reconcile")
+
+    -- Scenario D: Drop Toast layout (18px prominent item name, vertically centered below kicker beside icon)
+    ns.HUD.ShowDropAlert({
+        name = "Destiny",
+        quality = 4,
+        icon = 135293,
+        qty = 1,
+        totalValue = 4130000,
+        source = "ATR",
+    })
+    local toast = env.HIVEFarmDropToast
+    assert(toast and toast:IsShown(), "Drop toast shown")
+    eq(toast.name._font[2], 18, "Drop toast item name uses prominent 18px size")
+    assert(tostring(toast.name._font[1]):find("SemiBold", 1, true) ~= nil, "Drop toast item name uses SemiBold font")
+    eq(toast.name:GetText(), "Destiny", "Drop toast shows item name")
+    eq(#toast.name._points, 1, "Drop toast item name uses single clean TOPLEFT anchor (no competing BOTTOMRIGHT)")
+    local np = toast.name._points[1]
+    eq(np[1], "TOPLEFT", "Drop toast name anchored TOPLEFT")
+    eq(np[3], "RIGHT", "Drop toast name vertically anchored to iconBox RIGHT midline")
+    local kp = toast.kicker._points[1]
+    eq(kp[1], "BOTTOMLEFT", "Drop toast kicker anchored BOTTOMLEFT above iconBox RIGHT midline")
+    eq(kp[3], "RIGHT", "Drop toast kicker paired with iconBox RIGHT midline")
+    assert(toast.name._width >= 140, "Drop toast name width dynamically sized with headroom")
+    toast.anim:Finish()
+end)
+
 if failed > 0 then
     io.stderr:write(("\n%d passed, %d FAILED\n"):format(passed, failed))
     os.exit(1)

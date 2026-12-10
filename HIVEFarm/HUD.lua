@@ -366,7 +366,8 @@ local function shouldShowInstances(lockCount, run)
     if mode == "off" then return false end
     if mode == "always" then return true end
     local inInst = ns.Lockouts and ns.Lockouts.GetCurrentInstance() ~= nil
-    return inInst or (lockCount > 0) or (run and (run.active or run.pbFlash))
+    local unreset = ns.Lockouts and ns.Lockouts.HasUnresetInstance and ns.Lockouts.HasUnresetInstance() or false
+    return inInst or unreset or (lockCount > 0) or (run and (run.active or run.pbFlash))
 end
 
 local function showLootRowTooltip(owner)
@@ -1309,11 +1310,10 @@ local function buildDropToast()
     t.val:SetPoint("RIGHT", -16, 0)
 
     t.kicker = UI.Text(t, 12, C.gold, "caps")
-    t.kicker:SetPoint("TOPLEFT", t.iconBox, "TOPRIGHT", 13, 3)
+    t.kicker:SetPoint("BOTTOMLEFT", t.iconBox, "RIGHT", 14, 7)
 
-    t.name = UI.Text(t, 15, C.text, "strong")
-    t.name:SetPoint("BOTTOMLEFT", t.iconBox, "BOTTOMRIGHT", 13, -3)
-    t.name:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", -98, 14)
+    t.name = UI.Text(t, 18, C.text, "strong")
+    t.name:SetPoint("TOPLEFT", t.iconBox, "RIGHT", 14, 1)
     t.name:SetJustifyH("LEFT")
     t.name:SetWordWrap(false)
 
@@ -1404,9 +1404,10 @@ showNextDrop = function()
     end
 
     -- Name uses all space left of the value (no early "..." cut-off)
-    local vw = t.val.GetStringWidth and t.val:GetStringWidth() or 0
+    local vw = (t.val.GetUnboundedStringWidth and t.val:GetUnboundedStringWidth())
+        or (t.val.GetStringWidth and t.val:GetStringWidth()) or 0
     if not ns.PlainNum(vw) or vw <= 0 then vw = 60 end
-    t.name:SetWidth(math.max(140, TOAST_W - 12 - 40 - 11 - math.ceil(vw) - 14 - 12))
+    t.name:SetWidth(math.max(140, TOAST_W - 14 - 44 - 14 - math.ceil(vw) - 16 - 12))
 
     dropShowing = true
     t:SetAlpha(1)
@@ -2460,11 +2461,14 @@ local function build()
             if running and db.hud and db.hud.autoPauseIdle and ns.Tracker and ns.Tracker.CheckIdleAutoPause then
                 ns.Tracker.CheckIdleAutoPause()
             end
+            local reconciled = (ns.Lockouts and ns.Lockouts.ReconcileZone and ns.Lockouts.ReconcileZone()) or false
             if hasConfirm and ns.Now() >= confirmResetUntil then
                 confirmResetUntil = 0
             end
-            if db.hud.shown then HUD.Refresh() end
-            if ns.Window and ns.Window.Refresh then ns.Window.Refresh() end
+            if not reconciled then
+                if db.hud.shown then HUD.Refresh() end
+                if ns.Window and ns.Window.Refresh then ns.Window.Refresh() end
+            end
         end)
     end
 

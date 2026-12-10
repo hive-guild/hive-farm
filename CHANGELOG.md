@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.5
+
+- **Reset button always stays visible after leaving a dungeon:** Stepping outside after a long run (> 60 min, once the hourly lockout slot has expired) or a quick no-combat/fast-loot run now keeps the instance bar and **Reset** button visible until you reset the instance. Added live zone reconciliation (`ZONE_CHANGED`, 1s post-portal check and active ticker sync) plus `LOOT_READY` / `CHAT_MSG_MONEY` activity detection so portal timing or fast-loot addons can never leave the Reset state stuck.
+- **Clearer, centered Valuable Drop alert:** Enlarged and vertically centered the item name alongside the icon in the big-drop toast so drops like **Destiny** stand out clearly at a glance.
+
 ## 0.9.4
 
 - **Reliable, easy-to-hit disenchant skip button:** Hovering the **×** on the disenchant bar now stays cleanly highlighted while the session timer ticks, spans the full row height with a wider click area and clear HIVE-red hover frame, and leaves a neat gap below the tooltip.

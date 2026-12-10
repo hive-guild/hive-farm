@@ -12,6 +12,7 @@ local RESET_MSG = "RESET"
 
 local slotTimerGen = 0
 local scheduledForTime = nil
+local reconcileGen = 0
 
 -- Classic / WoW Forever MapID lookup (EN + deDE) so even a fresh reset-alt without activeInstance
 -- resolves the language-independent instanceID for cross-locale group reset sync.
@@ -232,6 +233,51 @@ end
 function Lockouts.GetCurrentInstance()
     local cur = getActive()
     return (cur and cur.inside) and cur or nil
+end
+
+-- True when the player stepped out of a dungeon/raid that has not been reset yet (within 60 min).
+-- Keeps the HUD Reset button reachable in "auto" mode even if the hourly lockout slot expired (>60m
+-- inside) or no combat/loot occurred inside.
+function Lockouts.HasUnresetInstance(now)
+    local cur = getActive()
+    if not cur or cur.inside then return false end
+    local t = now or ns.Now()
+    local stamp = ns.PlainNum(cur.exitedAt) and cur.exitedAt or cur.enteredAt
+    if not ns.PlainNum(stamp) then return false end
+    if (t - stamp) >= WINDOW or stamp > t + 60 then return false end
+    return true
+end
+
+-- Zero-allocation drift check: reconciles live IsInInstance() if a portal transition or /reload
+-- settled slightly after PLAYER_ENTERING_WORLD without firing ZONE_CHANGED_NEW_AREA.
+function Lockouts.ReconcileZone()
+    if not ns.db then return false end
+    local inFarm = isFarmInstance()
+    local cur = getActive()
+    local trackedInside = (cur ~= nil and cur.inside == true)
+    if inFarm ~= trackedInside then
+        Lockouts.OnZoneCheck()
+        return true
+    end
+    if inFarm and cur then
+        local instID = getInstanceMeta()
+        if ns.PlainNum(instID) and instID > 0 and cur.instanceID ~= instID then
+            Lockouts.OnZoneCheck()
+            return true
+        end
+    end
+    return false
+end
+
+local function scheduleZoneReconcile()
+    if not (C_Timer and type(C_Timer.After) == "function") then return end
+    if not isFarmInstance() and not getActive() then return end
+    reconcileGen = reconcileGen + 1
+    local gen = reconcileGen
+    C_Timer.After(1.0, function()
+        if gen ~= reconcileGen then return end
+        Lockouts.ReconcileZone()
+    end)
 end
 
 local function isInAnyGroup()
@@ -612,6 +658,7 @@ end
 function Lockouts.ClearAll()
     if not ns.db then return end
     slotTimerGen = slotTimerGen + 1
+    reconcileGen = reconcileGen + 1
     scheduledForTime = nil
     ns.db.lockoutWasCapped = false
     ns.db.lockouts = {}
@@ -624,10 +671,17 @@ ns.On("LOGIN", function()
     if C_ChatInfo and type(C_ChatInfo.RegisterAddonMessagePrefix) == "function" then
         pcall(C_ChatInfo.RegisterAddonMessagePrefix, ADDON_PREFIX)
     end
-    ns.RegisterEvent("PLAYER_ENTERING_WORLD", function() Lockouts.OnZoneCheck() end)
+    ns.RegisterEvent("PLAYER_ENTERING_WORLD", function()
+        Lockouts.OnZoneCheck()
+        scheduleZoneReconcile()
+    end)
     ns.RegisterEvent("ZONE_CHANGED_NEW_AREA", function() Lockouts.OnZoneCheck() end)
+    ns.RegisterEvent("ZONE_CHANGED", function() Lockouts.ReconcileZone() end)
+    ns.RegisterEvent("ZONE_CHANGED_INDOORS", function() Lockouts.ReconcileZone() end)
     ns.RegisterEvent("PLAYER_REGEN_DISABLED", function() Lockouts.OnActivity() end)
+    ns.RegisterEvent("LOOT_READY", function() Lockouts.OnActivity() end)
     ns.RegisterEvent("LOOT_OPENED", function() Lockouts.OnActivity() end)
+    ns.RegisterEvent("CHAT_MSG_MONEY", function() Lockouts.OnActivity() end)
     ns.RegisterEvent("ENCOUNTER_END", function() Lockouts.OnActivity() end)
     ns.RegisterEvent("CHAT_MSG_SYSTEM", function(_, msg) Lockouts.OnSystemMessage(msg) end)
     ns.RegisterEvent("CHAT_MSG_ADDON", function(_, prefix, msg, channel, sender)
@@ -643,4 +697,5 @@ ns.On("LOGIN", function()
         end
     end)
     Lockouts.OnZoneCheck()
+    scheduleZoneReconcile()
 end)

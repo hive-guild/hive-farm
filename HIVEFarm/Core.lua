@@ -4,7 +4,7 @@ local ADDON_NAME, ns = ...
 
 ns.NAME = ADDON_NAME or "HIVEFarm"
 ns.TITLE = "HIVE Farm"
-ns.VERSION = "0.9.4"
+ns.VERSION = "0.9.5"
 ns.FOREVER_CAP = 5
 ns.LOCKOUT_WINDOW = 3600
 
