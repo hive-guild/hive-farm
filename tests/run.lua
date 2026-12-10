@@ -3483,6 +3483,159 @@ test("Merchant tooltip marks rare BoP pieces and Stats KPIs keep exact arithmeti
     eq(statsPage.kpis[3].val:GetText(), "117g 51s", "Stats AH/DE KPI keeps silver so 68g 53s + 117g 51s == 186g 04s")
 end)
 
+-- 29. Run-timer row: never truncates time/PB/delta at real WoW glyph widths, zero horizontal jitter, clean 1h+ & pbFlash recovery
+test("Run-timer row never truncates digits, never jitters across digit widths and handles 1h+ & pbFlash cleanly", function()
+    local env, ns = boot({ locale = "enUS", now = 1700000000 })
+    ns.db.hud.shown = true
+    ns.db.hud.mode = "compact"
+    ns.db.hud.showRunTimer = true
+    ns.HUD.Refresh()
+
+    local compactBox, microBox
+    for i = 1, #env.state.frames do
+        local f = env.state.frames[i]
+        if f.runBlock and f.runTime and f.runZone and f.runPb and f.runDelta then
+            compactBox = f
+        elseif f.row2 and f.runFs and f.bagIco and f.pipBox then
+            microBox = f
+        end
+    end
+    assert(compactBox and microBox, "HUD compactBox and microBox built")
+
+    -- Simulate WoW Forever FreeType hinted Inter-SemiBold 12px widths (where "04:48" exceeds 38px and "04:11" is narrower)
+    local glyphScale = 1.0
+    local GLYPH_W = {
+        ["0"] = 8.3, ["1"] = 5.1, ["2"] = 7.7, ["3"] = 7.9, ["4"] = 8.4,
+        ["5"] = 7.6, ["6"] = 7.9, ["7"] = 7.1, ["8"] = 8.1, ["9"] = 7.9,
+        [":"] = 4.2, ["+"] = 8.4, ["-"] = 5.8,
+    }
+    local function attachRealisticMetrics(fs)
+        if not fs then return end
+        local function widthOf(self)
+            local s = tostring(self._text or "")
+            local sum = 0
+            for j = 1, #s do
+                local ch = s:sub(j, j)
+                sum = sum + (GLYPH_W[ch] or 7.2)
+            end
+            return sum * glyphScale
+        end
+        fs.GetStringWidth = widthOf
+        fs.GetUnboundedStringWidth = widthOf
+    end
+    for _, fs in ipairs({
+        compactBox.runTime, compactBox.runZone, compactBox.runPb, compactBox.runDelta, compactBox.runMeasure,
+        microBox.runFs, microBox.bagFs, microBox.runMeasure,
+    }) do
+        attachRealisticMetrics(fs)
+    end
+    -- Clear cache so realistic glyph widths are measured fresh
+    compactBox._runSlotCache = {}
+    microBox._runSlotCache = {}
+
+    -- Active Zul'Farrak run with 08:10 PB (matches the reported screenshot scenario)
+    ns.db.bestRuns = { ["id:209"] = { key = "id:209", name = "Zul'Farrak", bestSec = 490, count = 4, totalSec = 2000 } }
+    ns.db.run = { key = "id:209", name = "Zul'Farrak", instanceID = 209, resumedAt = 1700000000 - 251, elapsed = 0, hadActivity = true }
+    ns.HUD.Refresh()
+
+    eq(compactBox.runTime:GetText(), "04:11", "narrow-digit MM:SS rendered")
+    eq(compactBox.runTime:GetWidth(), 0, "runTime stays unbounded so WoW never truncates to 04:...")
+    eq(compactBox.runTime._wordWrap, false, "runTime disables word wrap")
+    assert(compactBox.runPb:GetWidth() == 0 or compactBox.runPb:GetWidth() >= 100, "runPb never has a tight fixed width")
+    eq(compactBox.runPb._wordWrap, false, "runPb disables word wrap")
+    assert(compactBox.runDelta:GetWidth() == 0 or compactBox.runDelta:GetWidth() >= 100, "runDelta never has a tight fixed width")
+    eq(compactBox.runDelta._wordWrap, false, "runDelta disables word wrap")
+
+    local _, zoneRel1, _, zoneX1 = compactBox.runZone:GetPoint(1)
+    local zoneW1 = compactBox.runZone:GetWidth()
+    local _, _, _, pbX1 = compactBox.runPb:GetPoint(1)
+    eq(zoneRel1, compactBox.runIco, "runZone anchors to runIco instead of jittering runTime")
+
+    -- Advance to wide-digit 04:48 (exact screenshot time where 38px used to clip to "04:...")
+    ns.db.run.resumedAt = 1700000000 - 288
+    ns.HUD.Refresh()
+    eq(compactBox.runTime:GetText(), "04:48", "wide-digit MM:SS rendered")
+    eq(compactBox.runTime:GetWidth(), 0, "runTime remains unbounded at 04:48")
+    local _, _, _, zoneX2 = compactBox.runZone:GetPoint(1)
+    local zoneW2 = compactBox.runZone:GetWidth()
+    local _, _, _, pbX2 = compactBox.runPb:GetPoint(1)
+    eq(zoneX2, zoneX1, "runZone X does not shift between 04:11 and 04:48")
+    eq(zoneW2, zoneW1, "runZone width does not shift between 04:11 and 04:48")
+    eq(pbX2, pbX1, "runPb X does not shift between -3:59 and -3:22")
+    assert(zoneX2 >= 6 + math.ceil(compactBox.runTime:GetStringWidth()) + 4,
+        "runZone starts cleanly after full 04:48 width with breathing room")
+    assert(zoneW2 >= 75, "Zul'Farrak keeps plenty of unclipped room (" .. tostring(zoneW2) .. ")")
+
+    -- Flip delta sign from ahead (-3:22) to behind (+3:22): right side stays completely steady
+    ns.db.run.resumedAt = 1700000000 - (490 + 202)
+    ns.HUD.Refresh()
+    eq(compactBox.runDelta:GetText(), "+3:22", "positive delta formatted")
+    local _, _, _, pbX3 = compactBox.runPb:GetPoint(1)
+    eq(pbX3, pbX1, "runPb X does not jump across -/+ sign flip")
+
+    -- 1h+ run with 1h+ PB: runTime stays unbounded and runZone never overlaps trophy icon
+    ns.db.bestRuns["id:209"].bestSec = 4090 -- 01:08:10
+    ns.db.run.resumedAt = 1700000000 - 3888 -- 01:04:48
+    ns.HUD.Refresh()
+    eq(compactBox.runTime:GetText(), "01:04:48", "1h+ run time formatted")
+    eq(compactBox.runTime:GetWidth(), 0, "1h+ runTime stays unbounded")
+    local _, _, _, zoneX1h = compactBox.runZone:GetPoint(1)
+    local _, _, _, pbX1h = compactBox.runPb:GetPoint(1)
+    assert(zoneX1h >= 6 + math.ceil(compactBox.runTime:GetStringWidth()) + 4,
+        "1h+ runZone starts cleanly past 01:04:48")
+    local icoW = compactBox.runIco:GetWidth()
+    local pbW = math.ceil(compactBox.runPb:GetStringWidth())
+    local trophyLeft = 266 + pbX1h - pbW - 4 - 12
+    if compactBox.runZone:IsShown() then
+        local zoneRight = 2 + icoW + zoneX1h + compactBox.runZone:GetWidth()
+        assert(zoneRight <= trophyLeft - 6,
+            ("1h+ runZone never overlaps trophy (zoneRight=%d, trophyLeft=%d)"):format(zoneRight, trophyLeft))
+    end
+
+    -- pbFlash ("New best!") sets bounded width, and the next active run cleanly resets runTime back to unbounded (0)
+    ns.Tracker.FinishRun(1700000000, true)
+    ns.HUD.Refresh()
+    eq(compactBox.runTime:GetText(), ns.L.NEW_PB, "pbFlash displays New best!")
+    assert(compactBox.runTime:GetWidth() > 0, "pbFlash bounds banner width to tile")
+    ns.db.run = { key = "id:209", name = "Zul'Farrak", instanceID = 209, resumedAt = 1700000000 - 288, elapsed = 0, hadActivity = true }
+    ns.HUD.Refresh()
+    eq(compactBox.runTime:GetWidth(), 0, "returning to active run after pbFlash resets runTime to unbounded")
+
+    -- Scale change invalidates cached slot widths so wider rendered glyphs are re-measured
+    glyphScale = 1.15
+    ns.db.hud.scale = 1.15
+    ns.HUD.Refresh()
+    local _, _, _, zoneXScaled = compactBox.runZone:GetPoint(1)
+    assert(zoneXScaled > zoneX2, "scale change invalidates run-slot cache and re-measures wider glyphs")
+    glyphScale = 1.0
+    ns.db.hud.scale = 1.0
+
+    -- Micro bar row 2: bag icon stays rock-steady across narrow/wide digits (04:11 vs 04:48)
+    ns.db.hud.mode = "micro"
+    env.state.bags[0] = { slots = 4, bagType = 0, items = { [1] = { itemID = 1 }, [2] = { itemID = 1 } } }
+    env.FireEvent("BAG_UPDATE_DELAYED")
+    ns.db.run = { key = "id:209", name = "Zul'Farrak", instanceID = 209, resumedAt = 1700000000 - 251, elapsed = 0, hadActivity = true }
+    ns.HUD.Refresh()
+    local _, bagRel1, _, bagX1 = microBox.bagIco:GetPoint(1)
+    local microW1 = microBox:GetWidth()
+    eq(bagRel1, microBox.runIco, "micro bagIco anchors to runIco instead of jittering runFs")
+    assert(microBox.runFs:GetWidth() == 0 or microBox.runFs:GetWidth() >= 100, "micro runFs never has a tight fixed width")
+
+    ns.db.run.resumedAt = 1700000000 - 288
+    ns.HUD.Refresh()
+    local _, _, _, bagX2 = microBox.bagIco:GetPoint(1)
+    local microW2 = microBox:GetWidth()
+    eq(bagX2, bagX1, "micro bagIco X does not jitter between 04:11 and 04:48")
+    eq(microW2, microW1, "micro bar width does not jitter between 04:11 and 04:48")
+
+    -- Combat lockdown: refreshing both HUD modes during combat never taints or errors
+    env.state.combat = true
+    ns.HUD.Refresh()
+    ns.db.hud.mode = "compact"
+    ns.HUD.Refresh()
+    env.state.combat = false
+end)
+
 if failed > 0 then
     io.stderr:write(("\n%d passed, %d FAILED\n"):format(passed, failed))
     os.exit(1)

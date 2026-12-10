@@ -168,12 +168,19 @@ class Scene:
             cur = ""
             for w in words:
                 cand = w if not cur else cur + " " + w
-                if font.getlength(cand) <= width + 0.5 or not cur:
+                if font.getlength(cand) <= width + 0.5:
                     cur = cand
+                elif not cur:
+                    out.append(truncate(font, w, width))
                 else:
                     out.append(cur)
-                    cur = w
-            out.append(cur)
+                    if font.getlength(w) <= width + 0.5:
+                        cur = w
+                    else:
+                        out.append(truncate(font, w, width))
+                        cur = ""
+            if cur:
+                out.append(cur)
         return out
 
     # --- anchors ---

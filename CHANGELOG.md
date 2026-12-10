@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1
+
+- **Run timer row never clips or jitters:** Removed the fixed narrow width on the HUD run timer so durations like `04:48` or `01:04:48` are never truncated to `04:...` at any UI scale. Zone names, personal best times, deltas and the micro bar's low-bag badge now anchor to live-measured digit slots so the row stays completely steady as digits tick.
+
 ## 0.9.0
 
 First public release of **HIVE Farm** for World of Warcraft: Forever (1.60.1).

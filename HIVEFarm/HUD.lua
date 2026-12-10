@@ -17,6 +17,7 @@ local built = false
 local inCombat = false
 local confirmResetUntil = 0
 local lastFrameless = nil
+local lastEffScale = nil
 local lootExpanded = false
 local lootOffset = 0
 local lastRecentTop = nil
@@ -665,11 +666,11 @@ local function buildCompact(parent)
 
     f.runTime = UI.Text(f.runBlock, 12, C.text, "num")
     f.runTime:SetPoint("LEFT", f.runIco, "RIGHT", 6, 0)
-    f.runTime:SetWidth(38)
     f.runTime:SetJustifyH("LEFT")
+    f.runTime:SetWordWrap(false)
 
     f.runZone = UI.Text(f.runBlock, 12, C.text2, "body")
-    f.runZone:SetPoint("LEFT", f.runTime, "RIGHT", 3, 0)
+    f.runZone:SetPoint("LEFT", f.runIco, "RIGHT", 51, 0)
     f.runZone:SetWidth(112)
     f.runZone:SetJustifyH("LEFT")
     f.runZone:SetWordWrap(false)
@@ -677,16 +678,25 @@ local function buildCompact(parent)
     f.runDelta = UI.Text(f.runBlock, 12, C.okText, "num")
     f.runDelta:SetPoint("RIGHT", f.runBlock, "RIGHT", -2, -1)
     f.runDelta:SetJustifyH("RIGHT")
+    f.runDelta:SetWordWrap(false)
 
     f.runPb = UI.Text(f.runBlock, 12, C.text3, "num")
-    f.runPb:SetPoint("RIGHT", f.runDelta, "LEFT", -5, 0)
+    f.runPb:SetPoint("RIGHT", f.runBlock, "RIGHT", -46, -1)
     f.runPb:SetJustifyH("RIGHT")
+    f.runPb:SetWordWrap(false)
 
     f.runPbIco = UI.Unsnap(f.runBlock:CreateTexture(nil, "ARTWORK"))
     f.runPbIco:SetSize(12, 12)
     f.runPbIco:SetPoint("RIGHT", f.runPb, "LEFT", -4, 0)
     ns.Media.SetIcon(f.runPbIco, "trophy")
     f.runPbIco:SetVertexColor(C.gold[1], C.gold[2], C.gold[3], 0.82)
+
+    -- Hidden live glyph-width probe (same font/scale as f.runTime, never shown visually)
+    f.runMeasure = UI.Text(f.runBlock, 12, C.text, "num")
+    f.runMeasure:SetPoint("TOPLEFT", f.runBlock, "TOPLEFT", 0, 0)
+    f.runMeasure:SetWordWrap(false)
+    f.runMeasure:SetAlpha(0)
+    f._runSlotCache = {}
 
     -- Smart Instance Lockouts + calm icon Reset button + Lockout-Pip tooltip hit area
     f.lockBlock = CreateFrame("Frame", nil, f)
@@ -846,10 +856,76 @@ local MICRO_BASE_W = 256
 local MICRO_MAX_W = 312
 
 local function measureTextW(fs, fallback)
-    local w = fs and fs.GetStringWidth and fs:GetStringWidth() or 0
+    local w = fs and (fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs.GetStringWidth and fs:GetStringWidth()) or 0
     if ns.PlainNum(w) and w > 0 then return math.ceil(w) end
     local txt = fs and fs.GetText and fs:GetText() or ""
     return math.max(fallback or 20, math.ceil(#txt * 7))
+end
+
+local RUN_SLOT_SAMPLES = {
+    mmss   = { "00:00", "44:44", "88:88" },
+    hhmmss = { "00:00:00", "44:44:44", "88:88:88" },
+    h3mmss = { "000:00:00", "444:44:44", "888:88:88" },
+    d1     = { "+0:00", "+4:44", "+8:88" },
+    d2     = { "+00:00", "+44:44", "+88:88" },
+    d3     = { "+0:00:00", "+4:44:44", "+8:88:88" },
+    d4     = { "+00:00:00", "+44:44:44", "+88:88:88" },
+}
+
+local function clearRunSlotCache(f)
+    local cache = f and f._runSlotCache
+    if not cache then return end
+    for k in pairs(cache) do cache[k] = nil end
+end
+
+local function measureRunSlot(f, key, fallback)
+    local cache = f and f._runSlotCache
+    if cache and cache[key] then return cache[key] end
+    local samples = RUN_SLOT_SAMPLES[key]
+    local m = f and f.runMeasure
+    local measured = 0
+    if samples and m and m.SetText and (m.GetUnboundedStringWidth or m.GetStringWidth) then
+        for i = 1, #samples do
+            m:SetText(samples[i])
+            local w = m.GetUnboundedStringWidth and m:GetUnboundedStringWidth() or m:GetStringWidth()
+            if ns.PlainNum(w) and w > measured then measured = w end
+        end
+        m:SetText("")
+    end
+    if measured > 0 then
+        local slotW = math.ceil(measured) + 2
+        if cache then cache[key] = slotW end
+        return slotW
+    end
+    return fallback
+end
+
+local function runTimeSlotW(f, elapsed, actualW)
+    local s = (ns.PlainNum(elapsed) and elapsed > 0) and math.floor(elapsed + 0.5) or 0
+    local key, fallback
+    if s >= 360000 then
+        key, fallback = "h3mmss", 66
+    elseif s >= 3600 then
+        key, fallback = "hhmmss", 58
+    else
+        key, fallback = "mmss", 40
+    end
+    return math.max(measureRunSlot(f, key, fallback), actualW or 0)
+end
+
+local function runDeltaSlotW(f, deltaSec, actualW)
+    local a = ns.PlainNum(deltaSec) and math.floor(math.abs(deltaSec) + 0.5) or 0
+    local key, fallback
+    if a >= 36000 then
+        key, fallback = "d4", 64
+    elseif a >= 3600 then
+        key, fallback = "d3", 56
+    elseif a >= 600 then
+        key, fallback = "d2", 46
+    else
+        key, fallback = "d1", 38
+    end
+    return math.max(measureRunSlot(f, key, fallback), actualW or 0)
 end
 
 local function buildMicro(parent)
@@ -1015,6 +1091,12 @@ local function buildMicro(parent)
     f.runFs:SetPoint("LEFT", f.runIco, "RIGHT", 5, 0)
     f.runFs:SetJustifyH("LEFT")
     f.runFs:SetWordWrap(false)
+
+    f.runMeasure = UI.Text(f.row2, 12, C.text, "num")
+    f.runMeasure:SetPoint("TOPLEFT", f.row2, "TOPLEFT", 0, 0)
+    f.runMeasure:SetWordWrap(false)
+    f.runMeasure:SetAlpha(0)
+    f._runSlotCache = {}
 
     f.bagHit = CreateFrame("Frame", nil, f.row2)
     f.bagHit:SetHeight(22)
@@ -1342,6 +1424,8 @@ local function applyFloatingLegibility(frameless)
         UI.SetFloatingLegibility(cf.runZone, frameless, 12, "body")
         UI.SetFloatingLegibility(cf.runPb, frameless, 12, "num")
         UI.SetFloatingLegibility(cf.runDelta, frameless, 12, "num")
+        UI.SetFloatingLegibility(cf.runMeasure, frameless, 12, "num")
+        clearRunSlotCache(cf)
         UI.SetFloatingLegibility(cf.lockTitle, frameless, 12, "strong")
         UI.SetFloatingLegibility(cf.lockCountFs, frameless, 12, "num")
         UI.SetFloatingLegibility(cf.lockMeta, frameless, 12, "num")
@@ -1367,6 +1451,8 @@ local function applyFloatingLegibility(frameless)
         end
         UI.SetFloatingLegibility(mf.total, frameless, 12, "num")
         UI.SetFloatingLegibility(mf.runFs, frameless, 12, "num")
+        UI.SetFloatingLegibility(mf.runMeasure, frameless, 12, "num")
+        clearRunSlotCache(mf)
         UI.SetFloatingLegibility(mf.bagFs, frameless, 12, "strong")
         UI.SetFloatingLegibility(mf.lockTxt, frameless, 12, "num")
     end
@@ -1728,28 +1814,33 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn)
             local icoW = applyRunIcon(f, run.name, run.paused, 12, 16)
             f.runTime:ClearAllPoints()
             f.runTime:SetPoint("LEFT", f.runIco, "RIGHT", 6, 0)
+            f.runTime:SetWidth(0)
             f.runTime:SetText(ns.FormatDuration(run.elapsed))
-            local timeW = (run.elapsed and run.elapsed >= 3600) and 52 or 38
-            f.runTime:SetWidth(timeW)
+            local timeSlotW = runTimeSlotW(f, run.elapsed, measureTextW(f.runTime, 40))
             local timeCol = run.paused and C.amber or C.text
             f.runTime:SetTextColor(timeCol[1], timeCol[2], timeCol[3], 1)
 
+            f.runZone:ClearAllPoints()
+            f.runZone:SetPoint("LEFT", f.runIco, "RIGHT", 6 + timeSlotW + 5, 0)
             f.runZone:SetText(run.name or "")
             f.runZone:SetTextColor(C.text2[1], C.text2[2], C.text2[3], 1)
-            f.runZone:Show()
 
             local rightUsed
             if run.pb then
-                local deltaStr = ns.FormatDelta(run.delta or 0)
-                local dc = run.paused and C.amber or ((run.delta or 0) == 0 and C.text2 or (run.pace == "ahead" and C.okText or C.amber))
+                local deltaSec = run.delta or 0
+                local deltaStr = ns.FormatDelta(deltaSec)
+                local dc = run.paused and C.amber or (deltaSec == 0 and C.text2 or (run.pace == "ahead" and C.okText or C.amber))
                 f.runDelta:SetText(deltaStr)
                 f.runDelta:SetTextColor(dc[1], dc[2], dc[3], 1)
                 f.runDelta:Show()
+                local deltaSlotW = runDeltaSlotW(f, deltaSec, measureTextW(f.runDelta, 38))
+                f.runPb:ClearAllPoints()
+                f.runPb:SetPoint("RIGHT", f.runBlock, "RIGHT", -(2 + deltaSlotW + 5), -1)
                 f.runPb:SetText(ns.FormatDuration(run.pb))
                 f.runPb:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
                 f.runPb:Show()
                 f.runPbIco:Show()
-                rightUsed = measureTextW(f.runDelta, 32) + 5 + measureTextW(f.runPb, 34) + 4 + 12 + 8
+                rightUsed = 2 + deltaSlotW + 5 + measureTextW(f.runPb, 40) + 4 + 12 + 8
             else
                 f.runPbIco:Hide()
                 f.runPb:Hide()
@@ -1757,10 +1848,16 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn)
                 local rc = run.paused and C.amber or metaCol
                 f.runDelta:SetTextColor(rc[1], rc[2], rc[3], 1)
                 f.runDelta:Show()
-                rightUsed = measureTextW(f.runDelta, 52) + 8
+                rightUsed = 2 + measureTextW(f.runDelta, 52) + 8
             end
-            local zoneW = math.max(52, (TILE_W - 20) - (icoW + 8 + timeW + 3) - rightUsed)
-            f.runZone:SetWidth(zoneW)
+            local leftUsed = 2 + icoW + 6 + timeSlotW + 5
+            local availZoneW = (TILE_W - 20) - leftUsed - rightUsed
+            if availZoneW >= 24 then
+                f.runZone:SetWidth(availZoneW)
+                f.runZone:Show()
+            else
+                f.runZone:Hide()
+            end
         else
             applyRunIcon(f, nil, false, 12, 16)
             f.runTime:ClearAllPoints()
@@ -1994,6 +2091,7 @@ local function layoutMicro(stats, run, lockCount)
         f.runFs:SetShown(showRun)
         f.runHit:SetShown(showRun)
         local leftW = 8
+        local runSlotW = 0
         if showRun then
             local icoW = applyRunIcon(f, run.name, run.paused, 12, 14)
             f.runFs:ClearAllPoints()
@@ -2001,9 +2099,9 @@ local function layoutMicro(stats, run, lockCount)
             f.runFs:SetText(ns.FormatDuration(run.elapsed))
             local rc = run.paused and C.amber or C.text
             f.runFs:SetTextColor(rc[1], rc[2], rc[3], 1)
-            local rw = measureTextW(f.runFs, 36)
-            f.runHit:SetWidth(icoW + 5 + rw + 6)
-            leftW = leftW + icoW + 5 + rw
+            runSlotW = runTimeSlotW(f, run.elapsed, measureTextW(f.runFs, 40))
+            f.runHit:SetWidth(icoW + 5 + runSlotW + 6)
+            leftW = leftW + icoW + 5 + runSlotW
         end
 
         f.bagIco:SetShown(lowBags)
@@ -2017,7 +2115,7 @@ local function layoutMicro(stats, run, lockCount)
             f.bagIco:SetVertexColor(bc[1], bc[2], bc[3], 1)
             f.bagIco:ClearAllPoints()
             if showRun then
-                f.bagIco:SetPoint("LEFT", f.runFs, "RIGHT", 8, 0)
+                f.bagIco:SetPoint("LEFT", f.runIco, "RIGHT", 5 + runSlotW + 8, 0)
                 leftW = leftW + 8
             else
                 f.bagIco:SetPoint("LEFT", f.row2, "LEFT", 8, 0)
@@ -2187,6 +2285,12 @@ function HUD.Refresh()
     end
 
     root:SetScale(cfg.scale or 1.0)
+    local effScale = (root.GetEffectiveScale and root:GetEffectiveScale()) or (cfg.scale or 1.0)
+    if ns.PlainNum(effScale) and effScale ~= lastEffScale then
+        lastEffScale = effScale
+        clearRunSlotCache(compactBox)
+        clearRunSlotCache(microBox)
+    end
     applyFloatingLegibility(cfg.frameless and true or false)
     HUD.ApplyCombatMouse()
 
