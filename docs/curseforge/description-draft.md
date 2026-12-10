@@ -7,7 +7,7 @@
 <p style="flex:1 1 260px;background-color:#12161c;border:1px solid #222936;border-radius:8px;font-size:14px;line-height:1.55;color:#c3cad6"><span style="display:block;border:14px solid #12161c;border-radius:7px"><strong style="font-size:15px;line-height:1.8;color:#eef1f6">Which spot is worth it</strong><br/>Your dungeons and zones side by side, split into gold already in your bags and what still needs to sell on the AH.</span></p>
 </div>
 
-<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="https://media.forgecdn.net/attachments/2366/840/gallery-prices-hud-en-png.png" alt="HIVE Farm: price source order, fees, valuation filters and HUD settings" style="width:100%;display:block;border:1px solid #222936;border-radius:8px"/></a></p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="https://media.forgecdn.net/attachments/2374/567/gallery-prices-hud-en-png.png" alt="HIVE Farm: price source order, fees, valuation filters and HUD settings" style="width:100%;display:block;border:1px solid #222936;border-radius:8px"/></a></p>
 
 <hr style="border:1px solid #2b3240"/>
 
