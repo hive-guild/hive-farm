@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.4
+
+- **Reliable, easy-to-hit disenchant skip button:** Hovering the **×** on the disenchant bar now stays cleanly highlighted while the session timer ticks, spans the full row height with a wider click area and clear HIVE-red hover frame, and leaves a neat gap below the tooltip.
+- **Sharper icons at every UI scale:** Rebuilt the icon set so thin lines stay crisp and bright instead of looking dark or smudged when scaled down, and sized the disenchant **×** up to match the rest of the HUD.
+
 ## 0.9.3
 
 - **Minimum profit for disenchanting (10% default):** HIVE Farm no longer asks you to disenchant items over tiny gains like a few copper. By default, disenchanting only shows up when the expected value beats vendor or auction prices by at least **10%**, and you can change that threshold anytime in the **Prices** tab (**0% / 5% / 10% / 20% / 30%**). BoP drops and slow-selling BoEs below the margin fall back to vendor pricing (items with outdated auction scans stay safely protected from automatic selling).

@@ -4034,6 +4034,159 @@ test("31. Disenchant min profit margin (10% default + menu), [x] skip icon butto
     eq(hudDe.skipSep:IsShown(), false, "Open Container hides DE skip separator")
 end)
 
+-- ---------------------------------------------------------------------------
+-- 32. Skip [x] hover persistence across 1s HUD ticks, crisp sizing & zero churn
+-- ---------------------------------------------------------------------------
+test("32. Skip [x] keeps hover across 1s ticks, uses crisp >=12px icon and avoids geometry churn", function()
+    local env, ns = boot({ locale = "enUS", now = 1700000000, enchanter = true })
+    ns.db.hud.shown = true
+
+    local g1 = "|cff0070dd|Hitem:52001::::::::60:::::::|h[Gahz'rilla Scale Armor]|h|r"
+    local g2 = "|cff1eff00|Hitem:52002::::::::60:::::::|h[Sandfury Bracers]|h|r"
+    env.state.items[52001] = { id = 52001, name = "Gahz'rilla Scale Armor", link = g1, quality = 3, sellPrice = 14000, icon = 132624, classID = 4, bindType = 1 }
+    env.state.items[52002] = { id = 52002, name = "Sandfury Bracers", link = g2, quality = 2, sellPrice = 5000, icon = 132606, classID = 4, bindType = 1 }
+    env.Auctionator = {
+        API = {
+            v1 = {
+                GetDisenchantPriceByItemLink = function(_, l)
+                    if l == g1 then return 17100 end -- +31s (+22%)
+                    if l == g2 then return 9000 end  -- +40s (+80%)
+                    return nil
+                end,
+            },
+        },
+    }
+
+    env.state.bags[0] = { slots = 16, bagType = 0, items = {} }
+    ns.Tracker.StartSession()
+    env.state.bags[0].items = {
+        [1] = { itemID = 52001, hyperlink = g1, stackCount = 1, isBound = true },
+        [2] = { itemID = 52002, hyperlink = g2, stackCount = 1, isBound = true },
+    }
+    env.FireEvent("CHAT_MSG_LOOT", "You receive loot: " .. g1 .. ".")
+    env.FireEvent("CHAT_MSG_LOOT", "You receive loot: " .. g2 .. ".")
+    env.FireEvent("BAG_UPDATE_DELAYED")
+    ns.HUD.Refresh()
+
+    local hudDe = env.HIVEFarmHUDDisenchantBtn
+    assert(hudDe and hudDe.skipBtn and hudDe.skipBtn.border, "HUD DE overlay has bordered skipBtn")
+    eq(hudDe.skipBtn:GetWidth(), 28, "Compact HUD skipBtn uses generous 28px width")
+    eq(hudDe.skipBtn:GetHeight(), 26, "Compact HUD skipBtn fills full 26px row height")
+    eq(hudDe.skipBtn.ico:GetWidth(), 14, "Compact HUD skipBtn icon is crisp 14px")
+    local pt, _, relPt, ox, oy = hudDe.skipBtn:GetPoint(1)
+    eq(pt, "RIGHT", "skipBtn anchored RIGHT")
+    eq(relPt, "RIGHT", "skipBtn anchored to parent RIGHT")
+    eq(ox, 0, "skipBtn flush right with zero 1px dead edge")
+    eq(oy, 0, "skipBtn vertically centered")
+
+    -- Hover skipBtn (in WoW, parent btn:IsMouseOver() is ALSO true while cursor is on child skipBtn)
+    hudDe._mouseOver = true
+    hudDe.skipBtn._mouseOver = true
+    hudDe.skipBtn._scripts.OnEnter(hudDe.skipBtn)
+    assert(hudDe.skipBtn.bg._color[4] > 0.3, "skipBtn shows crimson fill on hover")
+    assert(hudDe.skipBtn.border.top._color[4] > 0.6, "skipBtn shows emberRim border on hover")
+    eq(hudDe.skipBtn.ico._vertexColor[1], 1, "skipBtn icon lifts to crisp white on hover")
+    eq(hudDe.skipSep:GetAlpha(), 0, "skipSep fades out while skipBtn border is active")
+
+    -- Count ClearAllPoints calls on btn/skipBtn during repeated 1s HUD ticks (must stay zero)
+    local btnClears, skipClears = 0, 0
+    local origBtnClear = hudDe.ClearAllPoints
+    local origSkipClear = hudDe.skipBtn.ClearAllPoints
+    hudDe.ClearAllPoints = function(self) btnClears = btnClears + 1; return origBtnClear(self) end
+    hudDe.skipBtn.ClearAllPoints = function(self) skipClears = skipClears + 1; return origSkipClear(self) end
+
+    -- Simulate 3 consecutive 1-second ticker refreshes while hovering [x]
+    for _ = 1, 3 do
+        ns.HUD.Refresh()
+    end
+    eq(btnClears, 0, "steady 1s HUD ticks do not churn ClearAllPoints on DE overlay")
+    eq(skipClears, 0, "steady 1s HUD ticks do not churn ClearAllPoints on skipBtn")
+    assert(hudDe.skipBtn.bg._color[4] > 0.3, "skipBtn hover fill survives 1s HUD ticks")
+    assert(hudDe.skipBtn.border.top._color[4] > 0.6, "skipBtn hover border survives 1s HUD ticks")
+    eq(hudDe.skipBtn.ico._vertexColor[1], 1, "skipBtn white hover icon survives 1s HUD ticks")
+    eq(hudDe.border.top._color[4], 0, "parent DE button stays unhovered while child skipBtn is hovered")
+
+    -- Click [x] to skip top item (Sandfury Bracers, +40s) while mouse stays on [x] -> hover persists on item 2
+    hudDe.skipBtn:Click("LeftButton")
+    eq(#ns.Disenchant.GetQueue(), 1, "skipping top item leaves second item")
+    eq(ns.Disenchant.GetQueue()[1].id, 52001, "Gahz'rilla Scale Armor advances to top")
+    assert(hudDe.skipBtn.bg._color[4] > 0.3, "skipBtn hover stays active across multi-skip")
+    assert(hudDe.skipBtn.border.top._color[4] > 0.6, "skipBtn hover border stays active across multi-skip")
+
+    -- Move cursor from [x] onto main Disenchant button -> main hover lights up & survives 1s ticks
+    hudDe.skipBtn._mouseOver = false
+    hudDe.skipBtn._scripts.OnLeave(hudDe.skipBtn)
+    eq(hudDe.skipBtn.bg._color[4], 0, "skipBtn hover clears on OnLeave")
+    eq(hudDe.skipBtn.border.top._color[4], 0, "skipBtn border clears on OnLeave")
+    eq(hudDe.skipSep:GetAlpha(), 1, "skipSep reappears on OnLeave")
+
+    -- Occluded HUD check: if another DIALOG frame covers HUD (so _mouseOver=true geometrically, _hovered=false),
+    -- 1s HUD ticks must NOT falsely light up the hidden skipBtn or btn
+    hudDe.skipBtn._mouseOver = true
+    hudDe._mouseOver = true
+    ns.HUD.Refresh()
+    eq(hudDe.skipBtn.bg._color[4], 0, "occluded skipBtn (_hovered=false) does not falsely light up on 1s tick")
+    eq(hudDe.border.top._color[4], 0, "occluded DE button (_hovered=false) does not falsely light up on 1s tick")
+    hudDe.skipBtn._mouseOver = false
+
+    hudDe._scripts.OnEnter(hudDe)
+    assert(hudDe.border.top._color[4] > 0.5, "main DE button lights up on OnEnter")
+    ns.HUD.Refresh()
+    assert(hudDe.border.top._color[4] > 0.5, "main DE button hover survives 1s HUD tick")
+
+    -- Frameless mode hover on [x] uses lifted 0.62 ember fill, 0.85 border, keeps skipSep hidden and resets cleanly
+    hudDe._mouseOver = false
+    hudDe._scripts.OnLeave(hudDe)
+    ns.db.hud.frameless = true
+    ns.HUD.Refresh()
+    eq(hudDe.skipSep:IsShown(), false, "frameless keeps skipSep hidden at rest")
+    eq(hudDe.skipBtn.bg._color[4], 0, "frameless skipBtn bg transparent at rest")
+    hudDe._mouseOver = true
+    hudDe.skipBtn._mouseOver = true
+    hudDe.skipBtn._scripts.OnEnter(hudDe.skipBtn)
+    eq(hudDe.skipBtn.bg._color[4], 0.62, "frameless skipBtn hover uses 0.62 ember fill")
+    eq(hudDe.skipBtn.border.top._color[4], 0.85, "frameless skipBtn hover uses 0.85 emberRim border")
+    ns.HUD.Refresh()
+    eq(hudDe.skipBtn.bg._color[4], 0.62, "frameless skipBtn hover survives 1s HUD tick")
+    hudDe.skipBtn._mouseOver = false
+    hudDe.skipBtn._scripts.OnLeave(hudDe.skipBtn)
+    eq(hudDe.skipBtn.bg._color[4], 0, "frameless skipBtn clears hover on OnLeave")
+    ns.db.hud.frameless = false
+    ns.HUD.Refresh()
+
+    -- Micro mode (24px row) & Session Window (22px row) use >=12px icons and full row height
+    hudDe._mouseOver = false
+    hudDe._scripts.OnLeave(hudDe)
+    ns.HUD.SetMode("micro")
+    eq(hudDe.skipBtn:GetWidth(), 24, "Micro HUD skipBtn uses 24px width")
+    eq(hudDe.skipBtn:GetHeight(), 24, "Micro HUD skipBtn fills full 24px row height")
+    eq(hudDe.skipBtn.ico:GetWidth(), 13, "Micro HUD skipBtn icon is crisp 13px")
+    ns.HUD.SetMode("compact")
+
+    ns.Window.Show("session")
+    local winDe = env.HIVEFarmWinDisenchantBtn
+    eq(winDe.skipBtn:GetWidth(), 22, "Window DE skipBtn uses 22px width")
+    eq(winDe.skipBtn:GetHeight(), 22, "Window DE skipBtn fills full 22px row height")
+    eq(winDe.skipBtn.ico:GetWidth(), 12, "Window DE skipBtn icon is crisp 12px")
+
+    -- Combat OnHide on hovered skipBtn / btn resets visuals cleanly without ADDON_ACTION_BLOCKED
+    hudDe._mouseOver = true
+    hudDe.skipBtn._mouseOver = true
+    hudDe.skipBtn._scripts.OnEnter(hudDe.skipBtn)
+    env.state.combat = true
+    hudDe._scripts.OnHide(hudDe)
+    hudDe.skipBtn._scripts.OnHide(hudDe.skipBtn)
+    eq(hudDe.skipBtn.bg._color[4], 0, "combat OnHide cleanly clears skipBtn hover visuals")
+    eq(env.GameTooltip:IsOwned(hudDe.skipBtn), false, "combat OnHide hides stale skip tooltip")
+    env.state.combat = false
+
+    -- Clicking [x] skips btn._targetKey specifically
+    local armedKey = ns.Disenchant.GetQueue()[1].key
+    eq(hudDe._targetKey, armedKey, "DE button tracks exact armed _targetKey")
+    hudDe.skipBtn:Click("LeftButton")
+    eq(#ns.Disenchant.GetQueue(), 0, "skip click removes armed _targetKey item")
+end)
+
 if failed > 0 then
     io.stderr:write(("\n%d passed, %d FAILED\n"):format(passed, failed))
     os.exit(1)

@@ -88,6 +88,15 @@ local function makeWidget(kind, name, parent, template, state)
         if v then self:Show() else self:Hide() end
     end
     function w:IsShown() return self._shown end
+    function w:IsVisible()
+        local cur = self
+        while cur do
+            if not cur._shown then return false end
+            cur = cur._parent
+        end
+        return true
+    end
+    function w:IsMouseOver() return self:IsVisible() and self._mouseOver == true end
     function w:SetAlpha(a) self._alpha = a end
     function w:GetAlpha() return self._alpha end
     function w:SetScale(s) guardCombat("SetScale"); self._scale = s end

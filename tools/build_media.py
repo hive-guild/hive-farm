@@ -103,7 +103,7 @@ ICONS = {
         '<path d="M5.25 12 H18.75"/>'
     ),
     "gear": _gear(),
-    "close": _stroke('<path d="M6.375 6.375 L17.625 17.625 M17.625 6.375 L6.375 17.625"/>'),
+    "close": _stroke('<path d="M5.5 5.5 L18.5 18.5 M18.5 5.5 L5.5 18.5"/>', 2.4),
     # Four-point sparkle with gently concave flanks, tips softened.
     "disenchant": (
         f'<path d="M12 2.75 C12.9 9.2 14.8 11.1 21.25 12 C14.8 12.9 12.9 14.8 12 21.25 '
@@ -314,6 +314,7 @@ def build_logo():
 
 def build_icons():
     os.makedirs(ICON_DIR, exist_ok=True)
+    white = Image.new("L", (64, 64), 255)
     for name, body in ICONS.items():
         svg = (
             '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 24 24">'
@@ -323,7 +324,10 @@ def build_icons():
             ["rsvg-convert", "-w", "64", "-h", "64"],
             input=svg.encode(), check=True, capture_output=True,
         ).stdout
-        im = Image.open(io.BytesIO(png)).convert("RGBA")
+        # Keep RGB pure white everywhere (even where alpha == 0) so WoW's GPU TRILINEAR
+        # mipmaps never bleed black fringes into thin diagonal strokes when minified.
+        alpha = Image.open(io.BytesIO(png)).convert("RGBA").getchannel("A")
+        im = Image.merge("RGBA", (white, white, white, alpha))
         im.save(os.path.join(ICON_DIR, f"{name}.tga"), format="TGA")
 
 
@@ -345,13 +349,17 @@ def build_sheen():
         "circle": '<circle cx="64" cy="64" r="61" fill="#ffffff"/>',
         "ring": '<circle cx="64" cy="64" r="59.5" fill="none" stroke="#ffffff" stroke-width="3.6"/>',
     }
+    white128 = Image.new("L", (128, 128), 255)
     for name, body in shapes.items():
         svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">{body}</svg>'
         png = subprocess.run(
             ["rsvg-convert", "-w", "128", "-h", "128"],
             input=svg.encode(), check=True, capture_output=True,
         ).stdout
-        Image.open(io.BytesIO(png)).convert("RGBA").save(os.path.join(SHAPE_DIR, f"{name}.tga"), format="TGA")
+        alpha = Image.open(io.BytesIO(png)).convert("RGBA").getchannel("A")
+        Image.merge("RGBA", (white128, white128, white128, alpha)).save(
+            os.path.join(SHAPE_DIR, f"{name}.tga"), format="TGA"
+        )
 
 
 def build_zones():

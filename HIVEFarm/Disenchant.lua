@@ -245,6 +245,31 @@ local function inCombat()
     return type(InCombatLockdown) == "function" and InCombatLockdown()
 end
 
+local function approxEq(a, b)
+    return a ~= nil and b ~= nil and math.abs(a - b) <= 1e-4
+end
+
+local function skipButtonTarget(b)
+    if b and b._targetKey then
+        DE.SkipItem(b._targetKey)
+    else
+        DE.SkipNext()
+    end
+end
+
+local function isFrameHovered(f)
+    if not f or not f:IsShown() then return false end
+    if f.IsVisible and not f:IsVisible() then return false end
+    if not f._hovered then return false end
+    if type(f.IsMouseOver) == "function" then
+        local ok, over = pcall(f.IsMouseOver, f)
+        if ok and type(over) == "boolean" then
+            return over
+        end
+    end
+    return true
+end
+
 -- Strictly out-of-combat secure overlay hide (safe to call on OnDragStart / Window:OnHide).
 function DE.HideSecureOverlay(btn)
     if not btn then return end
@@ -267,7 +292,26 @@ function DE.HideSecureOverlay(btn)
     btn._onTooltip = nil
     btn._onSkip = nil
     btn._onSkipTooltip = nil
-    if btn._resetSkipVisual then btn._resetSkipVisual() end
+    btn._hovered = false
+    btn._lastScale = nil
+    btn._lastW = nil
+    btn._lastH = nil
+    btn._lastLeft = nil
+    btn._lastBottom = nil
+    btn._lastStrata = nil
+    btn._lastLvl = nil
+    btn._lastMacro = nil
+    btn._lastSkipOn = nil
+    btn._lastSkipW = nil
+    btn._lastSkipH = nil
+    btn._lastSkipIco = nil
+    if btn.skipBtn then btn.skipBtn._hovered = false end
+    if btn._resetVisuals then btn._resetVisuals() end
+    if _G.GameTooltip and _G.GameTooltip.IsOwned then
+        if _G.GameTooltip:IsOwned(btn) or (btn.skipBtn and _G.GameTooltip:IsOwned(btn.skipBtn)) then
+            _G.GameTooltip:Hide()
+        end
+    end
     btn:Hide()
 end
 
@@ -290,23 +334,30 @@ function DE.SyncSecureMacro(btn, slot, visible, strata, spec)
     local parentEff = (UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()) or 1
     local slotEff = (slot.GetEffectiveScale and slot:GetEffectiveScale()) or parentEff
     local relScale = (parentEff > 0) and (slotEff / parentEff) or 1
-    if relScale > 0 and btn.SetScale then
+    if relScale > 0 and btn.SetScale and not approxEq(btn._lastScale, relScale) then
         btn:SetScale(relScale)
+        btn._lastScale = relScale
     end
 
     local w = (slot.GetWidth and slot:GetWidth()) or btn._defaultW or 200
     local h = (slot.GetHeight and slot:GetHeight()) or btn._defaultH or 24
-    if w > 0 and h > 0 then
+    if w > 0 and h > 0 and (not approxEq(btn._lastW, w) or not approxEq(btn._lastH, h)) then
         btn:SetSize(w, h)
         btn._width = w
         btn._height = h
+        btn._lastW = w
+        btn._lastH = h
     end
 
     if slot.GetLeft and slot.GetBottom then
         local left, bottom = slot:GetLeft(), slot:GetBottom()
         if ns.PlainNum(left) and ns.PlainNum(bottom) then
-            btn:ClearAllPoints()
-            btn:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", left, bottom)
+            if not approxEq(btn._lastLeft, left) or not approxEq(btn._lastBottom, bottom) then
+                btn:ClearAllPoints()
+                btn:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", left, bottom)
+                btn._lastLeft = left
+                btn._lastBottom = bottom
+            end
         else
             -- Layout pass hasn't resolved slot bounds yet; retry once next frame if still shown
             if C_Timer and type(C_Timer.After) == "function" and not btn._retryScheduled then
@@ -323,12 +374,18 @@ function DE.SyncSecureMacro(btn, slot, visible, strata, spec)
         end
     end
 
-    if strata and btn.SetFrameStrata then btn:SetFrameStrata(strata) end
+    if strata and btn.SetFrameStrata and btn._lastStrata ~= strata then
+        btn:SetFrameStrata(strata)
+        btn._lastStrata = strata
+    end
     if btn.SetFrameLevel and slot.GetFrameLevel then
         local lvl = (slot:GetFrameLevel() or 5) + 5
-        btn:SetFrameLevel(lvl)
-        if btn.skipBtn and btn.skipBtn.SetFrameLevel then
-            btn.skipBtn:SetFrameLevel(lvl + 2)
+        if btn._lastLvl ~= lvl then
+            btn:SetFrameLevel(lvl)
+            if btn.skipBtn and btn.skipBtn.SetFrameLevel then
+                btn.skipBtn:SetFrameLevel(lvl + 2)
+            end
+            btn._lastLvl = lvl
         end
     end
 
@@ -336,12 +393,15 @@ function DE.SyncSecureMacro(btn, slot, visible, strata, spec)
         btn:ApplySpec(spec)
     end
 
-    if btn.SetAttribute then
+    if btn.SetAttribute and btn._lastMacro ~= spec.macro then
         btn:SetAttribute("type1", "macro")
         btn:SetAttribute("macrotext1", spec.macro)
+        btn._lastMacro = spec.macro
     end
     btn._targetKey = spec.targetKey
-    btn:Show()
+    if not btn:IsShown() then
+        btn:Show()
+    end
     if not btn._driverRegistered and type(RegisterStateDriver) == "function" then
         pcall(RegisterStateDriver, btn, "visibility", "[combat] hide; show")
         btn._driverRegistered = true
@@ -376,7 +436,7 @@ function DE.SyncSecureOverlay(btn, slot, visible, strata, label, valText, valCol
         valCol = valCol,
         countText = countText,
         frameless = frameless,
-        onSkip = DE.SkipNext,
+        onSkip = skipButtonTarget,
         onSkipTooltip = DE.ShowSkipTooltip,
     })
 end
@@ -465,44 +525,85 @@ function DE.CreateSecureButton(name, width, height)
 
     -- Crisp vector [×] skip control on the right edge (strictly touched out of combat via SyncSecureMacro)
     btn.skipSep = btn:CreateTexture(nil, "ARTWORK")
-    btn.skipSep:SetSize(1, 14)
+    btn.skipSep:SetSize(1, math.max(10, height - 10))
     btn.skipSep:Hide()
 
     local skipBtn = CreateFrame("Button", nil, btn)
-    skipBtn:SetSize(24, math.max(18, height - 2))
+    skipBtn:SetSize(28, math.max(20, height))
+    skipBtn:EnableMouse(true)
     skipBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     skipBtn.bg = skipBtn:CreateTexture(nil, "BACKGROUND")
     skipBtn.bg:SetAllPoints(skipBtn)
-    UI.SetColor(skipBtn.bg, C.emberBg, 0)
+    UI.SetColor(skipBtn.bg, C.emberSol, 0)
+    skipBtn.border = UI.Border(skipBtn, C.emberRim, 0)
     skipBtn.ico = UI.Unsnap(skipBtn:CreateTexture(nil, "ARTWORK"))
-    skipBtn.ico:SetSize(11, 11)
+    skipBtn.ico:SetSize(14, 14)
     skipBtn.ico:SetPoint("CENTER", 0, 0)
     ns.Media.SetIcon(skipBtn.ico, "close")
     skipBtn:Hide()
     btn.skipBtn = skipBtn
 
-    local function paintSkip(hover)
-        local restCol = btn._frameless and { 0.84, 0.88, 0.94 } or C.text2
+    local function restAlphas(self, th)
+        if self._frameless then return 0, 0 end
+        return th.bgAlpha or DE_THEME.bgAlpha, th.borderAlpha or DE_THEME.borderAlpha
+    end
+
+    local function paintBtn(hover)
+        local th = btn._theme or DE_THEME
         if hover then
-            UI.SetColor(skipBtn.bg, C.emberBg, btn._frameless and 0.65 or 0.85)
-            skipBtn.ico:SetVertexColor(C.emberRim[1], C.emberRim[2], C.emberRim[3], 1)
+            if btn._frameless then
+                btn.label:SetTextColor(1, 1, 1, 1)
+            else
+                UI.SetColor(btn.bg, th.hoverBg or DE_THEME.hoverBg, 1)
+                btn.border:SetColor(th.hoverBorder or DE_THEME.hoverBorder, th.hoverBorderAlpha or 0.95)
+            end
         else
-            UI.SetColor(skipBtn.bg, C.emberBg, 0)
-            skipBtn.ico:SetVertexColor(restCol[1], restCol[2], restCol[3], 0.90)
+            local bgA, bdA = restAlphas(btn, th)
+            UI.SetColor(btn.bg, th.bg or DE_THEME.bg, bgA)
+            btn.border:SetColor(th.border or DE_THEME.border, bdA)
+            local tc = th.textCol or DE_THEME.textCol
+            btn.label:SetTextColor(tc[1], tc[2], tc[3], 1)
+        end
+    end
+
+    local function paintSkip(hover)
+        local restCol = btn._frameless and { 0.86, 0.90, 0.96 } or C.text2
+        if hover then
+            UI.SetColor(skipBtn.bg, C.emberSol, btn._frameless and 0.62 or 0.44)
+            skipBtn.border:SetColor(C.emberRim, btn._frameless and 0.85 or 0.80)
+            skipBtn.ico:SetVertexColor(C.white[1], C.white[2], C.white[3], 1)
+            btn.skipSep:SetAlpha(0)
+        else
+            UI.SetColor(skipBtn.bg, C.emberSol, 0)
+            skipBtn.border:SetColor(C.emberRim, 0)
+            skipBtn.ico:SetVertexColor(restCol[1], restCol[2], restCol[3], btn._frameless and 0.95 or 0.88)
+            btn.skipSep:SetAlpha(1)
         end
     end
     paintSkip(false)
-    btn._resetSkipVisual = function() paintSkip(false) end
+    btn._resetVisuals = function()
+        paintBtn(false)
+        paintSkip(false)
+    end
 
     skipBtn:SetScript("OnEnter", function(self)
+        self._hovered = true
         paintSkip(true)
         if btn._onSkipTooltip then
             btn._onSkipTooltip(self)
         end
     end)
-    skipBtn:SetScript("OnLeave", function()
+    skipBtn:SetScript("OnLeave", function(self)
+        self._hovered = false
         paintSkip(false)
         if _G.GameTooltip then _G.GameTooltip:Hide() end
+    end)
+    skipBtn:SetScript("OnHide", function(self)
+        self._hovered = false
+        paintSkip(false)
+        if _G.GameTooltip and _G.GameTooltip.IsOwned and _G.GameTooltip:IsOwned(self) then
+            _G.GameTooltip:Hide()
+        end
     end)
     skipBtn:SetScript("OnClick", function(self)
         if inCombat() then return end
@@ -522,30 +623,34 @@ function DE.CreateSecureButton(name, width, height)
         local bw = self._width or width
         local compactBtn = (ns.PlainNum(bw) and bw <= 110)
         if self._onSkip then
-            local skipW = (ns.PlainNum(bh) and bh <= 22) and 20 or ((ns.PlainNum(bh) and bh <= 24) and 22 or 24)
-            local skipH = math.max(18, (ns.PlainNum(bh) and bh or height) - 2)
-            local icoSz = (ns.PlainNum(bh) and bh <= 24) and 10 or 11
-            self.skipBtn:SetSize(skipW, skipH)
-            self.skipBtn:ClearAllPoints()
-            self.skipBtn:SetPoint("RIGHT", self, "RIGHT", -1, 0)
-            self.skipBtn.ico:SetSize(icoSz, icoSz)
-            self.skipBtn:Show()
-            self.skipSep:SetSize(1, math.max(10, (ns.PlainNum(bh) and bh or height) - 12))
-            self.skipSep:ClearAllPoints()
-            self.skipSep:SetPoint("RIGHT", self.skipBtn, "LEFT", 0, 0)
+            local rowH = ns.PlainNum(bh) and bh or height
+            local skipW = (rowH <= 22) and 22 or ((rowH <= 24) and 24 or 28)
+            local skipH = math.max(20, rowH)
+            local icoSz = (rowH <= 22) and 12 or ((rowH <= 24) and 13 or 14)
+            if self._lastSkipOn ~= true or self._lastSkipW ~= skipW
+                or self._lastSkipH ~= skipH or self._lastSkipIco ~= icoSz then
+                self.skipBtn:SetSize(skipW, skipH)
+                self.skipBtn:ClearAllPoints()
+                self.skipBtn:SetPoint("RIGHT", self, "RIGHT", 0, 0)
+                self.skipBtn.ico:SetSize(icoSz, icoSz)
+                self.skipSep:SetSize(1, math.max(10, rowH - 10))
+                self.skipSep:ClearAllPoints()
+                self.skipSep:SetPoint("RIGHT", self.skipBtn, "LEFT", 0, 0)
+                self._lastSkipOn = true
+                self._lastSkipW = skipW
+                self._lastSkipH = skipH
+                self._lastSkipIco = icoSz
+            end
+            if not self.skipBtn:IsShown() then self.skipBtn:Show() end
             local ac = (self._theme and self._theme.accentBar) or DE_THEME.accentBar
             UI.SetColor(self.skipSep, ac, 0.35)
             self.skipSep:SetShown(not self._frameless)
             return -(skipW + (compactBtn and 5 or 7)), skipW + 2
         end
-        self.skipBtn:Hide()
+        self._lastSkipOn = false
+        if self.skipBtn:IsShown() then self.skipBtn:Hide() end
         self.skipSep:Hide()
         return -10, 0
-    end
-
-    local function restAlphas(self, th)
-        if self._frameless then return 0, 0 end
-        return th.bgAlpha or DE_THEME.bgAlpha, th.borderAlpha or DE_THEME.borderAlpha
     end
 
     function btn:SetLabelText(text, valText, valCol, countText)
@@ -633,31 +738,26 @@ function DE.CreateSecureButton(name, width, height)
         self._onTooltip = spec and spec.onTooltip or nil
         self._onSkip = spec and spec.onSkip or nil
         self._onSkipTooltip = spec and spec.onSkipTooltip or nil
-        local bgA, bdA = restAlphas(self, th)
-        UI.SetColor(self.bg, th.bg or DE_THEME.bg, bgA)
-        self.border:SetColor(th.border or DE_THEME.border, bdA)
         local ac = th.accentBar or th.border or DE_THEME.accentBar
         UI.SetColor(self.accentBar, ac, 0.95)
         self.accentBar:SetShown(not self._frameless)
         applyIcon(self, th, spec)
-        local tc = th.textCol or DE_THEME.textCol
-        self.label:SetTextColor(tc[1], tc[2], tc[3], 1)
-        paintSkip(false)
         if spec and spec.label ~= nil then
             self:SetLabelText(spec.label, spec.valText, spec.valCol, spec.countText)
         else
             syncSkipGeometry(self)
         end
+        local skipHov = (self._onSkip ~= nil) and isFrameHovered(self.skipBtn)
+        local btnHov = (not skipHov) and isFrameHovered(self)
+        self.skipBtn._hovered = skipHov
+        self._hovered = btnHov
+        paintBtn(btnHov)
+        paintSkip(skipHov)
     end
 
     btn:SetScript("OnEnter", function(self)
-        local th = self._theme or DE_THEME
-        if self._frameless then
-            self.label:SetTextColor(1, 1, 1, 1)
-        else
-            UI.SetColor(self.bg, th.hoverBg or DE_THEME.hoverBg, 1)
-            self.border:SetColor(th.hoverBorder or DE_THEME.hoverBorder, th.hoverBorderAlpha or 0.95)
-        end
+        self._hovered = true
+        paintBtn(true)
         if self._onTooltip then
             self._onTooltip(self)
         else
@@ -665,13 +765,16 @@ function DE.CreateSecureButton(name, width, height)
         end
     end)
     btn:SetScript("OnLeave", function(self)
-        local th = self._theme or DE_THEME
-        local bgA, bdA = restAlphas(self, th)
-        UI.SetColor(self.bg, th.bg or DE_THEME.bg, bgA)
-        self.border:SetColor(th.border or DE_THEME.border, bdA)
-        local tc = th.textCol or DE_THEME.textCol
-        self.label:SetTextColor(tc[1], tc[2], tc[3], 1)
+        self._hovered = false
+        paintBtn(false)
         if _G.GameTooltip then _G.GameTooltip:Hide() end
+    end)
+    btn:SetScript("OnHide", function(self)
+        self._hovered = false
+        paintBtn(false)
+        if _G.GameTooltip and _G.GameTooltip.IsOwned and _G.GameTooltip:IsOwned(self) then
+            _G.GameTooltip:Hide()
+        end
     end)
     btn:SetScript("PostClick", function(self, mouseBtn)
         if mouseBtn == "RightButton" then
@@ -699,7 +802,8 @@ function DE.ShowTooltip(owner)
     local cand = queue[1]
     if not tip or not owner or not L or not C then return end
     local rightTag = (#queue > 0) and ((#queue == 1 and (L.LOOT_COUNT_ONE or "1 item")) or (L.LOOT_COUNT_FMT or "%d items"):format(#queue)) or nil
-    tip:SetOwner(owner, UI.TipAnchor(owner))
+    local anchor = UI.TipAnchor(owner)
+    tip:SetOwner(owner, anchor, 0, (anchor == "ANCHOR_BOTTOM") and -4 or 4)
     tip:ClearLines()
     UI.TipHeader(tip, L.DE_TIP_TITLE, C.arcane, rightTag, C.text2, DE.GetSpellIcon(), true)
     if inCombat() then
@@ -732,7 +836,8 @@ function DE.ShowSkipTooltip(owner)
     local cand = queue[1]
     if not tip or not owner or not L or not C then return end
     local rightTag = (#queue > 0) and ((#queue == 1 and (L.LOOT_COUNT_ONE or "1 item")) or (L.LOOT_COUNT_FMT or "%d items"):format(#queue)) or nil
-    tip:SetOwner(owner, UI.TipAnchor(owner))
+    local anchor = UI.TipAnchor(owner)
+    tip:SetOwner(owner, anchor, 0, (anchor == "ANCHOR_BOTTOM") and -4 or 4)
     tip:ClearLines()
     UI.TipHeader(tip, L.DE_SKIP_TIP_TITLE or "Skip disenchant", C.emberRim, rightTag, C.text2)
     if cand then
