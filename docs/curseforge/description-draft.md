@@ -1,5 +1,3 @@
-<p><img src="https://media.forgecdn.net/attachments/2366/838/showcase-overview-en-png.png" alt="HIVE Farm: compact HUD, slim micro bar and lifetime spot comparison" style="width:100%;display:block;border:1px solid #222936;border-radius:8px"/></p>
-
 <p style="font-size:17px;line-height:1.55">Press <strong>Start</strong>, go farm, and find out what that hour was actually worth. Made for <strong>World of Warcraft: Forever (1.60.1)</strong>.</p>
 
 <div style="display:flex;flex-wrap:wrap;gap:12px">
