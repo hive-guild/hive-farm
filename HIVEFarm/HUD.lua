@@ -86,13 +86,59 @@ local function startRootDrag()
     root:StartMoving()
 end
 
+local function isTopAnchor(pt, relPt)
+    return (pt == "TOPLEFT" and relPt == "TOPLEFT")
+        or (pt == "TOPRIGHT" and relPt == "TOPRIGHT")
+end
+
+local function normalizeRootAnchor(save, fallbackSave)
+    if not root or not UIParent then return false end
+    local left = root.GetLeft and root:GetLeft()
+    local right = root.GetRight and root:GetRight()
+    local top = root.GetTop and root:GetTop()
+    local pw = UIParent.GetWidth and UIParent:GetWidth()
+    local ph = UIParent.GetHeight and UIParent:GetHeight()
+    if not (ns.PlainNum(left) and ns.PlainNum(right) and ns.PlainNum(top)
+        and right > left and ns.PlainNum(pw) and pw > 0 and ns.PlainNum(ph) and ph > 0) then
+        if save and fallbackSave and ns.db then
+            local pt, _, relPt, x, y = root:GetPoint(1)
+            ns.db.hud.point, ns.db.hud.relPoint = pt, relPt
+            ns.db.hud.x, ns.db.hud.y = math.floor((x or 0) + 0.5), math.floor((y or 0) + 0.5)
+        end
+        return false
+    end
+    local rEff = root.GetEffectiveScale and root:GetEffectiveScale()
+    local pEff = UIParent.GetEffectiveScale and UIParent:GetEffectiveScale()
+    local s = (ns.PlainNum(rEff) and ns.PlainNum(pEff) and pEff > 0) and (rEff / pEff)
+        or (root.GetScale and root:GetScale()) or 1
+    if not ns.PlainNum(s) or s <= 0 then s = 1 end
+
+    local pLeft = (UIParent.GetLeft and UIParent:GetLeft()) or 0
+    local pRight = (UIParent.GetRight and UIParent:GetRight()) or (pLeft + pw)
+    local pTop = (UIParent.GetTop and UIParent:GetTop()) or ph
+    if not ns.PlainNum(pLeft) then pLeft = 0 end
+    if not ns.PlainNum(pRight) or pRight <= pLeft then pRight = pLeft + pw end
+    if not ns.PlainNum(pTop) or pTop <= 0 then pTop = ph end
+
+    local cxParent = ((left + right) * 0.5) * s
+    local pt = (cxParent >= (pLeft + pRight) * 0.5) and "TOPRIGHT" or "TOPLEFT"
+    local x = math.floor(((pt == "TOPRIGHT") and (right - (pRight / s)) or (left - (pLeft / s))) + 0.5)
+    local y = math.floor((top - (pTop / s)) + 0.5)
+
+    root:ClearAllPoints()
+    root:SetPoint(pt, UIParent, pt, x, y)
+    if save and ns.db then
+        ns.db.hud.point, ns.db.hud.relPoint = pt, pt
+        ns.db.hud.x, ns.db.hud.y = x, y
+    end
+    return true
+end
+
 local function stopRootDrag()
     if not root then return end
     root:StopMovingOrSizing()
     if ns.db then
-        local pt, _, relPt, x, y = root:GetPoint(1)
-        ns.db.hud.point, ns.db.hud.relPoint = pt, relPt
-        ns.db.hud.x, ns.db.hud.y = math.floor((x or 0) + 0.5), math.floor((y or 0) + 0.5)
+        normalizeRootAnchor(true, true)
         HUD.Refresh()
     end
 end
@@ -288,6 +334,7 @@ end
 local function handleNewSessionClick(btn)
     local now = ns.Now()
     local st = ns.Tracker.GetStats(now)
+    if not st.hasData and now >= confirmResetUntil then return end
     if st.hasData and now >= confirmResetUntil then
         confirmResetUntil = now + 4
         HUD.Refresh()
@@ -306,6 +353,9 @@ local function handleNewSessionClick(btn)
     end
     confirmResetUntil = 0
     ns.Tracker.ResetSession(false)
+    if btn and _G.GameTooltip and _G.GameTooltip.IsOwned and _G.GameTooltip:IsOwned(btn) then
+        showNewSessionTooltip(btn)
+    end
     if ns.L and ns.L.MSG_SESSION_RESET then
         ns.Print(ns.L.MSG_SESSION_RESET)
     end
@@ -750,17 +800,20 @@ local function buildCompact(parent)
     f.resetBtn:HookScript("OnEnter", resetTooltip)
     f.resetBtn:HookScript("OnLeave", hideTip)
 
-    -- Optional Loot Ticker (mouse-wheel scrollable through all session drops + 1-click More/Less expand)
+    -- Optional Loot Ticker (fixed collapsed height, mouse-wheel scrollable + 1-click More/Less expand)
     f.lootBlock = CreateFrame("Frame", nil, f)
     f.lootBlock:SetWidth(TILE_W - 20)
     f.lootBlock:EnableMouse(true)
+    f.lootBlock:RegisterForDrag("LeftButton")
+    f.lootBlock:SetScript("OnDragStart", startRootDrag)
+    f.lootBlock:SetScript("OnDragStop", stopRootDrag)
     if f.lootBlock.EnableMouseWheel then f.lootBlock:EnableMouseWheel(true) end
     f.lootBlock:SetScript("OnMouseWheel", function(_, delta)
         local st = ns.Tracker and ns.Tracker.GetStats and ns.Tracker.GetStats() or nil
         local recent = st and st.recent or nil
         if not recent or #recent == 0 then return end
         local cfg = ns.db and ns.db.hud
-        local baseRows = math.min((cfg and cfg.lootLines) or 3, 5)
+        local baseRows = math.max(1, math.min((cfg and cfg.lootLines) or 3, 5))
         local maxRows = lootExpanded and LOOT_MAX_EXPANDED or baseRows
         local maxOff = math.max(0, #recent - maxRows)
         if maxOff == 0 then return end
@@ -777,11 +830,20 @@ local function buildCompact(parent)
     f.lootLine:SetHeight(1)
     UI.SetColor(f.lootLine, C.edge, 0.50)
 
+    f.lootTitle = UI.Text(f.lootBlock, 12, C.text2, "strong")
+    f.lootTitle:SetPoint("TOPLEFT", 2, -8)
+    f.lootTitle:SetText(L.SEC_LOOT)
+
+    f.lootEmpty = UI.Text(f.lootBlock, 12, C.textDim, "body")
+    f.lootEmpty:SetJustifyH("CENTER")
+    f.lootEmpty:SetText(L.HUD_LOOT_EMPTY or "No drops yet")
+    f.lootEmpty:Hide()
+
     f.lootRows = {}
     for i = 1, LOOT_MAX_EXPANDED do
         local r = CreateFrame("Frame", nil, f.lootBlock)
         r:SetSize(TILE_W - 20, 20)
-        r:SetPoint("TOPLEFT", 0, -8 - (i - 1) * 22)
+        r:SetPoint("TOPLEFT", 0, -26 - (i - 1) * 22)
         r:EnableMouse(true)
         r:RegisterForDrag("LeftButton")
         r:SetScript("OnDragStart", startRootDrag)
@@ -813,21 +875,22 @@ local function buildCompact(parent)
         f.lootRows[i] = r
     end
 
-    -- Quiet centered expand footer (shown only when more drops exist than base rows; mouse wheel also scrolls)
+    -- Quiet inline header expand toggle (shown only when more drops exist than base rows; zero height shift)
     f.lootFoot = CreateFrame("Frame", nil, f.lootBlock)
-    f.lootFoot:SetSize(TILE_W - 20, 18)
+    f.lootFoot:SetSize(84, 18)
+    f.lootFoot:SetPoint("TOPRIGHT", f.lootBlock, "TOPRIGHT", 0, -5)
     f.lootFoot:Hide()
 
     local expBtn = CreateFrame("Button", nil, f.lootFoot)
     expBtn:SetAllPoints(f.lootFoot)
-    expBtn.lbl = UI.Text(expBtn, 12, C.text2, "strong")
-    expBtn.lbl:SetPoint("CENTER", expBtn, "CENTER", -7, 0)
-    expBtn.lbl:SetJustifyH("CENTER")
     expBtn.ico = UI.Unsnap(expBtn:CreateTexture(nil, "ARTWORK"))
     expBtn.ico:SetSize(12, 12)
-    expBtn.ico:SetPoint("LEFT", expBtn.lbl, "RIGHT", 3, 0)
+    expBtn.ico:SetPoint("RIGHT", expBtn, "RIGHT", -2, 0)
     ns.Media.SetIcon(expBtn.ico, "chevron-down")
     expBtn.ico:SetVertexColor(C.text3[1], C.text3[2], C.text3[3], 0.90)
+    expBtn.lbl = UI.Text(expBtn, 12, C.text2, "strong")
+    expBtn.lbl:SetPoint("RIGHT", expBtn.ico, "LEFT", -3, 0)
+    expBtn.lbl:SetJustifyH("RIGHT")
     expBtn:SetScript("OnEnter", function(self)
         self.lbl:SetTextColor(C.white[1], C.white[2], C.white[3], 1)
         self.ico:SetVertexColor(C.white[1], C.white[2], C.white[3], 1)
@@ -1429,6 +1492,8 @@ local function applyFloatingLegibility(frameless)
         UI.SetFloatingLegibility(cf.lockTitle, frameless, 12, "strong")
         UI.SetFloatingLegibility(cf.lockCountFs, frameless, 12, "num")
         UI.SetFloatingLegibility(cf.lockMeta, frameless, 12, "num")
+        UI.SetFloatingLegibility(cf.lootTitle, frameless, 12, "strong")
+        UI.SetFloatingLegibility(cf.lootEmpty, frameless, 12, "body")
         for i = 1, #cf.lootRows do
             UI.SetFloatingLegibility(cf.lootRows[i].name, frameless, 12, "body")
             UI.SetFloatingLegibility(cf.lootRows[i].qty, frameless, 12, "num")
@@ -1914,9 +1979,10 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn)
         end
         lastRecentTop = recent[1]
     end
-    local baseRows = math.min(cfg.lootLines or 3, 5)
+    local baseRows = math.max(1, math.min(cfg.lootLines or 3, 5))
+    if totalDrops <= baseRows then lootExpanded = false end
     local maxRows = lootExpanded and LOOT_MAX_EXPANDED or baseRows
-    local showLoot = cfg.showLootTicker and (totalDrops > 0)
+    local showLoot = cfg.showLootTicker and true or false
     f.lootBlock:SetShown(showLoot)
     if showLoot then
         local maxOff = math.max(0, totalDrops - maxRows)
@@ -1925,7 +1991,10 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn)
         f.lootBlock:ClearAllPoints()
         f.lootBlock:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -y)
         f.lootLine:SetShown(not fl)
-        local shown = math.min(maxRows, totalDrops - lootOffset)
+        f.lootTitle:SetText(L.SEC_LOOT)
+        local ltCol = fl and metaCol or C.text2
+        f.lootTitle:SetTextColor(ltCol[1], ltCol[2], ltCol[3], 1)
+        local shown = (totalDrops > 0) and math.min(maxRows, totalDrops - lootOffset) or 0
         local tip = _G.GameTooltip
         for i = 1, #f.lootRows do
             local r = f.lootRows[i]
@@ -1967,14 +2036,23 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn)
         end
         local showFoot = (totalDrops > baseRows)
         f.lootFoot:SetShown(showFoot)
-        local lootH = 12 + shown * 22
         if showFoot then
-            f.lootFoot:ClearAllPoints()
-            f.lootFoot:SetPoint("TOPLEFT", f.lootBlock, "TOPLEFT", 0, -(8 + shown * 22 + 2))
             f.lootExpandBtn.lbl:SetText(lootExpanded and (L.LOOT_LESS or "Less") or (L.LOOT_MORE or "More"))
             ns.Media.SetIcon(f.lootExpandBtn.ico, lootExpanded and "chevron-up" or "chevron-down")
-            lootH = lootH + 20
+        elseif tip and tip.IsOwned and tip:IsOwned(f.lootExpandBtn) then
+            hideTip()
         end
+        local displayRows = lootExpanded and math.min(LOOT_MAX_EXPANDED, math.max(baseRows, totalDrops)) or baseRows
+        local rowsAreaH = displayRows * 22
+        f.lootEmpty:SetShown(totalDrops == 0)
+        if totalDrops == 0 then
+            f.lootEmpty:SetText(L.HUD_LOOT_EMPTY or "No drops yet")
+            f.lootEmpty:ClearAllPoints()
+            f.lootEmpty:SetPoint("CENTER", f.lootBlock, "TOP", 0, -(26 + rowsAreaH * 0.5 - 1))
+            local ec = fl and C.text2 or C.textDim
+            f.lootEmpty:SetTextColor(ec[1], ec[2], ec[3], 1)
+        end
+        local lootH = 26 + rowsAreaH + 4
         f.lootBlock:SetHeight(lootH)
         y = y + lootH
     end
@@ -2306,6 +2384,9 @@ function HUD.Refresh()
     else
         layoutCompact(stats, run, lockCount, nextFreeIn)
     end
+    if not isTopAnchor(cfg.point, cfg.relPoint) then
+        normalizeRootAnchor(true, false)
+    end
 end
 
 function HUD.SetShown(shown)
@@ -2345,13 +2426,13 @@ local function build()
     local cfg = ns.db.hud
     root = CreateFrame("Frame", "HIVEFarmHUD", UIParent)
     root:SetFrameStrata("MEDIUM")
-    root:SetPoint(cfg.point or "RIGHT", UIParent, cfg.relPoint or "RIGHT", cfg.x or -36, cfg.y or 40)
+    root:SetPoint(cfg.point or "TOPRIGHT", UIParent, cfg.relPoint or "TOPRIGHT", cfg.x or -36, cfg.y or -220)
 
     UI.MakeDraggable(root, function()
         return ns.db and ns.db.hud.locked
-    end, function(pt, relPt, x, y)
+    end, function()
         if not ns.db then return end
-        ns.db.hud.point, ns.db.hud.relPoint, ns.db.hud.x, ns.db.hud.y = pt, relPt, x, y
+        normalizeRootAnchor(true, true)
         HUD.Refresh()
     end, function()
         if deBtn then ns.Disenchant.HideSecureOverlay(deBtn) end

@@ -4,7 +4,7 @@ local ADDON_NAME, ns = ...
 
 ns.NAME = ADDON_NAME or "HIVEFarm"
 ns.TITLE = "HIVE Farm"
-ns.VERSION = "0.9.1"
+ns.VERSION = "0.9.2"
 ns.FOREVER_CAP = 5
 ns.LOCKOUT_WINDOW = 3600
 
@@ -198,10 +198,10 @@ local DEFAULTS = {
         lootLines = 3,
         autoPauseIdle = true,
         goldGoal = 0,
-        point = "RIGHT",
-        relPoint = "RIGHT",
+        point = "TOPRIGHT",
+        relPoint = "TOPRIGHT",
         x = -36,
-        y = 40,
+        y = -220,
     },
     prices = {
         priority = DEFAULT_PRIORITY,

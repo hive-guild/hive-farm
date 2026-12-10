@@ -660,6 +660,10 @@ local function hudSet(locale, mode)
             end
             refreshAll(n)
             snapshot(e, prefix .. "g-loot-expanded-" .. tag, HUD_FOCUS)
+            -- (h) steady post-New empty drop list (exact same height as b-running)
+            n.Tracker.ResetSession(false)
+            refreshAll(n)
+            snapshot(e, prefix .. "h-loot-empty-" .. tag, HUD_FOCUS)
         end
     end
     -- (c) instance: 4/5 lockouts, run timer vs PB, DE button, low bags

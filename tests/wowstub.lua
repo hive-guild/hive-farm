@@ -52,6 +52,8 @@ local function makeWidget(kind, name, parent, template, state)
     function w:GetHeight() return self._height end
     function w:GetLeft() return self._left end
     function w:GetBottom() return self._bottom end
+    function w:GetRight() return self._left + self._width end
+    function w:GetTop() return self._bottom + self._height end
     function w:GetStringWidth() return #tostring(self._text or "") * 7 end
     function w:SetPoint(...) guardCombat("SetPoint"); self._points[#self._points + 1] = { ... } end
     function w:GetPoint(i)
@@ -249,14 +251,16 @@ function M.CreateEnv(opts)
     }
     env.GameTooltip = {
         lines = {},
-        SetOwner = function() end,
+        _owner = nil,
+        SetOwner = function(self, owner) self._owner = owner end,
+        IsOwned = function(self, owner) return self._owner ~= nil and self._owner == owner end,
         ClearLines = function(self) self.lines = {} end,
         AddLine = function(self, text) self.lines[#self.lines + 1] = text end,
         AddDoubleLine = function(self, a, b) self.lines[#self.lines + 1] = tostring(a) .. " " .. tostring(b) end,
         SetHyperlink = function(self, link) self.lines[#self.lines + 1] = link end,
         SetText = function(self, t) self.lines[#self.lines + 1] = t end,
         Show = function() end,
-        Hide = function() end,
+        Hide = function(self) self._owner = nil end,
     }
 
     env.ERR_TOO_MANY_INSTANCES = "You have entered too many instances recently."

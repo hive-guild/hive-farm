@@ -3636,6 +3636,178 @@ test("Run-timer row never truncates digits, never jitters across digit widths an
     env.state.combat = false
 end)
 
+test("30. HUD top-anchor migration, drag normalization & steady New-session reset", function()
+    local function attachScreenGeometry(env, root)
+        local screenW, screenH = 1920, 1080
+        env.UIParent._width, env.UIParent._height = screenW, screenH
+        env.UIParent._left, env.UIParent._bottom = 0, 0
+        env.UIParent._scale = 1
+        local function resolveRect()
+            local pt, _, relPt, x, y = root:GetPoint(1)
+            local s = root:GetScale() or 1
+            local w, h = (root:GetWidth() or 0) * s, (root:GetHeight() or 0) * s
+            local rx = (relPt:find("LEFT") and 0) or (relPt:find("RIGHT") and screenW) or (screenW * 0.5)
+            local ry = (relPt:find("BOTTOM") and 0) or (relPt:find("TOP") and screenH) or (screenH * 0.5)
+            local ax, ay = rx + (x or 0) * s, ry + (y or 0) * s
+            local left = (pt:find("LEFT") and ax) or (pt:find("RIGHT") and (ax - w)) or (ax - w * 0.5)
+            local top = (pt:find("TOP") and ay) or (pt:find("BOTTOM") and (ay + h)) or (ay + h * 0.5)
+            return left / s, (left + w) / s, top / s, (top - h) / s
+        end
+        function root:GetLeft() local l = resolveRect(); return l end
+        function root:GetRight() local _, r = resolveRect(); return r end
+        function root:GetTop() local _, _, t = resolveRect(); return t end
+        function root:GetBottom() local _, _, _, b = resolveRect(); return b end
+    end
+
+    -- 1. Fresh install defaults to TOPRIGHT anchor and keeps lootBlock hidden when showLootTicker is false
+    local env0, ns0 = boot({ locale = "enUS", now = 1700000000 })
+    eq(ns0.db.hud.point, "TOPRIGHT", "default HUD point is TOPRIGHT")
+    eq(ns0.db.hud.relPoint, "TOPRIGHT", "default HUD relPoint is TOPRIGHT")
+    ns0.db.hud.shown = true
+    ns0.HUD.Refresh()
+    local c0
+    for i = 1, #env0.state.frames do
+        local f = env0.state.frames[i]
+        if f.lootBlock and f.lootEmpty and f.newBtn then c0 = f; break end
+    end
+    assert(c0, "compact HUD found")
+    eq(c0.lootBlock:IsShown(), false, "lootBlock stays hidden when showLootTicker is disabled")
+
+    -- 2. Legacy RIGHT anchor at non-1.0 scale migrates pixel-accurately to TOPRIGHT
+    local env, ns = boot({
+        locale = "enUS",
+        now = 1700000000,
+        savedDB = {
+            schema = 3,
+            tourSeen = true,
+            hud = {
+                shown = true,
+                mode = "compact",
+                scale = 1.2,
+                showLootTicker = true,
+                lootLines = 3,
+                point = "RIGHT",
+                relPoint = "RIGHT",
+                x = -36,
+                y = 40,
+            },
+        },
+    })
+    local root = env.HIVEFarmHUD
+    assert(root, "HIVEFarmHUD created")
+    attachScreenGeometry(env, root)
+    -- Re-seed legacy RIGHT point after geometry helper is attached and trigger migration via Refresh
+    ns.db.hud.point, ns.db.hud.relPoint, ns.db.hud.x, ns.db.hud.y = "RIGHT", "RIGHT", -36, 40
+    root:ClearAllPoints()
+    root:SetPoint("RIGHT", env.UIParent, "RIGHT", -36, 40)
+    local expectedRight = root:GetRight() * root:GetScale()
+    local expectedTop = root:GetTop() * root:GetScale()
+    ns.HUD.Refresh()
+    eq(ns.db.hud.point, "TOPRIGHT", "legacy RIGHT anchor migrates to TOPRIGHT")
+    eq(ns.db.hud.relPoint, "TOPRIGHT", "legacy RIGHT relPoint migrates to TOPRIGHT")
+    assert(math.abs(root:GetRight() * root:GetScale() - expectedRight) <= 1, "right screen edge preserved on migration")
+    assert(math.abs(root:GetTop() * root:GetScale() - expectedTop) <= 1, "top screen edge preserved on migration")
+
+    -- 3. Left-side drag ending with WoW CENTER/LEFT anchor normalizes to TOPLEFT without shifting
+    root:ClearAllPoints()
+    root:SetPoint("LEFT", env.UIParent, "LEFT", 48, 25)
+    local leftEdgeBefore = root:GetLeft() * root:GetScale()
+    local topEdgeBefore = root:GetTop() * root:GetScale()
+    root._scripts.OnDragStop(root)
+    eq(ns.db.hud.point, "TOPLEFT", "left-side drag normalizes to TOPLEFT")
+    eq(ns.db.hud.relPoint, "TOPLEFT", "left-side drag relPoint normalizes to TOPLEFT")
+    assert(math.abs(root:GetLeft() * root:GetScale() - leftEdgeBefore) <= 1, "left edge preserved after drag")
+    assert(math.abs(root:GetTop() * root:GetScale() - topEdgeBefore) <= 1, "top edge preserved after drag")
+
+    -- Move back to right half via child stopRootDrag path
+    local compactBox
+    for i = 1, #env.state.frames do
+        local f = env.state.frames[i]
+        if f.lootBlock and f.lootEmpty and f.newBtn then compactBox = f; break end
+    end
+    assert(compactBox, "compactBox found")
+    root:ClearAllPoints()
+    root:SetPoint("RIGHT", env.UIParent, "RIGHT", -40, 30)
+    compactBox.gphBlock._scripts.OnDragStop(compactBox.gphBlock)
+    eq(ns.db.hud.point, "TOPRIGHT", "child stopRootDrag normalizes right-side drop to TOPRIGHT")
+
+    -- 4. Steady HUD dimensions & top edge across 0 -> 1 -> 3 -> 5 drops -> New -> Sure? reset
+    ns.db.hud.scale = 1.0
+    ns.HUD.Refresh()
+    local baseW, baseH = root:GetWidth(), root:GetHeight()
+    local baseTop = root:GetTop()
+    eq(compactBox.lootBlock:IsShown(), true, "lootBlock stays visible when showLootTicker is enabled and empty")
+    eq(compactBox.lootEmpty:IsShown(), true, "empty drop list displays calm placeholder")
+    eq(compactBox.lootFoot:IsShown(), false, "More toggle hidden when 0 drops")
+
+    ns.Tracker.StartSession()
+    for k = 1, 5 do
+        local iid = 9100 + k
+        env.state.items[iid] = {
+            id = iid,
+            name = "Test Shard #" .. k,
+            link = ("|cff0070dd|Hitem:%d::::::::60:::::::|h[Test Shard #%d]|h|r"):format(iid, k),
+            quality = 3,
+            icon = 132886,
+            sellPrice = 5000 * k,
+            bindType = 0,
+            classID = 7,
+        }
+        env.FireEvent("CHAT_MSG_LOOT", "You receive loot: " .. env.state.items[iid].link .. ".")
+        ns.HUD.Refresh()
+        eq(root:GetWidth(), baseW, "HUD width unchanged at " .. k .. " drops")
+        eq(root:GetHeight(), baseH, "HUD height unchanged at " .. k .. " drops")
+        eq(root:GetTop(), baseTop, "HUD top edge unchanged at " .. k .. " drops")
+    end
+    eq(compactBox.lootEmpty:IsShown(), false, "empty placeholder hides once drops arrive")
+    eq(compactBox.lootFoot:IsShown(), true, "More toggle shows inline when drops exceed 3")
+
+    -- Click New (1st click -> Sure?) and Sure? (2nd click -> cleared) while hovering New button
+    compactBox.newBtn._scripts.OnEnter(compactBox.newBtn)
+    compactBox.newBtn:Click("LeftButton")
+    eq(root:GetHeight(), baseH, "HUD height unchanged on 1st New click (Sure?)")
+    eq(root:GetTop(), baseTop, "HUD top edge unchanged on 1st New click (Sure?)")
+    local confirmTip = table.concat(env.GameTooltip.lines, "\n")
+    assert(confirmTip:find(ns.L.TIP_NEW_CONFIRM, 1, true) ~= nil, "New tooltip updates to confirm text on 1st click")
+
+    compactBox.newBtn:Click("LeftButton")
+    eq(root:GetWidth(), baseW, "HUD width identical after Sure? reset")
+    eq(root:GetHeight(), baseH, "HUD height identical after Sure? reset (no shrink)")
+    eq(root:GetTop(), baseTop, "HUD top edge identical after Sure? reset (no vertical shift)")
+    eq(compactBox.lootBlock:IsShown(), true, "lootBlock remains visible after New reset")
+    eq(compactBox.lootEmpty:IsShown(), true, "lootEmpty placeholder returns after New reset")
+    eq(compactBox.lootFoot:IsShown(), false, "More toggle hides after New reset")
+    local clearedTip = table.concat(env.GameTooltip.lines, "\n")
+    assert(clearedTip:find(ns.L.TIP_NEW_SESSION, 1, true) ~= nil, "New tooltip refreshes immediately after 2nd click")
+    local chatCountAfterReset = #env.state.chat
+    compactBox.newBtn:Click("LeftButton")
+    eq(#env.state.chat, chatCountAfterReset, "clicking soft-disabled New button is a quiet no-op")
+
+    -- 5. Expanding via More grows downward only (top edge stays fixed), and New collapses cleanly without moving top
+    ns.Tracker.StartSession()
+    for k = 1, 5 do
+        local iid = 9100 + k
+        env.FireEvent("CHAT_MSG_LOOT", "You receive loot: " .. env.state.items[iid].link .. ".")
+    end
+    ns.HUD.Refresh()
+    compactBox.lootExpandBtn._scripts.OnClick(compactBox.lootExpandBtn)
+    assert(root:GetHeight() > baseH, "More expands HUD downward")
+    eq(root:GetTop(), baseTop, "expanding More keeps HUD top edge rock-steady")
+    compactBox.newBtn:Click("LeftButton")
+    compactBox.newBtn:Click("LeftButton")
+    eq(root:GetHeight(), baseH, "New reset from expanded list returns cleanly to base height")
+    eq(root:GetTop(), baseTop, "New reset from expanded list keeps HUD top edge rock-steady")
+
+    -- 6. Frameless + Combat lockdown safety
+    ns.db.hud.frameless = true
+    ns.HUD.Refresh()
+    eq(compactBox.lootLine:IsShown(), false, "frameless mode hides loot divider")
+    eq(compactBox.lootEmpty:IsShown(), true, "frameless empty drop list stays visible")
+    env.state.combat = true
+    ns.HUD.Refresh()
+    env.state.combat = false
+end)
+
 if failed > 0 then
     io.stderr:write(("\n%d passed, %d FAILED\n"):format(passed, failed))
     os.exit(1)

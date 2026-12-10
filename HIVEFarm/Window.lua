@@ -254,24 +254,7 @@ local function buildSessionTab(parent)
     colDiv:SetSize(1, LOWER_H - 12)
     UI.SetColor(colDiv, C.edge, 0.45)
 
-    p.newBtn = UI.ActionButton(lootBox, 76, 22, "clear", L.BTN_NEW_SHORT, "stone", function()
-        local now = ns.Now()
-        local st = ns.Tracker.GetStats(now)
-        if not st.hasData and now >= confirmNewUntil then return end
-        if st.hasData and now >= confirmNewUntil then
-            confirmNewUntil = now + 4
-            p:Refresh()
-            if C_Timer and type(C_Timer.After) == "function" then
-                C_Timer.After(4.1, function() if p:IsShown() then p:Refresh() end end)
-            end
-            return
-        end
-        confirmNewUntil = 0
-        ns.Tracker.ResetSession(false)
-        ns.Print(L.MSG_SESSION_RESET)
-    end)
-    p.newBtn:SetPoint("TOPRIGHT", 0, -6)
-    p.newBtn:HookScript("OnEnter", function(self)
+    local function showWinNewTip(self)
         local tip = _G.GameTooltip
         if not tip then return end
         local now = ns.Now()
@@ -291,7 +274,32 @@ local function buildSessionTab(parent)
             confirm and C.emberRim[2] or C.text2[2],
             confirm and C.emberRim[3] or C.text2[3], true)
         tip:Show()
+    end
+
+    p.newBtn = UI.ActionButton(lootBox, 76, 22, "clear", L.BTN_NEW_SHORT, "stone", function(self)
+        local now = ns.Now()
+        local st = ns.Tracker.GetStats(now)
+        if not st.hasData and now >= confirmNewUntil then return end
+        if st.hasData and now >= confirmNewUntil then
+            confirmNewUntil = now + 4
+            p:Refresh()
+            if _G.GameTooltip and _G.GameTooltip.IsOwned and _G.GameTooltip:IsOwned(self) then
+                showWinNewTip(self)
+            end
+            if C_Timer and type(C_Timer.After) == "function" then
+                C_Timer.After(4.1, function() if p:IsShown() then p:Refresh() end end)
+            end
+            return
+        end
+        confirmNewUntil = 0
+        ns.Tracker.ResetSession(false)
+        if _G.GameTooltip and _G.GameTooltip.IsOwned and _G.GameTooltip:IsOwned(self) then
+            showWinNewTip(self)
+        end
+        ns.Print(L.MSG_SESSION_RESET)
     end)
+    p.newBtn:SetPoint("TOPRIGHT", 0, -6)
+    p.newBtn:HookScript("OnEnter", showWinNewTip)
     p.newBtn:HookScript("OnLeave", hideTip)
 
     p.playBtn = UI.ActionButton(lootBox, 78, 22, "play", L.BTN_START, "stone", function()
