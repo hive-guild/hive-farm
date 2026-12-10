@@ -2311,17 +2311,15 @@ function HUD.ApplyCombatMouse()
     if not root or not ns.db then return end
     local pass = inCombat and ns.db.hud.clickThroughCombat
     local on = not pass
-    local sessionRunning = type(ns.db.session) == "table" and ns.db.session.running == true
-    -- Always allow starting/resuming a session plus swapping HUD mode & opening options mid-fight
-    -- (pure non-secure Lua frames, zero combat taint); once running, click-through protects against accidental pauses/drags.
-    local playOn = on or (not sessionRunning)
+    -- Keep Start/Pause, New (with 2-click Sure? guard), HUD mode swap & options menu clickable mid-fight
+    -- (pure non-secure Lua frames, zero combat taint); the rest of the HUD stays click-through.
     root:EnableMouse(on)
     if compactBox then
         compactBox.closeBtn:EnableMouse(on)
         compactBox.winBtn:EnableMouse(true)
         compactBox.swapBtn:EnableMouse(true)
-        compactBox.playBtn:EnableMouse(playOn)
-        compactBox.newBtn:EnableMouse(on)
+        compactBox.playBtn:EnableMouse(true)
+        compactBox.newBtn:EnableMouse(true)
         compactBox.resetBtn:EnableMouse(on)
         compactBox.gphBlock:EnableMouse(on)
         compactBox.runBlock:EnableMouse(on)
@@ -2338,7 +2336,7 @@ function HUD.ApplyCombatMouse()
         end
     end
     if microBox then
-        microBox.playBtn:EnableMouse(playOn)
+        microBox.playBtn:EnableMouse(true)
         microBox.resetBtn:EnableMouse(on)
         microBox.swapBtn:EnableMouse(true)
         microBox.winBtn:EnableMouse(true)

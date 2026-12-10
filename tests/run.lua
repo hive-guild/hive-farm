@@ -1729,22 +1729,33 @@ test("Forever 5/h cap-pacing tooltip and account-wide slot-freed notification", 
     assert(hasPacingAt3, "12-min cap-pacing hint shown from 3/5 onward")
     assert(hasSlotsAt3, "pacing tooltip shows current 3/5 slot count")
 
-    -- Combat click-through disables mouse on runBlock & gphBlock, but keeps Start/Resume clickable
-    -- while no session is running (both Compact & Micro) so players can start mid-fight!
+    -- Combat click-through disables mouse on runBlock & gphBlock, while Start/Pause & New (with 2-click Sure?)
+    -- stay safely clickable mid-fight (pure non-secure Lua buttons, zero combat taint).
     nsP.HUD.SetShown(true)
     local microBox = envP.HIVEFarmHUD._children[2]
     envP.state.combat = true
     envP.FireEvent("PLAYER_REGEN_DISABLED")
     eq(compactBox.runBlock:IsMouseEnabled(), false, "runBlock respects combat click-through")
     eq(compactBox.gphBlock:IsMouseEnabled(), false, "gphBlock respects combat click-through")
+    eq(compactBox.closeBtn:IsMouseEnabled(), false, "closeBtn respects combat click-through")
     eq(compactBox.playBtn:IsMouseEnabled(), true, "compact Start button stays clickable in combat while idle")
+    eq(compactBox.newBtn:IsMouseEnabled(), true, "compact New button stays clickable in combat")
     eq(microBox.playBtn:IsMouseEnabled(), true, "micro Start button stays clickable in combat while idle")
 
-    -- Clicking Start mid-fight starts the session cleanly and then enables click-through on Pause
+    -- Clicking Start, Pause, Resume & New -> Sure? mid-fight works cleanly without taint
     compactBox.playBtn:Click("LeftButton")
     eq(nsP.Tracker.GetStats().running, true, "session can be started directly in combat")
-    eq(compactBox.playBtn:IsMouseEnabled(), false, "once running in combat, Pause respects click-through")
-    eq(microBox.playBtn:IsMouseEnabled(), false, "micro Pause respects click-through once running in combat")
+    eq(compactBox.playBtn:IsMouseEnabled(), true, "compact Pause stays clickable in combat while running")
+    eq(microBox.playBtn:IsMouseEnabled(), true, "micro Pause stays clickable in combat while running")
+    compactBox.playBtn:Click("LeftButton")
+    eq(nsP.Tracker.GetStats().running, false, "session can be paused directly in combat")
+    microBox.playBtn:Click("LeftButton")
+    eq(nsP.Tracker.GetStats().running, true, "micro Resume works directly in combat")
+    envP.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 2 Gold.")
+    compactBox.newBtn:Click("LeftButton")
+    eq(compactBox.newBtn.label:GetText(), nsP.L.BTN_CONFIRM, "first New click mid-fight arms Sure? guard")
+    compactBox.newBtn:Click("LeftButton")
+    eq(nsP.Tracker.GetStats().hasData, false, "second New click mid-fight clears session cleanly without taint")
     eq(nsP.Media.ZoneIcon("Maraudon"), "Interface\\AddOns\\HIVEFarm\\Media\\Zones\\maraudon", "Maraudon uses custom Princess Theradras endboss icon")
     envP.state.combat = false
     envP.FireEvent("PLAYER_REGEN_ENABLED")
@@ -3806,6 +3817,221 @@ test("30. HUD top-anchor migration, drag normalization & steady New-session rese
     env.state.combat = true
     ns.HUD.Refresh()
     env.state.combat = false
+end)
+
+test("31. Disenchant min profit margin (10% default + menu), [x] skip icon button & combat-lockdown safety", function()
+    -- 1. Default margin & DB sanitization (preserves 0, clamps out-of-range)
+    local _, ns0 = boot({ locale = "deDE", now = 1700000000, savedDB = { schema = 3, tourSeen = true, prices = { deMinMarginPct = 0 } } })
+    eq(ns0.db.prices.deMinMarginPct, 0, "saved 0% margin is preserved")
+    eq(ns0.Prices.GetDisenchantMinMarginPct(), 0, "getter returns 0% when set to 0")
+
+    local _, nsC = boot({ locale = "deDE", now = 1700000000, savedDB = { schema = 3, tourSeen = true, prices = { deMinMarginPct = 250 } } })
+    eq(nsC.db.prices.deMinMarginPct, 100, "oversized margin clamps to 100")
+
+    -- 2. Main test environment (Enchanter, deDE, default 10% margin)
+    local env, ns = boot({ locale = "deDE", now = 1700000000, enchanter = true })
+    eq(ns.db.prices.deMinMarginPct, 10, "deMinMarginPct defaults to 10%")
+    ns.db.prices.deductAHCut = false
+    ns.db.hud.shown = true
+
+    -- Exact boundary checks on Prices.MeetsDisenchantMargin
+    eq(ns.Prices.MeetsDisenchantMargin(10025, 10000), false, "+25c (+0.25%) rejected at 10% margin")
+    eq(ns.Prices.MeetsDisenchantMargin(10999, 10000), false, "+9.99% rejected at 10% margin")
+    eq(ns.Prices.MeetsDisenchantMargin(11000, 10000), true, "exact +10.00% accepted at 10% margin")
+    eq(ns.Prices.MeetsDisenchantMargin(500, 0), true, "0c vendor item with positive DE value accepted")
+    eq(ns.Prices.MeetsDisenchantMargin(10000, 10000), false, "zero gain always rejected")
+
+    local tinyBoP = "|cff1eff00|Hitem:51001::::::::60:::::::|h[Winzgewinn-Gürtel]|h|r"      -- 1g vendor, 1g 25c DE (+0.25%)
+    local borderBoP = "|cff1eff00|Hitem:51002::::::::60:::::::|h[Zehnprozent-Armschienen]|h|r" -- 1g vendor, 1g 10s DE (+10%)
+    local bigBlue = "|cff0070dd|Hitem:51003::::::::60:::::::|h[Splitterklinge]|h|r"           -- 1g vendor, 2g 50s DE (+150%)
+    local ahBoE = "|cff1eff00|Hitem:51004::::::::60:::::::|h[Auktions-Stiefel]|h|r"           -- 1g vendor, 2g AH, 2g 15s DE (+7.5% vs AH)
+    local clam = "|cffffffff|Hitem:51005::::::::60:::::::|h[Kleine Muschel]|h|r"
+    local slowBoE = "|cff1eff00|Hitem:51006::::::::60:::::::|h[Ladenhüter-Gürtel]|h|r"       -- 1g vendor, fresh slow TSM (saleRate 0.01), 1g 5s DE (+5%)
+    local staleBoE = "|cff1eff00|Hitem:51007::::::::60:::::::|h[Veraltete Stiefel]|h|r"      -- 1g vendor, stale 4d AH, 1g 5s DE (+5%)
+
+    env.state.items[51001] = { id = 51001, name = "Winzgewinn-Gürtel", link = tinyBoP, quality = 2, icon = 132501, sellPrice = 10000, bindType = 1, classID = 4 }
+    env.state.items[51002] = { id = 51002, name = "Zehnprozent-Armschienen", link = borderBoP, quality = 2, icon = 132606, sellPrice = 10000, bindType = 1, classID = 4 }
+    env.state.items[51003] = { id = 51003, name = "Splitterklinge", link = bigBlue, quality = 3, icon = 135324, sellPrice = 10000, bindType = 1, classID = 2 }
+    env.state.items[51004] = { id = 51004, name = "Auktions-Stiefel", link = ahBoE, quality = 2, icon = 132541, sellPrice = 10000, bindType = 2, classID = 4 }
+    env.state.items[51005] = { id = 51005, name = "Kleine Muschel", link = clam, quality = 1, icon = 134432, sellPrice = 100, bindType = 0, classID = 15 }
+    env.state.items[51006] = { id = 51006, name = "Ladenhüter-Gürtel", link = slowBoE, quality = 2, icon = 132502, sellPrice = 10000, bindType = 2, classID = 4 }
+    env.state.items[51007] = { id = 51007, name = "Veraltete Stiefel", link = staleBoE, quality = 2, icon = 132542, sellPrice = 10000, bindType = 2, classID = 4 }
+
+    env.TSM_API = {
+        ToItemString = function(l)
+            local id = tostring(l):match("item:(%d+)")
+            return id and ("i:" .. id) or nil
+        end,
+        IsCustomPriceValid = function() return true end,
+        GetCustomPriceValue = function(src, itemStr)
+            if itemStr == "i:51006" then
+                if src == "DBRegionSaleRate" then return 1 end -- 0.01 < 0.03 -> slow BoE
+                return 80000
+            end
+            return nil
+        end,
+    }
+    env.Auctionator = {
+        API = {
+            v1 = {
+                GetAuctionPriceByItemLink = function(_, l)
+                    if l == ahBoE then return 20000 end    -- 2g AH
+                    if l == staleBoE then return 90000 end -- 9g stale AH
+                    return nil
+                end,
+                GetAuctionAgeByItemLink = function(_, l)
+                    if l == staleBoE then return 4 end -- stale (>= 2d)
+                    return 0
+                end,
+                GetDisenchantPriceByItemLink = function(_, l)
+                    if l == tinyBoP then return 10025 end   -- +25c (+0.25%)
+                    if l == borderBoP then return 11000 end -- +10s (+10%)
+                    if l == bigBlue then return 25000 end   -- +1g 50s (+150%)
+                    if l == ahBoE then return 21500 end     -- +15s over 2g AH (+7.5%)
+                    if l == slowBoE then return 10500 end   -- +5s over 1g vendor (+5%)
+                    if l == staleBoE then return 10500 end  -- +5s over 1g vendor (+5%)
+                    return nil
+                end,
+            },
+        },
+    }
+
+    env.state.bags[0] = { slots = 16, bagType = 0, items = {} }
+    ns.Tracker.StartSession()
+    env.state.bags[0].items = {
+        [1] = { itemID = 51001, stackCount = 1, hyperlink = tinyBoP, isBound = true },
+        [2] = { itemID = 51002, stackCount = 1, hyperlink = borderBoP, isBound = true },
+        [3] = { itemID = 51003, stackCount = 1, hyperlink = bigBlue, isBound = true },
+        [4] = { itemID = 51004, stackCount = 1, hyperlink = ahBoE, isBound = false },
+        [5] = { itemID = 51005, stackCount = 1, hyperlink = clam, hasLoot = true },
+        [6] = { itemID = 51006, stackCount = 1, hyperlink = slowBoE, isBound = false },
+        [7] = { itemID = 51007, stackCount = 1, hyperlink = staleBoE, isBound = false },
+    }
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. tinyBoP .. ".")
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. borderBoP .. ".")
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. bigBlue .. ".")
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. ahBoE .. ".")
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. clam .. ".")
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. slowBoE .. ".")
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. staleBoE .. ".")
+    env.FireEvent("BAG_UPDATE_DELAYED")
+    ns.HUD.Refresh()
+
+    -- Prices.Evaluate respects margin: tinyBoP & fresh slowBoE -> VND (sellable at merchant), staleBoE -> VND + stale (protected!), borderBoP & bigBlue -> ATR-DE
+    local vTiny, sTiny = ns.Prices.Evaluate(tinyBoP, 51001)
+    eq(sTiny, "VND", "BoP with +25c DE gain falls back to vendor price at 10% margin")
+    eq(vTiny, 10000, "BoP with +25c DE gain uses vendor price")
+    local vSlow, sSlow, _, staleSlow = ns.Prices.Evaluate(slowBoE, 51006)
+    eq(sSlow, "VND", "fresh slow BoE with +5% DE gain falls back to vendor at 10% margin")
+    eq(vSlow, 10000, "fresh slow BoE uses vendor price")
+    eq(staleSlow, false, "fresh slow BoE is not stale")
+    local vStale, sStale, _, staleFlag = ns.Prices.Evaluate(staleBoE, 51007)
+    eq(sStale, "VND", "stale-AH green BoE with +5% DE gain values at vendor")
+    eq(vStale, 10000, "stale-AH green BoE uses vendor price")
+    eq(staleFlag, true, "stale-AH green BoE keeps stale flag so merchant auto-sell never sells potentially valuable BoE")
+    local vBorder, sBorder = ns.Prices.Evaluate(borderBoP, 51002)
+    eq(sBorder, "ATR-DE", "BoP with exact +10% DE gain uses DE price")
+    eq(vBorder, 11000, "BoP with exact +10% DE gain gets DE value")
+
+    -- Merchant scan includes tinyBoP & fresh slowBoE, protects staleBoE, borderBoP & bigBlue
+    local mCands = ns.BagActions.ScanMerchant()
+    eq(#mCands, 2, "below-margin tinyBoP and fresh slowBoE are queued for merchant sell (staleBoE stays protected)")
+    local mIds = {}
+    for i = 1, #mCands do mIds[mCands[i].id] = true end
+    eq(mIds[51001], true, "tinyBoP is cleanly sellable at merchant")
+    eq(mIds[51006], true, "fresh slowBoE below margin is cleanly sellable at merchant")
+    eq(mIds[51007], nil, "stale-AH green BoE stays intentionally protected from merchant auto-sell")
+
+    -- DE queue has ONLY bigBlue (+150%) and borderBoP (+10%); tinyBoP, ahBoE, slowBoE & staleBoE excluded
+    local deQ = ns.Disenchant.GetQueue()
+    eq(#deQ, 2, "DE queue excludes below-margin items at 10% margin")
+    eq(deQ[1].id, 51003, "highest DE gain (bigBlue) is first in queue")
+    eq(deQ[1].gainPct, 150, "candidate stores rounded gainPct")
+    eq(deQ[2].id, 51002, "exact 10% candidate (borderBoP) is second in queue")
+
+    -- 3. Prices tab menu control changes margin live (0% includes all 6 positive-gain items; 20% drops borderBoP)
+    ns.Window.Show("prices")
+    local pricesPage
+    for i = 1, #env.state.frames do
+        local fr = env.state.frames[i]
+        if fr.deMarginSeg and fr.tBoP then pricesPage = fr; break end
+    end
+    assert(pricesPage, "Prices tab deMarginSeg control built")
+    eq(#pricesPage.deMarginSeg.buttons, 5, "deMarginSeg exposes 5 preset steps (0/5/10/20/30%)")
+
+    -- Click 0% -> all 6 positive-gain items enter DE queue, tinyBoP & slowBoE leave merchant sell
+    pricesPage.deMarginSeg.buttons[1]:Click("LeftButton")
+    eq(ns.db.prices.deMinMarginPct, 0, "clicking 0% updates deMinMarginPct live")
+    eq(#ns.Disenchant.GetQueue(), 6, "at 0% margin all 6 positive-gain items enter DE queue")
+    eq(#ns.BagActions.ScanMerchant(), 0, "at 0% margin below-margin items become DE and leave merchant sell")
+
+    -- Click 20% -> only bigBlue (+150%) remains
+    pricesPage.deMarginSeg.buttons[4]:Click("LeftButton")
+    eq(ns.db.prices.deMinMarginPct, 20, "clicking 20% updates deMinMarginPct live")
+    eq(#ns.Disenchant.GetQueue(), 1, "at 20% margin only bigBlue (+150%) remains")
+
+    -- Restore 10% -> back to 2 items (bigBlue, borderBoP)
+    pricesPage.deMarginSeg.buttons[3]:Click("LeftButton")
+    eq(ns.db.prices.deMinMarginPct, 10, "clicking 10% restores default margin")
+    eq(#ns.Disenchant.GetQueue(), 2, "2 items back in DE queue at 10%")
+
+    -- 4. Crisp [x] skip icon button on HUD (Compact, Micro, Frameless) and Session Window
+    local hudDe = env.HIVEFarmHUDDisenchantBtn
+    assert(hudDe and hudDe.skipBtn and hudDe.skipSep, "HUD DE overlay has skipBtn and skipSep")
+    eq(hudDe:IsShown(), true, "HUD DE button visible")
+    eq(hudDe.skipBtn:IsShown(), true, "HUD DE [x] skip button visible")
+    eq(hudDe.skipSep:IsShown(), true, "HUD DE separator visible in framed mode")
+    assert(tostring(hudDe.skipBtn.ico._texture):find("Icons\\close", 1, true), "skip button uses crisp vector close icon")
+    assert(hudDe.skipBtn:GetFrameLevel() > hudDe:GetFrameLevel(), "skipBtn sits above secure DE button")
+
+    -- Frameless hides separator but keeps [x] icon button clickable
+    ns.db.hud.frameless = true
+    ns.HUD.Refresh()
+    eq(hudDe.skipSep:IsShown(), false, "frameless mode hides skip separator")
+    eq(hudDe.skipBtn:IsShown(), true, "frameless mode keeps [x] skip button visible")
+    ns.db.hud.frameless = false
+    ns.HUD.Refresh()
+
+    -- Session window DE button also gets [x] skip control
+    ns.Window.Show("session")
+    local winDe = env.HIVEFarmWinDisenchantBtn
+    assert(winDe and winDe.skipBtn, "Window DE overlay has skipBtn")
+    eq(winDe:IsShown(), true, "Window DE button shown")
+    eq(winDe.skipBtn:IsShown(), true, "Window DE [x] skip button shown")
+
+    -- Hover tooltip on [x] shows current item name, click skips it, keeps skipped BoP safe from auto-sell & updates tooltip
+    hudDe.skipBtn._scripts.OnEnter(hudDe.skipBtn)
+    local tip1 = table.concat(env.GameTooltip.lines, "\n")
+    assert(tip1:find("Splitterklinge", 1, true) ~= nil, "skip tooltip names current top DE item")
+    hudDe.skipBtn:Click("LeftButton")
+    eq(#ns.Disenchant.GetQueue(), 1, "clicking [x] removes top item from DE queue")
+    eq(ns.Disenchant.GetQueue()[1].id, 51002, "next DE item (borderBoP) advances to top")
+    local tip2 = table.concat(env.GameTooltip.lines, "\n")
+    assert(tip2:find("Zehnprozent-Armschienen", 1, true) ~= nil, "skip tooltip updates immediately to next DE item")
+    local mAfterSkip = ns.BagActions.ScanMerchant()
+    local skippedSold = false
+    for i = 1, #mAfterSkip do if mAfterSkip[i].id == 51003 then skippedSold = true end end
+    eq(skippedSold, false, "skipped BoP item stays safely protected from merchant auto-sell")
+
+    -- Combat lockdown: clicking [x] or refreshing in combat never triggers ADDON_ACTION_BLOCKED (even with protected-ancestor guard)
+    env.state.combat = true
+    env.FireEvent("PLAYER_REGEN_DISABLED")
+    hudDe.skipBtn:Click("LeftButton")
+    eq(#ns.Disenchant.GetQueue(), 1, "skip click is ignored during combat lockdown")
+    ns.HUD.Refresh()
+    ns.Window.Refresh()
+    env.state.combat = false
+    env.FireEvent("PLAYER_REGEN_ENABLED")
+    eq(hudDe:IsShown(), true, "HUD DE button restored after combat")
+
+    -- Right-click on Window [x] also dismisses final DE item -> HUD smoothly falls through to Open Container (no [x] on Open)
+    winDe.skipBtn:Click("RightButton")
+    eq(#ns.Disenchant.GetQueue(), 0, "Right-clicking Window [x] dismisses final DE item from queue")
+    eq(winDe:IsShown(), false, "Window DE button hides when queue is empty")
+    eq(ns.BagActions.GetHudAction().kind, "open", "HUD falls through to Open Container after dismissing all DE items")
+    eq(hudDe:IsShown(), true, "HUD secure button stays active for Open Container")
+    eq(hudDe.skipBtn:IsShown(), false, "Open Container hides DE [x] skip button")
+    eq(hudDe.skipSep:IsShown(), false, "Open Container hides DE skip separator")
 end)
 
 if failed > 0 then

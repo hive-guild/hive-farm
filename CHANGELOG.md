@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.3
+
+- **Minimum profit for disenchanting (10% default):** HIVE Farm no longer asks you to disenchant items over tiny gains like a few copper. By default, disenchanting only shows up when the expected value beats vendor or auction prices by at least **10%**, and you can change that threshold anytime in the **Prices** tab (**0% / 5% / 10% / 20% / 30%**). BoP drops and slow-selling BoEs below the margin fall back to vendor pricing (items with outdated auction scans stay safely protected from automatic selling).
+- **Skip button on disenchant:** Added an **×** button right on the disenchant bar in the Compact HUD, Micro Bar, Frameless HUD and Session window. One click removes the item from this session's disenchant list while keeping it safe in your bags (right-click still works too).
+- **Pause and New usable during combat:** While **Click-through in combat** keeps the rest of the HUD out of your way, you can now click **Start / Pause** and **New → Sure?** right in the middle of a fight.
+
 ## 0.9.2
 
 - **Steady HUD when clearing a session:** The HUD now anchors from its top edge (`TOPRIGHT` / `TOPLEFT`, migrating existing positions in place without moving them) and keeps the optional short drop list at a consistent height with a calm empty state instead of collapsing it away. Clicking **New → Sure?** simply clears your numbers back to zero while the window stays right where it is under your cursor, and the button tooltip updates right away.

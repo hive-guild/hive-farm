@@ -10,6 +10,15 @@ local function hasProtectedDescendant(w)
     return false
 end
 
+local function hasProtectedAncestor(w)
+    local p = w._parent
+    while p do
+        if p._protected then return true end
+        p = p._parent
+    end
+    return false
+end
+
 local function makeWidget(kind, name, parent, template, state)
     local isProt = type(template) == "string" and template:find("SecureActionButtonTemplate", 1, true) ~= nil
     local w = {
@@ -40,7 +49,7 @@ local function makeWidget(kind, name, parent, template, state)
     if parent and parent._children then parent._children[#parent._children + 1] = w end
 
     local function guardCombat(op)
-        if state and state.combat and hasProtectedDescendant(w) then
+        if state and state.combat and (hasProtectedDescendant(w) or hasProtectedAncestor(w)) then
             error("ADDON_ACTION_BLOCKED: " .. op .. " on protected frame " .. tostring(w._name or w._kind), 3)
         end
     end

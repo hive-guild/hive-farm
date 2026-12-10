@@ -176,8 +176,9 @@ function DE.Scan()
                                         altVal = marketVal
                                     end
                                 end
-                                if deVal > altVal then
+                                if ns.Prices.MeetsDisenchantMargin(deVal, altVal) then
                                     local gain = deVal - altVal
+                                    local gainPct = (altVal > 0) and math.floor((gain * 100) / altVal + 0.5) or nil
                                     local cand = {
                                         bag = bag,
                                         slot = slot,
@@ -190,6 +191,7 @@ function DE.Scan()
                                         deValue = deVal,
                                         altValue = altVal,
                                         gain = gain,
+                                        gainPct = gainPct,
                                     }
                                     usedPerKey[key] = used + 1
                                     queue[#queue + 1] = cand
@@ -263,6 +265,9 @@ function DE.HideSecureOverlay(btn)
     btn._mode = nil
     btn._onRightClick = nil
     btn._onTooltip = nil
+    btn._onSkip = nil
+    btn._onSkipTooltip = nil
+    if btn._resetSkipVisual then btn._resetSkipVisual() end
     btn:Hide()
 end
 
@@ -320,7 +325,11 @@ function DE.SyncSecureMacro(btn, slot, visible, strata, spec)
 
     if strata and btn.SetFrameStrata then btn:SetFrameStrata(strata) end
     if btn.SetFrameLevel and slot.GetFrameLevel then
-        btn:SetFrameLevel((slot:GetFrameLevel() or 5) + 5)
+        local lvl = (slot:GetFrameLevel() or 5) + 5
+        btn:SetFrameLevel(lvl)
+        if btn.skipBtn and btn.skipBtn.SetFrameLevel then
+            btn.skipBtn:SetFrameLevel(lvl + 2)
+        end
     end
 
     if btn.ApplySpec then
@@ -367,6 +376,8 @@ function DE.SyncSecureOverlay(btn, slot, visible, strata, label, valText, valCol
         valCol = valCol,
         countText = countText,
         frameless = frameless,
+        onSkip = DE.SkipNext,
+        onSkipTooltip = DE.ShowSkipTooltip,
     })
 end
 
@@ -452,6 +463,86 @@ function DE.CreateSecureButton(name, width, height)
     btn.countFs:SetJustifyH("RIGHT")
     btn.countFs:Hide()
 
+    -- Crisp vector [×] skip control on the right edge (strictly touched out of combat via SyncSecureMacro)
+    btn.skipSep = btn:CreateTexture(nil, "ARTWORK")
+    btn.skipSep:SetSize(1, 14)
+    btn.skipSep:Hide()
+
+    local skipBtn = CreateFrame("Button", nil, btn)
+    skipBtn:SetSize(24, math.max(18, height - 2))
+    skipBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    skipBtn.bg = skipBtn:CreateTexture(nil, "BACKGROUND")
+    skipBtn.bg:SetAllPoints(skipBtn)
+    UI.SetColor(skipBtn.bg, C.emberBg, 0)
+    skipBtn.ico = UI.Unsnap(skipBtn:CreateTexture(nil, "ARTWORK"))
+    skipBtn.ico:SetSize(11, 11)
+    skipBtn.ico:SetPoint("CENTER", 0, 0)
+    ns.Media.SetIcon(skipBtn.ico, "close")
+    skipBtn:Hide()
+    btn.skipBtn = skipBtn
+
+    local function paintSkip(hover)
+        local restCol = btn._frameless and { 0.84, 0.88, 0.94 } or C.text2
+        if hover then
+            UI.SetColor(skipBtn.bg, C.emberBg, btn._frameless and 0.65 or 0.85)
+            skipBtn.ico:SetVertexColor(C.emberRim[1], C.emberRim[2], C.emberRim[3], 1)
+        else
+            UI.SetColor(skipBtn.bg, C.emberBg, 0)
+            skipBtn.ico:SetVertexColor(restCol[1], restCol[2], restCol[3], 0.90)
+        end
+    end
+    paintSkip(false)
+    btn._resetSkipVisual = function() paintSkip(false) end
+
+    skipBtn:SetScript("OnEnter", function(self)
+        paintSkip(true)
+        if btn._onSkipTooltip then
+            btn._onSkipTooltip(self)
+        end
+    end)
+    skipBtn:SetScript("OnLeave", function()
+        paintSkip(false)
+        if _G.GameTooltip then _G.GameTooltip:Hide() end
+    end)
+    skipBtn:SetScript("OnClick", function(self)
+        if inCombat() then return end
+        local fn = btn._onSkip
+        if fn then fn(btn) end
+        if _G.GameTooltip and _G.GameTooltip.IsOwned and _G.GameTooltip:IsOwned(self) then
+            if btn:IsShown() and btn._onSkipTooltip and #queue > 0 then
+                btn._onSkipTooltip(self)
+            else
+                _G.GameTooltip:Hide()
+            end
+        end
+    end)
+
+    local function syncSkipGeometry(self)
+        local bh = self._height or self._defaultH or height
+        local bw = self._width or width
+        local compactBtn = (ns.PlainNum(bw) and bw <= 110)
+        if self._onSkip then
+            local skipW = (ns.PlainNum(bh) and bh <= 22) and 20 or ((ns.PlainNum(bh) and bh <= 24) and 22 or 24)
+            local skipH = math.max(18, (ns.PlainNum(bh) and bh or height) - 2)
+            local icoSz = (ns.PlainNum(bh) and bh <= 24) and 10 or 11
+            self.skipBtn:SetSize(skipW, skipH)
+            self.skipBtn:ClearAllPoints()
+            self.skipBtn:SetPoint("RIGHT", self, "RIGHT", -1, 0)
+            self.skipBtn.ico:SetSize(icoSz, icoSz)
+            self.skipBtn:Show()
+            self.skipSep:SetSize(1, math.max(10, (ns.PlainNum(bh) and bh or height) - 12))
+            self.skipSep:ClearAllPoints()
+            self.skipSep:SetPoint("RIGHT", self.skipBtn, "LEFT", 0, 0)
+            local ac = (self._theme and self._theme.accentBar) or DE_THEME.accentBar
+            UI.SetColor(self.skipSep, ac, 0.35)
+            self.skipSep:SetShown(not self._frameless)
+            return -(skipW + (compactBtn and 5 or 7)), skipW + 2
+        end
+        self.skipBtn:Hide()
+        self.skipSep:Hide()
+        return -10, 0
+    end
+
     local function restAlphas(self, th)
         if self._frameless then return 0, 0 end
         return th.bgAlpha or DE_THEME.bgAlpha, th.borderAlpha or DE_THEME.borderAlpha
@@ -467,12 +558,16 @@ function DE.CreateSecureButton(name, width, height)
         self.label:SetText(t)
         local bw = self._width or width
         local icoW = self._icoSize or 16
+        local compactBtn = (ns.PlainNum(bw) and bw <= 110)
+        local leftPad = compactBtn and 6 or 9
+        local icoGap = compactBtn and 4 or 6
+        local rightInset, skipReserve = syncSkipGeometry(self)
         if valText and valText ~= "" then
             self.valFs:SetText(valText)
             local vc = valCol or C.gold
             self.valFs:SetTextColor(vc[1], vc[2], vc[3], 1)
             self.valFs:ClearAllPoints()
-            self.valFs:SetPoint("RIGHT", self, "RIGHT", -10, 0)
+            self.valFs:SetPoint("RIGHT", self, "RIGHT", rightInset, 0)
             self.valFs:Show()
             local leftAnchor = self.valFs
             if countText and countText ~= "" then
@@ -488,10 +583,10 @@ function DE.CreateSecureButton(name, width, height)
                 self.countFs:Hide()
             end
             self.ico:ClearAllPoints()
-            self.ico:SetPoint("LEFT", self, "LEFT", 9, 0)
+            self.ico:SetPoint("LEFT", self, "LEFT", leftPad, 0)
             self.label:ClearAllPoints()
-            self.label:SetPoint("LEFT", self.ico, "RIGHT", 6, 0)
-            self.label:SetPoint("RIGHT", leftAnchor, "LEFT", -6, 0)
+            self.label:SetPoint("LEFT", self.ico, "RIGHT", icoGap, 0)
+            self.label:SetPoint("RIGHT", leftAnchor, "LEFT", -icoGap, 0)
             self.label:SetJustifyH("LEFT")
             self.label:SetWordWrap(false)
             return
@@ -501,13 +596,13 @@ function DE.CreateSecureButton(name, width, height)
             local cc = self._frameless and { 0.82, 0.86, 0.92 } or C.text2
             self.countFs:SetTextColor(cc[1], cc[2], cc[3], 1)
             self.countFs:ClearAllPoints()
-            self.countFs:SetPoint("RIGHT", self, "RIGHT", -10, 0)
+            self.countFs:SetPoint("RIGHT", self, "RIGHT", rightInset, 0)
             self.countFs:Show()
             self.ico:ClearAllPoints()
-            self.ico:SetPoint("LEFT", self, "LEFT", 9, 0)
+            self.ico:SetPoint("LEFT", self, "LEFT", leftPad, 0)
             self.label:ClearAllPoints()
-            self.label:SetPoint("LEFT", self.ico, "RIGHT", 6, 0)
-            self.label:SetPoint("RIGHT", self.countFs, "LEFT", -6, 0)
+            self.label:SetPoint("LEFT", self.ico, "RIGHT", icoGap, 0)
+            self.label:SetPoint("RIGHT", self.countFs, "LEFT", -icoGap, 0)
             self.label:SetJustifyH("LEFT")
             self.label:SetWordWrap(false)
             return
@@ -519,12 +614,13 @@ function DE.CreateSecureButton(name, width, height)
         local rawW = self.label.GetStringWidth and self.label:GetStringWidth() or 0
         local estW = (rawW and rawW > 0) and rawW or (#t * 6.5)
         local tw = math.max(18, math.ceil(estW))
-        local total = icoW + 6 + tw
-        local startX = math.max(8, math.floor((bw - total) / 2))
+        local total = icoW + icoGap + tw
+        local availW = math.max(total, (ns.PlainNum(bw) and bw or width) - skipReserve)
+        local startX = math.max(8, math.floor((availW - total) / 2))
         self.ico:ClearAllPoints()
         self.ico:SetPoint("LEFT", self, "LEFT", startX, 0)
         self.label:ClearAllPoints()
-        self.label:SetPoint("LEFT", self.ico, "RIGHT", 6, 0)
+        self.label:SetPoint("LEFT", self.ico, "RIGHT", icoGap, 0)
     end
 
     function btn:ApplySpec(spec)
@@ -535,6 +631,8 @@ function DE.CreateSecureButton(name, width, height)
         self._onLeftClick = spec and spec.onLeftClick or nil
         self._onRightClick = spec and spec.onRightClick or nil
         self._onTooltip = spec and spec.onTooltip or nil
+        self._onSkip = spec and spec.onSkip or nil
+        self._onSkipTooltip = spec and spec.onSkipTooltip or nil
         local bgA, bdA = restAlphas(self, th)
         UI.SetColor(self.bg, th.bg or DE_THEME.bg, bgA)
         self.border:SetColor(th.border or DE_THEME.border, bdA)
@@ -544,8 +642,11 @@ function DE.CreateSecureButton(name, width, height)
         applyIcon(self, th, spec)
         local tc = th.textCol or DE_THEME.textCol
         self.label:SetTextColor(tc[1], tc[2], tc[3], 1)
+        paintSkip(false)
         if spec and spec.label ~= nil then
             self:SetLabelText(spec.label, spec.valText, spec.valCol, spec.countText)
+        else
+            syncSkipGeometry(self)
         end
     end
 
@@ -606,7 +707,10 @@ function DE.ShowTooltip(owner)
     elseif cand then
         local qr, qg, qb = UI.QualityTextColor(cand.quality)
         local itemLeft = UI.TipIcon(cand.icon or 134400, true) .. (cand.name or "Item")
-        UI.TipRow(tip, itemLeft, "+" .. ns.FormatGold(cand.gain, true), { qr, qg, qb }, UI.MoneyColor(cand.gain, true))
+        local gainStr = (cand.gainPct and cand.gainPct > 0)
+            and (L.TIP_DE_GAIN_PCT or "+%s (+%d%%)"):format(ns.FormatGold(cand.gain, true), cand.gainPct)
+            or ("+" .. ns.FormatGold(cand.gain, true))
+        UI.TipRow(tip, itemLeft, gainStr, { qr, qg, qb }, UI.MoneyColor(cand.gain, true))
         UI.TipRow(tip, L.TIP_DE_EXPECTED or "Disenchant", ns.FormatGold(cand.deValue, true), C.text2, C.arcane)
         UI.TipRow(tip, L.TIP_DE_ALT or "Alt", ns.FormatGold(cand.altValue, true), C.text2, C.text2)
         if #queue > 1 then
@@ -615,8 +719,32 @@ function DE.ShowTooltip(owner)
         end
         UI.TipSpacer(tip)
         UI.TipHint(tip, L.TIP_KEY_LCLICK or "Left-click", L.TIP_ACT_DISENCHANT or "Disenchant")
-        UI.TipHint(tip, L.TIP_KEY_RCLICK or "Right-click", L.TIP_ACT_SKIP or "Skip item")
+        UI.TipHint(tip, L.TIP_KEY_SKIP_DE or "× / Right-click", L.TIP_ACT_SKIP or "Skip item")
     end
+    tip:Show()
+end
+
+function DE.ShowSkipTooltip(owner)
+    local tip = _G.GameTooltip
+    local L = ns.L
+    local UI = ns.UI
+    local C = UI and UI.COLOR
+    local cand = queue[1]
+    if not tip or not owner or not L or not C then return end
+    local rightTag = (#queue > 0) and ((#queue == 1 and (L.LOOT_COUNT_ONE or "1 item")) or (L.LOOT_COUNT_FMT or "%d items"):format(#queue)) or nil
+    tip:SetOwner(owner, UI.TipAnchor(owner))
+    tip:ClearLines()
+    UI.TipHeader(tip, L.DE_SKIP_TIP_TITLE or "Skip disenchant", C.emberRim, rightTag, C.text2)
+    if cand then
+        local qr, qg, qb = UI.QualityTextColor(cand.quality)
+        local itemLeft = UI.TipIcon(cand.icon or 134400, true) .. (cand.name or "Item")
+        local gainStr = (cand.gainPct and cand.gainPct > 0)
+            and (L.TIP_DE_GAIN_PCT or "+%s (+%d%%)"):format(ns.FormatGold(cand.gain, true), cand.gainPct)
+            or ("+" .. ns.FormatGold(cand.gain, true))
+        UI.TipRow(tip, itemLeft, gainStr, { qr, qg, qb }, UI.MoneyColor(cand.gain, true))
+    end
+    tip:AddLine(L.DE_SKIP_TIP_BODY or "Removes this item from the disenchant list for this session.",
+        C.text2[1], C.text2[2], C.text2[3], true)
     tip:Show()
 end
 

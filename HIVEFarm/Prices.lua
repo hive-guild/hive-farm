@@ -263,6 +263,25 @@ function Prices.GetDisenchantValue(itemLink, itemID)
     return deVal, deSrc
 end
 
+function Prices.GetDisenchantMinMarginPct()
+    local pct = ns.db and ns.db.prices and tonumber(ns.db.prices.deMinMarginPct)
+    if not ns.PlainNum(pct) then return 10 end
+    if pct < 0 then return 0 end
+    if pct > 100 then return 100 end
+    return math.floor(pct + 0.5)
+end
+
+-- True when disenchanting beats altVal by at least the configured minimum gain margin (%).
+-- Exact integer math avoids floating-point rounding quirks; base == 0 accepts any positive DE value.
+function Prices.MeetsDisenchantMargin(deVal, altVal)
+    if not ns.PlainNum(deVal) or deVal <= 0 then return false end
+    local base = (ns.PlainNum(altVal) and altVal > 0) and altVal or 0
+    if deVal <= base then return false end
+    local pct = Prices.GetDisenchantMinMarginPct()
+    if pct <= 0 or base == 0 then return true end
+    return (deVal - base) * 100 >= base * pct
+end
+
 -- Returns: unitValue (copper), sourceShort, isAH, stale, saleRate, meta
 function Prices.Evaluate(itemLink, itemID)
     local key = itemLink or (itemID and tostring(itemID))
@@ -302,7 +321,7 @@ function Prices.Evaluate(itemLink, itemID)
         local val, src = vendor, "VND"
         if isBoP and db.bopUseDisenchant then
             local deVal, deSrc = Prices.GetDisenchantValue(itemLink, itemID)
-            if deVal and deVal > val then
+            if Prices.MeetsDisenchantMargin(deVal, val) then
                 val, src = deVal, deSrc
             end
         end
@@ -354,7 +373,7 @@ function Prices.Evaluate(itemLink, itemID)
         local val, src = vendor, "VND"
         if ns.Disenchant and ns.Disenchant.IsEnchanter and ns.Disenchant.IsEnchanter() then
             local deVal, deSrc = Prices.GetDisenchantValue(itemLink, itemID)
-            if deVal and deVal > vendor then
+            if Prices.MeetsDisenchantMargin(deVal, vendor) then
                 val, src = deVal, deSrc
             end
         end

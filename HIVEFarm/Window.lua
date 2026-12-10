@@ -47,7 +47,7 @@ local function ensureWinDeBtn()
     if winDeBtn then return winDeBtn end
     if type(InCombatLockdown) == "function" and InCombatLockdown() then return nil end
     if ns.Disenchant and ns.Disenchant.CreateSecureButton then
-        winDeBtn = ns.Disenchant.CreateSecureButton("HIVEFarmWinDisenchantBtn", 80, 22)
+        winDeBtn = ns.Disenchant.CreateSecureButton("HIVEFarmWinDisenchantBtn", 96, 22)
     end
     return winDeBtn
 end
@@ -310,7 +310,7 @@ local function buildSessionTab(parent)
 
     -- Non-secure slot for UIParent-parented 1-click Disenchant overlay (zero combat taint)
     p.deSlot = CreateFrame("Frame", nil, lootBox)
-    p.deSlot:SetSize(80, 22)
+    p.deSlot:SetSize(96, 22)
     p.deSlot:SetPoint("RIGHT", p.playBtn, "LEFT", -5, 0)
     p.deSlot:Hide()
 
@@ -1699,7 +1699,7 @@ local function buildPricesTab(parent)
             ns.db.prices.deductAHCut = v
             ns.Prices.InvalidateCache()
             ns.Emit("PRICES_UPDATED")
-        end)
+        end, 38)
     p.tAH:SetPoint("TOPLEFT", RX, -36)
 
     p.tRep = UI.Toggle(p, RW, L.OPT_REPAIRS, L.OPT_REPAIRS_SUB,
@@ -1707,8 +1707,8 @@ local function buildPricesTab(parent)
         function(v)
             ns.db.prices.deductRepairs = v
             ns.Emit("TRACKER_UPDATED")
-        end)
-    p.tRep:SetPoint("TOPLEFT", RX, -90)
+        end, 38)
+    p.tRep:SetPoint("TOPLEFT", RX, -78)
 
     p.tCons = UI.Toggle(p, RW, L.OPT_CONSUMABLES, L.OPT_CONSUMABLES_SUB,
         function() return ns.db.prices.deductConsumables end,
@@ -1718,12 +1718,12 @@ local function buildPricesTab(parent)
                 ns.Tracker.SnapshotConsumables()
             end
             ns.Emit("TRACKER_UPDATED")
-        end)
-    p.tCons:SetPoint("TOPLEFT", RX, -144)
+        end, 38)
+    p.tCons:SetPoint("TOPLEFT", RX, -120)
 
-    addGroupRule(p, RX, -204, RW)
+    addGroupRule(p, RX, -166, RW)
 
-    groupHeading(p, RX, -216, L.SEC_VALUATION_FILTER, "disenchant", C.gold)
+    groupHeading(p, RX, -178, L.SEC_VALUATION_FILTER, "disenchant", C.gold)
 
     p.tBoP = UI.Toggle(p, RW, L.OPT_BOP_DE, L.OPT_BOP_DE_SUB,
         function() return ns.db.prices.bopUseDisenchant end,
@@ -1731,8 +1731,8 @@ local function buildPricesTab(parent)
             ns.db.prices.bopUseDisenchant = v
             ns.Prices.InvalidateCache()
             ns.Emit("PRICES_UPDATED")
-        end)
-    p.tBoP:SetPoint("TOPLEFT", RX, -238)
+        end, 38)
+    p.tBoP:SetPoint("TOPLEFT", RX, -200)
 
     p.tTrashBoE = UI.Toggle(p, RW, L.OPT_TRASH_BOE, L.OPT_TRASH_BOE_SUB,
         function() return ns.db.prices.protectTrashBoE ~= false end,
@@ -1740,11 +1740,43 @@ local function buildPricesTab(parent)
             ns.db.prices.protectTrashBoE = v
             ns.Prices.InvalidateCache()
             ns.Emit("PRICES_UPDATED")
-        end)
-    p.tTrashBoE:SetPoint("TOPLEFT", RX, -292)
+        end, 38)
+    p.tTrashBoE:SetPoint("TOPLEFT", RX, -242)
+
+    local deMarginLbl = UI.Text(p, 12, C.text2, "strong")
+    deMarginLbl:SetPoint("TOPLEFT", RX, -292)
+    deMarginLbl:SetText(L.OPT_DE_MARGIN)
+
+    p.deMarginSeg = UI.Segmented(p, RW, 24, {
+        { value = 0,  label = "0%" },
+        { value = 5,  label = "5%" },
+        { value = 10, label = "10%" },
+        { value = 20, label = "20%" },
+        { value = 30, label = "30%" },
+    }, function() return ns.Prices.GetDisenchantMinMarginPct() end, function(v)
+        ns.db.prices.deMinMarginPct = v
+        ns.Prices.InvalidateCache()
+        ns.Emit("PRICES_UPDATED")
+    end, "stone")
+    p.deMarginSeg:SetPoint("TOPLEFT", RX, -310)
+    if p.deMarginSeg.buttons then
+        for i = 1, #p.deMarginSeg.buttons do
+            local segBtn = p.deMarginSeg.buttons[i]
+            segBtn:HookScript("OnEnter", function(self)
+                local tip = _G.GameTooltip
+                if not tip then return end
+                tip:SetOwner(self, UI.TipAnchor(self))
+                tip:ClearLines()
+                UI.TipHeader(tip, L.OPT_DE_MARGIN, C.arcane)
+                tip:AddLine(L.OPT_DE_MARGIN_TIP, C.text2[1], C.text2[2], C.text2[3], true)
+                tip:Show()
+            end)
+            segBtn:HookScript("OnLeave", hideTip)
+        end
+    end
 
     local qLbl = UI.Text(p, 12, C.text2, "strong")
-    qLbl:SetPoint("TOPLEFT", RX, -356)
+    qLbl:SetPoint("TOPLEFT", RX, -352)
     qLbl:SetText(L.OPT_MIN_QUALITY)
 
     p.qSeg = UI.Segmented(p, RW, 26, {
@@ -1755,7 +1787,7 @@ local function buildPricesTab(parent)
     }, function() return ns.db.prices.minQuality end, function(v)
         ns.db.prices.minQuality = v
     end, "stone")
-    p.qSeg:SetPoint("TOPLEFT", RX, -374)
+    p.qSeg:SetPoint("TOPLEFT", RX, -370)
 
     function p:Refresh()
         local prio = ns.db.prices.priority
@@ -1849,6 +1881,7 @@ local function buildPricesTab(parent)
         p.tCons:Sync()
         p.tBoP:Sync()
         p.tTrashBoE:Sync()
+        p.deMarginSeg:Sync()
         p.qSeg:Sync()
     end
     return p

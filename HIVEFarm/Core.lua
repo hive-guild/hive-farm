@@ -4,7 +4,7 @@ local ADDON_NAME, ns = ...
 
 ns.NAME = ADDON_NAME or "HIVEFarm"
 ns.TITLE = "HIVE Farm"
-ns.VERSION = "0.9.2"
+ns.VERSION = "0.9.3"
 ns.FOREVER_CAP = 5
 ns.LOCKOUT_WINDOW = 3600
 
@@ -212,6 +212,7 @@ local DEFAULTS = {
         deductConsumables = false,
         bopUseDisenchant = true,
         protectTrashBoE = true,
+        deMinMarginPct = 10,
         vendorOverrides = {},
         minQuality = 0,          -- 0 = Poor (all), 1 = Common, 2 = Uncommon, 3 = Rare
         staleDays = 2,
@@ -295,6 +296,9 @@ function ns.InitDB()
     if HIVEFarmDB.prices.protectTrashBoE == nil then
         HIVEFarmDB.prices.protectTrashBoE = true
     end
+    local dmm = tonumber(HIVEFarmDB.prices.deMinMarginPct)
+    if not ns.PlainNum(dmm) then dmm = 10 end
+    HIVEFarmDB.prices.deMinMarginPct = max(0, math.min(100, floor(dmm + 0.5)))
     if type(HIVEFarmDB.prices.vendorOverrides) ~= "table" then
         HIVEFarmDB.prices.vendorOverrides = {}
     end

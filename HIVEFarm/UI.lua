@@ -733,10 +733,10 @@ function UI.Switch(parent, getVal, setVal)
 end
 
 -- Switch row: the whole row is clickable; label + optional wrapped subtext never overlap.
-function UI.Toggle(parent, width, label, subtext, getVal, setVal)
+function UI.Toggle(parent, width, label, subtext, getVal, setVal, rowHeight)
     local INSET = 46
     local row = CreateFrame("Button", nil, parent)
-    row:SetSize(width, subtext and 48 or 24)
+    row:SetSize(width, rowHeight or (subtext and 48 or 24))
 
     local hoverBg = row:CreateTexture(nil, "BACKGROUND")
     hoverBg:SetPoint("TOPLEFT", row, "TOPLEFT", -6, 2)
@@ -932,6 +932,7 @@ function UI.Segmented(parent, width, height, options, getVal, setVal, style, acc
         end
         x = x + w
     end
+    box.buttons = buttons
     box.Sync = sync
     function box:SetSoftDisabled(dis)
         self._disabled = dis and true or false
