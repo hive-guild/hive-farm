@@ -4323,6 +4323,364 @@ test("Unreset instance keeps Reset visible after >60m exit, portal drift reconci
     toast.anim:Finish()
 end)
 
+test("Highlight drop alert reliability: stopped session, NaowhForever, TSM DBMarket fallback, Forever loot formats, async load & toast anti-deadlock", function()
+    -- Scenario A: Standalone Highlight Drop alert while session is Ready (not running),
+    -- priced via NaowhForever.AuctionPrice (e.g. Pattern: Timbermaw Tunic ~60g)
+    local env, ns = boot({ now = 1700300000, locale = "deDE" })
+    local tunicLink = "|cnIQ4:|Hitem:252893::::::::60:::::::|h[Muster: Tunika der Holzschlundfeste]|h|r"
+    env.state.items[252893] = {
+        id = 252893,
+        name = "Muster: Tunika der Holzschlundfeste",
+        link = tunicLink,
+        quality = 4,
+        icon = 134939,
+        sellPrice = 15000, -- 1g 50s vendor
+        classID = 9,
+        subClassID = 1,
+        bindType = 0,
+    }
+    local naowhPrice = 600000 -- 60g
+    local naowhAt = env.state.now - 3600
+    env.NaowhForever = {
+        AuctionPrice = function(id)
+            if id == 252893 then return naowhPrice, naowhAt end
+            return nil
+        end,
+    }
+    eq(ns.Prices.IsAvailable("naowh"), true, "NaowhForever price source detected")
+    eq(ns.db.session.running, false, "session starts calmly Ready (not running)")
+
+    -- Loot drop while session is Ready -> Highlight Drop toast fires, session stays untouched
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. tunicLink .. ".")
+    local toast = env.HIVEFarmDropToast
+    assert(toast and toast:IsShown(), "Highlight drop toast shown even when GPH session is Ready")
+    eq(toast.name:GetText(), "Muster: Tunika der Holzschlundfeste", "toast displays dropped recipe name")
+    eq(toast.val:GetText(), "57g 00s", "toast displays net AH value (60g - 5% cut)")
+    eq(ns.db.session.running, false, "standalone drop alert does not start GPH session")
+    eq(ns.db.session.itemCopper, 0, "standalone drop alert does not mutate session itemCopper")
+    eq(next(ns.db.session.items), nil, "standalone drop alert does not add item to session")
+    toast.anim:Finish()
+
+    -- Pushed item (e.g. bought on AH / collected from mail / quest) while stopped MUST NEVER fire toast
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Gegenstand: " .. tunicLink .. ".")
+    eq(toast:IsShown(), false, "pushed item while session is stopped never triggers highlight drop alert")
+
+    -- Permanent vendor override suppresses standalone highlight drop alert too
+    ns.Prices.ToggleVendorOverride(252893)
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. tunicLink .. ".")
+    eq(toast:IsShown(), false, "vendor override suppresses standalone highlight drop alert")
+    ns.Prices.ToggleVendorOverride(252893)
+
+    -- dropAlert = false suppresses standalone highlight drop alert
+    ns.db.hud.dropAlert = false
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. tunicLink .. ".")
+    eq(toast:IsShown(), false, "disabling dropAlert suppresses standalone toast")
+    ns.db.hud.dropAlert = true
+
+    -- NaowhForever staleness check & AUCTION_HOUSE_CLOSED cache invalidation
+    naowhAt = env.state.now - (3 * 86400) -- 3 days old (>= default 2 staleDays)
+    naowhPrice = 750000
+    env.FireEvent("AUCTION_HOUSE_CLOSED")
+    local vNF, srcNF, isAHNF, staleNF = ns.Prices.Evaluate(tunicLink, 252893)
+    eq(srcNF, "NF", "source tag is NF")
+    eq(isAHNF, true, "NaowhForever evaluated as AH price")
+    eq(staleNF, true, "old NaowhForever scan timestamp flagged stale")
+    eq(vNF, 712500, "AUCTION_HOUSE_CLOSED invalidated cache and picked up new 75g price (-5% cut)")
+
+    -- Scenario B: SavedVariables priority upgrade inserts "naowh" BEFORE "vendor" + Prices tab shows all 6 rows
+    local legacyDB = {
+        schema = 3,
+        prices = {
+            priority = { "tsm", "auctionator", "auctioneer", "aux", "vendor" },
+            enabled = { tsm = true, auctionator = true, auctioneer = true, aux = true, vendor = true },
+        },
+    }
+    local envU, nsU = boot({ now = 1700300000, locale = "enUS", savedDB = legacyDB })
+    eq(#nsU.db.prices.priority, 6, "upgraded priority list has 6 sources")
+    eq(nsU.db.prices.priority[5], "naowh", "upgrade inserts naowh before vendor")
+    eq(nsU.db.prices.priority[6], "vendor", "vendor remains last fallback")
+    nsU.Window.Show("prices")
+    local pPage
+    for i = 1, #envU.state.frames do
+        if envU.state.frames[i].srcRows and envU.state.frames[i].tsmSeg then
+            pPage = envU.state.frames[i]
+            break
+        end
+    end
+    assert(pPage ~= nil and #pPage.srcRows == 6, "Prices tab renders all 6 price-source rows")
+    eq(pPage.srcRows[5]._key, "naowh", "row 5 shows NaowhForever on upgraded install")
+
+    -- Scenario C: TSM DBMinBuyout nil -> falls back to DBMarket; explicit DBRegionSaleAvg stays strict
+    local envT, nsT = boot({ now = 1700300000, locale = "enUS" })
+    envT.state.items[252893] = {
+        id = 252893,
+        name = "Pattern: Timbermaw Tunic",
+        link = "|cnIQ4:|Hitem:252893::::::::60:::::::|h[Pattern: Timbermaw Tunic]|h|r",
+        quality = 4,
+        icon = 134939,
+        sellPrice = 15000,
+        classID = 9,
+        subClassID = 1,
+        bindType = 0,
+    }
+    envT.TSM_API = {
+        ToItemString = function() return "i:252893" end,
+        IsCustomPriceValid = function() return true end,
+        GetCustomPriceValue = function(src)
+            if src == "DBMinBuyout" then return nil end
+            if src == "DBMarket" then return 600000 end
+            return nil
+        end,
+    }
+    local vTSM, srcTSM = nsT.Prices.Evaluate(envT.state.items[252893].link, 252893)
+    eq(srcTSM, "TSM", "DBMinBuyout nil falls back to DBMarket in TSM")
+    eq(vTSM, 570000, "TSM DBMarket fallback values recipe at 57g net")
+    nsT.db.prices.tsmSource = "DBRegionSaleAvg"
+    nsT.Prices.InvalidateCache()
+    local vReg, srcReg = nsT.Prices.Evaluate(envT.state.items[252893].link, 252893)
+    eq(srcReg, "VND", "explicit DBRegionSaleAvg does not silently override to DBMarket")
+    eq(vReg, 15000, "explicit unavailable TSM source falls through to vendor")
+
+    -- Scenario D: Forever 16001 loot formats (bonus roll, bare |Hitem:, plain [Name], reversed %2$d %1$s)
+    local envL, nsL = boot({ now = 1700300000, locale = "enUS" })
+    envL.state.items[252893] = envT.state.items[252893]
+    envL.NaowhForever = { AuctionPrice = function(id) return id == 252893 and 600000 or nil end }
+    local bareLink = "|Hitem:252893::::::::60:::::::|h[Pattern: Timbermaw Tunic]|h"
+    local pLink, pID, pQty, pPushed = nsL.Tracker.ParseSelfLoot("You receive bonus loot: " .. bareLink .. ".")
+    eq(pID, 252893, "bonus roll with bare |Hitem: link parsed")
+    eq(pQty, 1, "bonus roll single qty = 1")
+    eq(pPushed, false, "bonus roll treated as genuine loot, not pushed")
+    assert(pLink == bareLink, "bare link preserved")
+
+    local plainLink, plainID = nsL.Tracker.ParseSelfLoot("You receive loot: [Pattern: Timbermaw Tunic].")
+    eq(plainID, 252893, "plain [Item Name] without hyperlink resolved via GetItemInfoInstant")
+    eq(plainLink, "item:252893", "plain name normalized to item:<id>")
+
+    local otherLink = nsL.Tracker.ParseSelfLoot("Spinnerbait receives loot: " .. bareLink .. ".")
+    eq(otherLink, nil, "other player's loot still ignored")
+
+    -- Reversed positional multiple format (%2$d before %1$s)
+    envL.LOOT_ITEM_SELF_MULTIPLE = "Looted %2$dx %1$s."
+    nsL.Tracker.ResetPatterns()
+    local rLink, rID, rQty = nsL.Tracker.ParseSelfLoot("Looted 3x " .. bareLink .. ".")
+    eq(rID, 252893, "reversed %2$d %1$s parses itemID")
+    eq(rQty, 3, "reversed %2$d %1$s parses qty")
+    assert(rLink == bareLink, "reversed %2$d %1$s parses link")
+
+    -- Scenario E: Async item load via GET_ITEM_INFO_RECEIVED (standalone + premature retry while running) + itemID fallback
+    local envA, nsA = boot({ now = 1700300000, locale = "enUS" })
+    envA.NaowhForever = { AuctionPrice = function(id) return id == 252893 and 600000 or nil end }
+    local asyncLink = "|cnIQ4:|Hitem:252893::::::::60:::::::|h[Pattern: Timbermaw Tunic]|h|r"
+    -- Item is uncached at drop time (session stopped)
+    envA.FireEvent("CHAT_MSG_LOOT", "You receive loot: " .. asyncLink .. ".")
+    eq(envA.HIVEFarmDropToast:IsShown(), false, "uncached standalone drop waits for item metadata")
+    assert(envA.state.requestedLoads[252893] == true, "C_Item.RequestLoadItemDataByID requested for uncached drop")
+    -- Metadata arrives via GET_ITEM_INFO_RECEIVED
+    envA.state.items[252893] = {
+        id = 252893,
+        name = "Pattern: Timbermaw Tunic",
+        link = asyncLink,
+        quality = 4,
+        icon = 134939,
+        sellPrice = 15000,
+        classID = 9,
+        subClassID = 1,
+        bindType = 0,
+    }
+    envA.FireEvent("GET_ITEM_INFO_RECEIVED", 252893, true)
+    eq(envA.HIVEFarmDropToast:IsShown(), true, "GET_ITEM_INFO_RECEIVED triggers pending standalone highlight drop toast")
+    eq(envA.HIVEFarmDropToast.name:GetText(), "Pattern: Timbermaw Tunic", "async standalone toast displays recipe name")
+    envA.HIVEFarmDropToast.anim:Finish()
+
+    -- Premature ITEM_DATA_LOAD_RESULT while session running keeps pending load alive until meta really resolves
+    nsA.Tracker.StartSession()
+    local lateLink = "|cnIQ4:|Hitem:252894::::::::60:::::::|h[Pattern: Timbermaw Mantle]|h|r"
+    envA.NaowhForever = { AuctionPrice = function(id) return id == 252894 and 650000 or nil end }
+    envA.FireEvent("CHAT_MSG_LOOT", "You receive loot: " .. lateLink .. ".")
+    envA.FireEvent("ITEM_DATA_LOAD_RESULT", 252894, true) -- still uncached!
+    eq(envA.HIVEFarmDropToast:IsShown(), false, "premature load event without meta does not drop pending toast")
+    envA.state.items[252894] = {
+        id = 252894,
+        name = "Pattern: Timbermaw Mantle",
+        link = lateLink,
+        quality = 4,
+        icon = 134939,
+        sellPrice = 15000,
+        classID = 9,
+        subClassID = 1,
+        bindType = 0,
+    }
+    envA.FireEvent("GET_ITEM_INFO_RECEIVED", 252894, true)
+    eq(envA.HIVEFarmDropToast:IsShown(), true, "second load event resolves kept pending item and shows toast")
+    eq(envA.HIVEFarmDropToast.name:GetText(), "Pattern: Timbermaw Mantle", "late-loaded toast shows item name")
+    envA.HIVEFarmDropToast.anim:Finish()
+
+    -- GetItemInfo fallback from link to numeric itemID when link query returns nil
+    local origGetInfo = envA.C_Item.GetItemInfo
+    envA.C_Item.GetItemInfo = function(q)
+        if type(q) == "string" then return nil end
+        return origGetInfo(q)
+    end
+    nsA.Prices.InvalidateCache()
+    local metaFb = nsA.Prices.GetItemMeta(lateLink, 252894)
+    assert(metaFb ~= nil and metaFb.name == "Pattern: Timbermaw Mantle", "GetItemMeta falls back to numeric itemID when link returns nil")
+    envA.C_Item.GetItemInfo = origGetInfo
+
+    -- Scenario F: Toast queue anti-deadlock on interrupted animation (OnStop / external Hide)
+    nsA.HUD.ShowDropAlert({
+        name = "First Drop",
+        quality = 3,
+        icon = 134939,
+        qty = 1,
+        totalValue = 250000,
+        source = "NF",
+    })
+    eq(envA.HIVEFarmDropToast:IsShown(), true, "first drop toast showing")
+    -- Simulate loading screen / Alt+Z interrupting animation via OnStop (no OnFinished!)
+    envA.HIVEFarmDropToast.anim:Stop()
+    eq(envA.HIVEFarmDropToast:IsShown(), false, "OnStop hides interrupted toast and unlocks queue")
+    nsA.HUD.ShowDropAlert({
+        name = "Pattern: Timbermaw Tunic",
+        quality = 4,
+        icon = 134939,
+        qty = 1,
+        totalValue = 570000,
+        source = "NF",
+    })
+    eq(envA.HIVEFarmDropToast:IsShown(), true, "subsequent drop toast shows immediately after OnStop recovery")
+    eq(envA.HIVEFarmDropToast.name:GetText(), "Pattern: Timbermaw Tunic", "recovered queue displays Timbermaw Tunic")
+
+    -- Even if frame was hidden without OnStop/OnFinished, OnHide releases dropShowing and schedules queued toast
+    nsA.HUD.ShowDropAlert({
+        name = "Queued After Hide",
+        quality = 4,
+        icon = 134939,
+        qty = 1,
+        totalValue = 800000,
+        source = "NF",
+    })
+    local timersBeforeHide = #envA.state.timers
+    envA.HIVEFarmDropToast:Hide()
+    eq(#envA.state.timers, timersBeforeHide + 1, "external OnHide schedules queued toast recovery")
+    envA.state.timers[#envA.state.timers].cb()
+    eq(envA.HIVEFarmDropToast:IsShown(), true, "queued toast displays after external OnHide recovery")
+    eq(envA.HIVEFarmDropToast.name:GetText(), "Queued After Hide", "OnHide recovery advances to queued drop")
+    envA.HIVEFarmDropToast.anim:Finish()
+end)
+
+test("Highlight drop edge cases: paused session, UI guards, vendor-first migration, Naowh debounce, stale/failed async & forcedVendor", function()
+    local env, ns = boot({ now = 1700400000, locale = "deDE" })
+    local tunicLink = "|cnIQ4:|Hitem:252893::::::::60:::::::|h[Muster: Tunika der Holzschlundfeste]|h|r"
+    env.state.items[252893] = {
+        id = 252893,
+        name = "Muster: Tunika der Holzschlundfeste",
+        link = tunicLink,
+        quality = 4,
+        icon = 134939,
+        sellPrice = 15000,
+        classID = 9,
+        subClassID = 1,
+        bindType = 0,
+    }
+    local nfPrice = 600000
+    env.NaowhForever = {
+        AuctionPrice = function(id) return id == 252893 and nfPrice or nil end,
+        AuctionPricesChanged = function() end,
+    }
+    -- Hook NaowhForever.AuctionPricesChanged on addon load and verify 0.3s debounce + cache invalidation
+    ns.Prices.OnAddonLoaded("NaowhForever_QoL")
+    local v1 = ns.Prices.Evaluate(tunicLink, 252893)
+    eq(v1, 570000, "initial NaowhForever price cached at 57g net")
+    nfPrice = 800000
+    local timersBefore = #env.state.timers
+    env.NaowhForever.AuctionPricesChanged()
+    env.NaowhForever.AuctionPricesChanged()
+    env.NaowhForever.AuctionPricesChanged()
+    eq(#env.state.timers, timersBefore + 1, "rapid NaowhForever.AuctionPricesChanged calls debounce to a single timer")
+    env.state.timers[#env.state.timers].cb()
+    local v2 = ns.Prices.Evaluate(tunicLink, 252893)
+    eq(v2, 760000, "debounced NaowhForever hook invalidates cache and refreshes price")
+
+    -- Manually paused session (not Ready): genuine loot shows toast without resuming or mutating session
+    ns.Tracker.StartSession()
+    ns.Tracker.PauseSession()
+    eq(ns.db.session.running, false, "session manually paused")
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. tunicLink .. ".")
+    eq(env.HIVEFarmDropToast:IsShown(), true, "manually paused session still shows highlight drop toast")
+    eq(ns.db.session.running, false, "manually paused session stays paused")
+    eq(ns.db.session.itemCopper, 0, "manually paused session does not record loot")
+    env.HIVEFarmDropToast.anim:Finish()
+
+    -- Non-farm UI active (Merchant / Mail / AH) blocks standalone drop alerts even for non-pushed loot
+    env.FireEvent("AUCTION_HOUSE_SHOW")
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. tunicLink .. ".")
+    eq(env.HIVEFarmDropToast:IsShown(), false, "AH open blocks standalone drop alert")
+    env.FireEvent("AUCTION_HOUSE_CLOSED")
+    env.FireEvent("MAIL_SHOW")
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. tunicLink .. ".")
+    eq(env.HIVEFarmDropToast:IsShown(), false, "Mail open blocks standalone drop alert")
+    env.FireEvent("MAIL_CLOSED")
+    env.state.now = env.state.now + 3 -- clear 1.5s blockPushedUntil
+
+    -- Auto-paused session + isPushed: neither auto-resumes nor pops standalone toast
+    ns.Tracker.StartSession()
+    ns.Tracker.PauseSession("resting")
+    env.state.resting = false
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Gegenstand: " .. tunicLink .. ".")
+    eq(ns.db.session.running, false, "auto-paused session does not resume on pushed item")
+    eq(env.HIVEFarmDropToast:IsShown(), false, "auto-paused session does not toast on pushed item")
+
+    -- Vendor-first SavedVariables migration preserves user's vendor #1 choice (does NOT put naowh ahead of vendor)
+    local vendorFirstDB = {
+        schema = 3,
+        prices = {
+            priority = { "vendor", "tsm", "auctionator", "auctioneer", "aux" },
+            enabled = { tsm = true, auctionator = true, auctioneer = true, aux = true, vendor = true },
+        },
+    }
+    local _, nsVF = boot({ now = 1700400000, locale = "enUS", savedDB = vendorFirstDB })
+    eq(nsVF.db.prices.priority[1], "vendor", "vendor-first user keeps vendor at #1 after migration")
+    eq(nsVF.db.prices.priority[6], "naowh", "naowh appended at end when vendor is not last")
+
+    -- Async standalone failure (success=false) cleans up pending entry; >60s stale standalone entry is discarded
+    local envF, nsF = boot({ now = 1700400000, locale = "enUS" })
+    envF.NaowhForever = { AuctionPrice = function() return 600000 end }
+    local failLink = "|cnIQ4:|Hitem:252895::::::::60:::::::|h[Pattern: Missing Recipe]|h|r"
+    envF.FireEvent("CHAT_MSG_LOOT", "You receive loot: " .. failLink .. ".")
+    envF.FireEvent("GET_ITEM_INFO_RECEIVED", 252895, false)
+    envF.state.items[252895] = {
+        id = 252895, name = "Pattern: Missing Recipe", link = failLink,
+        quality = 4, icon = 134939, sellPrice = 15000, classID = 9, subClassID = 1, bindType = 0,
+    }
+    envF.FireEvent("GET_ITEM_INFO_RECEIVED", 252895, true)
+    eq(envF.HIVEFarmDropToast:IsShown(), false, "failed GET_ITEM_INFO_RECEIVED cleared pending standalone alert")
+
+    -- >60s delayed standalone metadata does not pop a belated toast minutes later
+    local staleLink = "|cnIQ4:|Hitem:252896::::::::60:::::::|h[Pattern: Delayed Recipe]|h|r"
+    envF.FireEvent("CHAT_MSG_LOOT", "You receive loot: " .. staleLink .. ".")
+    envF.state.now = envF.state.now + 120
+    envF.state.items[252896] = {
+        id = 252896, name = "Pattern: Delayed Recipe", link = staleLink,
+        quality = 4, icon = 134939, sellPrice = 15000, classID = 9, subClassID = 1, bindType = 0,
+    }
+    envF.FireEvent("GET_ITEM_INFO_RECEIVED", 252896, true)
+    eq(envF.HIVEFarmDropToast:IsShown(), false, "standalone alert older than 60s discarded without belated toast")
+
+    -- forcedVendor item with pending async load clears pendingDropAlertQty once meta loads (no stale toast on untoggle)
+    nsF.Tracker.StartSession()
+    local fvLink = "|cnIQ4:|Hitem:252897::::::::60:::::::|h[Pattern: Forced Vendor]|h|r"
+    envF.FireEvent("CHAT_MSG_LOOT", "You receive loot: " .. fvLink .. ".")
+    nsF.Tracker.ForceVendorItem("item:252897:0")
+    envF.state.items[252897] = {
+        id = 252897, name = "Pattern: Forced Vendor", link = fvLink,
+        quality = 4, icon = 134939, sellPrice = 15000, classID = 9, subClassID = 1, bindType = 0,
+    }
+    envF.FireEvent("ITEM_DATA_LOAD_RESULT", 252897, true)
+    eq(envF.HIVEFarmDropToast:IsShown(), false, "forcedVendor item does not toast on async load")
+    nsF.Tracker.ToggleForceVendorItem("item:252897:0")
+    eq(envF.HIVEFarmDropToast:IsShown(), false, "untoggling forcedVendor later never triggers stale pendingDropAlertQty toast")
+end)
+
 if failed > 0 then
     io.stderr:write(("\n%d passed, %d FAILED\n"):format(passed, failed))
     os.exit(1)

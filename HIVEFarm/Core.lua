@@ -4,7 +4,7 @@ local ADDON_NAME, ns = ...
 
 ns.NAME = ADDON_NAME or "HIVEFarm"
 ns.TITLE = "HIVE Farm"
-ns.VERSION = "0.9.5"
+ns.VERSION = "0.9.6"
 ns.FOREVER_CAP = 5
 ns.LOCKOUT_WINDOW = 3600
 
@@ -172,7 +172,7 @@ end
 -- ---------------------------------------------------------------------------
 -- Defaults & Account-Wide SavedVariables (HIVEFarmDB)
 -- ---------------------------------------------------------------------------
-local DEFAULT_PRIORITY = { "tsm", "auctionator", "auctioneer", "aux", "vendor" }
+local DEFAULT_PRIORITY = { "tsm", "auctionator", "naowh", "auctioneer", "aux", "vendor" }
 
 local DEFAULTS = {
     schema = 3,
@@ -205,7 +205,7 @@ local DEFAULTS = {
     },
     prices = {
         priority = DEFAULT_PRIORITY,
-        enabled = { tsm = true, auctionator = true, auctioneer = true, aux = true, vendor = true },
+        enabled = { tsm = true, auctionator = true, naowh = true, auctioneer = true, aux = true, vendor = true },
         tsmSource = "DBMinBuyout",
         deductAHCut = true,
         deductRepairs = true,
@@ -250,7 +250,7 @@ local function mergeDefaults(target, defaults)
 end
 
 local function sanitizePriority(list)
-    local valid = { tsm = true, auctionator = true, auctioneer = true, aux = true, vendor = true }
+    local valid = { tsm = true, auctionator = true, naowh = true, auctioneer = true, aux = true, vendor = true }
     local seen, clean = {}, {}
     if type(list) == "table" then
         for _, key in ipairs(list) do
@@ -262,7 +262,13 @@ local function sanitizePriority(list)
     end
     for _, key in ipairs(DEFAULT_PRIORITY) do
         if not seen[key] then
-            clean[#clean + 1] = key
+            if key ~= "vendor" and clean[#clean] == "vendor" then
+                -- Insert newly added AH sources before trailing "vendor" fallback
+                -- (if user intentionally placed "vendor" higher up, append at end instead)
+                table.insert(clean, #clean, key)
+            else
+                clean[#clean + 1] = key
+            end
         end
     end
     return clean

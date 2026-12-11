@@ -23,6 +23,7 @@ local inBank = false
 local inAuction = false
 local blockPushedUntil = 0
 local pendingItemLoads = {}
+local pendingStandaloneAlerts = {}
 local pbFlashUntil = 0
 local consumableSnap = nil
 
@@ -33,9 +34,31 @@ local moneyPatterns = nil
 
 -- ---------------------------------------------------------------------------
 -- Locale-safe WoW CHAT_MSG_LOOT & CHAT_MSG_MONEY parsers (enUS, deDE, all locales)
--- Supports both classic |cffRRGGBB and Forever 16001 |cnIQ2: named color links.
+-- Supports |cffRRGGBB, Forever 16001 |cnIQ2: links, bare |Hitem: links, and plain [Name].
 -- ---------------------------------------------------------------------------
-local LINK_CAPTURE_REPL = "(|c[^|]+|Hitem:[^|]+|h%%[.-%%]|h|r)"
+local function extractItemFromCapture(raw)
+    if not ns.PlainStr(raw) or raw == "" then return nil, nil end
+    local link = raw:match("(|c[^|]+|Hitem:[^|]+|h.-|h|r)")
+        or raw:match("(|Hitem:[^|]+|h.-|h)")
+    if link then
+        local id = tonumber(link:match("item:(%d+)"))
+        if id and id > 0 then
+            return link, id
+        end
+        return nil, nil
+    end
+    local plainName = raw:match("^%s*%[(.-)%]%s*$")
+    if plainName and plainName ~= "" then
+        local instFn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+        if type(instFn) == "function" then
+            local ok, id = pcall(instFn, plainName)
+            if ok and ns.PlainNum(id) and id > 0 then
+                return "item:" .. tostring(id), id
+            end
+        end
+    end
+    return nil, nil
+end
 
 function Tracker.ItemKey(itemLink, itemID)
     if ns.PlainStr(itemLink) then
@@ -57,32 +80,47 @@ function Tracker.ItemKey(itemLink, itemID)
 end
 
 local function buildGlobalPattern(fmt, captureLink, captureQty)
-    if not ns.PlainStr(fmt) or fmt == "" then return nil end
+    if not ns.PlainStr(fmt) or fmt == "" then return nil, false end
+    local qtyFirst = false
+    if captureLink and captureQty then
+        local posS = fmt:find("%%%d+%$s") or fmt:find("%%s")
+        local posD = fmt:find("%%%d+%$d") or fmt:find("%%d")
+        if posS and posD and posD < posS then
+            qtyFirst = true
+        end
+    end
     local s = fmt:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1")
     if captureLink then
-        s = s:gsub("%%%%%d+%%%$s", LINK_CAPTURE_REPL, 1)
-        s = s:gsub("%%%%s", LINK_CAPTURE_REPL, 1)
+        s = s:gsub("%%%%%d+%%%$s", "(.+)", 1)
+        s = s:gsub("%%%%s", "(.+)", 1)
     end
     if captureQty then
         s = s:gsub("%%%%%d+%%%$d", "(%%d+)", 1)
         s = s:gsub("%%%%d", "(%%d+)", 1)
     end
-    return "^" .. s .. "$"
+    return "^" .. s .. "$", qtyFirst
 end
 
 local function ensureLootPatterns()
     if lootPatterns then return lootPatterns end
     lootPatterns = {}
     local defs = {
-        { fmt = LOOT_ITEM_SELF_MULTIPLE,        multi = true,  pushed = false },
-        { fmt = LOOT_ITEM_PUSHED_SELF_MULTIPLE, multi = true,  pushed = true },
-        { fmt = LOOT_ITEM_SELF,                 multi = false, pushed = false },
-        { fmt = LOOT_ITEM_PUSHED_SELF,          multi = false, pushed = true },
+        { fmt = LOOT_ITEM_SELF_MULTIPLE,            multi = true,  pushed = false },
+        { fmt = LOOT_ITEM_PUSHED_SELF_MULTIPLE,     multi = true,  pushed = true  },
+        { fmt = LOOT_ITEM_BONUS_ROLL_SELF_MULTIPLE, multi = true,  pushed = false },
+        { fmt = LOOT_ITEM_SELF,                     multi = false, pushed = false },
+        { fmt = LOOT_ITEM_PUSHED_SELF,              multi = false, pushed = true  },
+        { fmt = LOOT_ITEM_BONUS_ROLL_SELF,          multi = false, pushed = false },
     }
     for i = 1, #defs do
-        local p = buildGlobalPattern(defs[i].fmt, true, defs[i].multi)
+        local p, qtyFirst = buildGlobalPattern(defs[i].fmt, true, defs[i].multi)
         if p then
-            lootPatterns[#lootPatterns + 1] = { pat = p, multi = defs[i].multi, pushed = defs[i].pushed }
+            lootPatterns[#lootPatterns + 1] = {
+                pat = p,
+                multi = defs[i].multi,
+                pushed = defs[i].pushed,
+                qtyFirst = qtyFirst,
+            }
         end
     end
     return lootPatterns
@@ -118,16 +156,22 @@ function Tracker.ParseSelfLoot(msg)
     for i = 1, #pats do
         local entry = pats[i]
         if entry.multi then
-            local link, qtyStr = msg:match(entry.pat)
-            if link then
-                local id = tonumber(link:match("item:(%d+)"))
-                return link, id, tonumber(qtyStr) or 1, entry.pushed
+            local a, b = msg:match(entry.pat)
+            if a and b then
+                local rawLink, qtyStr = a, b
+                if entry.qtyFirst then rawLink, qtyStr = b, a end
+                local link, id = extractItemFromCapture(rawLink)
+                if link and id then
+                    return link, id, tonumber(qtyStr) or 1, entry.pushed
+                end
             end
         else
-            local link = msg:match(entry.pat)
-            if link then
-                local id = tonumber(link:match("item:(%d+)"))
-                return link, id, 1, entry.pushed
+            local rawLink = msg:match(entry.pat)
+            if rawLink then
+                local link, id = extractItemFromCapture(rawLink)
+                if link and id then
+                    return link, id, 1, entry.pushed
+                end
             end
         end
     end
@@ -1192,6 +1236,8 @@ function Tracker.RevalueAllItems()
         if entry.forcedVendor then
             local meta = ns.Prices.GetItemMeta(entry.link, entry.id)
             if meta then
+                entry.pendingQualityCheck = nil
+                entry.pendingDropAlertQty = nil
                 entry.name = meta.name
                 entry.quality = meta.quality
                 entry.icon = meta.icon
@@ -1394,19 +1440,53 @@ local function canAutoResumeOnLoot(s)
     return true
 end
 
+local function evaluateStandaloneDropAlert(itemLink, itemID, qty)
+    if not (ns.db and ns.db.hud and ns.db.hud.dropAlert == true) then return end
+    if ns.Prices.IsVendorOverride and itemID and ns.Prices.IsVendorOverride(itemID) then return end
+    local unitVal, src, _, _, _, meta = ns.Prices.Evaluate(itemLink, itemID)
+    if not meta then
+        if itemID then
+            local now = monoNow()
+            local prev = pendingStandaloneAlerts[itemID]
+            if prev and (now - prev.at) <= 60 then
+                prev.qty = (prev.qty or 0) + qty
+                prev.link = itemLink or prev.link
+                prev.at = now
+            else
+                pendingStandaloneAlerts[itemID] = { link = itemLink, qty = qty, at = now }
+            end
+        end
+        return
+    end
+    local minQ = (ns.db and ns.db.prices and ns.db.prices.minQuality) or 0
+    if meta.quality < minQ then return end
+    maybeEmitBigDrop(meta.name, meta.quality, meta.icon, qty, unitVal * qty, src)
+end
+
 function Tracker.OnChatLoot(msg)
     local s = ensureSession()
-    if not s.running and not canAutoResumeOnLoot(s) then return end
+    local wantAlert = (ns.db and ns.db.hud and ns.db.hud.dropAlert == true) or false
+    local canResume = (not s.running) and canAutoResumeOnLoot(s) or false
+    if not s.running and not canResume and not wantAlert then return end
     local link, id, qty, isPushed = Tracker.ParseSelfLoot(msg)
     if not link or not qty or qty <= 0 then return end
     if isPushed and isNonFarmUIActive() then
         return
     end
-    if not s.running then
+    if s.running then
+        Tracker.AddLootedItem(link, id, qty)
+        return
+    end
+    if canResume then
         if isPushed or isNonFarmUIActive() then return end
         Tracker.StartSession()
+        Tracker.AddLootedItem(link, id, qty)
+        return
     end
-    Tracker.AddLootedItem(link, id, qty)
+    -- Session is Ready/Paused: still show valuable-drop alert on genuine mob/chest/roll loot
+    -- without starting the GPH session or mutating session loot/totals.
+    if isPushed or isNonFarmUIActive() then return end
+    evaluateStandaloneDropAlert(link, id, qty)
 end
 
 function Tracker.OnChatMoney(msg)
@@ -1487,12 +1567,40 @@ function Tracker.AddRepairCost(copper)
 end
 
 function Tracker.OnItemDataLoaded(itemID, success)
-    if not success or not itemID then return end
+    if not itemID then return end
+    if success == false then
+        pendingItemLoads[itemID] = nil
+        pendingStandaloneAlerts[itemID] = nil
+        return
+    end
+    if not success then return end
     local key = pendingItemLoads[itemID]
-    if not key then return end
-    pendingItemLoads[itemID] = nil
+    local standalone = pendingStandaloneAlerts[itemID]
+    if not key and not standalone then return end
     ns.Prices.InvalidateCache()
-    Tracker.RevalueAllItems()
+    if key then
+        Tracker.RevalueAllItems()
+        local s = ns.db and ns.db.session
+        local entry = s and s.items and s.items[key]
+        if not entry or (not entry.pendingDropAlertQty and not entry.pendingQualityCheck) then
+            pendingItemLoads[itemID] = nil
+        end
+    end
+    if standalone then
+        if (monoNow() - (standalone.at or 0)) > 60 then
+            pendingStandaloneAlerts[itemID] = nil
+            return
+        end
+        local unitVal, src, _, _, _, meta = ns.Prices.Evaluate(standalone.link, itemID)
+        if meta then
+            pendingStandaloneAlerts[itemID] = nil
+            local isVndOverride = ns.Prices.IsVendorOverride and ns.Prices.IsVendorOverride(itemID)
+            local minQ = (ns.db and ns.db.prices and ns.db.prices.minQuality) or 0
+            if not isVndOverride and meta.quality >= minQ then
+                maybeEmitBigDrop(meta.name, meta.quality, meta.icon, standalone.qty, unitVal * standalone.qty, src)
+            end
+        end
+    end
 end
 
 -- ---------------------------------------------------------------------------
@@ -1926,6 +2034,7 @@ ns.On("LOGIN_DATA", function()
     end)
     ns.RegisterEvent("PLAYER_MONEY", function() Tracker.OnMoneyChanged() end)
     ns.RegisterEvent("ITEM_DATA_LOAD_RESULT", function(_, id, ok) Tracker.OnItemDataLoaded(id, ok) end)
+    ns.RegisterEvent("GET_ITEM_INFO_RECEIVED", function(_, id, ok) Tracker.OnItemDataLoaded(id, ok) end)
     ns.RegisterEvent("PLAYER_REGEN_DISABLED", function() Tracker.MarkRunActivity() end)
     ns.RegisterEvent("LOOT_OPENED", function() Tracker.MarkRunActivity() end)
     ns.RegisterEvent("ENCOUNTER_END", function() Tracker.MarkRunActivity() end)

@@ -24,6 +24,8 @@ local lastRecentTop = nil
 local LOOT_MAX_EXPANDED = 8
 local dropQueue = {}
 local dropShowing = false
+local dropShownAt = 0
+local dropStopping = false
 
 local function showTip(owner, title, body, titleCol)
     local tip = _G.GameTooltip
@@ -1338,17 +1340,62 @@ local function buildDropToast()
         fadeOut:SetOrder(3)
 
         ag:SetScript("OnFinished", function()
-            t:Hide()
+            if dropStopping then return end
             dropShowing = false
+            dropShownAt = 0
+            t:Hide()
             showNextDrop()
+        end)
+        ag:SetScript("OnStop", function()
+            if dropStopping then return end
+            dropShowing = false
+            dropShownAt = 0
+            t:Hide()
+            if #dropQueue > 0 and C_Timer and type(C_Timer.After) == "function" then
+                C_Timer.After(0.5, function() showNextDrop() end)
+            end
         end)
         t.anim = ag
     end
 
+    t:SetScript("OnHide", function()
+        if dropStopping or not dropShowing then return end
+        dropShowing = false
+        dropShownAt = 0
+        dropStopping = true
+        if t.anim and t.anim.Stop then
+            t.anim:Stop()
+        end
+        if t:IsShown() then
+            t:Hide()
+        end
+        dropStopping = false
+        if #dropQueue > 0 and C_Timer and type(C_Timer.After) == "function" then
+            C_Timer.After(0.5, function() showNextDrop() end)
+        end
+    end)
+
     dropToast = t
 end
 
+local function toastNow()
+    if type(GetTime) == "function" then
+        local ok, nowT = pcall(GetTime)
+        if ok and ns.PlainNum(nowT) then return nowT end
+    end
+    return ns.Now()
+end
+
 showNextDrop = function()
+    if dropShowing and dropToast then
+        local hidden = dropToast.IsShown and not dropToast:IsShown()
+        local stopped = dropToast.anim and dropToast.anim.IsPlaying and not dropToast.anim:IsPlaying()
+        local timedOut = dropShownAt > 0 and (toastNow() - dropShownAt) >= 6
+        if hidden or stopped or timedOut then
+            dropShowing = false
+            dropShownAt = 0
+        end
+    end
     if dropShowing or #dropQueue == 0 then return end
     if not dropToast then buildDropToast() end
     if not dropToast then
@@ -1410,6 +1457,7 @@ showNextDrop = function()
     t.name:SetWidth(math.max(140, TOAST_W - 14 - 44 - 14 - math.ceil(vw) - 16 - 12))
 
     dropShowing = true
+    dropShownAt = toastNow()
     t:SetAlpha(1)
     t:Show()
     if entry.sound ~= false and type(PlaySound) == "function" then
@@ -1418,16 +1466,23 @@ showNextDrop = function()
         pcall(PlaySound, sid)
     end
     if t.anim then
+        dropStopping = true
         t.anim:Stop()
+        dropStopping = false
         t.anim:Play()
     elseif C_Timer and type(C_Timer.After) == "function" then
+        local myShownAt = dropShownAt
         C_Timer.After(4.2, function()
-            if dropToast then dropToast:Hide() end
-            dropShowing = false
-            showNextDrop()
+            if dropShowing and dropShownAt == myShownAt then
+                if dropToast then dropToast:Hide() end
+                dropShowing = false
+                dropShownAt = 0
+                showNextDrop()
+            end
         end)
     else
         dropShowing = false
+        dropShownAt = 0
     end
 end
 

@@ -25,9 +25,10 @@ files["HIVEFarm"] = {
         "ERR_TOO_MANY_INSTANCES", "ERR_ITEM_LOCKED", "LOCKED", "INSTANCE_RESET_SUCCESS", "INSTANCE_RESET_FAILED",
         "INSTANCE_RESET_FAILED_OFFLINE", "INSTANCE_RESET_FAILED_ZONING",
         "LOOT_ITEM_SELF", "LOOT_ITEM_SELF_MULTIPLE", "LOOT_ITEM_PUSHED_SELF", "LOOT_ITEM_PUSHED_SELF_MULTIPLE",
+        "LOOT_ITEM_BONUS_ROLL_SELF", "LOOT_ITEM_BONUS_ROLL_SELF_MULTIPLE",
         "GOLD_AMOUNT", "SILVER_AMOUNT", "COPPER_AMOUNT",
         "NUM_BAG_SLOTS", "Enum", "Item",
-        "TSM_API", "Auctionator", "AucAdvanced", "aux", "Atr_GetAuctionPrice", "Atr_CalcDisenchantPrice",
+        "TSM_API", "Auctionator", "NaowhForever", "AucAdvanced", "aux", "Atr_GetAuctionPrice", "Atr_CalcDisenchantPrice",
     },
 }
 files["HIVEFarm/Locale.lua"] = { max_line_length = false }

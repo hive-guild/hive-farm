@@ -1,4 +1,4 @@
--- Prices.lua: ordered WoW Forever price-source cascade (TSM 4.15+, Auctionator v1, Auctioneer, Aux, Vendor).
+-- Prices.lua: ordered WoW Forever price-source cascade (TSM 4.15+, Auctionator v1, NaowhForever, Auctioneer, Aux, Vendor).
 -- Never uses KiwiFarm-style max() inflation; protects BoP items from AH pricing; pcall-guards all foreign APIs.
 local _, ns = ...
 
@@ -8,10 +8,13 @@ ns.Prices = Prices
 local CALLER_ID = "HIVEFarm"
 local cache = {}
 local atrRegistered = false
+local naowhHooked = false
+local naowhRefreshPending = false
 
 local SOURCE_LABELS = {
     tsm = "TSM",
     auctionator = "ATR",
+    naowh = "NF",
     auctioneer = "AUC",
     aux = "AUX",
     vendor = "VND",
@@ -36,6 +39,8 @@ function Prices.IsAvailable(key)
             return true
         end
         return type(Atr_GetAuctionPrice) == "function"
+    elseif key == "naowh" then
+        return type(NaowhForever) == "table" and type(NaowhForever.AuctionPrice) == "function"
     elseif key == "auctioneer" then
         return type(AucAdvanced) == "table" and type(AucAdvanced.API) == "table"
             and type(AucAdvanced.API.GetMarketValue) == "function"
@@ -64,11 +69,40 @@ local function registerAuctionatorCallback()
     end
 end
 
+local function registerNaowhCallback()
+    if naowhHooked then return end
+    if type(hooksecurefunc) == "function" and type(NaowhForever) == "table"
+        and type(NaowhForever.AuctionPricesChanged) == "function" then
+        local ok = pcall(hooksecurefunc, NaowhForever, "AuctionPricesChanged", function()
+            if naowhRefreshPending then return end
+            naowhRefreshPending = true
+            local function run()
+                naowhRefreshPending = false
+                pcall(function()
+                    Prices.InvalidateCache()
+                    ns.Emit("PRICES_UPDATED")
+                end)
+            end
+            if C_Timer and type(C_Timer.After) == "function" then
+                C_Timer.After(0.3, run)
+            else
+                run()
+            end
+        end)
+        if ok then naowhHooked = true end
+    end
+end
+
 function Prices.OnAddonLoaded(addonName)
     if addonName == "Auctionator" then
         registerAuctionatorCallback()
+    elseif addonName == "NaowhForever" or addonName == "NaowhForever_QoL"
+        or addonName == "NaowhForever_Market" or addonName == "NaowhForever_AuctionData" then
+        registerNaowhCallback()
     end
     if addonName == "TradeSkillMaster" or addonName == "Auctionator"
+        or addonName == "NaowhForever" or addonName == "NaowhForever_QoL"
+        or addonName == "NaowhForever_Market" or addonName == "NaowhForever_AuctionData"
         or addonName == "Auc-Advanced" or addonName == "aux-addon" then
         Prices.InvalidateCache()
         ns.Emit("PRICES_UPDATED")
@@ -113,9 +147,13 @@ local function getItemInfoSafe(itemLink, itemID)
     local fn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
     if type(fn) ~= "function" then return nil end
     local ok, name, link, quality, _, _, _, _, _, _, icon, sellPrice, classID, subClassID, bindType = pcall(fn, itemLink or itemID)
+    if (not ok or not ns.PlainStr(name)) and itemLink and ns.PlainNum(itemID) and itemID > 0 then
+        ok, name, link, quality, _, _, _, _, _, _, icon, sellPrice, classID, subClassID, bindType = pcall(fn, itemID)
+    end
     if not ok or not ns.PlainStr(name) then
-        if itemID and C_Item and C_Item.RequestLoadItemDataByID then
-            pcall(C_Item.RequestLoadItemDataByID, itemID)
+        local reqID = resolveItemID(itemLink, itemID)
+        if reqID and C_Item and C_Item.RequestLoadItemDataByID then
+            pcall(C_Item.RequestLoadItemDataByID, reqID)
         end
         return nil
     end
@@ -162,8 +200,11 @@ local function queryTSM(itemLink, itemID, tsmSource)
         if okV and not valid then src = "DBMinBuyout" end
     end
     local ok, val = pcall(TSM_API.GetCustomPriceValue, src, itemStr)
-    if not ok then return nil end
-    local price = safeNum(val)
+    local price = ok and safeNum(val) or nil
+    if not price and src == "DBMinBuyout" then
+        local okFb, fbVal = pcall(TSM_API.GetCustomPriceValue, "DBMarket", itemStr)
+        if okFb then price = safeNum(fbVal) end
+    end
     if not price then return nil end
 
     local saleRate
@@ -204,6 +245,25 @@ local function queryAuctionator(itemLink, itemID, staleDays)
         if ok then return safeNum(v), false, nil end
     end
     return nil
+end
+
+local function queryNaowh(itemLink, itemID, staleDays)
+    if not Prices.IsAvailable("naowh") then return nil end
+    local id = resolveItemID(itemLink, itemID)
+    if not id then return nil end
+    local ok, val, at = pcall(NaowhForever.AuctionPrice, id, itemLink)
+    if not ok then return nil end
+    local price = safeNum(val)
+    if not price then return nil end
+    local stale = false
+    if ns.PlainNum(at) and at > 0 then
+        local now = ns.Now()
+        local limitSec = (staleDays or 2) * 86400
+        if now > at and (now - at) >= limitSec then
+            stale = true
+        end
+    end
+    return price, stale, nil
 end
 
 local function queryAuctioneer(itemLink)
@@ -292,7 +352,8 @@ function Prices.Evaluate(itemLink, itemID)
     end
 
     local db = ns.db and ns.db.prices or {}
-    local meta = getItemInfoSafe(itemLink, itemID)
+    local resolvedID = resolveItemID(itemLink, itemID)
+    local meta = getItemInfoSafe(itemLink, resolvedID)
     if not meta then
         -- Wait for async item metadata before pricing, so BoP/Quest/Poor checks are never bypassed
         return 0, "VND", false, false, nil, nil
@@ -305,7 +366,6 @@ function Prices.Evaluate(itemLink, itemID)
     end
 
     -- Permanent user override: always force vendor price (no AH lookup, no big-drop alert)
-    local resolvedID = resolveItemID(itemLink, itemID)
     if resolvedID and Prices.IsVendorOverride(resolvedID) then
         local res = { value = vendor, source = "VND", isAH = false, stale = false, saleRate = nil, meta = meta }
         cache[key] = res
@@ -320,7 +380,7 @@ function Prices.Evaluate(itemLink, itemID)
     if isBoP or isQuest or isPoor then
         local val, src = vendor, "VND"
         if isBoP and db.bopUseDisenchant then
-            local deVal, deSrc = Prices.GetDisenchantValue(itemLink, itemID)
+            local deVal, deSrc = Prices.GetDisenchantValue(itemLink, resolvedID)
             if Prices.MeetsDisenchantMargin(deVal, val) then
                 val, src = deVal, deSrc
             end
@@ -330,7 +390,7 @@ function Prices.Evaluate(itemLink, itemID)
         return res.value, res.source, res.isAH, res.stale, res.saleRate, meta
     end
 
-    local prio = db.priority or { "tsm", "auctionator", "auctioneer", "aux", "vendor" }
+    local prio = db.priority or { "tsm", "auctionator", "naowh", "auctioneer", "aux", "vendor" }
     local enabled = db.enabled or {}
     local foundVal, foundSrc, isAH, isStale, saleRate
 
@@ -338,16 +398,19 @@ function Prices.Evaluate(itemLink, itemID)
         local srcKey = prio[i]
         if srcKey == "vendor" or enabled[srcKey] ~= false then
             if srcKey == "tsm" then
-                local v, st, sr = queryTSM(itemLink, itemID, db.tsmSource)
+                local v, st, sr = queryTSM(itemLink, resolvedID, db.tsmSource)
                 if v then foundVal, foundSrc, isAH, isStale, saleRate = v, "TSM", true, st, sr; break end
             elseif srcKey == "auctionator" then
-                local v, st, sr = queryAuctionator(itemLink, itemID, db.staleDays)
+                local v, st, sr = queryAuctionator(itemLink, resolvedID, db.staleDays)
                 if v then foundVal, foundSrc, isAH, isStale, saleRate = v, "ATR", true, st, sr; break end
+            elseif srcKey == "naowh" then
+                local v, st, sr = queryNaowh(itemLink, resolvedID, db.staleDays)
+                if v then foundVal, foundSrc, isAH, isStale, saleRate = v, "NF", true, st, sr; break end
             elseif srcKey == "auctioneer" then
                 local v, st, sr = queryAuctioneer(itemLink)
                 if v then foundVal, foundSrc, isAH, isStale, saleRate = v, "AUC", true, st, sr; break end
             elseif srcKey == "aux" then
-                local v, st, sr = queryAux(itemLink, itemID)
+                local v, st, sr = queryAux(itemLink, resolvedID)
                 if v then foundVal, foundSrc, isAH, isStale, saleRate = v, "AUX", true, st, sr; break end
             elseif srcKey == "vendor" then
                 foundVal, foundSrc, isAH, isStale = vendor, "VND", false, false
@@ -459,4 +522,9 @@ end
 
 ns.On("LOGIN", function()
     registerAuctionatorCallback()
+    registerNaowhCallback()
+    ns.RegisterEvent("AUCTION_HOUSE_CLOSED", function()
+        Prices.InvalidateCache()
+        ns.Emit("PRICES_UPDATED")
+    end)
 end)

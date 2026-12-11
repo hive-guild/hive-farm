@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.6
+
+- **Reliable Valuable Drop alerts even outside an active session:** Looting a valuable drop (such as a rare or epic BoE recipe) now triggers the Highlight Drop toast whenever **Highlight drops from** is enabled — even if your GPH session is still in **Ready** or paused — without starting or altering your session numbers. Pushed items and non-farm windows (AH, mail, merchant, trade, bank) stay safely filtered out.
+- **NaowhForever price source & TSM Market fallback:** Added **NaowhForever** (`NaowhForever.AuctionPrice`) as a built-in price source in the **Prices** tab (with live cache refresh on scan updates and when closing the Auction House), and added an automatic `DBMarket` fallback when TSM's default `DBMinBuyout` has no current listing for rare items.
+- **Hardened Forever 16001 loot parsing, async item loading & toast queue:** Added support for bonus-roll loot lines, bare `|Hitem:` links and plain `[Name]` loot lines, hooked `GET_ITEM_INFO_RECEIVED` alongside `ITEM_DATA_LOAD_RESULT` (with numeric `itemID` fallback) so first-time uncached drops never miss their toast, and hardened the toast queue against interrupted animations (`OnStop` / `OnHide` / timeout recovery).
+
 ## 0.9.5
 
 - **Reset button always stays visible after leaving a dungeon:** Stepping outside after a long run (> 60 min, once the hourly lockout slot has expired) or a quick no-combat/fast-loot run now keeps the instance bar and **Reset** button visible until you reset the instance. Added live zone reconciliation (`ZONE_CHANGED`, 1s post-portal check and active ticker sync) plus `LOOT_READY` / `CHAT_MSG_MONEY` activity detection so portal timing or fast-loot addons can never leave the Reset state stuck.

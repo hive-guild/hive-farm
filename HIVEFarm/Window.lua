@@ -16,6 +16,7 @@ local built = false
 local SOURCE_NAMES = {
     tsm = "SRC_TSM",
     auctionator = "SRC_AUCTIONATOR",
+    naowh = "SRC_NAOWH",
     auctioneer = "SRC_AUCTIONEER",
     aux = "SRC_AUX",
     vendor = "SRC_VENDOR",
@@ -812,8 +813,8 @@ local function buildSessionTab(parent)
                 local rawSrc = it.source or "VND"
                 local isDeSrc = (type(rawSrc) == "string" and rawSrc:find("%-DE$")) and true or false
                 local fullSrcMap = {
-                    TSM = L.SRC_TSM, ATR = L.SRC_AUCTIONATOR, AUC = L.SRC_AUCTIONEER,
-                    AUX = L.SRC_AUX, VND = L.SRC_CHIP_VND,
+                    TSM = L.SRC_TSM, ATR = L.SRC_AUCTIONATOR, NF = L.SRC_NAOWH,
+                    AUC = L.SRC_AUCTIONEER, AUX = L.SRC_AUX, VND = L.SRC_CHIP_VND,
                 }
                 local ahChip = L.SRC_CHIP_AH or "AH"
                 local deChip = L.SRC_CHIP_DE or "DE"
@@ -1439,7 +1440,8 @@ local function buildPricesTab(parent)
     hint:SetJustifyH("LEFT")
     hint:SetText(L.PRICE_HINT)
 
-    local ROW_TOP, ROW_H, ROW_STEP = 66, 42, 47
+    local NUM_SRC = 6
+    local ROW_TOP, ROW_H, ROW_STEP = 66, 37, 40
     local dragFrom, dragTarget = nil, nil
 
     local dropLine = p:CreateTexture(nil, "OVERLAY")
@@ -1459,9 +1461,9 @@ local function buildPricesTab(parent)
     dragGhost.dot:SetSize(7, 7)
     dragGhost.dot:SetPoint("LEFT", 36, 0)
     dragGhost.name = UI.Text(dragGhost, 13, C.white, "strong")
-    dragGhost.name:SetPoint("TOPLEFT", 50, -6)
+    dragGhost.name:SetPoint("TOPLEFT", 50, -4)
     dragGhost.status = UI.Text(dragGhost, 12, C.text2, "body")
-    dragGhost.status:SetPoint("TOPLEFT", 50, -22)
+    dragGhost.status:SetPoint("TOPLEFT", 50, -20)
     dragGhost:Hide()
 
     local function updateDragPreview(cursorY)
@@ -1473,11 +1475,11 @@ local function buildPricesTab(parent)
         else
             relY = (dragFrom - 1) * ROW_STEP + ROW_H / 2
         end
-        local clampedY = math.max(0, math.min(4 * ROW_STEP, relY - ROW_H / 2))
+        local clampedY = math.max(0, math.min((NUM_SRC - 1) * ROW_STEP, relY - ROW_H / 2))
         dragGhost:ClearAllPoints()
         dragGhost:SetPoint("TOPLEFT", p, "TOPLEFT", LX, -(ROW_TOP + math.floor(clampedY + 0.5)))
 
-        local target = math.max(1, math.min(5, math.floor(relY / ROW_STEP) + 1))
+        local target = math.max(1, math.min(NUM_SRC, math.floor(relY / ROW_STEP) + 1))
         dragTarget = target
         if target ~= dragFrom then
             local lineY = (target < dragFrom)
@@ -1553,7 +1555,7 @@ local function buildPricesTab(parent)
     p._updateDragPreview = updateDragPreview
 
     p.srcRows = {}
-    for i = 1, 5 do
+    for i = 1, NUM_SRC do
         local r = CreateFrame("Frame", nil, p)
         r:SetSize(LW, ROW_H)
         r:SetPoint("TOPLEFT", LX, -ROW_TOP - (i - 1) * ROW_STEP)
@@ -1561,10 +1563,10 @@ local function buildPricesTab(parent)
         r.bg = r:CreateTexture(nil, "BACKGROUND")
         r.bg:SetAllPoints(r)
         UI.SetColor(r.bg, C.stone, 0)
-        if i < 5 then
+        if i < NUM_SRC then
             r.sep = r:CreateTexture(nil, "ARTWORK")
-            r.sep:SetPoint("BOTTOMLEFT", 0, -2)
-            r.sep:SetPoint("BOTTOMRIGHT", 0, -2)
+            r.sep:SetPoint("BOTTOMLEFT", 0, -1)
+            r.sep:SetPoint("BOTTOMRIGHT", 0, -1)
             r.sep:SetHeight(1)
             UI.SetColor(r.sep, C.edge, 0.42)
         end
@@ -1596,13 +1598,13 @@ local function buildPricesTab(parent)
         r.dot:SetPoint("LEFT", 35, 0)
 
         r.name = UI.Text(r, 13, C.text, "strong")
-        r.name:SetPoint("TOPLEFT", 49, -6)
+        r.name:SetPoint("TOPLEFT", 49, -4)
         r.name:SetWidth(148)
         r.name:SetJustifyH("LEFT")
         r.name:SetWordWrap(false)
 
         r.status = UI.Text(r, 12, C.text3, "body")
-        r.status:SetPoint("TOPLEFT", 49, -22)
+        r.status:SetPoint("TOPLEFT", 49, -20)
 
         -- Box-free inline PRIMARY label right next to status (symmetric spacing around middot, zero nested box/chip)
         r.primaryFs = UI.Text(r, 12, C.okText, "caps")
@@ -1658,24 +1660,24 @@ local function buildPricesTab(parent)
     end
 
     -- Left footer: Active cascade + TSM price source (unified 12px strong subheading tier across Prices & HUD tabs)
-    addGroupRule(p, LX, -306, LW)
+    addGroupRule(p, LX, -310, LW)
     local cascLbl = UI.Text(p, 12, C.text2, "strong")
-    cascLbl:SetPoint("TOPLEFT", LX, -315)
+    cascLbl:SetPoint("TOPLEFT", LX, -317)
     cascLbl:SetText(L.ACTIVE_CASCADE)
 
     p.cascadeFs = UI.Text(p, 12, C.text2, "body")
-    p.cascadeFs:SetPoint("TOPLEFT", LX, -332)
+    p.cascadeFs:SetPoint("TOPLEFT", LX, -333)
     p.cascadeFs:SetWidth(LW)
     p.cascadeFs:SetJustifyH("LEFT")
     if p.cascadeFs.SetJustifyV then p.cascadeFs:SetJustifyV("TOP") end
     p.cascadeFs:SetWordWrap(true)
 
     local tsmLbl = UI.Text(p, 12, C.text2, "strong")
-    tsmLbl:SetPoint("TOPLEFT", LX, -360)
+    tsmLbl:SetPoint("TOPLEFT", LX, -364)
     tsmLbl:SetText(L.OPT_TSM_SOURCE)
 
     p.tsmHint = UI.Text(p, 12, C.textDim, "body")
-    p.tsmHint:SetPoint("TOPRIGHT", p, "TOPLEFT", LX + LW, -360)
+    p.tsmHint:SetPoint("TOPRIGHT", p, "TOPLEFT", LX + LW, -364)
     p.tsmHint:SetJustifyH("RIGHT")
     p.tsmHint:SetText(L.TSM_INACTIVE)
 
@@ -1688,7 +1690,7 @@ local function buildPricesTab(parent)
         ns.Prices.InvalidateCache()
         ns.Emit("PRICES_UPDATED")
     end, "stone")
-    p.tsmSeg:SetPoint("TOPLEFT", LX, -377)
+    p.tsmSeg:SetPoint("TOPLEFT", LX, -381)
 
     -- Right column: Costs & Fees -> Hairline -> Valuation & Filter (unique C.gold section icons across all 4 tabs)
     groupHeading(p, RX, -14, L.SEC_COSTS_FEES, "chart", C.gold)
@@ -1805,7 +1807,7 @@ local function buildPricesTab(parent)
             end
         end
 
-        for i = 1, 5 do
+        for i = 1, NUM_SRC do
             local r = p.srcRows[i]
             local key = prio[i]
             r._key = key

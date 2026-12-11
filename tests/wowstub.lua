@@ -193,8 +193,13 @@ local function makeWidget(kind, name, parent, template, state)
             }
         end
         function ag:SetScript(ev, fn) self._scripts[ev] = fn end
+        function ag:IsPlaying() return self._playing and true or false end
         function ag:Play() self._playing = true end
-        function ag:Stop() self._playing = false end
+        function ag:Stop()
+            local wasPlaying = self._playing
+            self._playing = false
+            if wasPlaying and self._scripts.OnStop then self._scripts.OnStop(self) end
+        end
         function ag:Finish()
             self._playing = false
             if self._scripts.OnFinished then self._scripts.OnFinished(self) end
@@ -294,6 +299,8 @@ function M.CreateEnv(opts)
         env.LOOT_ITEM_SELF_MULTIPLE = "Ihr erhaltet Beute: %s x%d."
         env.LOOT_ITEM_PUSHED_SELF = "Ihr erhaltet Gegenstand: %s."
         env.LOOT_ITEM_PUSHED_SELF_MULTIPLE = "Ihr erhaltet Gegenstand: %s x%d."
+        env.LOOT_ITEM_BONUS_ROLL_SELF = "Ihr erhaltet Bonusbeute: %s."
+        env.LOOT_ITEM_BONUS_ROLL_SELF_MULTIPLE = "Ihr erhaltet Bonusbeute: %s x%d."
         env.GOLD_AMOUNT = "%d Gold"
         env.SILVER_AMOUNT = "%d Silber"
         env.COPPER_AMOUNT = "%d Kupfer"
@@ -302,6 +309,8 @@ function M.CreateEnv(opts)
         env.LOOT_ITEM_SELF_MULTIPLE = "You receive loot: %sx%d."
         env.LOOT_ITEM_PUSHED_SELF = "You receive item: %s."
         env.LOOT_ITEM_PUSHED_SELF_MULTIPLE = "You receive item: %sx%d."
+        env.LOOT_ITEM_BONUS_ROLL_SELF = "You receive bonus loot: %s."
+        env.LOOT_ITEM_BONUS_ROLL_SELF_MULTIPLE = "You receive bonus loot: %sx%d."
         env.GOLD_AMOUNT = "%d Gold"
         env.SILVER_AMOUNT = "%d Silver"
         env.COPPER_AMOUNT = "%d Copper"
@@ -403,6 +412,13 @@ function M.CreateEnv(opts)
         if type(a) == "table" and type(b) == "string" and type(c) == "function" then
             key = (a == env.C_UI and "C_UI." or "tbl.") .. b
             hook = c
+            if a ~= env.C_UI and type(a[b]) == "function" then
+                local orig = a[b]
+                a[b] = function(...)
+                    orig(...)
+                    hook(...)
+                end
+            end
         else
             key = a
             hook = b
@@ -516,7 +532,16 @@ function M.CreateEnv(opts)
         local rec = state.items[query]
         if not rec and type(query) == "string" then
             local id = tonumber(query:match("item:(%d+)"))
-            if id then rec = state.items[id] end
+            if id then
+                rec = state.items[id]
+            else
+                for _, it in pairs(state.items) do
+                    if type(it) == "table" and it.name == query then
+                        rec = it
+                        break
+                    end
+                end
+            end
         end
         return rec
     end
