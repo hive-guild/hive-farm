@@ -11,16 +11,6 @@ local atrRegistered = false
 local naowhHooked = false
 local naowhRefreshPending = false
 
-local SOURCE_LABELS = {
-    tsm = "TSM",
-    auctionator = "ATR",
-    naowh = "NF",
-    auctioneer = "AUC",
-    aux = "AUX",
-    vendor = "VND",
-}
-Prices.SHORT = SOURCE_LABELS
-
 local function safeNum(v)
     if ns.PlainNum(v) and v > 0 then
         return math.floor(v + 0.5)
@@ -386,7 +376,7 @@ function Prices.Evaluate(itemLink, itemID)
             end
         end
         local res = { value = val, source = src, isAH = false, stale = false, saleRate = nil, meta = meta }
-        if meta then cache[key] = res end
+        cache[key] = res
         return res.value, res.source, res.isAH, res.stale, res.saleRate, meta
     end
 
@@ -435,7 +425,7 @@ function Prices.Evaluate(itemLink, itemID)
     if isTrashBoE then
         local val, src = vendor, "VND"
         if ns.Disenchant and ns.Disenchant.IsEnchanter and ns.Disenchant.IsEnchanter() then
-            local deVal, deSrc = Prices.GetDisenchantValue(itemLink, itemID)
+            local deVal, deSrc = Prices.GetDisenchantValue(itemLink, resolvedID)
             if Prices.MeetsDisenchantMargin(deVal, vendor) then
                 val, src = deVal, deSrc
             end
@@ -473,7 +463,7 @@ function Prices.Evaluate(itemLink, itemID)
         ahBelowVendor = ahBelowVendor,
         meta = meta,
     }
-    if meta then cache[key] = res end
+    cache[key] = res
     return res.value, res.source, res.isAH, res.stale, res.saleRate, meta
 end
 

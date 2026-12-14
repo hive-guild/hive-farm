@@ -14,7 +14,7 @@
   {
     "file": "gallery-prices-hud-en.png",
     "title": "Price Sources, Fees & HUD Settings",
-    "description": "Drag-to-reorder price cascade (TSM, Auctionator, Auctioneer, aux, vendor), 5% auction cut, repair and consumable costs, disenchant profit margin, BoP and BoE vendor hygiene, plus HUD layout and alert controls.",
+    "description": "Drag-to-reorder price cascade (TSM, Auctionator, NaowhForever, Auctioneer, aux, vendor), 5% auction cut, repair and consumable costs, disenchant profit margin, BoP and BoE vendor hygiene, plus HUD layout and alert controls.",
     "featured": false
   }
 ]

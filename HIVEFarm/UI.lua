@@ -13,7 +13,6 @@ local COLOR = {
     stone3   = { 0.133, 0.157, 0.200 }, -- #222833
     edge     = { 0.153, 0.180, 0.224 }, -- #272e39
     edge2    = { 0.212, 0.251, 0.302 }, -- #36404d
-    key      = { 0.000, 0.000, 0.000 }, -- #000000
     text     = { 0.933, 0.941, 0.953 }, -- #eef0f3
     text2    = { 0.745, 0.773, 0.816 }, -- #bec5d0 (crisp readability on obsidian)
     text3    = { 0.635, 0.675, 0.733 }, -- #a2acbb (lifted for clean 12px legibility)
@@ -34,7 +33,6 @@ local COLOR = {
     amberBg  = { 0.141, 0.102, 0.051 }, -- #241a0d
     sky      = { 0.302, 0.639, 1.000 }, -- #4da3ff
     skyBg    = { 0.071, 0.129, 0.188 }, -- #122130
-    skyText  = { 0.839, 0.941, 1.000 }, -- #d6f0ff
     arcane   = { 0.800, 0.580, 1.000 }, -- #cc94ff
     arcaneBg = { 0.110, 0.078, 0.165 }, -- #1c142a
     arcaneEdge = { 0.639, 0.361, 0.922 }, -- #a35ceb
@@ -644,7 +642,6 @@ function UI.Button(parent, width, height, label, style, onClick)
     btn.bg = bg
     btn.border = border
     btn.label = fs
-    function btn:SetLabel(txt) fs:SetText(txt or "") end
     function btn:SetSoftDisabled(dis)
         self._disabled = dis and true or false
         if self._disabled and self._pressed then self._pressed = false; syncPress() end

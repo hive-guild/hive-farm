@@ -4,13 +4,20 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT" || exit 2
 if command -v luacheck >/dev/null 2>&1; then
     luacheck HIVEFarm tests || exit $?
+elif [ -n "${LUACHECK_ROCKS:-}" ]; then
+    [ -x "$LUACHECK_ROCKS/bin/luacheck" ] || { echo "no luacheck found in LUACHECK_ROCKS=$LUACHECK_ROCKS"; exit 2; }
+    LUA_PATH="$LUACHECK_ROCKS/share/lua/5.1/?.lua;$LUACHECK_ROCKS/share/lua/5.1/?/init.lua;;" \
+        LUA_CPATH="$LUACHECK_ROCKS/lib/lua/5.1/?.so;;" "$LUACHECK_ROCKS/bin/luacheck" HIVEFarm tests || exit $?
+elif [ -x "$HOME/.luarocks/bin/luacheck" ]; then
+    "$HOME/.luarocks/bin/luacheck" HIVEFarm tests || exit $?
 else
-    ROCKS=${LUACHECK_ROCKS:-$ROOT/../Addon/.tools/rocks}
+    ROCKS="$ROOT/../Addon/.tools/rocks"
     [ -x "$ROCKS/bin/luacheck" ] || { echo "no luacheck found (install it, or set LUACHECK_ROCKS)"; exit 2; }
     LUA_PATH="$ROCKS/share/lua/5.1/?.lua;$ROCKS/share/lua/5.1/?/init.lua;;" \
         LUA_CPATH="$ROCKS/lib/lua/5.1/?.so;;" "$ROCKS/bin/luacheck" HIVEFarm tests || exit $?
 fi
 command -v luac5.1 >/dev/null 2>&1 || { echo "no luac5.1 found (required for Lua 5.1 headroom check)" >&2; exit 2; }
+luac5.1 -p tools/preview/capture.lua || exit $?
 command -v python3 >/dev/null 2>&1 || { echo "no python3 found (required for Lua 5.1 headroom check)" >&2; exit 2; }
 python3 -I - <<'EOF'
 import glob, re, subprocess, sys

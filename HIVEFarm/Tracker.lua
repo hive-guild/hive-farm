@@ -330,31 +330,25 @@ local function ensureLifetime()
 end
 
 local function currentFarmZone()
+    local okInst, inInst, instType = false, false, nil
     if type(IsInInstance) == "function" then
-        local ok, inInst, instType = pcall(IsInInstance)
-        if ok then
-            if inInst and (instType == "party" or instType == "raid") then
-                local instName, instID
-                if type(GetInstanceInfo) == "function" then
-                    local okG, n, _, _, _, _, _, _, id = pcall(GetInstanceInfo)
-                    if okG then
-                        if ns.PlainStr(n) and n ~= "" then instName = n end
-                        if ns.PlainNum(id) and id > 0 then instID = id end
-                    end
+        okInst, inInst, instType = pcall(IsInInstance)
+    end
+    if okInst then
+        if inInst and (instType == "party" or instType == "raid") then
+            local instName, instID
+            if type(GetInstanceInfo) == "function" then
+                local okG, n, _, _, _, _, _, _, id = pcall(GetInstanceInfo)
+                if okG then
+                    if ns.PlainStr(n) and n ~= "" then instName = n end
+                    if ns.PlainNum(id) and id > 0 then instID = id end
                 end
-                local cur = ns.Lockouts and ns.Lockouts.GetCurrentInstance and ns.Lockouts.GetCurrentInstance()
-                if not instName and cur and ns.PlainStr(cur.name) then instName = cur.name end
-                if not instID and cur and ns.PlainNum(cur.instanceID) and cur.instanceID > 0 then instID = cur.instanceID end
-                local idKey = instID and tostring(instID) or tostring(instName or "instance")
-                return "inst:" .. idKey, instName or "Instance", true
             end
-        else
-            local inst = ns.Lockouts and ns.Lockouts.GetCurrentInstance and ns.Lockouts.GetCurrentInstance()
-            if inst then
-                local idKey = (ns.PlainNum(inst.instanceID) and inst.instanceID > 0)
-                    and tostring(inst.instanceID) or tostring(inst.name or "instance")
-                return "inst:" .. idKey, inst.name or "Instance", true
-            end
+            local cur = ns.Lockouts and ns.Lockouts.GetCurrentInstance and ns.Lockouts.GetCurrentInstance()
+            if not instName and cur and ns.PlainStr(cur.name) then instName = cur.name end
+            if not instID and cur and ns.PlainNum(cur.instanceID) and cur.instanceID > 0 then instID = cur.instanceID end
+            local idKey = instID and tostring(instID) or tostring(instName or "instance")
+            return "inst:" .. idKey, instName or "Instance", true
         end
     else
         local inst = ns.Lockouts and ns.Lockouts.GetCurrentInstance and ns.Lockouts.GetCurrentInstance()

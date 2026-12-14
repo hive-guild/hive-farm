@@ -1,18 +1,27 @@
 #!/usr/bin/env python3
-"""Builds all visual assets for HIVE Farm:
-1. Crops Christian's chosen logo (docs/art/logo-2c-ohne-text-ecke.png) tightly to its
-   rounded obsidian card with silky alpha corners -> docs/art/logo-512.png & HIVEFarm/Media/Brand/icon.tga
-2. Renders 64x64 white-on-transparent vector UI icons from one 24-unit grid (uniform 2.25 stroke,
+"""Builds visual assets for HIVE Farm:
+1. Crops the master logo (docs/art/logo-2c-ohne-text-ecke.png) tightly to its rounded obsidian card
+   and extracts the transparent motif -> docs/art/logo-512.png & HIVEFarm/Media/Brand/ variants:
+   icon.tga (128x128), icon-64.tga (64x64), icon-round.tga (128x128 minimap medallion), and
+   icon-frameless.tga (128x128). (HIVEFarm/Media/Brand/wordmark.tga is maintained as a static asset.)
+2. Renders 20 64x64 white-on-transparent vector UI icons from one 24-unit grid (uniform 2.25 stroke,
    round caps, tinted in WoW via SetVertexColor, mipmapped down to 12-16 px) into
    HIVEFarm/Media/Icons/*.tga: play, pause, reset, clear, collapse, expand, gear, close, disenchant,
-   dungeon, world, bag, chevron-up, chevron-down, coins, open, target
-3. Generates a subtle 64x32 obsidian top-sheen gradient -> HIVEFarm/Media/Shapes/sheen.tga
+   dungeon, world, bag, chevron-up, chevron-down, coins, open, target, trophy, lock, chart
+3. Generates HIVEFarm/Media/Shapes/ assets: 64x32 obsidian top-sheen gradient (sheen.tga) and
+   128x128 minimap button shapes (circle.tga, ring.tga)
+4. Crops and resizes 27 dungeon/raid zone portraits from docs/art/zones/*.png -> 64x64
+   HIVEFarm/Media/Zones/*.tga
 
 usage: python3 -I tools/build_media.py
 """
+from collections import deque
 import io
+import math
 import os
+import shutil
 import subprocess
+import sys
 from PIL import Image, ImageDraw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -45,7 +54,6 @@ def _stroke(body, width=SW):
 
 def _gear(teeth=8, r_tip=9.0, r_root=6.9, tip_half=8.5, root_half=14.0, hole=4.2):
     """Clean n-tooth gear: trapezoid teeth, softened by a thin round-join stroke, masked hole."""
-    import math
     pts = []
     step = 360.0 / teeth
     for i in range(teeth):
@@ -224,7 +232,6 @@ def circle_mask(size, radius):
 
 def extract_motif_transparent(png512):
     """Extracts the HIVE knight + golden coins without the obsidian card or left yellow bar."""
-    from collections import deque
     w, h = png512.size
     # Strip the left vertical card stripe (x < 42) and outer card bezel (14px)
     sub = png512.crop((42, 14, w - 14, h - 14)).convert("RGBA")
@@ -312,7 +319,13 @@ def build_logo():
     return box
 
 
+def _require_rsvg():
+    if not shutil.which("rsvg-convert"):
+        sys.exit("build_media: rsvg-convert nicht gefunden (librsvg installieren)")
+
+
 def build_icons():
+    _require_rsvg()
     os.makedirs(ICON_DIR, exist_ok=True)
     white = Image.new("L", (64, 64), 255)
     for name, body in ICONS.items():
@@ -332,6 +345,7 @@ def build_icons():
 
 
 def build_sheen():
+    _require_rsvg()
     os.makedirs(SHAPE_DIR, exist_ok=True)
     w, h = 64, 32
     im = Image.new("RGBA", (w, h), (255, 255, 255, 0))
@@ -386,6 +400,7 @@ def build_zones():
 
 
 def main():
+    _require_rsvg()
     box = build_logo()
     build_icons()
     build_sheen()

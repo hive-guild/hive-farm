@@ -9,7 +9,7 @@
 ## X-Curse-Project-ID: 1863739
 ## IconTexture: Interface\AddOns\HIVEFarm\Media\Brand\icon
 ## SavedVariables: HIVEFarmDB
-## OptionalDeps: TradeSkillMaster, Auctionator, NaowhForever, NaowhForever_QoL, NaowhForever_Market, Auc-Advanced, aux-addon
+## OptionalDeps: TradeSkillMaster, Auctionator, NaowhForever, NaowhForever_QoL, NaowhForever_Market, NaowhForever_AuctionData, Auc-Advanced, aux-addon
 ## AddonCompartmentFunc: HIVEFarm_OnAddonCompartmentClick
 ## AddonCompartmentFuncOnEnter: HIVEFarm_OnAddonCompartmentEnter
 ## AddonCompartmentFuncOnLeave: HIVEFarm_OnAddonCompartmentLeave

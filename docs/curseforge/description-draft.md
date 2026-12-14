@@ -11,6 +11,6 @@
 
 <hr style="border:1px solid #2b3240"/>
 
-<p style="font-size:13px;line-height:1.6">Uses prices from TSM, Auctionator, Auctioneer or aux, and works fine on vendor prices alone. English and German in-game. Type <code>/hf</code> or click the minimap button.</p>
+<p style="font-size:13px;line-height:1.6">Uses prices from TSM, Auctionator, NaowhForever, Auctioneer or aux, and works fine on vendor prices alone. English and German in-game. Type <code>/hf</code> or click the minimap button.</p>
 
 <p style="background-color:#12161c;border:1px solid #222936;border-radius:8px;font-size:13px;line-height:1.55;color:#c3cad6"><span style="display:block;border:14px solid #12161c;border-radius:7px"><strong style="color:#eef1f6">Also for WoW Forever:</strong> Looking for a clean combat HUD with proc cards, lean class tiles for all nine classes, and a Consumable Bar? Check out <strong><a href="https://www.curseforge.com/wow/addons/hive-combat" target="_blank">HIVE Combat →</a></strong></span></p>

@@ -160,8 +160,8 @@ TEMPLATE = """<!doctype html>
         <div class="cf-head-main">
           <h1 class="cf-title">HIVE Farm – Gold per Hour, Lockouts &amp; Run Timer</h1>
           <div class="cf-by">By <b>flyleaf_</b></div>
-          <p class="cf-summary">Honest gold per hour (GPH) for WoW Forever: counts only what you farm, tracks your 5/h lockouts, times your runs and shows which spot pays best. Works with TSM, Auctionator, aux or vendor prices.</p>
-          <div class="cf-meta"><span>Updated <b>Dec 2026</b></span><span>Game Version <b>1.60.1</b></span></div>
+          <p class="cf-summary">Honest gold per hour (GPH) for WoW Forever: counts only what you farm, tracks your 5/h lockouts, times your runs and shows which spot pays best. Works with TSM, Auctionator, NaowhForever, aux or vendor prices.</p>
+          <div class="cf-meta"><span>Updated <b>Dec 2026</b></span><span>Game Version <b>__GAME_VERSION__</b></span></div>
         </div>
         <div class="cf-install">Install</div>
       </div>
@@ -177,7 +177,7 @@ __CF_BODY__
           <h4>About Project</h4>
           <dl>
             <dt>Created</dt><dd>Dec 2026</dd>
-            <dt>Project ID</dt><dd>1863739</dd>
+            <dt>Project ID</dt><dd>__PROJECT_ID__</dd>
             <dt>License</dt><dd>MIT</dd>
           </dl>
           <h4>Categories</h4>
@@ -199,7 +199,7 @@ __CF_BODY__
         <img src="https://media.forgecdn.net/avatars/2285/897/639324318200178566.png" alt="HIVE Farm avatar">
         <div>
           <div class="wowup-title">HIVE Farm – Gold per Hour, Lockouts &amp; Run Timer</div>
-          <div class="wowup-sub">By flyleaf_ &middot; HIVE Farm __VERSION__ &middot; WoW Forever 1.60.1</div>
+          <div class="wowup-sub">By flyleaf_ &middot; HIVE Farm __VERSION__ &middot; WoW Forever __GAME_VERSION__</div>
         </div>
       </div>
       <div class="wowup-tabs"><span class="on">Description</span><span>Changelog</span><span>Previews</span></div>
@@ -314,16 +314,28 @@ def validate(body):
 
 
 def strip_for_wowup(body):
-    return re.sub(r'\s+style="[^"]*"', "", body)
+    return re.sub(r"""\s+style\s*=\s*(?:"[^"]*"|'[^']*')""", "", body, flags=re.IGNORECASE)
 
 
-def read_toc_version():
+def read_toc_meta():
+    fields = {}
     with open(TOC, "r", encoding="utf-8") as fh:
         for line in fh:
-            m = re.match(r"^##\s*Version:\s*(.+?)\s*$", line)
+            m = re.match(r"^##\s*([^:]+):\s*(.+?)\s*$", line)
             if m:
-                return m.group(1)
-    raise SystemExit(f"Could not find '## Version:' in {TOC}")
+                fields[m.group(1).strip()] = m.group(2).strip()
+    version = fields.get("Version")
+    if not version:
+        raise SystemExit(f"Could not find '## Version:' in {TOC}")
+    project_id = fields.get("X-Curse-Project-ID")
+    if not project_id or not project_id.isdigit():
+        raise SystemExit(f"Could not find numeric '## X-Curse-Project-ID:' in {TOC}")
+    raw_iface = fields.get("Interface")
+    if not raw_iface or not raw_iface.isdigit():
+        raise SystemExit(f"Could not find numeric '## Interface:' in {TOC}")
+    iface = int(raw_iface)
+    game_version = f"{iface // 10000}.{iface // 100 % 100}.{iface % 100}"
+    return version, project_id, game_version
 
 
 def render():
@@ -331,9 +343,11 @@ def render():
         body = fh.read().strip()
     validate(body)
     wowup_body = strip_for_wowup(body)
-    version = read_toc_version()
+    version, project_id, game_version = read_toc_meta()
     return (
         TEMPLATE.replace("__VERSION__", version)
+        .replace("__PROJECT_ID__", project_id)
+        .replace("__GAME_VERSION__", game_version)
         .replace("__CF_BODY__", body)
         .replace("__WOWUP_BODY__", wowup_body)
     )
@@ -342,7 +356,11 @@ def render():
 def main():
     expected = render()
     if "--check" in sys.argv[1:]:
-        current = open(OUT, "r", encoding="utf-8").read() if os.path.exists(OUT) else ""
+        if os.path.exists(OUT):
+            with open(OUT, "r", encoding="utf-8") as fh:
+                current = fh.read()
+        else:
+            current = ""
         if current != expected:
             print(
                 "docs/curseforge/vorschau.html is out of sync with description-draft.md; "

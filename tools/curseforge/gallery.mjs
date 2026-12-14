@@ -1,8 +1,8 @@
-// The gallery of HIVE Farm' CurseForge page from docs/curseforge/art and docs/curseforge/gallery.json, after the
+// The gallery of HIVE Farm's CurseForge page from docs/curseforge/art and docs/curseforge/gallery.json, after the
 // tool of HIVE Guild Tools (tools/curseforge/gallery.mjs there), which this is a copy of with the project's own values.
 // CurseForge's API cannot reach the project page, so this drives the author site in a Chromium window of its own
-// (profile ~/.config/hive/curseforge-browser, DevTools on 127.0.0.1:9333), where whoever runs it logs in once; the
-// login stays in the profile. Run from the project root:
+// (profile ~/.config/hive/curseforge-browser, DevTools on 127.0.0.1:9333; see _browser.mjs for env overrides), where
+// whoever runs it logs in once; the login stays in the profile. Run from the project root:
 //
 //   node tools/curseforge/gallery.mjs           replace the gallery: upload every picture of gallery.json, set its
 //                                               title, description (or the title) and star, then delete what was there
@@ -16,6 +16,8 @@
 //                                               attachments and hero image URLs intact; puts the new picture back to its
 //                                               place in gallery.json; waits until the new image is live)
 //   node tools/curseforge/gallery.mjs --place <file>  only move that picture to its place in gallery.json (nothing uploaded)
+//   node tools/curseforge/gallery.mjs --sync-meta [file]  update title, description and star of existing pictures from
+//                                               gallery.json (all entries, or only the named file; nothing uploaded)
 //
 // Clicks go through the page, not the mouse: a hand on the mouse in that window does not get in the way. The author
 // site reads from copies that lag behind for some minutes (26.10.2026: a deleted picture showed up again, a title
@@ -23,37 +25,20 @@
 // for some minutes: asked once a minute, up to 20 times).
 // A gallery holds at most 20 pictures (21.11.2026: "Add media" is gone at 20, and of 24 in one upload the first 20
 // came up): gallery.json stays at 20, and a full replacement uses --clear-first so the new pictures have room.
-// Playwright comes from the website's checkout, nothing is installed here.
-import { chromium } from "../../../Website/node_modules/@playwright/test/index.mjs";
-import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import { connectBrowser, readProjectId, ROOT, sleep } from "./_browser.mjs";
 
-const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const PROJECT = 1863739;
-const PORT = 9333;
+const PROJECT = readProjectId();
 const MEDIA = `https://authors.curseforge.com/#/projects/${PROJECT}/media`;
 const PUBLIC = "https://www.curseforge.com/wow/addons/hive-farm/gallery";
-const gallery = JSON.parse(readFileSync(join(root, "docs", "curseforge", "gallery.json"), "utf8"));
+const gallery = JSON.parse(readFileSync(join(ROOT, "docs", "curseforge", "gallery.json"), "utf8"));
 const tooLong = gallery.filter((entry) => entry.title.length > 128);
 if (tooLong.length) throw new Error(`Titel über 128 Zeichen: ${tooLong.map((entry) => entry.file).join(", ")}`);
 // A picture's text over 255 characters is refused (23.11.2026: 296 answered HTTP 500, 255 passed).
 const longText = gallery.filter((entry) => (entry.description ?? "").length > 255);
 if (longText.length) throw new Error(`Bildtext über 255 Zeichen: ${longText.map((entry) => entry.file).join(", ")}`);
 if (gallery.length > 20) throw new Error(`${gallery.length} Bilder in gallery.json, CurseForge nimmt höchstens 20`);
-const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
-
-async function browser() {
-  const up = () => fetch(`http://127.0.0.1:${PORT}/json/version`).then(() => true, () => false);
-  if (!(await up())) {
-    spawn("chromium", [`--user-data-dir=${join(homedir(), ".config", "hive", "curseforge-browser")}`, `--remote-debugging-port=${PORT}`,
-      "--remote-debugging-address=127.0.0.1", "--no-first-run", "--no-default-browser-check", MEDIA], { detached: true, stdio: "ignore", env: { ...process.env, TMPDIR: "/tmp" } }).unref();
-    for (let i = 0; i < 30 && !(await up()); i++) await sleep(1000);
-  }
-  return chromium.connectOverCDP(`http://127.0.0.1:${PORT}`);
-}
 
 // The media page, once whoever runs this is logged in: the author site's API answers (not the "Add media" button,
 // which a full gallery hides).
@@ -139,7 +124,7 @@ async function describe(page, id, { title, description, featured }) {
 // once hidden; the synthetic hover of cardButton hit the hidden one for the starred and the first cards).
 async function removeByHover(page, id) {
   await page.reload({ waitUntil: "domcontentloaded" });
-  await page.getByText("Reorder gallery").waitFor().catch(() => {});
+  await page.getByText("Reorder gallery").waitFor({ timeout: 10000 }).catch(() => {});
   await sleep(3000);
   const img = page.locator(`img[src*="/attachments/${path(id)}/"]:visible`).first();
   if (!(await img.count())) return "missing";
@@ -231,162 +216,170 @@ async function check(context, ids) {
   return titles && pictures;
 }
 
-const connection = await browser();
-const context = connection.contexts()[0];
-if (process.argv.includes("--check")) process.exit((await check(context)) ? 0 : 1);
+async function run(context) {
+  if (process.argv.includes("--check")) return (await check(context)) ? 0 : 1;
 
-if (process.argv.includes("--sync-meta")) {
-  const page = await mediaPage(context);
-  const seen = new Map();
-  for (let i = 0; i < 5; i++) {
-    for (const a of await attachments(page)) seen.set(a.id, a);
-    await sleep(1000);
+  if (process.argv.includes("--sync-meta")) {
+    const page = await mediaPage(context);
+    const seen = new Map();
+    for (let i = 0; i < 5; i++) {
+      for (const a of await attachments(page)) seen.set(a.id, a);
+      await sleep(1000);
+    }
+    const bySlug = new Map();
+    for (const a of seen.values()) {
+      const slug = (a.url || "").split("/").pop();
+      const prev = bySlug.get(slug);
+      if (!prev || a.id > prev.id) bySlug.set(slug, a);
+    }
+    const filterIdx = process.argv.indexOf("--sync-meta");
+    const target = process.argv[filterIdx + 1] && !process.argv[filterIdx + 1].startsWith("-") ? process.argv[filterIdx + 1] : null;
+    for (const entry of gallery) {
+      if (target && entry.file !== target) continue;
+      const slug = entry.file.replace(/\./g, "-") + ".png";
+      const hit = bySlug.get(slug);
+      if (!hit) { console.log("FEHLT", entry.file); continue; }
+      const ok = await describe(page, hit.id, entry);
+      console.log(ok ? "Titel" : "NICHT gesetzt", entry.file, "→", entry.title, entry.featured ? "★" : "", `(${path(hit.id)})`);
+    }
+    return 0;
   }
-  const bySlug = new Map();
-  for (const a of seen.values()) {
-    const slug = (a.url || "").split("/").pop();
-    const prev = bySlug.get(slug);
-    if (!prev || a.id > prev.id) bySlug.set(slug, a);
-  }
-  const filterIdx = process.argv.indexOf("--sync-meta");
-  const target = process.argv[filterIdx + 1] && !process.argv[filterIdx + 1].startsWith("-") ? process.argv[filterIdx + 1] : null;
-  for (const entry of gallery) {
-    if (target && entry.file !== target) continue;
+
+  const placeIdx = process.argv.indexOf("--place");
+  if (placeIdx !== -1) {
+    const entry = gallery.find((e) => e.file === process.argv[placeIdx + 1]);
+    if (!entry) throw new Error(`nicht in gallery.json: ${process.argv[placeIdx + 1]}`);
+    const page = await mediaPage(context);
     const slug = entry.file.replace(/\./g, "-") + ".png";
-    const hit = bySlug.get(slug);
-    if (!hit) { console.log("FEHLT", entry.file); continue; }
-    const ok = await describe(page, hit.id, entry);
-    console.log(ok ? "Titel" : "NICHT gesetzt", entry.file, "→", entry.title, entry.featured ? "★" : "", `(${path(hit.id)})`);
+    const seen = new Map();
+    for (let i = 0; i < 4; i++) for (const a of await attachments(page)) seen.set(a.id, a);
+    // The newest attachment of that file name is the picture that stands.
+    const id = [...seen.values()].filter((a) => (a.url || "").split("/").pop() === slug).map((a) => a.id).sort((a, b) => b - a)[0];
+    if (!id) throw new Error(`kein Bild ${entry.file} in der Galerie`);
+    const place = gallery.indexOf(entry);
+    const moved = await moveTo(page, id, place);
+    console.log(moved === "ok" ? `${entry.file} (${path(id)}) an Platz ${place + 1} gesetzt` : moved === "there"
+      ? `${entry.file} (${path(id)}) steht schon an Platz ${place + 1}` : `NICHT an Platz ${place + 1}: ${moved}`);
+    return moved === "ok" || moved === "there" ? 0 : 1;
   }
-  process.exit(0);
-}
 
-const placeIdx = process.argv.indexOf("--place");
-if (placeIdx !== -1) {
-  const entry = gallery.find((e) => e.file === process.argv[placeIdx + 1]);
-  if (!entry) throw new Error(`nicht in gallery.json: ${process.argv[placeIdx + 1]}`);
-  const page = await mediaPage(context);
-  const slug = entry.file.replace(/\./g, "-") + ".png";
-  const seen = new Map();
-  for (let i = 0; i < 4; i++) for (const a of await attachments(page)) seen.set(a.id, a);
-  // The newest attachment of that file name is the picture that stands.
-  const id = [...seen.values()].filter((a) => (a.url || "").split("/").pop() === slug).map((a) => a.id).sort((a, b) => b - a)[0];
-  if (!id) throw new Error(`kein Bild ${entry.file} in der Galerie`);
-  const place = gallery.indexOf(entry);
-  const moved = await moveTo(page, id, place);
-  console.log(moved === "ok" ? `${entry.file} (${path(id)}) an Platz ${place + 1} gesetzt` : moved === "there"
-    ? `${entry.file} (${path(id)}) steht schon an Platz ${place + 1}` : `NICHT an Platz ${place + 1}: ${moved}`);
-  process.exit(moved === "ok" || moved === "there" ? 0 : 1);
-}
-
-const onlyIdx = process.argv.indexOf("--only");
-if (onlyIdx !== -1) {
-  const onlyFile = process.argv[onlyIdx + 1];
-  const entry = gallery.find((e) => e.file === onlyFile);
-  if (!entry) throw new Error(`nicht in gallery.json: ${onlyFile}`);
-  const page = await mediaPage(context);
-  const existing = [];
-  const seen = new Map();
-  for (let i = 0; i < 4; i++) for (const a of await attachments(page)) seen.set(a.id, a);
-  const slug = entry.file.replace(/\./g, "-") + ".png";
-  for (const a of seen.values()) {
-    const filePart = (a.url || "").split("/").pop();
-    if (filePart === slug || a.title === entry.title) existing.push(a.id);
+  const onlyIdx = process.argv.indexOf("--only");
+  if (onlyIdx !== -1) {
+    const onlyFile = process.argv[onlyIdx + 1];
+    const entry = gallery.find((e) => e.file === onlyFile);
+    if (!entry) throw new Error(`nicht in gallery.json: ${onlyFile}`);
+    const page = await mediaPage(context);
+    const existing = [];
+    const seen = new Map();
+    for (let i = 0; i < 4; i++) for (const a of await attachments(page)) seen.set(a.id, a);
+    const slug = entry.file.replace(/\./g, "-") + ".png";
+    for (const a of seen.values()) {
+      const filePart = (a.url || "").split("/").pop();
+      if (filePart === slug || a.title === entry.title) existing.push(a.id);
+    }
+    console.log(`${seen.size} Bilder vorher, ersetze nur ${entry.file} (${existing.length} Treffer: ${existing.join(", ")})`);
+    for (const id of existing) console.log((await remove(page, id)) ? "entfernt" : "NICHT entfernt", id);
+    const beforeIds = new Set(seen.keys());
+    for (let i = 0; i < 8; i++) {
+      await page.goto(MEDIA, { waitUntil: "domcontentloaded" });
+      const addBtn = page.getByRole("button", { name: /Add media/i });
+      if (await addBtn.waitFor({ timeout: 8000 }).then(() => true, () => false)) break;
+      await sleep(4000);
+    }
+    await page.getByRole("button", { name: /Add media/i }).click();
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByText("Upload or Drag Image").click()]);
+    await chooser.setFiles([join(ROOT, "docs", "curseforge", "art", entry.file)]);
+    await page.getByText(/uploaded successfully/i).waitFor({ timeout: 120000 }).catch(() => {});
+    let newId = null;
+    for (let i = 0; i < 60 && !newId; i++) {
+      const fresh = (await attachments(page)).filter((a) => !beforeIds.has(a.id));
+      newId = fresh.find((a) => a.title === entry.file || (a.url || "").split("/").pop() === slug)?.id ?? null;
+      if (!newId) await sleep(3000);
+    }
+    if (!newId) throw new Error(`neues Bild ${entry.file} taucht nicht auf`);
+    console.log((await describe(page, newId, entry)) ? "Titel" : "NICHT gesetzt", entry.file, "→", entry.title, `(${path(newId)})`);
+    // A new upload stands last: back to its place in gallery.json (08.12.2026: the setup tour's picture went from 4 to 20).
+    const place = gallery.indexOf(entry);
+    const moved = await moveTo(page, newId, place);
+    console.log(moved === "ok" || moved === "there" ? `Platz ${place + 1} von ${gallery.length}` : `NICHT an Platz ${place + 1}: ${moved}`);
+    if (process.argv.includes("--no-wait")) return 0;
+    console.log(`Warte, bis die öffentliche Galerie ${path(newId)} zeigt …`);
+    for (let i = 0; i < 20; i++) {
+      await sleep(60000);
+      const p = await context.newPage();
+      await p.goto(PUBLIC, { waitUntil: "domcontentloaded" });
+      await sleep(8000);
+      const hit = await p.$$eval("img", (els, frag) => els.some((e) => e.src.includes(frag)), `/attachments/${path(newId)}/`);
+      await p.close();
+      if (hit) { console.log(`Öffentliche Galerie zeigt das neue Bild (${path(newId)})`); return 0; }
+      console.log("Öffentliche Galerie zeigt noch die alte Version …");
+    }
+    return 1;
   }
-  console.log(`${seen.size} Bilder vorher, ersetze nur ${entry.file} (${existing.length} Treffer: ${existing.join(", ")})`);
-  for (const id of existing) console.log((await remove(page, id)) ? "entfernt" : "NICHT entfernt", id);
-  const beforeIds = new Set(seen.keys());
-  for (let i = 0; i < 8; i++) {
+
+  const page = await mediaPage(context);
+  // What is there now, over a few reads (the copies differ): all of it goes once the new pictures stand.
+  const before = new Set();
+  for (let i = 0; i < 4; i++) for (const a of await attachments(page)) before.add(a.id);
+  console.log(`${before.size} Bilder vorher`);
+
+  let ids = null;
+  if (process.argv.includes("--clear-first") && !process.argv.includes("--resume")) {
+    for (const id of before) console.log((await remove(page, id)) ? "vorab gelöscht" : "NICHT gelöscht", id);
+    before.clear();
+    for (let i = 0; i < 4; i++) for (const a of await attachments(page)) before.add(a.id);
+    if (before.size) throw new Error(`${before.size} Bilder noch da; Upload abgebrochen`);
     await page.goto(MEDIA, { waitUntil: "domcontentloaded" });
-    const addBtn = page.getByRole("button", { name: /Add media/i });
-    if (await addBtn.waitFor({ timeout: 8000 }).then(() => true, () => false)) break;
-    await sleep(4000);
+    await page.getByRole("button", { name: /Add media/i }).waitFor({ timeout: 15000 }).catch(() => {});
   }
-  await page.getByRole("button", { name: /Add media/i }).click();
-  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByText("Upload or Drag Image").click()]);
-  await chooser.setFiles([join(root, "docs", "curseforge", "art", entry.file)]);
-  await page.getByText(/uploaded successfully/i).waitFor({ timeout: 120000 }).catch(() => {});
-  let newId = null;
-  for (let i = 0; i < 60 && !newId; i++) {
-    const fresh = (await attachments(page)).filter((a) => !beforeIds.has(a.id));
-    newId = fresh.find((a) => a.title === entry.file || (a.url || "").split("/").pop() === slug)?.id ?? null;
-    if (!newId) await sleep(3000);
+  if (process.argv.includes("--resume")) {
+    // The pictures are up already: the newest of each file name is the new one, all the others go.
+    const all = [...before];
+    const titles = new Map();
+    // By the stored file's name (forgecdn turns x.png into x-png.png), which a title set since does not change.
+    for (let i = 0; i < 4; i++) for (const a of await attachments(page)) titles.set(a.id, a.url.split("/").pop());
+    const found = gallery.map((entry) => all.filter((id) => titles.get(id) === entry.file.replace(/\./g, "-") + ".png").sort((a, b) => b - a)[0]);
+    if (!found.every(Boolean)) throw new Error("nicht jedes Bild von gallery.json ist schon da; nichts gelöscht");
+    ids = found;
+    for (const id of ids) before.delete(id);
+  } else {
+    await page.getByRole("button", { name: /Add media/i }).click();
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByText("Upload or Drag Image").click()]);
+    await chooser.setFiles(gallery.map((entry) => join(ROOT, "docs", "curseforge", "art", entry.file)));
+    // The toast may come and go unseen (27.10.2026, 0.4.5: all fifteen were up, the run stopped at the toast): the list of
+    // the author site's API below is what counts.
+    if (await page.getByText(/uploaded successfully/i).waitFor({ timeout: 180000 }).then(() => true, () => false)) {
+      console.log(`${gallery.length} Bilder hochgeladen`);
+    } else {
+      console.log("keine Erfolgsmeldung gesehen: die neuen Bilder werden in der Liste gesucht");
+    }
+    // The new ones by their file name, as soon as one read has them all.
+    for (let i = 0; i < 120 && !ids; i++) {
+      const fresh = (await attachments(page)).filter((a) => !before.has(a.id));
+      const found = gallery.map((entry) => fresh.find((a) => a.title === entry.file)?.id);
+      if (found.every(Boolean)) ids = found;
+      else await sleep(3000);
+    }
   }
-  if (!newId) throw new Error(`neues Bild ${entry.file} taucht nicht auf`);
-  console.log((await describe(page, newId, entry)) ? "Titel" : "NICHT gesetzt", entry.file, "→", entry.title, `(${path(newId)})`);
-  // A new upload stands last: back to its place in gallery.json (08.12.2026: the setup tour's picture went from 4 to 20).
-  const place = gallery.indexOf(entry);
-  const moved = await moveTo(page, newId, place);
-  console.log(moved === "ok" || moved === "there" ? `Platz ${place + 1} von ${gallery.length}` : `NICHT an Platz ${place + 1}: ${moved}`);
-  if (process.argv.includes("--no-wait")) process.exit(0);
-  console.log(`Warte, bis die öffentliche Galerie ${path(newId)} zeigt …`);
+  if (!ids) throw new Error("die neuen Bilder tauchen nicht auf; nichts gelöscht");
+
+  for (const [i, entry] of gallery.entries()) console.log((await describe(page, ids[i], entry)) ? "Titel" : "NICHT gesetzt", entry.file, "→", entry.title, entry.featured ? "★" : "");
+  for (const id of before) console.log((await remove(page, id)) ? "gelöscht" : "NICHT gelöscht", id);
+
+  // A project that is still under review has no public page to wait for.
+  if (process.argv.includes("--no-wait")) return 0;
+  console.log("Warte, bis die öffentliche Seite die neuen Bilder zeigt …");
   for (let i = 0; i < 20; i++) {
     await sleep(60000);
-    const p = await context.newPage();
-    await p.goto(PUBLIC, { waitUntil: "domcontentloaded" });
-    await sleep(8000);
-    const hit = await p.$$eval("img", (els, frag) => els.some((e) => e.src.includes(frag)), `/attachments/${path(newId)}/`);
-    await p.close();
-    if (hit) { console.log(`Öffentliche Galerie zeigt das neue Bild (${path(newId)})`); process.exit(0); }
-    console.log("Öffentliche Galerie zeigt noch die alte Version …");
+    if (await check(context, ids)) return 0;
   }
-  process.exit(1);
+  return 1;
 }
 
-const page = await mediaPage(context);
-// What is there now, over a few reads (the copies differ): all of it goes once the new pictures stand.
-const before = new Set();
-for (let i = 0; i < 4; i++) for (const a of await attachments(page)) before.add(a.id);
-console.log(`${before.size} Bilder vorher`);
-
-let ids = null;
-if (process.argv.includes("--clear-first") && !process.argv.includes("--resume")) {
-  for (const id of before) console.log((await remove(page, id)) ? "vorab gelöscht" : "NICHT gelöscht", id);
-  before.clear();
-  for (let i = 0; i < 4; i++) for (const a of await attachments(page)) before.add(a.id);
-  if (before.size) throw new Error(`${before.size} Bilder noch da; Upload abgebrochen`);
-  await page.goto(MEDIA, { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: /Add media/i }).waitFor({ timeout: 15000 }).catch(() => {});
+const connection = await connectBrowser(MEDIA);
+try {
+  const context = connection.contexts()[0];
+  process.exitCode = await run(context);
+} finally {
+  await connection.close();
 }
-if (process.argv.includes("--resume")) {
-  // The pictures are up already: the newest of each file name is the new one, all the others go.
-  const all = [...before];
-  const titles = new Map();
-  // By the stored file's name (forgecdn turns x.png into x-png.png), which a title set since does not change.
-  for (let i = 0; i < 4; i++) for (const a of await attachments(page)) titles.set(a.id, a.url.split("/").pop());
-  const found = gallery.map((entry) => all.filter((id) => titles.get(id) === entry.file.replace(/\./g, "-") + ".png").sort((a, b) => b - a)[0]);
-  if (!found.every(Boolean)) throw new Error("nicht jedes Bild von gallery.json ist schon da; nichts gelöscht");
-  ids = found;
-  for (const id of ids) before.delete(id);
-} else {
-  await page.getByRole("button", { name: /Add media/i }).click();
-  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByText("Upload or Drag Image").click()]);
-  await chooser.setFiles(gallery.map((entry) => join(root, "docs", "curseforge", "art", entry.file)));
-  // The toast may come and go unseen (27.10.2026, 0.4.5: all fifteen were up, the run stopped at the toast): the list of
-  // the author site's API below is what counts.
-  if (await page.getByText(/uploaded successfully/i).waitFor({ timeout: 180000 }).then(() => true, () => false)) {
-    console.log(`${gallery.length} Bilder hochgeladen`);
-  } else {
-    console.log("keine Erfolgsmeldung gesehen: die neuen Bilder werden in der Liste gesucht");
-  }
-  // The new ones by their file name, as soon as one read has them all.
-  for (let i = 0; i < 120 && !ids; i++) {
-    const fresh = (await attachments(page)).filter((a) => !before.has(a.id));
-    const found = gallery.map((entry) => fresh.find((a) => a.title === entry.file)?.id);
-    if (found.every(Boolean)) ids = found;
-    else await sleep(3000);
-  }
-}
-if (!ids) throw new Error("die neuen Bilder tauchen nicht auf; nichts gelöscht");
-
-for (const [i, entry] of gallery.entries()) console.log((await describe(page, ids[i], entry)) ? "Titel" : "NICHT gesetzt", entry.file, "→", entry.title, entry.featured ? "★" : "");
-for (const id of before) console.log((await remove(page, id)) ? "gelöscht" : "NICHT gelöscht", id);
-
-// A project that is still under review has no public page to wait for.
-if (process.argv.includes("--no-wait")) process.exit(0);
-console.log("Warte, bis die öffentliche Seite die neuen Bilder zeigt …");
-for (let i = 0; i < 20; i++) {
-  await sleep(60000);
-  if (await check(context, ids)) process.exit(0);
-}
-process.exit(1);

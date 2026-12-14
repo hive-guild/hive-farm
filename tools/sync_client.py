@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Links HIVEFarm/ into Christian's WoW Forever Interface/AddOns directory.
+"""Links HIVEFarm/ into the WoW Forever Interface/AddOns directory.
 
 Usage:
   python3 -I tools/sync_client.py          create/verify symlink
@@ -52,6 +52,10 @@ def main():
         BACKUP_DIR.mkdir(parents=True, exist_ok=True)
         stamp = time.strftime("%Y%m%d-%H%M%S")
         backup = BACKUP_DIR / f"{ADDON}-{stamp}"
+        suffix = 1
+        while backup.exists():
+            backup = BACKUP_DIR / f"{ADDON}-{stamp}-{suffix}"
+            suffix += 1
         shutil.move(str(dst), str(backup))
         print(f"sync_client: vorhandenen Ordner gesichert nach {backup}")
     elif args.check:

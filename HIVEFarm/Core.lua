@@ -494,7 +494,7 @@ function ns.HandleSlash(raw)
             ns.Print(("%s · %s"):format(stateTxt, lockStr))
         end
     elseif cmd == "tour" then
-        if ns.Tour and ns.Tour.Show then ns.Tour.Show(1) end
+        if ns.Tour and ns.Tour.Show then ns.Tour.Show() end
     elseif cmd == "testdrop" then
         if ns.HUD and ns.HUD.ShowDropAlert then
             local sampleIcon = (_G.C_Item and type(_G.C_Item.GetItemIconByID) == "function" and _G.C_Item.GetItemIconByID(647))

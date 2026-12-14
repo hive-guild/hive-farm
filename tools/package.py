@@ -9,6 +9,7 @@ usage: python3 -I tools/package.py [--out DIR]
 import argparse
 import os
 import re
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -104,6 +105,7 @@ def check_addon(root):
             raw = Path(os.path.join(addon_dir, name)).read_text(encoding="utf-8", errors="ignore")
             corpus_parts.append(strip_lua_comments(raw))
     corpus = "\n".join(corpus_parts).lower()
+    norm_corpus = corpus.replace("\\\\", "/").replace("\\", "/")
 
     for folder, _, files in os.walk(addon_dir):
         for name in files:
@@ -124,7 +126,6 @@ def check_addon(root):
                 rel_no_ext = os.path.splitext(rel.lower())[0]
                 sub_no_ext = rel_no_ext[len("media/"):]
                 subdir = os.path.dirname(rel).lower()
-                norm_corpus = corpus.replace("\\\\", "/").replace("\\", "/")
                 referenced = (
                     low in norm_corpus
                     or rel_no_ext in norm_corpus
@@ -153,14 +154,23 @@ def manifest(root=ROOT):
     return sorted(out)
 
 
-def build(out=None, root=ROOT):
-    files = manifest(root)
+def build(out=None, root=ROOT, files=None):
+    files = manifest(root) if files is None else files
     out = out or os.path.join(root, "dist")
     os.makedirs(out, exist_ok=True)
     target = os.path.join(out, "%s-%s.zip" % (ADDON, version(root)))
-    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as z:
-        for name, path in files:
-            z.write(path, name)
+    fd, tmp_path = tempfile.mkstemp(prefix=".%s-" % ADDON, suffix=".zip.tmp", dir=out)
+    os.close(fd)
+    try:
+        with zipfile.ZipFile(tmp_path, "w", zipfile.ZIP_DEFLATED) as z:
+            for name, path in files:
+                z.write(path, name)
+        os.chmod(tmp_path, 0o644)
+        os.replace(tmp_path, target)
+    except BaseException:
+        if os.path.exists(tmp_path):
+            os.unlink(tmp_path)
+        raise
     print("%s: %d files, %.0f kB" % (target, len(files), os.path.getsize(target) / 1024))
     return target
 

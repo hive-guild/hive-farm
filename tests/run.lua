@@ -1980,7 +1980,7 @@ test("consumable cost deduction and 2px gold goal bar with one-shot toast", func
     local compactBox = env.HIVEFarmHUD._children[1]
     local microBox = env.HIVEFarmHUD._children[2]
     eq(compactBox.goalRow:IsShown(), false, "goalRow hidden when goldGoal == 0")
-    eq(compactBox.accentFill:IsShown(), false, "accentFill hidden when goldGoal == 0")
+    eq(compactBox.accentFill, nil, "dead accentFill texture removed from Compact HUD")
 
     ns.Window.Show("session")
     local eb = env.HIVEFarmGoldGoalInput
@@ -1989,7 +1989,7 @@ test("consumable cost deduction and 2px gold goal bar with one-shot toast", func
     eb:SetText("100")
     eb._scripts.OnEnterPressed(eb)
     eq(ns.db.hud.goldGoal, 100, "goldGoal updated to 100g via EditBox")
-    eq(compactBox.accentFill:IsShown(), false, "Compact HUD keeps HIVE Red topbar (no duplicate progress bar)")
+    eq(compactBox.accent:IsShown(), true, "Compact HUD keeps HIVE Red topbar (no duplicate progress bar)")
     eq(compactBox.goalRow:IsShown(), true, "goalRow shown for active gold goal")
     eq(compactBox.goalFill:IsShown(), true, "4px goalFill shown for active gold goal")
     assert(compactBox.goalFill:GetWidth() > 100 and compactBox.goalFill:GetWidth() < 262, "goalFill width reflects ~56% progress")
@@ -2015,7 +2015,8 @@ test("consumable cost deduction and 2px gold goal bar with one-shot toast", func
     eq(env.HIVEFarmDropToast.val:GetText(), "100g", "toast shows 100g goal")
     eq(compactBox.goalFill:GetWidth(), 262, "goalFill spans full 262px track at 100%")
     ns.HUD.SetMode("micro")
-    eq(microBox.accentFill:IsShown(), false, "MicroBar keeps HIVE Red topbar intact (no hijacked topbar)")
+    eq(microBox.accentFill, nil, "dead accentFill texture removed from MicroBar")
+    eq(microBox.accent:IsShown(), true, "MicroBar keeps HIVE Red topbar intact (no hijacked topbar)")
     eq(microBox.goalTrack:IsShown(), true, "MicroBar shows dedicated 3px Gold Goal track")
     eq(microBox.goalFill:IsShown(), true, "MicroBar shows dedicated Gold Goal fill")
     ns.HUD.SetMode("compact")
@@ -2037,12 +2038,13 @@ test("consumable cost deduction and 2px gold goal bar with one-shot toast", func
     eq(env.HIVEFarmDropToast.val:GetText(), "200g", "toast shows 200g goal")
     env.HIVEFarmDropToast.anim:Finish()
 
-    -- Resetting goal to 0 restores classic HIVE red accent and hides accentFill
+    -- Resetting goal to 0 restores classic HIVE red accent and hides goalRow
     eb:SetFocus()
     eb:SetText("0")
     eb._scripts.OnEnterPressed(eb)
     eq(ns.db.hud.goldGoal, 0, "goldGoal turned off with 0")
-    eq(compactBox.accentFill:IsShown(), false, "accentFill hidden when goal turned off")
+    eq(compactBox.goalRow:IsShown(), false, "goalRow hidden when goal turned off")
+    eq(compactBox.accent._color[1], ns.UI.COLOR.ember[1], "HIVE red topbar restored when goal turned off")
 end)
 
 -- 18. Smart Merchant Sell (#1): rules, baseline/stack protection, vendorOverrides, DE/Epic/Quest guards, 12-item cap
@@ -2799,7 +2801,7 @@ test("auto-pause zone/delayed check, stale run cleanup, non-Enchanter BoP sell, 
     eq(pricesPage._scripts.OnUpdate, nil, "OnHide clears drag OnUpdate")
 
     -- (d) Tour opens above Window (FULLSCREEN_DIALOG > DIALOG) and lets user swap Compact <-> Micro
-    local envT, nsT = boot({ locale = "enUS", fresh = true })
+    local envT, nsT = boot({ locale = "enUS" })
     nsT.Window.Show("session")
     nsT.Tour.Show()
     eq(envT.HIVEFarmTour:GetFrameStrata(), "FULLSCREEN_DIALOG", "Tour strata sits above Window DIALOG")
@@ -3474,7 +3476,6 @@ test("Merchant tooltip marks rare BoP pieces and Stats KPIs keep exact arithmeti
         rawCopper = 385300,
         vendorCopper = 300000,
         ahEstCopper = 1175100,
-        costs = 0,
         zones = {
             ["inst:Stratholme"] = {
                 name = "Stratholme", isInstance = true,
@@ -3545,8 +3546,8 @@ test("Run-timer row never truncates digits, never jitters across digit widths an
     microBox._runSlotCache = {}
 
     -- Active Zul'Farrak run with 08:10 PB (matches the reported screenshot scenario)
-    ns.db.bestRuns = { ["id:209"] = { key = "id:209", name = "Zul'Farrak", bestSec = 490, count = 4, totalSec = 2000 } }
-    ns.db.run = { key = "id:209", name = "Zul'Farrak", instanceID = 209, resumedAt = 1700000000 - 251, elapsed = 0, hadActivity = true }
+    ns.db.bestRuns = { ["209"] = { key = "209", name = "Zul'Farrak", bestSec = 490, count = 4, totalSec = 2000 } }
+    ns.db.run = { key = "209", name = "Zul'Farrak", instanceID = 209, resumedAt = 1700000000 - 251, elapsed = 0, hadActivity = true }
     ns.HUD.Refresh()
 
     eq(compactBox.runTime:GetText(), "04:11", "narrow-digit MM:SS rendered")
@@ -3585,7 +3586,7 @@ test("Run-timer row never truncates digits, never jitters across digit widths an
     eq(pbX3, pbX1, "runPb X does not jump across -/+ sign flip")
 
     -- 1h+ run with 1h+ PB: runTime stays unbounded and runZone never overlaps trophy icon
-    ns.db.bestRuns["id:209"].bestSec = 4090 -- 01:08:10
+    ns.db.bestRuns["209"].bestSec = 4090 -- 01:08:10
     ns.db.run.resumedAt = 1700000000 - 3888 -- 01:04:48
     ns.HUD.Refresh()
     eq(compactBox.runTime:GetText(), "01:04:48", "1h+ run time formatted")
@@ -3608,7 +3609,7 @@ test("Run-timer row never truncates digits, never jitters across digit widths an
     ns.HUD.Refresh()
     eq(compactBox.runTime:GetText(), ns.L.NEW_PB, "pbFlash displays New best!")
     assert(compactBox.runTime:GetWidth() > 0, "pbFlash bounds banner width to tile")
-    ns.db.run = { key = "id:209", name = "Zul'Farrak", instanceID = 209, resumedAt = 1700000000 - 288, elapsed = 0, hadActivity = true }
+    ns.db.run = { key = "209", name = "Zul'Farrak", instanceID = 209, resumedAt = 1700000000 - 288, elapsed = 0, hadActivity = true }
     ns.HUD.Refresh()
     eq(compactBox.runTime:GetWidth(), 0, "returning to active run after pbFlash resets runTime to unbounded")
 
@@ -3625,7 +3626,7 @@ test("Run-timer row never truncates digits, never jitters across digit widths an
     ns.db.hud.mode = "micro"
     env.state.bags[0] = { slots = 4, bagType = 0, items = { [1] = { itemID = 1 }, [2] = { itemID = 1 } } }
     env.FireEvent("BAG_UPDATE_DELAYED")
-    ns.db.run = { key = "id:209", name = "Zul'Farrak", instanceID = 209, resumedAt = 1700000000 - 251, elapsed = 0, hadActivity = true }
+    ns.db.run = { key = "209", name = "Zul'Farrak", instanceID = 209, resumedAt = 1700000000 - 251, elapsed = 0, hadActivity = true }
     ns.HUD.Refresh()
     local _, bagRel1, _, bagX1 = microBox.bagIco:GetPoint(1)
     local microW1 = microBox:GetWidth()
@@ -4679,6 +4680,107 @@ test("Highlight drop edge cases: paused session, UI guards, vendor-first migrati
     eq(envF.HIVEFarmDropToast:IsShown(), false, "forcedVendor item does not toast on async load")
     nsF.Tracker.ToggleForceVendorItem("item:252897:0")
     eq(envF.HIVEFarmDropToast:IsShown(), false, "untoggling forcedVendor later never triggers stale pendingDropAlertQty toast")
+end)
+
+-- 36. Secondary price sources (Auctioneer, Aux, legacy Auctionator, TSM Destroy DE, ATR vendor fallback), resolvedID DE & Minimap pcall safety
+test("Secondary price sources, TSM Destroy DE, resolvedID fallback and Minimap GetMinimapShape pcall guard", function()
+    local env, ns = boot({ now = 1700500000, locale = "enUS", enchanter = true })
+    ns.db.prices.deductAHCut = false
+
+    local oreLink = "|cffffffff|Hitem:36001::::::::60:::::::|h[Arcane Ore]|h|r"
+    env.state.items[36001] = {
+        id = 36001, name = "Arcane Ore", link = oreLink,
+        quality = 1, icon = 134566, sellPrice = 1000, classID = 7, subClassID = 7, bindType = 0,
+    }
+
+    -- (a) Auctioneer (AucAdvanced.API.GetMarketValue)
+    env.AucAdvanced = { API = { GetMarketValue = function(link) return link == oreLink and 42000 or nil end } }
+    ns.Prices.InvalidateCache()
+    eq(ns.Prices.IsAvailable("auctioneer"), true, "Auctioneer reported available")
+    local vAuc, sAuc, ahAuc = ns.Prices.Evaluate(oreLink, 36001)
+    eq(vAuc, 42000, "Auctioneer market value returned")
+    eq(sAuc, "AUC", "Auctioneer source tag")
+    eq(ahAuc, true, "Auctioneer marked as AH price")
+    env.AucAdvanced = nil
+
+    -- (b) Aux (aux.core.history.market_value and fallback aux.history.value)
+    env.aux = { core = { history = { market_value = function(k) return k == "36001:0" and 51000 or nil end } } }
+    ns.Prices.InvalidateCache()
+    eq(ns.Prices.IsAvailable("aux"), true, "Aux core.history.market_value reported available")
+    local vAux1, sAux1 = ns.Prices.Evaluate(oreLink, 36001)
+    eq(vAux1, 51000, "Aux market_value returned for itemID:0 key")
+    eq(sAux1, "AUX", "Aux source tag (market_value)")
+
+    env.aux = { history = { value = function(k) return k == "36001:0" and 33000 or nil end } }
+    ns.Prices.InvalidateCache()
+    eq(ns.Prices.IsAvailable("aux"), true, "Aux history.value reported available")
+    local vAux2, sAux2 = ns.Prices.Evaluate(oreLink, 36001)
+    eq(vAux2, 33000, "Aux history.value fallback returned")
+    eq(sAux2, "AUX", "Aux source tag (history.value)")
+    env.aux = nil
+
+    -- (c) Legacy Auctionator (Atr_GetAuctionPrice)
+    env.Atr_GetAuctionPrice = function(link) return link == oreLink and 27500 or nil end
+    ns.Prices.InvalidateCache()
+    eq(ns.Prices.IsAvailable("auctionator"), true, "Legacy Atr_GetAuctionPrice reported available")
+    local vAtrLeg, sAtrLeg = ns.Prices.Evaluate(oreLink, 36001)
+    eq(vAtrLeg, 27500, "Legacy Atr_GetAuctionPrice returned")
+    eq(sAtrLeg, "ATR", "Legacy Auctionator source tag")
+    env.Atr_GetAuctionPrice = nil
+
+    -- (d) Auctionator.API.v1.GetVendorPriceByItemLink fallback when GetItemInfo sellPrice == 0
+    local zeroVndLink = "|cff9d9d9d|Hitem:36002::::::::60:::::::|h[Unpriced Gray]|h|r"
+    env.state.items[36002] = {
+        id = 36002, name = "Unpriced Gray", link = zeroVndLink,
+        quality = 0, icon = 134400, sellPrice = 0, classID = 15, subClassID = 0, bindType = 0,
+    }
+    env.Auctionator = {
+        API = {
+            v1 = {
+                GetAuctionPriceByItemLink = function() return nil end,
+                GetVendorPriceByItemLink = function(_, link) return link == zeroVndLink and 6400 or nil end,
+            },
+        },
+    }
+    ns.Prices.InvalidateCache()
+    local vVndFb, sVndFb, ahVndFb = ns.Prices.Evaluate(zeroVndLink, 36002)
+    eq(vVndFb, 6400, "Auctionator v1 GetVendorPriceByItemLink rescues 0-sellPrice items")
+    eq(sVndFb, "VND", "Vendor fallback tagged VND")
+    eq(ahVndFb, false, "Vendor fallback is not AH")
+    env.Auctionator = nil
+
+    -- (e) TSM Destroy DE + Prices.Evaluate(itemLink, nil) resolvedID fallback on slow trash BoE
+    local trashBoeLink = "|cff1eff00|Hitem:36003::::::::60:::::::|h[Slow Green Boots]|h|r"
+    env.state.items[36003] = {
+        id = 36003, name = "Slow Green Boots", link = trashBoeLink,
+        quality = 2, icon = 132535, sellPrice = 5000, classID = 4, subClassID = 2, bindType = 2,
+    }
+    local destroyCalls = {}
+    env.TSM_API = {
+        GetCustomPriceValue = function(src, itemStr)
+            if src == "DBMinBuyout" and itemStr == "i:36003" then return 90000 end
+            if src == "DBRegionSaleRate" and itemStr == "i:36003" then return 1 end -- 0.01 < 0.03 -> trash BoE
+            if src == "Destroy" then
+                destroyCalls[#destroyCalls + 1] = itemStr
+                if itemStr == "i:36003" then return 18000 end
+            end
+            return nil
+        end,
+    }
+    ns.Prices.InvalidateCache()
+    -- Pass itemID = nil so only resolvedID (36003) enables TSM Destroy lookup (no ToItemString defined)
+    local vDe, sDe, ahDe = ns.Prices.Evaluate(trashBoeLink, nil)
+    eq(destroyCalls[1], "i:36003", "Trash-BoE DE lookup receives resolvedID when Evaluate is called with itemID = nil")
+    eq(vDe, 18000, "TSM Destroy DE value applied for Enchanter on slow trash BoE")
+    eq(sDe, "TSM-DE", "TSM Destroy DE source tag")
+    eq(ahDe, false, "Trash-BoE DE value marked non-AH")
+    env.TSM_API = nil
+
+    -- (f) Minimap pcall guard when _G.GetMinimapShape throws
+    env.GetMinimapShape = function() error("broken minimap addon") end
+    local okRefresh, errRefresh = pcall(ns.MinimapButton.Refresh)
+    eq(okRefresh, true, "MinimapButton.Refresh survives throwing GetMinimapShape: " .. tostring(errRefresh))
+    eq(env.HIVEFarmMinimapButton:IsShown(), true, "Minimap button stays shown after GetMinimapShape error")
 end)
 
 if failed > 0 then

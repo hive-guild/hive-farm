@@ -740,14 +740,6 @@ function Tour.Show()
     if frame.Raise then frame:Raise() end
 end
 
-function Tour.Hide()
-    if frame and frame:IsShown() then
-        frame:Hide()
-    else
-        markSeen()
-    end
-end
-
 function Tour.Dismiss(showHud)
     markSeen()
     if frame and frame:IsShown() then

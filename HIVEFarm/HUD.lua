@@ -461,11 +461,6 @@ local function buildCompact(parent)
     f.accent:SetHeight(2)
     UI.SetColor(f.accent, C.ember, 0.90)
 
-    f.accentFill = f:CreateTexture(nil, "ARTWORK", nil, 1)
-    f.accentFill:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
-    f.accentFill:SetHeight(2)
-    f.accentFill:Hide()
-
     -- Header bar (38px, bold 26x26 2C logo, crisp Inter title, borderless ghost controls)
     f.head = CreateFrame("Frame", nil, f)
     f.head:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -3)
@@ -1011,11 +1006,6 @@ local function buildMicro(parent)
     f.accent:SetPoint("TOPRIGHT", f, "TOPRIGHT", -1, -1)
     f.accent:SetHeight(2)
     UI.SetColor(f.accent, C.ember, 0.90)
-
-    f.accentFill = f:CreateTexture(nil, "ARTWORK", nil, 1)
-    f.accentFill:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
-    f.accentFill:SetHeight(2)
-    f.accentFill:Hide()
 
     -- Row 1: Logo + Play/Pause | GPH + Session Total | [Expand] [Gear] [×]
     f.row1 = CreateFrame("Frame", nil, f)
@@ -1650,11 +1640,9 @@ local function updateAccentGoalBar(f, cfg, shownTotal)
     local goalGold = tonumber(cfg.goldGoal) or 0
     if cfg.frameless then
         f.accent:Hide()
-        f.accentFill:Hide()
         return
     end
     f.accent:Show()
-    f.accentFill:Hide()
     if goalGold > 0 then
         local reached = shownTotal >= goalGold * 10000
         -- Both Compact HUD and MicroBar keep the HIVE Red signature topbar (emerald at 100%)

@@ -6,6 +6,7 @@ render.py render <jsonDir> <outDir>         -> PNGs per scenario: @1x (GPU bilin
                                                @1x-mip (clean Lanczos downsampling) and @2x (detail)
 Always run with `python3 -I`.
 """
+import colorsys
 import glob
 import hashlib
 import json
@@ -311,7 +312,6 @@ FILE_ID_TO_ICON = {
     132535: "inv_boots_05",
     132886: "inv_enchant_shardbrilliantlarge",
     132903: "inv_fabric_purplefire_01",
-    132950: "inv_gauntlets_30",
     133723: "inv_misc_bone_08",
     134118: "inv_misc_gem_emerald_01",
     134120: "inv_misc_gem_pearl_03",
@@ -319,6 +319,7 @@ FILE_ID_TO_ICON = {
     134433: "inv_misc_shell_03",
     135033: "inv_shoulder_23",
     135293: "inv_sword_19",
+    135349: "inv_sword_04",
 }
 
 
@@ -330,7 +331,7 @@ def load_texture(path):
     img = None
     if low.startswith("interface/addons/hivefarm/"):
         base = os.path.join(REPO, "HIVEFarm", rel[len("interface/addons/hivefarm/"):])
-        root, ext = os.path.splitext(base)
+        _, ext = os.path.splitext(base)
         cands = [base] if ext.lower() in (".tga", ".png", ".blp") else [base + ".tga", base + ".png"]
         for c in cands:
             if os.path.exists(c):
@@ -354,7 +355,6 @@ def placeholder_icon(file_id, size):
     w, h = max(1, size[0]), max(1, size[1])
     hsh = int(hashlib.md5(str(file_id).encode()).hexdigest()[:6], 16)
     hue = (hsh % 360) / 360.0
-    import colorsys
     r, g, b = colorsys.hls_to_rgb(hue, 0.36, 0.28)
     yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
     t = (xx / max(1, w - 1) * 0.4 + yy / max(1, h - 1) * 0.6)
@@ -461,7 +461,6 @@ def collect_focus_rect(scene):
 
 def draw_list(scene):
     items = []
-    frame_of = {}
     for n in scene.order:
         if not n.region:
             continue
@@ -473,7 +472,6 @@ def draw_list(scene):
         key = (STRATA_RANK.get(p.strata, 2), p.level, p.order,
                LAYER_RANK.get(n.d.get("layer") or "ARTWORK", 2), n.d.get("sublevel") or 0, n.order)
         items.append((key, n))
-        frame_of[n.id] = p
     items.sort(key=lambda kv: kv[0])
     return [n for _, n in items]
 
@@ -573,7 +571,7 @@ def render_text(cv, scene, n):
     k = cv.k
     s = n.scale
     lines = n.lines if n.lines is not None else scene.wrap_lines(n, None)
-    font, size = scene.text_font(n, s * k)
+    font, _ = scene.text_font(n, s * k)
     flags = ((d.get("font") or ["", 12, ""])[2] or "").upper()
     outline = 0
     if "THICKOUTLINE" in flags:

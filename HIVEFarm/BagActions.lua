@@ -443,10 +443,6 @@ function BA.GetMerchantQueue()
     return merchantQueue, merchantTotal, merchantBatchCount, merchantBatchValue
 end
 
-function BA.IsMerchantOpen()
-    return merchantOpen
-end
-
 local function hasSessionContext()
     local s = ns.db and ns.db.session
     if type(s) ~= "table" then return false end
@@ -477,9 +473,8 @@ function BA.ShowMerchantTooltip(owner)
     if inCombat() then
         tip:AddLine(L.MERCHANT_SELL_TIP_COMBAT, C.amber[1], C.amber[2], C.amber[3], true)
     elseif merchantBatchCount > 0 then
-        local shown = math.min(merchantBatchCount, MAX_SELL_BATCH)
         local rareBoPCount = 0
-        for i = 1, shown do
+        for i = 1, merchantBatchCount do
             local c = merchantQueue[i]
             local qr, qg, qb = UI.QualityTextColor(c.quality)
             local qty = (c.stackCount and c.stackCount > 1) and (" " .. c.stackCount .. "×") or ""
@@ -489,9 +484,6 @@ function BA.ShowMerchantTooltip(owner)
             end
             local itemLeft = UI.TipIcon(c.icon or 134400, true) .. (c.name or "Item") .. qty .. bopTag
             UI.TipRow(tip, itemLeft, ns.FormatGold(c.totalValue, true), { qr, qg, qb }, UI.MoneyColor(c.totalValue, false))
-        end
-        if merchantBatchCount > shown then
-            tip:AddLine(L.MERCHANT_SELL_TIP_MORE:format(merchantBatchCount - shown), C.text3[1], C.text3[2], C.text3[3])
         end
         if rareBoPCount > 0 then
             UI.TipSpacer(tip)
@@ -818,10 +810,6 @@ function BA.ScanJunk()
     return best
 end
 
-function BA.GetCheapestJunk()
-    return cheapestJunk
-end
-
 function BA.DropJunk(cand)
     if inCombat() then return false, "combat" end
     if type(CursorHasItem) == "function" then
@@ -963,10 +951,6 @@ function BA.ScanOpenables()
     openQueue = q
     openCount = total
     return q, total
-end
-
-function BA.GetOpenQueue()
-    return openQueue, openCount
 end
 
 function BA.SkipOpen(key)

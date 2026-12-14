@@ -106,9 +106,9 @@ local function makeWidget(kind, name, parent, template, state)
         local ps = (p and p.GetEffectiveScale) and p:GetEffectiveScale() or 1
         return self._scale * ps
     end
-    function w:SetFrameStrata(s) self._strata = s end
+    function w:SetFrameStrata(s) guardCombat("SetFrameStrata"); self._strata = s end
     function w:GetFrameStrata() return self._strata end
-    function w:SetFrameLevel(l) self._level = l end
+    function w:SetFrameLevel(l) guardCombat("SetFrameLevel"); self._level = l end
     function w:GetFrameLevel() return self._level end
     function w:EnableMouse(v) guardCombat("EnableMouse"); self._mouse = v and true or false end
     function w:IsMouseEnabled() return self._mouse end

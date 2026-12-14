@@ -63,7 +63,11 @@ local function placeButton()
     local rad = math.rad(deg)
     local x, y = math.cos(rad), math.sin(rad)
     local w, h = mw * 0.5 + 5, mh * 0.5 + 5
-    local shape = type(_G.GetMinimapShape) == "function" and _G.GetMinimapShape() or "ROUND"
+    local shape = "ROUND"
+    if type(_G.GetMinimapShape) == "function" then
+        local okS, s = pcall(_G.GetMinimapShape)
+        if okS and ns.PlainStr(s) and s ~= "" then shape = s end
+    end
     local quarter = (x < 0 and 2 or 1) + (y > 0 and 2 or 0)
     local round = SHAPES_ROUND[shape]
     if round and round[quarter] then
@@ -191,7 +195,7 @@ local function build()
     local icon = UI.Unsnap(button:CreateTexture(nil, "ARTWORK"))
     ns.Media.SetTex(icon, ns.Media.ICON_ROUND)
 
-    -- Circular hover sheen standalone, soft full-tile wash + 1px HIVE ember keyline inside collector docks
+    -- Circular hover sheen standalone; collector docks show only the 1px HIVE ember dockBorder on hover
     local hoverGlow = UI.Unsnap(button:CreateTexture(nil, "ARTWORK", nil, 1))
     hoverGlow:SetAllPoints(icon)
     ns.Media.SetTex(hoverGlow, ns.Media.CIRCLE)

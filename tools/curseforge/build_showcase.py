@@ -16,6 +16,8 @@ import json
 import os
 import sys
 
+sys.dont_write_bytecode = True
+
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
@@ -24,15 +26,18 @@ ART_DIR = os.path.join(ROOT, "docs", "curseforge", "art")
 FONT_DIR = os.path.join(ROOT, "HIVEFarm", "Media", "Fonts")
 FONT_BOLD = os.path.join(FONT_DIR, "Inter-SemiBold.ttf")
 
+_PREVIEW_DIR = os.path.join(ROOT, "tools", "preview")
+if _PREVIEW_DIR not in sys.path:
+    sys.path.insert(0, _PREVIEW_DIR)
+import render  # noqa: E402
+
 
 def crop_exact(preview_dir, name, frame_ids=None, pad_px=0):
     """Crop the exact UI frame bounds from a @2x preview (optional backdrop padding in px)."""
-    sys.path.insert(0, os.path.join(ROOT, "tools", "preview"))
-    import render
-
     json_path = os.path.join(preview_dir, ".work", "json", f"{name}.json")
     img_path = os.path.join(preview_dir, f"{name}@2x.png")
-    doc = json.load(open(json_path, "r", encoding="utf-8"))
+    with open(json_path, "r", encoding="utf-8") as fh:
+        doc = json.load(fh)
     im = Image.open(img_path).convert("RGBA")
     scene = render.Scene(doc)
     crop = render.collect_focus_rect(scene)
@@ -53,6 +58,8 @@ def crop_exact(preview_dir, name, frame_ids=None, pad_px=0):
         ys0.append(y0)
         xs1.append(x1)
         ys1.append(y1)
+    if not xs0:
+        raise RuntimeError(f"no visible frame bounds found in {json_path} (frame_ids={frame_ids!r})")
     box = (
         max(0, min(xs0) - pad_px),
         max(0, min(ys0) - pad_px),
@@ -176,7 +183,6 @@ def build_session_and_helpers(preview_dir, font_bold):
     session = crop_exact(preview_dir, "window-session-enUS")
     toast = crop_exact(preview_dir, "toast-bigdrop-enUS")
     merchant_btn = crop_exact(preview_dir, "merchant-sell-enUS", frame_ids=["HIVEFarmMerchantSellBtn"])
-    frameless = crop_exact(preview_dir, "hud-compact-d-frameless-enUS", pad_px=26)
 
     W, H = 1440, 760
     canvas = make_backdrop(W, H, variant=1)

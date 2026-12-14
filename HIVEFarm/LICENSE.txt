@@ -21,15 +21,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 Not covered by this licence:
-- The HIVE name, signet and wordmark (Media/Brand). They
-  stay with the HIVE guild and may not be used for other projects.
-- The font HIVE Highway (Media/HIVEHighway.ttf, built from Blue Highway Bold
-  by Raymond Larabie, CC0 1.0, with characters from Overpass Bold), which as a
-  whole is under the SIL Open Font License 1.1: see Media/HIVEHighway-OFL.txt.
-- The font Overpass (Media/Overpass-Bold.ttf), which is under the
-  SIL Open Font License 1.1: see Media/Overpass-OFL.txt.
-- The fonts HIVE Amount, HIVE Blank, HIVE Count Words, HIVE Push and HIVE
-  Count Parentheses (HIVEAmount.ttf, HIVEBlank.ttf, HIVECount.ttf,
-  HIVEPush.ttf and HIVECountParen.ttf in Media), modified versions of
-  Overpass, likewise under the SIL Open Font License 1.1: see
-  Media/HIVEAmount.txt and Media/Overpass-OFL.txt.
+- The HIVE name, signet and wordmark (Media/Brand). They stay with the HIVE
+  guild and may not be used for other projects.
+- The font Inter (Media/Fonts/Inter-Regular.ttf,
+  Media/Fonts/Inter-SemiBold.ttf), which is under the SIL Open Font License
+  1.1: see Media/Fonts/OFL.txt.

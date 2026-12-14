@@ -1,6 +1,7 @@
 dist/
-AI-STATUS.md
 __pycache__/
 *.pyc
+*.pyo
 *.bak
 .DS_Store
+.env

@@ -17,8 +17,10 @@ import uuid
 import zipfile
 from pathlib import Path
 
+sys.dont_write_bytecode = True
+
 API = "https://wow.curseforge.com/api"
-TOKEN = os.path.expanduser("~/.config/hive/curseforge-token")
+TOKEN = os.path.expanduser(os.environ.get("HIVE_CURSEFORGE_TOKEN_FILE") or "~/.config/hive/curseforge-token")
 ADDON = "HIVEFarm"
 DISPLAY = "HIVE Farm"
 TOC = "HIVEFarm/HIVEFarm.toc"
@@ -60,8 +62,13 @@ def check_repo(version, dry=False):
 
 
 def check_version(version):
-    toc = re.search(r"^## Version: (\S+)", Path(TOC).read_text(encoding="utf-8"), re.M).group(1)
-    core = re.search(r'^ns\.VERSION\s*=\s*"([^"]+)"', Path(CORE).read_text(encoding="utf-8"), re.M).group(1)
+    toc_match = re.search(r"^## Version: (\S+)", Path(TOC).read_text(encoding="utf-8"), re.M)
+    if not toc_match:
+        fail("keine „## Version“ in %s" % TOC)
+    core_match = re.search(r'^ns\.VERSION\s*=\s*"([^"]+)"', Path(CORE).read_text(encoding="utf-8"), re.M)
+    if not core_match:
+        fail("kein ns.VERSION in %s" % CORE)
+    toc, core = toc_match.group(1), core_match.group(1)
     if toc != version or core != version:
         fail("Version %s verlangt, in der TOC steht %s, in Core.lua %s" % (version, toc, core))
 
@@ -105,11 +112,20 @@ def api(path, key, body=None, content_type=None):
             return json.load(response)
     except urllib.error.HTTPError as error:
         fail("CurseForge %s: HTTP %d %s" % (path, error.code, error.read().decode("utf-8", "replace")[:300]))
+    except urllib.error.URLError as error:
+        fail("CurseForge %s: Netzwerkfehler (%s)" % (path, error.reason))
+
+
+def interface_name():
+    match = re.search(r"^## Interface: (\d+)", Path(TOC).read_text(encoding="utf-8"), re.M)
+    if not match:
+        fail("kein „## Interface“ in %s" % TOC)
+    interface = int(match.group(1))
+    return "%d.%d.%d" % (interface // 10000, interface // 100 % 100, interface % 100)
 
 
 def game_version(key):
-    interface = int(re.search(r"^## Interface: (\d+)", Path(TOC).read_text(encoding="utf-8"), re.M).group(1))
-    name = "%d.%d.%d" % (interface // 10000, interface // 100 % 100, interface % 100)
+    name = interface_name()
     types = {entry["id"]: entry["slug"] for entry in api("/game/version-types", key)}
     for entry in api("/game/versions", key):
         if entry["name"] == name and types.get(entry["gameVersionTypeID"]) == "wow-forever":
@@ -129,8 +145,9 @@ def package_mod():
 def build(version):
     module = package_mod()
     try:
-        path = module.build()
-        wanted = {name: Path(source).read_bytes() for name, source in module.manifest()}
+        files = module.manifest()
+        path = module.build(files=files)
+        wanted = {name: Path(source).read_bytes() for name, source in files}
     except SystemExit as error:
         fail("Paket: %s" % error)
     if os.path.basename(path) != "%s-%s.zip" % (ADDON, version):
@@ -173,11 +190,6 @@ def run_gate(cmd, label):
         fail(label)
 
 
-def interface_name():
-    interface = int(re.search(r"^## Interface: (\d+)", Path(TOC).read_text(encoding="utf-8"), re.M).group(1))
-    return "%d.%d.%d" % (interface // 10000, interface // 100 % 100, interface % 100)
-
-
 def main():
     os.chdir(Path(__file__).resolve().parent.parent)
     args = sys.argv[1:]
@@ -215,8 +227,14 @@ def main():
     else:
         print("v%s getaggt (kein Remote, nichts gepusht)" % version)
     sync = subprocess.run([sys.executable, "-I", "tools/sync_client.py", "--check"], capture_output=True, text=True)
-    if sync.stdout.strip():
-        print(sync.stdout.strip())
+    sync_msg = (sync.stdout or sync.stderr).strip()
+    if sync.returncode != 0:
+        print(
+            "Warnung: Client-Symlink-Prüfung fehlgeschlagen%s" % (": " + sync_msg if sync_msg else ""),
+            file=sys.stderr,
+        )
+    elif sync_msg:
+        print(sync_msg)
 
 
 if __name__ == "__main__":

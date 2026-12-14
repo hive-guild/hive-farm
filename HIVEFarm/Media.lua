@@ -8,7 +8,6 @@ ns.Media = Media
 local BASE = "Interface\\AddOns\\HIVEFarm\\Media\\"
 Media.FONT_BODY   = BASE .. "Fonts\\Inter-Regular.ttf"
 Media.FONT_STRONG = BASE .. "Fonts\\Inter-SemiBold.ttf"
-Media.FONT_NUM    = BASE .. "Fonts\\Inter-SemiBold.ttf"
 
 Media.ICON = BASE .. "Brand\\icon"
 Media.ICON_ROUND = BASE .. "Brand\\icon-round"

@@ -77,7 +77,6 @@ end
 -- Widget enrichment (the stub's makeWidget is local, so we wrap after creation)
 -- ---------------------------------------------------------------------------
 local nextId = 0
-local allWidgets = {}
 
 local function normPoint(self, ...)
     local a = { ... }
@@ -125,7 +124,6 @@ enrich = function(w, env)
     nextId = nextId + 1
     w._pid = nextId
     w._env = env
-    allWidgets[#allWidgets + 1] = w
     w._wSet, w._hSet = false, false
     w._points = {}
 
@@ -192,7 +190,6 @@ end
 local function boot(opts)
     opts = opts or {}
     nextId = 0
-    allWidgets = {}
     local env = stub.CreateEnv(opts)
     if not opts.fresh then
         -- Existing install: tour already seen, HUD visible (fresh installs start hidden behind the tour)

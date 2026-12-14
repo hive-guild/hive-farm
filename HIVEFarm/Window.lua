@@ -26,8 +26,7 @@ local SOURCE_NAMES = {
 local WIN_W, WIN_H = 680, 500
 local PAD = 16
 local CONTENT_W = WIN_W - PAD * 2
-local KPI_GAP = 10
-local KPI_W = math.floor((CONTENT_W - KPI_GAP * 3) / 4)
+local KPI_CELL_W = math.floor(CONTENT_W / 4)
 local LEFT_W = 360
 local RIGHT_W = CONTENT_W - LEFT_W - 24
 local KPI_H = 68
@@ -63,8 +62,8 @@ local function wholeGold(copper, wholeOnly)
 end
 
 -- Flat KPI strip cell: zero nested box frames, subtle obsidian wash, 1px column hairlines, calm uniform top/bottom rules
-local function kpiCard(parent, i, title, valCol, _, valSize)
-    local cellW = math.floor(CONTENT_W / 4)
+local function kpiCard(parent, i, title, valCol)
+    local cellW = KPI_CELL_W
     local box = CreateFrame("Frame", nil, parent)
     box:SetSize(cellW, KPI_H)
     box:SetPoint("TOPLEFT", PAD + (i - 1) * cellW, -14)
@@ -101,7 +100,7 @@ local function kpiCard(parent, i, title, valCol, _, valSize)
     box.lbl:SetWordWrap(false)
     box.lbl:SetText(ns.Upper(title))
 
-    box.val = UI.Text(box, valSize or 19, valCol, "num")
+    box.val = UI.Text(box, 19, valCol, "num")
     box.val:SetPoint("TOPLEFT", padL, -25)
 
     box.sub = UI.Text(box, 12, C.text3, "body")
@@ -181,17 +180,21 @@ local function buildSessionTab(parent)
     p:SetAllPoints(parent)
     local confirmNewUntil = 0
     local lootOffset = 0
+    local fullSrcMap = {
+        TSM = L.SRC_TSM, ATR = L.SRC_AUCTIONATOR, NF = L.SRC_NAOWH,
+        AUC = L.SRC_AUCTIONEER, AUX = L.SRC_AUX, VND = L.SRC_CHIP_VND,
+    }
 
-    -- 4 KPI cards across top (unified rule: 2px gold accent ONLY on Hero KPI 1; subtle 1px hairline on KPIs 2-4)
+    -- 4 KPI cards across top (flat obsidian strip with subtle 1px hairlines)
     p.kpis = {}
     local kpiDefs = {
-        { L.KPI_GPH,   C.gold,   C.gold },
-        { L.KPI_TOTAL, C.text,   nil },
-        { L.KPI_NET,   C.okText, nil },
-        { L.KPI_TIME,  C.text,   nil },
+        { L.KPI_GPH,   C.gold },
+        { L.KPI_TOTAL, C.text },
+        { L.KPI_NET,   C.okText },
+        { L.KPI_TIME,  C.text },
     }
     for i = 1, 4 do
-        local box = kpiCard(p, i, kpiDefs[i][1], kpiDefs[i][2], kpiDefs[i][3])
+        local box = kpiCard(p, i, kpiDefs[i][1], kpiDefs[i][2])
         if i == 1 then
             box.unit = UI.Text(box, 13, C.text3, "strong")
             box.unit:SetPoint("BOTTOMLEFT", box.val, "BOTTOMRIGHT", 2, 2)
@@ -225,7 +228,7 @@ local function buildSessionTab(parent)
             UI.SetColor(box.dot, C.textDim, 1)
             box.sub:ClearAllPoints()
             box.sub:SetPoint("LEFT", box.dot, "RIGHT", 6, 0)
-            box.sub:SetWidth(KPI_W - 34)
+            box.sub:SetWidth(KPI_CELL_W - 34)
         end
         p.kpis[i] = box
     end
@@ -812,10 +815,6 @@ local function buildSessionTab(parent)
                 local isPermVnd = ns.Prices.IsVendorOverride and ns.Prices.IsVendorOverride(it.id)
                 local rawSrc = it.source or "VND"
                 local isDeSrc = (type(rawSrc) == "string" and rawSrc:find("%-DE$")) and true or false
-                local fullSrcMap = {
-                    TSM = L.SRC_TSM, ATR = L.SRC_AUCTIONATOR, NF = L.SRC_NAOWH,
-                    AUC = L.SRC_AUCTIONEER, AUX = L.SRC_AUX, VND = L.SRC_CHIP_VND,
-                }
                 local ahChip = L.SRC_CHIP_AH or "AH"
                 local deChip = L.SRC_CHIP_DE or "DE"
                 local vndChip = L.SRC_CHIP_VND or "Vendor"
@@ -942,16 +941,16 @@ local function buildStatsTab(parent)
     local confirmSpotUntil = 0
     local statsOffset = 0
 
-    -- 4 KPI cards matching Session tab rule: 2px gold accent ONLY on Hero KPI 1; AH est* calm white (no amber/gold clash)
+    -- 4 KPI cards matching Session tab strip; AH est* calm white (no amber/gold clash)
     p.kpis = {}
     local kpiDefs = {
-        { L.STATS_TOTAL,     C.gold,   C.gold },
-        { L.STATS_CONFIRMED, C.okText, nil },
-        { L.STATS_AH_EST,    C.text,   nil },
-        { L.STATS_TIME,      C.text,   nil },
+        { L.STATS_TOTAL,     C.gold },
+        { L.STATS_CONFIRMED, C.okText },
+        { L.STATS_AH_EST,    C.text },
+        { L.STATS_TIME,      C.text },
     }
     for i = 1, 4 do
-        local box = kpiCard(p, i, kpiDefs[i][1], kpiDefs[i][2], kpiDefs[i][3])
+        local box = kpiCard(p, i, kpiDefs[i][1], kpiDefs[i][2])
         if i == 4 then
             ns.Media.SetFont(box.sub, 12, "num")
             box.sub:SetTextColor(C.goldCoin[1], C.goldCoin[2], C.goldCoin[3], 1)
@@ -2322,7 +2321,7 @@ local function build()
         self.fs:SetTextColor(C.text3[1], C.text3[2], C.text3[3], 1)
     end)
     tourBtn:SetScript("OnClick", function()
-        if ns.Tour and ns.Tour.Show then ns.Tour.Show(1) end
+        if ns.Tour and ns.Tour.Show then ns.Tour.Show() end
     end)
     frame.tourBtn = tourBtn
 
