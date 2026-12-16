@@ -60,34 +60,18 @@ Alle folgenden Schritte verändern externe Seiten oder schicken Nachrichten an D
    - `python3 -I tools/curseforge/sync_vorschau.py --check`
    - `node tools/curseforge/description.mjs` (und mit `--check` gegenprüfen).
 
-### 4.2 Crosslink-Baustein für `HIVE Guild Tools` & `hive-guild.de`
+### 4.2 Textentwurf für `wowforeveraddons.com` (lokaler Entwurf, NICHT abgeschickt)
 
-**Kurzbaustein für CurseForge (`HIVE Guild Tools` Beschreibung, EN, ohne Gedankenstriche):**
-
-```html
-<p style="background-color:#12161c;border:1px solid #222936;border-radius:8px;font-size:13px;line-height:1.55;color:#c3cad6"><span style="display:block;border:14px solid #12161c;border-radius:7px"><strong style="color:#eef1f6">More for WoW Forever:</strong> Track dungeon gold per hour, 5/h instance lockouts, run times and one-click disenchant with <strong><a href="https://www.curseforge.com/wow/addons/hive-farm" target="_blank">HIVE Farm →</a></strong>, or pair it with our lean proc and class HUD <strong><a href="https://www.curseforge.com/wow/addons/hive-combat" target="_blank">HIVE Combat →</a></strong>.</span></p>
-```
-
-**Kurzbaustein für `hive-guild.de` (DE):**
-
-> **Unsere Addons für WoW Forever (1.60.1):**
-> - **HIVE Farm** – Gold pro Stunde, 5/Std.-Instanz-Lockouts, Run-Timer mit Bestzeiten & 1-Klick-Entzaubern ([CurseForge](https://www.curseforge.com/wow/addons/hive-farm))
-> - **HIVE Combat** – Ruhiges Kampf-HUD mit Proc-Karten, Klassen-Kacheln & Consumable-Leiste ([CurseForge](https://www.curseforge.com/wow/addons/hive-combat))
-> - **HIVE Guild Tools** – Alles rund um unsere Gilde auf WoW Forever
-
-### 4.3 Textentwurf für `wowforeveraddons.com` (lokaler Entwurf, NICHT abgeschickt)
-
-> **Subject / Submission Note:** HIVE Addon Suite for WoW Forever (1.60.1) – HIVE Farm, HIVE Combat & HIVE Guild Tools
+> **Subject / Submission Note:** WoW Forever (1.60.1) Addon Listing – HIVE Farm (+ HIVE Combat Update)
 >
 > Hi there,
 >
-> we maintain three lightweight, standalone addons built specifically for **World of Warcraft: Forever (1.60.1 / Interface 16001)** and would love to have them listed (and update the existing HIVE Combat entry):
+> we maintain lightweight, standalone addons built specifically for **World of Warcraft: Forever (1.60.1 / Interface 16001)** and would love to get **HIVE Farm** listed (and update the existing HIVE Combat entry):
 >
 > - **HIVE Farm** (`https://www.curseforge.com/wow/addons/hive-farm`): Dungeon farming HUD with honest gold per hour (GPH), 5/h instance lockouts, run timer with personal bests and recent runs, 1-click reset, 1-click disenchant, and price support for TSM, Auctionator, NaowhForever, Goldwright, Auctioneer and auxForever (EN/DE).
 > - **HIVE Combat** (`https://www.curseforge.com/wow/addons/hive-combat`): Clean combat HUD with proc cards, lean class tiles for all nine classes, and a Consumable Bar (EN/DE).
-> - **HIVE Guild Tools** *(add CurseForge URL before sending)*: Lean guild toolkit for WoW Forever (EN/DE).
 >
-> All three run without `COMBAT_LOG_EVENT_UNFILTERED`, are tested on Forever 1.60.1, and are available on CurseForge and WoWUp. Happy to share screenshots or details if needed.
+> Both run without `COMBAT_LOG_EVENT_UNFILTERED`, are tested on Forever 1.60.1, and are available on CurseForge and WoWUp. Happy to share screenshots or details if needed.
 >
 > Best,
 > flyleaf_ / HIVE

@@ -5438,6 +5438,109 @@ test("auxForever (AuxForeverAPI + stale + legacy fallback), GoldwrightAPI v3 + c
     end
 end)
 
+-- ===========================================================================
+-- 39. All-7-sources cascade layout guard (no overlap with TSM row), vendor DE
+--     stop and run.char preservation across alt login
+-- ===========================================================================
+test("All-7-sources cascade fits cleanly above TSM label (EN + deDE), vendor stops DE lookup & run.char persists", function()
+    -- (a) Prices tab with all 7 sources active simultaneously in EN and deDE
+    for _, loc in ipairs({ "enUS", "deDE" }) do
+        local env, ns = boot({ locale = loc })
+        env.TSM_API = { GetCustomPriceValue = function() return nil end, IsCustomPriceValid = function() return true end }
+        env.Auctionator = { API = { v1 = { GetAuctionPriceByItemLink = function() return nil end } } }
+        env.NaowhForever = { AuctionPrice = function() return nil end }
+        env.GoldwrightAPI = { IsReady = function() return true end, GetPrice = function() return nil end }
+        env.AucAdvanced = { API = { GetMarketValue = function() return nil end } }
+        env.AuxForeverAPI = { IsReady = function() return true end, GetLatestPrice = function() return nil end, GetUsualPrice = function() return nil end }
+        ns.Prices.InvalidateCache()
+        ns.Window.Show("prices")
+        ns.Window.Refresh()
+
+        local pricesPage
+        for i = 1, #env.state.frames do
+            if env.state.frames[i].cascadeFs and env.state.frames[i].tsmLbl then
+                pricesPage = env.state.frames[i]
+                break
+            end
+        end
+        assert(pricesPage, loc .. ": pricesPage with cascadeFs and tsmLbl found")
+
+        local rawTxt = tostring(pricesPage.cascadeFs._text or "")
+        local plainTxt = rawTxt:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+        assert(not plainTxt:find("•", 1, true), loc .. ": cascade has no orphan bullet prefix: " .. plainTxt)
+        assert(plainTxt:find("auxForever", 1, true), loc .. ": cascade uses unified auxForever label: " .. plainTxt)
+        assert(plainTxt:find("Goldwright", 1, true), loc .. ": cascade lists Goldwright: " .. plainTxt)
+
+        -- Estimate wrapped line count using UTF-8 character count (~6.0px/char at 12px Inter across LW=296px)
+        local cascadeW = pricesPage.cascadeFs._width or 296
+        local words, lines, curW = {}, 1, 0
+        for w in plainTxt:gmatch("%S+") do words[#words + 1] = w end
+        for i = 1, #words do
+            local _, nChars = words[i]:gsub("[^\128-\191]", "")
+            local ww = nChars * 6.0
+            if curW > 0 and curW + 4 + ww > cascadeW then
+                lines = lines + 1
+                curW = ww
+            else
+                curW = (curW > 0) and (curW + 4 + ww) or ww
+            end
+        end
+        assert(lines <= 2, loc .. ": all-7 cascade wraps to <= 2 lines (got " .. lines .. "): " .. plainTxt)
+
+        local function topOffsetY(w)
+            local pt = w._points and w._points[1]
+            if not pt then return nil end
+            -- SetPoint("TOPLEFT", x, y) -> pt[3]; SetPoint("TOPLEFT", rel, relPt, x, y) -> pt[5]
+            return tonumber(pt[#pt])
+        end
+        local cascY = math.abs(assert(topOffsetY(pricesPage.cascadeFs), loc .. ": cascadeFs Y anchor missing"))
+        local tsmY = math.abs(assert(topOffsetY(pricesPage.tsmLbl), loc .. ": tsmLbl Y anchor missing"))
+        assert(cascY > 0 and tsmY > 0, loc .. ": cascadeFs and tsmLbl have non-zero Y offsets")
+        local estBottom = cascY + lines * 15
+        assert(estBottom < tsmY,
+            ("%s: cascade bottom (%d) stays strictly above tsmLbl top (%d)"):format(loc, estBottom, tsmY))
+    end
+
+    -- (b) Moving vendor above AH sources stops both direct DE and Forever DE fallback
+    do
+        local env, ns = boot({ locale = "enUS" })
+        local itemLink = "|cff1eff00|Hitem:39100::::::::60:::::::|h[Test Green]|h|r"
+        env.state.items[39100] = {
+            id = 39100, name = "Test Green", link = itemLink,
+            quality = 2, sellPrice = 5000, classID = 4, subClassID = 1, bindType = 2,
+        }
+        local origInfo = env.C_Item.GetItemInfo
+        env.C_Item.GetItemInfo = function(q)
+            local a, b, c, d, e, f, g, h, i, j, k, l, m, n = origInfo(q)
+            if a and tostring(q):find("39100", 1, true) then d = 58 end
+            return a, b, c, d, e, f, g, h, i, j, k, l, m, n
+        end
+        env.GoldwrightAPI = {
+            IsReady = function() return true end,
+            GetPrice = function(_, kind) return kind == "disenchant" and 30000 or 20000 end,
+        }
+        env.NaowhForever = { AuctionPrice = function() return 25000, env.state.now end }
+        ns.db.prices.priority = { "vendor", "goldwright", "naowh", "tsm", "auctionator", "auctioneer", "aux" }
+        ns.Prices.InvalidateCache()
+        local deVal = ns.Prices.GetDisenchantValue(itemLink, 39100)
+        eq(deVal, nil, "vendor placed above AH sources stops DE lookup cleanly")
+    end
+
+    -- (c) run.char stays on the character who started the run even if an alt finishes it on login
+    do
+        local env, ns = boot({ now = 1700700000, locale = "enUS", charName = "Mainmage", realm = "ForeverEU" })
+        ns.Tracker.StartSession()
+        ns.Tracker.StartRun(329, "Stratholme", env.state.now)
+        ns.Tracker.MarkRunActivity()
+        env.state.now = env.state.now + 720
+        env.UnitName = function() return "Bankalt" end
+        ns.Tracker.FinishRun(env.state.now)
+        local hist = ns.Tracker.GetRunHistory()
+        eq(#hist, 1, "run recorded across char switch")
+        eq(hist[1].char, "Mainmage", "run history preserves starting character name instead of alt")
+    end
+end)
+
 if failed > 0 then
     io.stderr:write(("\n%d passed, %d FAILED\n"):format(passed, failed))
     os.exit(1)

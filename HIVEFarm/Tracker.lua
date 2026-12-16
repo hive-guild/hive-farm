@@ -1734,10 +1734,12 @@ function Tracker.StartRun(instID, name, now)
     local t = now or ns.Now()
     local s = ns.db.session
     local startPaused = (type(s) == "table" and not s.running and (s.startedAt ~= nil or s.autoPauseReason ~= nil))
+    local _, startChar = ns.CharKey()
     ns.db.run = {
         key = instanceKey(instID, name),
         instanceID = instID or 0,
         name = name or "Instance",
+        char = startChar,
         elapsed = 0,
         resumedAt = (not startPaused) and t or nil,
         hadActivity = false,
@@ -1851,7 +1853,8 @@ function Tracker.FinishRun(now, forceIfActivity)
     end
 
     if type(ns.db.runHistory) ~= "table" then ns.db.runHistory = {} end
-    local _, charName = ns.CharKey()
+    local _, fallbackChar = ns.CharKey()
+    local charName = (ns.PlainStr(run.char) and run.char ~= "") and run.char or fallbackChar
     table.insert(ns.db.runHistory, 1, {
         key = key,
         instanceID = run.instanceID or 0,

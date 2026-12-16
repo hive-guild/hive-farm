@@ -558,7 +558,6 @@ local function buildSessionTab(parent)
 
         r.name = UI.Text(r, 12, C.text, "body")
         r.name:SetPoint("LEFT", r.bossKey, "RIGHT", 6, 0)
-        r.name:SetWidth(slotW - 102)
         r.name:SetJustifyH("LEFT")
         r.name:SetWordWrap(false)
 
@@ -570,6 +569,7 @@ local function buildSessionTab(parent)
 
         r.best = UI.Text(r, 12, C.gold, "num")
         r.best:SetPoint("RIGHT", -24, 0)
+        r.name:SetPoint("RIGHT", r.best, "LEFT", -6, 0)
 
         r.del = UI.IconButton(r, 18, "close", C.edge2, C.emberRim, function()
             if r._key then ns.Tracker.ClearBestRun(r._key) end
@@ -1020,7 +1020,6 @@ local function buildSessionTab(parent)
                     end
                     r.del:Hide()
                     r.gold:Show()
-                    r.name:SetWidth(slotW - 142)
                     r.name:SetText(rec.name or "Instance")
                     r.best:ClearAllPoints()
                     r.best:SetPoint("RIGHT", r.gold, "LEFT", -6, 0)
@@ -1072,7 +1071,6 @@ local function buildSessionTab(parent)
                     end
                     r.gold:Hide()
                     r.del:Show()
-                    r.name:SetWidth(slotW - 102)
                     r.name:SetText(rec.name or "Instance")
                     r.best:ClearAllPoints()
                     r.best:SetPoint("RIGHT", -24, 0)
@@ -1818,24 +1816,26 @@ local function buildPricesTab(parent)
     end
 
     -- Left footer: Active cascade + TSM price source (unified 12px strong subheading tier across Prices & HUD tabs)
-    addGroupRule(p, LX, -314, LW)
+    addGroupRule(p, LX, -313, LW)
     local cascLbl = UI.Text(p, 12, C.text2, "strong")
-    cascLbl:SetPoint("TOPLEFT", LX, -321)
+    cascLbl:SetPoint("TOPLEFT", LX, -319)
     cascLbl:SetText(L.ACTIVE_CASCADE)
 
     p.cascadeFs = UI.Text(p, 12, C.text2, "body")
-    p.cascadeFs:SetPoint("TOPLEFT", LX, -337)
+    p.cascadeFs:SetPoint("TOPLEFT", LX, -335)
     p.cascadeFs:SetWidth(LW)
     p.cascadeFs:SetJustifyH("LEFT")
     if p.cascadeFs.SetJustifyV then p.cascadeFs:SetJustifyV("TOP") end
     p.cascadeFs:SetWordWrap(true)
+    if p.cascadeFs.SetMaxLines then p.cascadeFs:SetMaxLines(2) end
 
     local tsmLbl = UI.Text(p, 12, C.text2, "strong")
-    tsmLbl:SetPoint("TOPLEFT", LX, -374)
+    tsmLbl:SetPoint("TOPLEFT", LX, -376)
     tsmLbl:SetText(L.OPT_TSM_SOURCE)
+    p.tsmLbl = tsmLbl
 
     p.tsmHint = UI.Text(p, 12, C.textDim, "body")
-    p.tsmHint:SetPoint("TOPRIGHT", p, "TOPLEFT", LX + LW, -374)
+    p.tsmHint:SetPoint("TOPRIGHT", p, "TOPLEFT", LX + LW, -376)
     p.tsmHint:SetJustifyH("RIGHT")
     p.tsmHint:SetText(L.TSM_INACTIVE)
 
@@ -1848,7 +1848,7 @@ local function buildPricesTab(parent)
         ns.Prices.InvalidateCache()
         ns.Emit("PRICES_UPDATED")
     end, "stone")
-    p.tsmSeg:SetPoint("TOPLEFT", LX, -391)
+    p.tsmSeg:SetPoint("TOPLEFT", LX, -393)
 
     -- Right column: Costs & Fees -> Hairline -> Valuation & Filter (unique C.gold section icons across all 4 tabs)
     groupHeading(p, RX, -14, L.SEC_COSTS_FEES, "chart", C.gold)
@@ -1954,14 +1954,22 @@ local function buildPricesTab(parent)
         local primaryIdx = nil
         local cascadeParts = {}
 
+        local vendorReached = false
         for i = 1, #prio do
             local key = prio[i]
             local avail = ns.Prices.IsAvailable(key)
             local on = (key == "vendor") or (ns.db.prices.enabled[key] ~= false)
-            if avail and on then
+            if avail and on and not vendorReached then
                 if not primaryIdx then primaryIdx = i end
-                local dotHex = (key == "vendor") and UI.Hex(C.gold) or UI.Hex(C.ok)
-                cascadeParts[#cascadeParts + 1] = ("|cff%s•|r %s"):format(dotHex, L[SOURCE_NAMES[key]] or key)
+                local shortName = (key == "tsm" and "TSM")
+                    or (key == "vendor" and (L.CASCADE_VENDOR or L.SRC_VENDOR))
+                    or L[SOURCE_NAMES[key]] or key
+                if key == "vendor" then
+                    cascadeParts[#cascadeParts + 1] = ("|cff%s%s|r"):format(UI.Hex(C.gold), shortName)
+                    vendorReached = true
+                else
+                    cascadeParts[#cascadeParts + 1] = shortName
+                end
             end
         end
 
@@ -2029,7 +2037,7 @@ local function buildPricesTab(parent)
             end
         end
 
-        p.cascadeFs:SetText(table.concat(cascadeParts, "  |cff757e8d→|r  "))
+        p.cascadeFs:SetText(table.concat(cascadeParts, " |cff757e8d→|r "))
 
         local tsmActive = ns.Prices.IsAvailable("tsm") and (ns.db.prices.enabled.tsm ~= false)
         p.tsmSeg:SetSoftDisabled(not tsmActive)

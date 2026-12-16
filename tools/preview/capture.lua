@@ -757,6 +757,17 @@ local function windowSet(locale, tabs)
             snapshot(e, "window-session-recent-" .. locale, WIN_FOCUS, { margin = 24 })
             n.Window.SetRunsView("best")
             refreshAll(n)
+        elseif tabs[i] == "prices" then
+            local origTSM, origAuc, origAux = e.TSM_API, e.AucAdvanced, e.AuxForeverAPI
+            e.TSM_API = { GetCustomPriceValue = function() return nil end, IsCustomPriceValid = function() return true end }
+            e.AucAdvanced = { API = { GetMarketValue = function() return nil end } }
+            e.AuxForeverAPI = { IsReady = function() return true end, GetLatestPrice = function() return nil end, GetUsualPrice = function() return nil end }
+            n.Prices.InvalidateCache()
+            refreshAll(n)
+            snapshot(e, "window-prices-all7-" .. locale, WIN_FOCUS, { margin = 24 })
+            e.TSM_API, e.AucAdvanced, e.AuxForeverAPI = origTSM, origAuc, origAux
+            n.Prices.InvalidateCache()
+            refreshAll(n)
         end
     end
 end

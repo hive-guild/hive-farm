@@ -191,7 +191,7 @@ local EN = {
     SRC_AUCTIONATOR = "Auctionator",
     SRC_NAOWH = "NaowhForever",
     SRC_AUCTIONEER = "Auctioneer",
-    SRC_AUX = "Aux",
+    SRC_AUX = "auxForever",
     SRC_VENDOR = "Vendor sell price",
     STATUS_READY = "Ready",
     STATUS_MISSING = "Not installed",
@@ -341,6 +341,7 @@ local EN = {
 
     -- Price sources (Goldwright / auxForever)
     SRC_GOLDWRIGHT = "Goldwright",
+    CASCADE_VENDOR = "Vendor",
 }
 
 local DE = {
@@ -529,7 +530,7 @@ local DE = {
     SRC_AUCTIONATOR = "Auctionator",
     SRC_NAOWH = "NaowhForever",
     SRC_AUCTIONEER = "Auctioneer",
-    SRC_AUX = "Aux",
+    SRC_AUX = "auxForever",
     SRC_VENDOR = "Händlerpreis",
     STATUS_READY = "Bereit",
     STATUS_MISSING = "Nicht installiert",
@@ -677,6 +678,7 @@ local DE = {
 
     -- Preisquellen (Goldwright / auxForever)
     SRC_GOLDWRIGHT = "Goldwright",
+    CASCADE_VENDOR = "Händler",
 }
 
 local locale = type(GetLocale) == "function" and GetLocale() or "enUS"

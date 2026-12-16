@@ -422,8 +422,8 @@ local function queryAux(itemLink, itemID, staleDays)
     return nil
 end
 
--- Verified WoW Forever (1.60.1) disenchant expected yields per itemLevel bracket:
--- each bracket stores { maxIlvl, { { matItemID, expectedQty }, ... } }.
+-- Classic / WoW Forever (1.60.1) disenchant expectation table per itemLevel bracket
+-- (aligned with Goldwright 1.60.1 & NaowhForever data): { maxIlvl, { { matItemID, expectedQty }, ... } }.
 local FOREVER_DE_UNCOMMON_ARMOR = {
     { 15, { { 10940, 1.20  }, { 10938, 0.30  } } },
     { 20, { { 10940, 1.875 }, { 10939, 0.30  }, { 10978, 0.05 } } },
@@ -486,7 +486,8 @@ local function queryMaterialAHPrice(matID, db)
     local enabled = db.enabled or {}
     for i = 1, #prio do
         local srcKey = prio[i]
-        if srcKey ~= "vendor" and enabled[srcKey] ~= false then
+        if srcKey == "vendor" then break end
+        if enabled[srcKey] ~= false then
             if srcKey == "tsm" then
                 local v = queryTSM(nil, matID, db.tsmSource)
                 if v then return v, "TSM" end
@@ -567,6 +568,7 @@ local function queryDisenchant(itemLink, itemID, meta)
     local prio = (type(db.priority) == "table" and #db.priority > 0) and db.priority or DIRECT_DE_FALLBACK
     for i = 1, #prio do
         local srcKey = prio[i]
+        if srcKey == "vendor" then break end
         if DIRECT_DE_SOURCES[srcKey] and enabled[srcKey] ~= false then
             local v, tag = queryDirectDisenchant(srcKey, itemLink, itemID)
             if v then return v, tag end
