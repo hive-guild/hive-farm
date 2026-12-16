@@ -1976,17 +1976,15 @@ end
 function Tracker.CanShare()
     local s = ns.db and ns.db.session
     if type(s) == "table" then
-        local now = ns.Now()
-        local live = (s.running and ns.PlainNum(s.resumedAt) and now >= s.resumedAt) and (now - s.resumedAt) or 0
-        if ((s.elapsed or 0) + live) > 0
-            or (s.rawCopper or 0) > 0 or (s.itemCopper or 0) > 0
+        if (s.rawCopper or 0) > 0 or (s.itemCopper or 0) > 0
             or (s.repairCopper or 0) > 0 or (s.consumableCopper or 0) > 0 then
             return true
         end
     end
     local hist = ns.db and ns.db.runHistory
     if type(hist) == "table" and #hist > 0 then return true end
-    return ns.db and type(ns.db.run) == "table" and true or false
+    local r = ns.db and ns.db.run
+    return type(r) == "table" and (not r.corpsePaused) and true or false
 end
 
 function Tracker.ResolveShareChannel(channel)
@@ -2001,11 +1999,14 @@ function Tracker.ResolveShareChannel(channel)
         return nil, nil
     end
     if req == "raid" or req == "r" then
-        return inRaid and "RAID" or nil, inRaid and nil or "RAID"
+        if inRaid then return "RAID", nil end
+        return nil, "RAID"
     elseif req == "party" or req == "p" then
-        return inGroup and "PARTY" or nil, inGroup and nil or "PARTY"
+        if inGroup then return "PARTY", nil end
+        return nil, "PARTY"
     elseif req == "guild" or req == "g" then
-        return inGuild and "GUILD" or nil, inGuild and nil or "GUILD"
+        if inGuild then return "GUILD", nil end
+        return nil, "GUILD"
     elseif req == "say" or req == "s" then
         return "SAY", nil
     end
@@ -2065,7 +2066,9 @@ function Tracker.FormatShareText(kind, now, runEntry)
     end
 
     local st = Tracker.GetStats(t)
-    if not st.hasData then return nil end
+    if (st.gross or 0) <= 0 and (st.repairCopper or 0) <= 0 and (st.consumableCopper or 0) <= 0 then
+        return nil
+    end
     local useNet = ns.db and ns.db.prices and (ns.db.prices.deductRepairs or ns.db.prices.deductConsumables)
     local shownGph = useNet and (st.netGph or 0) or (st.gph or 0)
     local shownTot = useNet and (st.net or 0) or (st.gross or 0)
@@ -2112,8 +2115,8 @@ function Tracker.ShareSummary(channel, kind, runEntry)
         ns.Print(L.MSG_SHARE_INVALID or "Use party, raid, guild or say — shown only to you.")
     elseif unavail then
         ns.Print((L.MSG_SHARE_NO_CHAN or "Channel (%s) isn't active right now — shown only to you."):format(Tracker.ShareChannelLabel(unavail)))
-    elseif not channel or channel == "" or channel == "auto" then
-        ns.Print(L.MSG_SHARE_LOCAL or "Shown only to you (no party or raid — Shift-click for guild).")
+    elseif not channel or channel == "" or (ns.PlainStr(channel) and channel:lower():match("^%s*(.-)%s*$") == "auto") then
+        ns.Print(L.MSG_SHARE_LOCAL or "Shown only to you (no party or raid — Shift-click or /hf share guild for guild).")
     end
     return false, "LOCAL", text
 end

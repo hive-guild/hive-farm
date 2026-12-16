@@ -4830,10 +4830,10 @@ test("Recent runs history, accurate runCopper, voluntary chat share and Session 
     eq(ns.Tracker.FormatShareText("session"), nil, "empty session produces nil share text")
     eq(ns.Tracker.FormatShareText("run"), nil, "empty run produces nil share text")
 
-    -- Running session with 0s elapsed and 0 loot must NOT share a "0g/h · 0g" line
+    -- Running session with 0 loot (even after 5s) must NOT share a "0g/h · 0g" line
     ns.Tracker.StartSession()
     eq(ns.Tracker.CanShare(), false, "brand-new 0s/0g running session CanShare is false")
-    eq(ns.Tracker.FormatShareText("session", env.state.now), nil, "0s/0g running session returns nil share text")
+    eq(ns.Tracker.FormatShareText("session", env.state.now + 5), nil, "5s/0g running session returns nil share text")
     ns.Tracker.ResetSession(false)
 
     local sent = {}
