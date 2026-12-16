@@ -13,6 +13,7 @@ Schlankes Gold-per-Hour-, Run-Timer-, Instanz-Lockout- & Smart-Disenchant-Addon 
 
 ## WoW-Forever-16001-Sicherheit
 
+- **Blizzard-UI-Quelle (nur lesen, nie ändern):** Nachbar-Mirror `../wow-ui-source` (`Gethe/wow-ui-source`, Branch `forever`; aktualisieren via `git -C ../wow-ui-source pull --ff-only` bzw. `../bin/hive-wow-ui-sync`). Bei Blizzard-APIs, Events, Templates und `C_Secrets`-Grenzen immer zuerst in `../wow-ui-source/Interface/AddOns/` (v. a. `Blizzard_APIDocumentationGenerated/`) nachschlagen statt zu raten.
 - **Load-Time-Silence:** Keine Frames erstellen und keine Events registrieren, bevor `ADDON_LOADED` / `PLAYER_LOGIN` läuft (Ausnahme: der eine kleine Boot-Event-Frame in `Core.lua`).
 - **Kein `CLEU` / Secret-frei:** Kein `COMBAT_LOG_EVENT_UNFILTERED`, keine unsicheren Secret-Reads im Kampf. Loot über `CHAT_MSG_LOOT` (inkl. `|cnIQ2:`-Links & `LOOT_ITEM_BONUS_ROLL_SELF`; `LOOT_ITEM_PUSHED_SELF` bei Händler/Post/Handel/Bank/AH gefiltert) + `CHAT_MSG_MONEY`, freie Taschenplätze über `C_Container`, Item-Metadaten über `C_Item` (async-sicher inkl. `ITEM_DATA_LOAD_RESULT`/`GET_ITEM_INFO_RECEIVED`), Instanzen char-getrennt über `PLAYER_ENTERING_WORLD`/`ZONE_CHANGED_NEW_AREA`/`ZONE_CHANGED`/`ZONE_CHANGED_INDOORS` + `PLAYER_REGEN_DISABLED`/`LOOT_READY`/`LOOT_OPENED`/`CHAT_MSG_MONEY`/`ENCOUNTER_END` + `CHAT_MSG_SYSTEM` (`INSTANCE_RESET_SUCCESS` / `INSTANCE_RESET_FAILED`).
 - **Taint-freier Combat-Lockdown (`SecureActionButtonTemplate` & `ResetInstances()`):**
