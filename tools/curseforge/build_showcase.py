@@ -180,7 +180,7 @@ def build_overview(preview_dir, font_bold):
 
 
 def build_session_and_helpers(preview_dir, font_bold):
-    session = crop_exact(preview_dir, "window-session-enUS")
+    session = crop_exact(preview_dir, "window-session-recent-enUS")
     toast = crop_exact(preview_dir, "toast-bigdrop-enUS")
     merchant_btn = crop_exact(preview_dir, "merchant-sell-enUS", frame_ids=["HIVEFarmMerchantSellBtn"])
 

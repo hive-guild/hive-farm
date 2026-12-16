@@ -53,7 +53,7 @@ Alle folgenden Schritte verändern externe Seiten oder schicken Nachrichten an D
    - **Categories** prüfen/setzen: Hauptkategorie `Auction & Economy`; Nebenkategorien `Bags & Inventory`, `Boss Encounters`, `Professions > Enchanting` (`Unit Frames > HUDs` entfernen).
    - **Source / Issues-Links** eintragen, sobald das GitHub-Repo öffentlich steht (stärkt Vertrauen & WoWUp-Metadaten).
 2. **Galerie aktualisieren (0.9.7-Renderbilder):**
-   - `gallery-prices-hud-en.png` ist bereits auf `0.9.7` (alle 7 Preisquellen inkl. NaowhForever & Goldwright). Für `showcase-overview-en.png` und `gallery-session-en.png` (mit 1:1-Blizzard-Icons) einmal `HIVEFARM_ICON_CACHE=<icon-dir> ./tools/preview/run.sh /tmp/hivefarm-preview enUS && python3 -I tools/curseforge/build_showcase.py /tmp/hivefarm-preview` laufen lassen (optional echten Ingame-Screenshot als 1. oder 4. Bild ergänzen).
+   - Alle drei Bilder (`showcase-overview-en.png`, `gallery-session-en.png`, `gallery-prices-hud-en.png`) sind auf `0.9.7` mit 1:1-Blizzard-Icons gebaut (optional echten Ingame-Screenshot als 1. oder 4. Bild ergänzen).
    - `node tools/curseforge/gallery.mjs` ausführen und die neue Attachment-ID von `showcase-overview-en-png.png` notieren.
    - Neue Attachment-URL in `docs/curseforge/description-draft.md` einsetzen, `python3 -I tools/curseforge/sync_vorschau.py` laufen lassen.
 3. **Beschreibung live synchronisieren:**
