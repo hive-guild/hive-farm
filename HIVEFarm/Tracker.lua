@@ -8,6 +8,7 @@ ns.Tracker = Tracker
 
 local MIN_PB_SECONDS = 30
 local MAX_RECENT = 200
+local MAX_RUN_HISTORY = 20
 
 local freeBagSlots = nil
 local lastMoney = nil
@@ -791,12 +792,46 @@ function Tracker.TogglePause()
     end
 end
 
+local function currentRunItemsCopper(run, s)
+    if type(run) ~= "table" or type(run.items) ~= "table" or type(s) ~= "table" or type(s.items) ~= "table" then
+        return 0
+    end
+    local sum = 0
+    for itemKey, cnt in pairs(run.items) do
+        if ns.PlainNum(cnt) and cnt > 0 then
+            local entry = s.items[itemKey]
+            if entry and ns.PlainNum(entry.unitValue) and entry.unitValue > 0 then
+                sum = sum + entry.unitValue * cnt
+            end
+        end
+    end
+    return sum
+end
+
+local function computeRunCopper(run, s)
+    if type(run) ~= "table" then return 0 end
+    local raw = ns.PlainNum(run.rawCopper) and run.rawCopper or 0
+    local frozen = ns.PlainNum(run.frozenItemCopper) and run.frozenItemCopper or 0
+    return math.max(0, math.floor(raw + frozen + currentRunItemsCopper(run, s) + 0.5))
+end
+
+local function activeWritableRun()
+    if ns.db and type(ns.db.run) == "table" and not ns.db.run.corpsePaused then
+        return ns.db.run
+    end
+    return nil
+end
+
 function Tracker.ResetSession(startImmediately)
     if not ns.db then ns.InitDB() end
     local now = ns.Now()
     if type(ns.db.session) == "table" then
         flushActiveZoneTime(ns.db.session, now)
         commitSessionToLifetime(ns.db.session, now)
+        if type(ns.db.run) == "table" then
+            ns.db.run.frozenItemCopper = (ns.db.run.frozenItemCopper or 0) + currentRunItemsCopper(ns.db.run, ns.db.session)
+            ns.db.run.items = {}
+        end
         if ns.BagActions and ns.BagActions.PersistSessionVendorLoot then
             ns.BagActions.PersistSessionVendorLoot()
         end
@@ -1162,6 +1197,9 @@ function Tracker.RemoveItem(key)
     local s = ensureSession()
     if not key or not s.items[key] then return end
     s.items[key] = nil
+    if ns.db and type(ns.db.run) == "table" and type(ns.db.run.items) == "table" then
+        ns.db.run.items[key] = nil
+    end
     local kept = {}
     for i = 1, #s.recent do
         if s.recent[i].key ~= key then kept[#kept + 1] = s.recent[i] end
@@ -1183,6 +1221,10 @@ function Tracker.DecrementItem(key, qty)
     end
     entry.count = entry.count - drop
     entry.totalValue = (entry.unitValue or 0) * entry.count
+    if ns.db and type(ns.db.run) == "table" and type(ns.db.run.items) == "table" and ns.db.run.items[key] then
+        local nextRunCnt = ns.db.run.items[key] - drop
+        ns.db.run.items[key] = (nextRunCnt > 0) and nextRunCnt or nil
+    end
     if type(entry.zoneCounts) == "table" then
         local rem = drop
         local curZ = currentFarmZone()
@@ -1362,6 +1404,11 @@ function Tracker.AddLootedItem(itemLink, itemID, qty)
     end
 
     recomputeItemTotal(s)
+    local activeRun = activeWritableRun()
+    if activeRun then
+        if type(activeRun.items) ~= "table" then activeRun.items = {} end
+        activeRun.items[key] = (activeRun.items[key] or 0) + qty
+    end
     Tracker.MarkRunActivity()
     local isVndOverride = ns.Prices.IsVendorOverride and ns.Prices.IsVendorOverride(itemID)
     if meta and not isVndOverride and not (existing and existing.forcedVendor) then
@@ -1496,6 +1543,10 @@ function Tracker.OnChatMoney(msg)
         recordZoneMeta(s, zk, zName, zInst)
         if zk then
             s.zoneRaw[zk] = (s.zoneRaw[zk] or 0) + copper
+        end
+        local activeRun = activeWritableRun()
+        if activeRun then
+            activeRun.rawCopper = (activeRun.rawCopper or 0) + copper
         end
         Tracker.MarkRunActivity()
         ns.Emit("TRACKER_UPDATED")
@@ -1695,6 +1746,9 @@ function Tracker.StartRun(instID, name, now)
         wasInGroup = false,
         corpsePaused = false,
         sessionPaused = startPaused and true or false,
+        rawCopper = 0,
+        frozenItemCopper = 0,
+        items = {},
     }
     ns.Emit("TRACKER_UPDATED")
 end
@@ -1727,6 +1781,7 @@ function Tracker.FinishRun(now, forceIfActivity)
     local t = now or ns.Now()
     local live = (ns.PlainNum(run.resumedAt) and t >= run.resumedAt) and (t - run.resumedAt) or 0
     local duration = math.floor((run.elapsed or 0) + live + 0.5)
+    local runCopper = computeRunCopper(run, ns.db.session)
     ns.db.run = nil
 
     if not run.hadActivity or (duration < MIN_PB_SECONDS and not forceIfActivity) then
@@ -1762,7 +1817,10 @@ function Tracker.FinishRun(now, forceIfActivity)
     lz.runSec = (lz.runSec or 0) + duration
 
     local rec = ns.db.bestRuns[key]
+    local prevBest = nil
+    local isNewPB = false
     if type(rec) ~= "table" then
+        isNewPB = true
         rec = {
             key = key,
             name = run.name or "Instance",
@@ -1774,21 +1832,40 @@ function Tracker.FinishRun(now, forceIfActivity)
         }
         ns.db.bestRuns[key] = rec
     else
-        local oldBest = rec.bestSec
+        prevBest = rec.bestSec
         rec.name = run.name or rec.name
         rec.lastSec = duration
         rec.totalSec = (rec.totalSec or 0) + duration
         rec.count = (rec.count or 0) + 1
-        if not oldBest or duration < oldBest then
+        if not prevBest or duration < prevBest then
+            isNewPB = true
             rec.bestSec = duration
             rec.bestAt = t
             pbFlashUntil = t + 12
-            if oldBest and ns.L and ns.L.MSG_NEW_PB then
-                local diff = oldBest - duration
+            if prevBest and ns.L and ns.L.MSG_NEW_PB then
+                local diff = prevBest - duration
                 local diffStr = ns.FormatDurationShort and ns.FormatDurationShort(diff) or ns.FormatDuration(diff)
                 ns.Print(ns.L.MSG_NEW_PB:format(rec.name, ns.FormatDuration(duration), diffStr))
             end
         end
+    end
+
+    if type(ns.db.runHistory) ~= "table" then ns.db.runHistory = {} end
+    local _, charName = ns.CharKey()
+    table.insert(ns.db.runHistory, 1, {
+        key = key,
+        instanceID = run.instanceID or 0,
+        name = run.name or "Instance",
+        duration = duration,
+        copper = runCopper,
+        pb = rec.bestSec,
+        isNewPB = isNewPB,
+        delta = prevBest and (duration - prevBest) or nil,
+        at = t,
+        char = charName,
+    })
+    while #ns.db.runHistory > MAX_RUN_HISTORY do
+        table.remove(ns.db.runHistory)
     end
 
     ns.Emit("TRACKER_UPDATED")
@@ -1827,6 +1904,7 @@ function Tracker.GetRunState(now)
         count = rec and rec.count or 0,
         delta = delta,
         pace = pace,
+        copper = computeRunCopper(run, ns.db and ns.db.session),
         pbFlash = t < pbFlashUntil,
     }
 end
@@ -1851,6 +1929,155 @@ function Tracker.ClearBestRun(key)
         ns.db.bestRuns[key] = nil
         ns.Emit("TRACKER_UPDATED")
     end
+end
+
+function Tracker.GetRunHistory()
+    if not ns.db or type(ns.db.runHistory) ~= "table" then return {} end
+    local out = {}
+    for i = 1, #ns.db.runHistory do
+        local rec = ns.db.runHistory[i]
+        if type(rec) == "table" and ns.PlainNum(rec.duration) then
+            out[#out + 1] = rec
+        end
+    end
+    return out
+end
+
+function Tracker.ClearRunHistory()
+    if not ns.db then ns.InitDB() end
+    ns.db.runHistory = {}
+    ns.Emit("TRACKER_UPDATED")
+end
+
+-- ---------------------------------------------------------------------------
+-- Voluntary 1-click chat / guild summary share (never auto-spams!)
+-- ---------------------------------------------------------------------------
+local function safeBoolCall(fn)
+    if type(fn) ~= "function" then return false end
+    local ok, v = pcall(fn)
+    if not ok or not ns.Plain(v) then return false end
+    return v == true or (type(v) == "number" and v ~= 0)
+end
+
+local function shareChannelLabel(chan)
+    local L = ns.L or {}
+    if chan == "RAID" then return L.SHARE_CHAN_RAID or "Raid" end
+    if chan == "PARTY" then return L.SHARE_CHAN_PARTY or "Party" end
+    if chan == "GUILD" then return L.SHARE_CHAN_GUILD or "Guild" end
+    if chan == "SAY" then return L.SHARE_CHAN_SAY or "Say" end
+    return L.SHARE_CHAN_LOCAL or "Local chat"
+end
+
+function Tracker.ResolveShareChannel(channel)
+    local req = ns.PlainStr(channel) and channel:lower():match("^%s*(.-)%s*$") or ""
+    local inRaid = safeBoolCall(_G.IsInRaid)
+    local inGroup = safeBoolCall(_G.IsInGroup)
+    local inGuild = safeBoolCall(_G.IsInGuild)
+    if req == "" or req == "auto" then
+        if inRaid then return "RAID", nil end
+        if inGroup then return "PARTY", nil end
+        if inGuild then return "GUILD", nil end
+        return nil, nil
+    end
+    if req == "raid" or req == "r" then
+        return inRaid and "RAID" or nil, inRaid and nil or "RAID"
+    elseif req == "party" or req == "p" then
+        return inGroup and "PARTY" or nil, inGroup and nil or "PARTY"
+    elseif req == "guild" or req == "g" then
+        return inGuild and "GUILD" or nil, inGuild and nil or "GUILD"
+    elseif req == "say" or req == "s" then
+        return "SAY", nil
+    end
+    return nil, nil
+end
+
+function Tracker.FormatShareText(kind, now, runEntry)
+    local L = ns.L or {}
+    local t = now or ns.Now()
+    local lCount = 0
+    if ns.Lockouts and ns.Lockouts.GetSlots then
+        local _, cnt = ns.Lockouts.GetSlots(t)
+        lCount = ns.PlainNum(cnt) and cnt or 0
+    end
+    local lockStr = (L.SHARE_LOCKOUTS_FMT or "%d/%d Lockouts"):format(lCount, ns.FOREVER_CAP or 5)
+
+    if kind == "run" then
+        local rec = (type(runEntry) == "table") and runEntry or nil
+        if not rec then
+            local hist = Tracker.GetRunHistory()
+            if hist[1] then
+                rec = hist[1]
+            else
+                local rs = Tracker.GetRunState(t)
+                if rs and rs.active then
+                    rec = {
+                        name = rs.name,
+                        duration = rs.elapsed,
+                        copper = rs.copper or 0,
+                        pb = rs.pb,
+                        isNewPB = false,
+                        delta = rs.delta,
+                    }
+                end
+            end
+        end
+        if not rec or not ns.PlainNum(rec.duration) then return nil end
+        local durStr = ns.FormatDuration(rec.duration)
+        local pbTag = ""
+        if rec.isNewPB then
+            if ns.PlainNum(rec.delta) and rec.delta < 0 then
+                pbTag = (" (%s %s)"):format(L.SHARE_PB_TAG or "PB", ns.FormatDelta(rec.delta))
+            else
+                pbTag = (" (%s)"):format(L.SHARE_PB_TAG or "PB")
+            end
+        elseif ns.PlainNum(rec.delta) and rec.delta ~= 0 then
+            pbTag = (" (%s)"):format(ns.FormatDelta(rec.delta))
+        elseif ns.PlainNum(rec.pb) and rec.duration == rec.pb then
+            pbTag = (" (%s)"):format(L.SHARE_PB_TAG or "PB")
+        end
+        local parts = { ("%s: %s%s"):format(rec.name or "Instance", durStr, pbTag) }
+        if ns.PlainNum(rec.copper) and rec.copper > 0 then
+            parts[#parts + 1] = ns.FormatGold(rec.copper, true)
+        end
+        parts[#parts + 1] = lockStr
+        return table.concat(parts, " · ")
+    end
+
+    local st = Tracker.GetStats(t)
+    if not st.hasData and not st.running then return nil end
+    local useNet = ns.db and ns.db.prices and (ns.db.prices.deductRepairs or ns.db.prices.deductConsumables)
+    local shownGph = useNet and (st.netGph or 0) or (st.gph or 0)
+    local shownTot = useNet and (st.net or 0) or (st.gross or 0)
+    local durStr = ns.FormatDuration(st.elapsed or 0, (st.elapsed or 0) >= 3600)
+    return ("HIVE Farm: %s%s · %s (%s) · %s"):format(
+        ns.FormatGPH(shownGph), L.GPH_SUFFIX or "/h",
+        ns.FormatGold(shownTot, true), durStr, lockStr
+    )
+end
+
+function Tracker.ShareSummary(channel, kind, runEntry)
+    local L = ns.L or {}
+    local text = Tracker.FormatShareText(kind, nil, runEntry)
+    if not text then
+        ns.Print(L.MSG_SHARE_EMPTY or "Nothing to share yet — start a session or finish a run first.")
+        return false, nil, nil
+    end
+    local chan, unavail = Tracker.ResolveShareChannel(channel)
+    local sendFn = (C_ChatInfo and type(C_ChatInfo.SendChatMessage) == "function" and C_ChatInfo.SendChatMessage)
+        or _G.SendChatMessage
+    if chan and type(sendFn) == "function" then
+        local ok = pcall(sendFn, text, chan)
+        if ok then
+            return true, chan, text
+        end
+    end
+    ns.Print(text)
+    if unavail then
+        ns.Print((L.MSG_SHARE_NO_CHAN or "Channel (%s) isn't active right now — shown only to you."):format(shareChannelLabel(unavail)))
+    elseif not channel or channel == "" or channel == "auto" then
+        ns.Print(L.MSG_SHARE_LOCAL or "Shown only to you (no party, raid or guild).")
+    end
+    return false, "LOCAL", text
 end
 
 -- ---------------------------------------------------------------------------

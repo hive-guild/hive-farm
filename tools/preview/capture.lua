@@ -414,7 +414,31 @@ local function setupItems(env, ns)
             },
         },
     }
+    env.NaowhForever = {
+        AuctionPrice = function(id)
+            local it = ITEMS[id]
+            return it and it[8] or nil, env.state.now
+        end,
+    }
+    env.GoldwrightAPI = {
+        IsReady = function() return true end,
+        GetPrice = function(q, kind)
+            local id = type(q) == "number" and q or idOf(q)
+            local it = id and ITEMS[id]
+            if not it then return nil end
+            return (kind == "disenchant") and it[9] or it[8]
+        end,
+        GetPriceInfo = function(q)
+            local id = type(q) == "number" and q or idOf(q)
+            local it = id and ITEMS[id]
+            if not it or not it[8] then return nil end
+            return { normal = it[8], time = env.state.now }
+        end,
+        RegisterCallback = function() end,
+    }
     ns.Prices.OnAddonLoaded("Auctionator")
+    ns.Prices.OnAddonLoaded("NaowhForever")
+    ns.Prices.OnAddonLoaded("Goldwright")
     ns.Prices.InvalidateCache()
 end
 
@@ -727,6 +751,13 @@ local function windowSet(locale, tabs)
         n.Window.Show(tabs[i])
         refreshAll(n)
         snapshot(e, "window-" .. tabs[i] .. "-" .. locale, WIN_FOCUS, { margin = 24 })
+        if tabs[i] == "session" and n.Window.SetRunsView then
+            n.Window.SetRunsView("recent")
+            refreshAll(n)
+            snapshot(e, "window-session-recent-" .. locale, WIN_FOCUS, { margin = 24 })
+            n.Window.SetRunsView("best")
+            refreshAll(n)
+        end
     end
 end
 

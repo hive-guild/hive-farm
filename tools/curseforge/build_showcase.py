@@ -194,7 +194,7 @@ def build_session_and_helpers(preview_dir, font_bold):
     right_x = margin_x + left_w + col_gap
     label_h = 34
 
-    draw_label(draw, margin_x, top_y, (255, 207, 84), "SESSION LOOT, LOCKOUTS & BEST TIMES", font_bold)
+    draw_label(draw, margin_x, top_y, (255, 207, 84), "SESSION LOOT, LOCKOUTS, RUNS & SHARE", font_bold)
     session_h = paste_panel(canvas, session, margin_x, top_y + label_h, left_w)
     bottom_y = top_y + label_h + session_h
 

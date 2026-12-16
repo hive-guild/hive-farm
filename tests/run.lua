@@ -3867,6 +3867,7 @@ test("31. Disenchant min profit margin (10% default + menu), [x] skip icon butto
         GetCustomPriceValue = function(src, itemStr)
             if itemStr == "i:51006" then
                 if src == "DBRegionSaleRate" then return 1 end -- 0.01 < 0.03 -> slow BoE
+                if src == "Destroy" then return nil end        -- DE value comes from Auctionator mock below
                 return 80000
             end
             return nil
@@ -4388,7 +4389,7 @@ test("Highlight drop alert reliability: stopped session, NaowhForever, TSM DBMar
     eq(staleNF, true, "old NaowhForever scan timestamp flagged stale")
     eq(vNF, 712500, "AUCTION_HOUSE_CLOSED invalidated cache and picked up new 75g price (-5% cut)")
 
-    -- Scenario B: SavedVariables priority upgrade inserts "naowh" BEFORE "vendor" + Prices tab shows all 6 rows
+    -- Scenario B: SavedVariables priority upgrade inserts "naowh" and "goldwright" BEFORE "vendor" + Prices tab shows all 7 rows
     local legacyDB = {
         schema = 3,
         prices = {
@@ -4397,9 +4398,10 @@ test("Highlight drop alert reliability: stopped session, NaowhForever, TSM DBMar
         },
     }
     local envU, nsU = boot({ now = 1700300000, locale = "enUS", savedDB = legacyDB })
-    eq(#nsU.db.prices.priority, 6, "upgraded priority list has 6 sources")
+    eq(#nsU.db.prices.priority, 7, "upgraded priority list has 7 sources")
     eq(nsU.db.prices.priority[5], "naowh", "upgrade inserts naowh before vendor")
-    eq(nsU.db.prices.priority[6], "vendor", "vendor remains last fallback")
+    eq(nsU.db.prices.priority[6], "goldwright", "upgrade inserts goldwright before vendor")
+    eq(nsU.db.prices.priority[7], "vendor", "vendor remains last fallback")
     nsU.Window.Show("prices")
     local pPage
     for i = 1, #envU.state.frames do
@@ -4408,8 +4410,9 @@ test("Highlight drop alert reliability: stopped session, NaowhForever, TSM DBMar
             break
         end
     end
-    assert(pPage ~= nil and #pPage.srcRows == 6, "Prices tab renders all 6 price-source rows")
+    assert(pPage ~= nil and #pPage.srcRows == 7, "Prices tab renders all 7 price-source rows")
     eq(pPage.srcRows[5]._key, "naowh", "row 5 shows NaowhForever on upgraded install")
+    eq(pPage.srcRows[6]._key, "goldwright", "row 6 shows Goldwright on upgraded install")
 
     -- Scenario C: TSM DBMinBuyout nil -> falls back to DBMarket; explicit DBRegionSaleAvg stays strict
     local envT, nsT = boot({ now = 1700300000, locale = "enUS" })
@@ -4781,6 +4784,658 @@ test("Secondary price sources, TSM Destroy DE, resolvedID fallback and Minimap G
     local okRefresh, errRefresh = pcall(ns.MinimapButton.Refresh)
     eq(okRefresh, true, "MinimapButton.Refresh survives throwing GetMinimapShape: " .. tostring(errRefresh))
     eq(env.HIVEFarmMinimapButton:IsShown(), true, "Minimap button stays shown after GetMinimapShape error")
+end)
+
+-- 37. Recent runs history (runCopper + 20-entry ring buffer), voluntary chat share & Session tab Runs toggle
+test("Recent runs history, accurate runCopper, voluntary chat share and Session UI controls", function()
+    local env, ns = boot({ now = 1700600000, locale = "enUS", charName = "Goldmage", realm = "ForeverEU" })
+    ns.db.prices.deductAHCut = false
+
+    local clothLink = "|cffffffff|Hitem:14047::::::::60:::::::|h[Runecloth]|h|r"
+    local orbLink = "|cff1eff00|Hitem:12811::::::::60:::::::|h[Righteous Orb]|h|r"
+    env.state.items[14047] = {
+        id = 14047, name = "Runecloth", link = clothLink,
+        quality = 1, icon = 132903, sellPrice = 400, classID = 7, subClassID = 5, bindType = 0,
+    }
+    env.state.items[12811] = {
+        id = 12811, name = "Righteous Orb", link = orbLink,
+        quality = 2, icon = 134120, sellPrice = 10000, classID = 7, subClassID = 11, bindType = 0,
+    }
+    env.Auctionator = {
+        API = {
+            v1 = {
+                GetAuctionPriceByItemLink = function(_, link)
+                    if link == clothLink then return 1200 end
+                    if link == orbLink then return 220000 end
+                    return nil
+                end,
+                GetAuctionAgeByItemLink = function() return 0 end,
+            },
+        },
+    }
+    ns.Prices.InvalidateCache()
+
+    -- Fresh DB has empty runHistory and empty share state
+    eq(#ns.Tracker.GetRunHistory(), 0, "fresh DB starts with empty runHistory")
+    eq(ns.Tracker.FormatShareText("session"), nil, "empty session produces nil share text")
+    eq(ns.Tracker.FormatShareText("run"), nil, "empty run produces nil share text")
+
+    local sent = {}
+    local inGuild = false
+    env.IsInGuild = function() return inGuild end
+    env.SendChatMessage = function(msg, chan)
+        sent[#sent + 1] = { msg = msg, chan = chan }
+    end
+
+    local okEmpty = ns.Tracker.ShareSummary(nil, "session")
+    eq(okEmpty, false, "ShareSummary returns false when nothing to share")
+    eq(#sent, 0, "ShareSummary never sends chat message when nothing to share")
+
+    -- (a) Active run yield tracking: raw gold + items + revaluation + removal + corpse-pause + mid-run session reset
+    ns.Tracker.StartSession()
+    ns.Tracker.StartRun(329, "Stratholme", env.state.now)
+    env.FireEvent("CHAT_MSG_MONEY", "You loot 5 Gold, 20 Silver, 0 Copper")
+    ns.Tracker.AddLootedItem(clothLink, 14047, 5)  -- 5 * 1200 = 6000
+    ns.Tracker.AddLootedItem(orbLink, 12811, 1)    -- 1 * 220000 = 220000
+    eq(ns.Tracker.GetRunState(env.state.now).copper, 52000 + 6000 + 220000, "runCopper sums raw gold + looted items")
+
+    -- Force vendor on Orb -> runCopper revalues live without double counting (220000 -> 10000)
+    local orbKey = ns.Tracker.ItemKey(orbLink, 12811)
+    local clothKey = ns.Tracker.ItemKey(clothLink, 14047)
+    ns.Tracker.ToggleForceVendorItem(orbKey)
+    eq(ns.Tracker.GetRunState(env.state.now).copper, 52000 + 6000 + 10000, "runCopper reflects ForceVendor revaluation live")
+    ns.Tracker.ToggleForceVendorItem(orbKey)
+    eq(ns.Tracker.GetRunState(env.state.now).copper, 52000 + 6000 + 220000, "runCopper restores AH valuation cleanly")
+
+    -- Decrement & RemoveItem update runCopper without ghost counts
+    ns.Tracker.DecrementItem(clothKey, 2) -- 3 cloth left = 3600
+    eq(ns.Tracker.GetRunState(env.state.now).copper, 52000 + 3600 + 220000, "DecrementItem reduces runCopper")
+    ns.Tracker.RemoveItem(orbKey)
+    eq(ns.Tracker.GetRunState(env.state.now).copper, 52000 + 3600, "RemoveItem removes item value from runCopper")
+    ns.Tracker.AddLootedItem(orbLink, 12811, 1)
+    eq(ns.Tracker.GetRunState(env.state.now).copper, 52000 + 3600 + 220000, "re-looting removed item counts once without ghost count")
+
+    -- Corpse-paused run ignores loot until resumed
+    ns.Tracker.PauseRunForCorpse(env.state.now + 100)
+    ns.Tracker.AddLootedItem(clothLink, 14047, 1)
+    eq(ns.Tracker.GetRunState(env.state.now + 100).copper, 52000 + 3600 + 220000, "corpse-paused run ignores loot")
+    ns.Tracker.ResumeRun(env.state.now + 120)
+
+    -- Mid-run session reset preserves earned run copper without double-counting new drops
+    ns.Tracker.ResetSession(true)
+    ns.Tracker.AddLootedItem(clothLink, 14047, 2) -- +2400
+    eq(ns.Tracker.GetRunState(env.state.now + 120).copper, 52000 + 3600 + 220000 + 2400, "mid-run session reset freezes prior run items cleanly")
+
+    -- Finish first Stratholme run (702s = 11:42)
+    env.state.now = env.state.now + 722 -- 100s before corpse + 602s after resume = 702s
+    eq(ns.Tracker.FinishRun(env.state.now), true, "first Stratholme run finishes cleanly")
+    local hist1 = ns.Tracker.GetRunHistory()
+    eq(#hist1, 1, "first run stored in runHistory")
+    eq(hist1[1].key, "329", "history entry key")
+    eq(hist1[1].instanceID, 329, "history entry instanceID")
+    eq(hist1[1].name, "Stratholme", "history entry name")
+    eq(hist1[1].duration, 702, "history entry duration")
+    eq(hist1[1].copper, 52000 + 3600 + 220000 + 2400, "history entry copper matches exact run yield")
+    eq(hist1[1].pb, 702, "history entry pb")
+    eq(hist1[1].isNewPB, true, "first run marks isNewPB true")
+    eq(hist1[1].char, "Goldmage", "history entry char")
+    eq(hist1[1].at, env.state.now, "history entry timestamp")
+
+    -- Short (< 30s) run is NOT recorded
+    ns.Tracker.StartRun(329, "Stratholme", env.state.now)
+    ns.Tracker.MarkRunActivity()
+    eq(ns.Tracker.FinishRun(env.state.now + 15), false, "15s run ignored")
+    eq(#ns.Tracker.GetRunHistory(), 1, "ignored run not added to runHistory")
+
+    -- Second faster run beats PB (680s -> delta -22s, isNewPB = true)
+    ns.Tracker.StartRun(329, "Stratholme", env.state.now)
+    env.FireEvent("CHAT_MSG_MONEY", "You loot 18 Gold, 40 Silver, 0 Copper")
+    env.state.now = env.state.now + 680
+    ns.Tracker.FinishRun(env.state.now)
+    local hist2 = ns.Tracker.GetRunHistory()
+    eq(#hist2, 2, "second run added at index 1")
+    eq(hist2[1].duration, 680, "newest run at index 1")
+    eq(hist2[1].isNewPB, true, "faster run sets isNewPB")
+    eq(hist2[1].delta, -22, "faster run records negative delta vs previous PB")
+    eq(hist2[1].copper, 184000, "second run copper exact")
+
+    -- Third slower run (710s -> delta +30s, isNewPB = false)
+    ns.Tracker.StartRun(329, "Stratholme", env.state.now)
+    env.FireEvent("CHAT_MSG_MONEY", "You loot 12 Gold, 0 Silver, 0 Copper")
+    env.state.now = env.state.now + 710
+    ns.Tracker.FinishRun(env.state.now)
+    local hist3 = ns.Tracker.GetRunHistory()
+    eq(hist3[1].isNewPB, false, "slower run sets isNewPB false")
+    eq(hist3[1].pb, 680, "slower run keeps PB 680")
+    eq(hist3[1].delta, 30, "slower run records +30s delta")
+
+    -- (b) Voluntary chat share: formatting, no color codes, auto-channel priority, explicit channels, safety
+    local runText = ns.Tracker.FormatShareText("run", env.state.now, hist2[1])
+    assert(runText and runText:find("Stratholme: 11:20", 1, true), "run share formats name & duration: " .. tostring(runText))
+    assert(runText:find("PB -0:22", 1, true), "run share includes PB delta: " .. tostring(runText))
+    assert(runText:find("18g 40s", 1, true), "run share includes run gold: " .. tostring(runText))
+    assert(runText:find("Lockouts", 1, true), "EN run share includes Lockouts: " .. tostring(runText))
+    assert(not runText:find("|", 1, true), "share text is pure plain text (no WoW escape codes)")
+
+    local sessText = ns.Tracker.FormatShareText("session", env.state.now)
+    assert(sessText and sessText:find("HIVE Farm:", 1, true), "session share has HIVE Farm prefix: " .. tostring(sessText))
+    assert(sessText:find("/h", 1, true), "session share has /h rate")
+    assert(not sessText:find("|", 1, true), "session share has no WoW escape codes")
+
+    -- Solo without guild -> local fallback only (NEVER auto-spam /say or /trade!)
+    local chatBefore = #env.state.chat
+    local okSolo, chanSolo = ns.Tracker.ShareSummary(nil, "session")
+    eq(okSolo, false, "solo without guild falls back to local print")
+    eq(chanSolo, "LOCAL", "solo resolved channel is LOCAL")
+    eq(#sent, 0, "solo never calls SendChatMessage")
+    assert(#env.state.chat > chatBefore, "solo prints summary locally")
+
+    -- Solo in guild -> GUILD
+    inGuild = true
+    local okG, chanG = ns.Tracker.ShareSummary(nil, "session")
+    eq(okG, true, "guild member auto-shares to GUILD")
+    eq(chanG, "GUILD", "resolved channel GUILD")
+    eq(sent[#sent].chan, "GUILD", "SendChatMessage received GUILD")
+
+    -- In party + guild -> auto picks PARTY; explicit guild picks GUILD
+    env.state.inGroup = true
+    local okP, chanP = ns.Tracker.ShareSummary(nil, "session")
+    eq(okP, true, "party member auto-shares to PARTY")
+    eq(chanP, "PARTY", "resolved channel PARTY")
+    local okExpG, chanExpG = ns.Tracker.ShareSummary("guild", "run")
+    eq(okExpG, true, "explicit guild overrides party")
+    eq(chanExpG, "GUILD", "explicit guild resolved GUILD")
+    assert(sent[#sent].msg:find("Stratholme: 11:50", 1, true), "run share uses latest finished run")
+
+    -- In raid -> auto picks RAID
+    env.state.inRaid = true
+    local okR, chanR = ns.Tracker.ShareSummary(nil, "session")
+    eq(okR, true, "raid member auto-shares to RAID")
+    eq(chanR, "RAID", "resolved channel RAID")
+
+    -- Disallowed spam channel (trade) is rejected safely to local print
+    local sentBeforeTrade = #sent
+    local okTrade, chanTrade = ns.Tracker.ShareSummary("trade", "session")
+    eq(okTrade, false, "trade channel blocked safely")
+    eq(chanTrade, "LOCAL", "trade falls back to LOCAL")
+    eq(#sent, sentBeforeTrade, "trade never calls SendChatMessage")
+
+    -- Explicit /hf share slash commands (party, guild, say, run)
+    ns.HandleSlash("share party")
+    eq(sent[#sent].chan, "PARTY", "/hf share party posts to PARTY")
+    ns.HandleSlash("share run guild")
+    eq(sent[#sent].chan, "GUILD", "/hf share run guild posts to GUILD")
+    assert(sent[#sent].msg:find("Stratholme:", 1, true), "/hf share run guild posts run text")
+    ns.HandleSlash("share say")
+    eq(sent[#sent].chan, "SAY", "/hf share say posts to SAY when explicitly requested")
+
+    -- Throwing SendChatMessage is pcall-guarded
+    env.SendChatMessage = function() error("chat locked") end
+    local okErr, chanErr = ns.Tracker.ShareSummary("guild", "session")
+    eq(okErr, false, "throwing SendChatMessage caught cleanly via pcall")
+    eq(chanErr, "LOCAL", "pcall error falls back to LOCAL print")
+    -- C_ChatInfo.SendChatMessage (Forever 16001) takes precedence when present
+    local cChatSent = {}
+    env.C_ChatInfo.SendChatMessage = function(msg, chan) cChatSent[#cChatSent + 1] = { msg = msg, chan = chan } end
+    local okCChat, chanCChat = ns.Tracker.ShareSummary("guild", "session")
+    eq(okCChat, true, "C_ChatInfo.SendChatMessage succeeds when present")
+    eq(chanCChat, "GUILD", "C_ChatInfo.SendChatMessage receives GUILD")
+    eq(#cChatSent, 1, "C_ChatInfo.SendChatMessage called once")
+    env.C_ChatInfo.SendChatMessage = nil
+    env.SendChatMessage = function(msg, chan) sent[#sent + 1] = { msg = msg, chan = chan } end
+
+    -- (c) Ring buffer cap at 20 entries + ClearRunHistory
+    for i = 1, 23 do
+        ns.Tracker.StartRun(209, "Zul'Farrak", env.state.now)
+        ns.Tracker.MarkRunActivity()
+        env.state.now = env.state.now + 600 + i
+        ns.Tracker.FinishRun(env.state.now)
+    end
+    local capped = ns.Tracker.GetRunHistory()
+    eq(#capped, 20, "runHistory strictly capped at 20 entries")
+    eq(capped[1].duration, 623, "newest run stays at index 1 after ring-buffer wrap")
+    eq(capped[20].duration, 604, "oldest surviving run is index 20")
+
+    -- (d) Window Session UI: shareBtn visibility, Runs Best/Recent toggle, row click-to-share & combat safety
+    ns.Window.Show("session")
+    eq(env.HIVEFarmWindow.shareBtn:IsShown(), true, "shareBtn shown on Session tab")
+    eq(env.HIVEFarmWindow.statusPill:IsShown(), false, "statusPill hidden on Session tab")
+    local sentBeforeBtn = #sent
+    env.HIVEFarmWindow.shareBtn:Click("LeftButton")
+    eq(#sent, sentBeforeBtn + 1, "clicking shareBtn sends session summary")
+    eq(sent[#sent].chan, "RAID", "shareBtn left-click uses auto channel")
+    env.state.shiftDown = true
+    env.HIVEFarmWindow.shareBtn:Click("LeftButton")
+    eq(sent[#sent].chan, "GUILD", "shareBtn Shift-click prefers GUILD")
+    env.state.shiftDown = false
+    env.HIVEFarmWindow.shareBtn:Click("RightButton")
+    assert(sent[#sent].msg:find("Zul'Farrak:", 1, true), "shareBtn right-click shares last run")
+
+    ns.Window.SetRunsView("recent")
+    ns.Window.SelectTab("stats")
+    eq(env.HIVEFarmWindow.shareBtn:IsShown(), false, "shareBtn hidden on Stats tab")
+    eq(env.HIVEFarmWindow.statusPill:IsShown(), true, "statusPill shown on Stats tab")
+    ns.Window.SelectTab("session")
+    eq(env.HIVEFarmWindow.shareBtn:IsShown(), true, "shareBtn returns on Session tab")
+
+    -- Combat lockdown safety on Runs view toggle & Refresh
+    env.state.combat = true
+    local okCombat, errCombat = pcall(function()
+        ns.Window.SetRunsView("best")
+        ns.Window.SetRunsView("recent")
+        ns.Window.Refresh()
+    end)
+    env.state.combat = false
+    eq(okCombat, true, "Runs toggle and Refresh stay taint-free in combat: " .. tostring(errCombat))
+
+    ns.Tracker.ClearRunHistory()
+    eq(#ns.Tracker.GetRunHistory(), 0, "ClearRunHistory empties runHistory")
+
+    -- (e) deDE localization check for share text
+    local envDE, nsDE = boot({ now = 1700600000, locale = "deDE" })
+    nsDE.Tracker.StartSession()
+    nsDE.Tracker.StartRun(429, "Düsterbruch", envDE.state.now)
+    envDE.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 9 Gold, 50 Silber, 0 Kupfer.")
+    envDE.state.now = envDE.state.now + 780
+    nsDE.Tracker.FinishRun(envDE.state.now)
+    local deRunTxt = nsDE.Tracker.FormatShareText("run", envDE.state.now)
+    assert(deRunTxt and deRunTxt:find("Düsterbruch: 13:00 (PB)", 1, true), "deDE run share localized cleanly: " .. tostring(deRunTxt))
+    assert(deRunTxt:find("9g 50s", 1, true), "deDE run share includes gold")
+    assert(deRunTxt:find("Instanzen", 1, true), "deDE run share uses Instanzen")
+end)
+
+-- ===========================================================================
+-- 38. auxForever (AuxForeverAPI), Goldwright (GoldwrightAPI v3), Forever 1.60.1
+--     Disenchant fallback & 7-source priority migration
+-- ===========================================================================
+test("auxForever (AuxForeverAPI + stale + legacy fallback), GoldwrightAPI v3 + callbacks + DE, Forever 1.60.1 DE table & migration", function()
+    -- Helper: wrap C_Item.GetItemInfo so tests can control per-item itemLevel cleanly
+    local function wrapIlvl(env)
+        local orig = env.C_Item.GetItemInfo
+        env.C_Item.GetItemInfo = function(q)
+            local a, b, c, d, e, f, g, h, i, j, k, l, m, n = orig(q)
+            if not a then return nil end
+            local id = type(q) == "number" and q or (type(q) == "string" and tonumber(q:match("item:(%d+)")))
+            local rec = id and env.state.items[id]
+            if rec and rec.ilvl ~= nil then d = rec.ilvl end
+            return a, b, c, d, e, f, g, h, i, j, k, l, m, n
+        end
+    end
+
+    -- (a) AuxForeverAPI: IsReady, GetLatestPrice/GetUsualPrice + stale + pcall + Legacy aux fallback
+    do
+        local env, ns = boot({ now = 1700600000, locale = "enUS" })
+        ns.db.prices.deductAHCut = false
+        local herbLink = "|cffffffff|Hitem:13468::::::::60:::::::|h[Black Lotus]|h|r"
+        env.state.items[13468] = {
+            id = 13468, name = "Black Lotus", link = herbLink,
+            quality = 1, icon = 134207, sellPrice = 5000, classID = 7, subClassID = 9, bindType = 0,
+        }
+
+        -- Real auxForever creates empty _G.aux = {} without aux.core.history
+        local auxReady = false
+        local latestP, latestAge = 450000, 0
+        local usualP, usualAge = 420000, 1
+        local latestThrows = false
+        env.aux = {}
+        env.AuxForeverAPI = {
+            version = 1,
+            IsReady = function() return auxReady end,
+            GetLatestPrice = function()
+                if latestThrows then error("aux latest boom") end
+                return latestP, latestAge
+            end,
+            GetUsualPrice = function() return usualP, usualAge end,
+        }
+        eq(ns.Prices.IsAvailable("aux"), false, "AuxForeverAPI.IsReady() == false hides aux even when _G.aux = {} exists")
+
+        auxReady = true
+        eq(ns.Prices.IsAvailable("aux"), true, "AuxForeverAPI.IsReady() == true reports aux available")
+        local updatedCount = 0
+        ns.On("PRICES_UPDATED", function() updatedCount = updatedCount + 1 end)
+        ns.Prices.OnAddonLoaded("auxForever")
+        ns.Prices.OnAddonLoaded("auxForever_AppData")
+        eq(updatedCount, 2, "OnAddonLoaded reacts to both auxForever and auxForever_AppData")
+
+        -- Fresh latest price wins over usual
+        local v1, s1, ah1, st1 = ns.Prices.Evaluate(herbLink, 13468)
+        eq(v1, 450000, "AuxForeverAPI fresh GetLatestPrice used")
+        eq(s1, "AUX", "AuxForeverAPI source tag AUX")
+        eq(ah1, true, "AuxForeverAPI marked AH")
+        eq(st1, false, "age 0 is not stale")
+
+        -- Stale latest (>= 2d) falls back to fresh usual price
+        latestAge = 3
+        usualAge = 1
+        ns.Prices.InvalidateCache()
+        local v2, s2, _, st2 = ns.Prices.Evaluate(herbLink, 13468)
+        eq(v2, 420000, "stale GetLatestPrice falls back to fresh GetUsualPrice")
+        eq(s2, "AUX", "usual fallback keeps AUX tag")
+        eq(st2, false, "fresh usual price not flagged stale")
+
+        -- Both stale -> returns usual with stale = true
+        usualAge = 4
+        ns.Prices.InvalidateCache()
+        local v3, _, _, st3 = ns.Prices.Evaluate(herbLink, 13468)
+        eq(v3, 420000, "stale GetUsualPrice returned when both are stale")
+        eq(st3, true, "age >= staleDays sets stale = true")
+
+        -- Usual nil while latest stale -> returns stale latest
+        usualP = nil
+        ns.Prices.InvalidateCache()
+        local v4, _, _, st4 = ns.Prices.Evaluate(herbLink, 13468)
+        eq(v4, 450000, "stale latest used when usual is nil")
+        eq(st4, true, "stale latest preserves stale flag")
+
+        -- Throwing GetLatestPrice is pcall-isolated and falls back to GetUsualPrice
+        latestThrows = true
+        usualP, usualAge = 410000, 0
+        ns.Prices.InvalidateCache()
+        local v5, s5, _, st5 = ns.Prices.Evaluate(herbLink, 13468)
+        eq(v5, 410000, "pcall isolates throwing GetLatestPrice and falls back to GetUsualPrice")
+        eq(s5, "AUX", "pcall fallback keeps AUX tag")
+        eq(st5, false, "fresh usual after throwing latest is not stale")
+
+        -- Legacy aux-addon fallback still works when AuxForeverAPI is absent
+        env.AuxForeverAPI = nil
+        env.aux = { core = { history = { market_value = function(k) return k == "13468:0" and 390000 or nil end } } }
+        ns.Prices.InvalidateCache()
+        eq(ns.Prices.IsAvailable("aux"), true, "legacy aux.core.history remains supported")
+        local vLeg, sLeg = ns.Prices.Evaluate(herbLink, 13468)
+        eq(vLeg, 390000, "legacy aux market_value returned")
+        eq(sLeg, "AUX", "legacy aux tag AUX")
+    end
+
+    -- (b) GoldwrightAPI (v3): IsReady, GetPriceInfo (normal/market/min + stale), GetPrice fallback,
+    --     debounced READY / PRICES_CHANGED callbacks & direct GW-DE
+    do
+        local env, ns = boot({ now = 1700600000, locale = "enUS" })
+        ns.db.prices.deductAHCut = false
+        local lotusLink = "|cffffffff|Hitem:13468::::::::60:::::::|h[Black Lotus]|h|r"
+        local bopLink = "|cff0070dd|Hitem:37001::::::::60:::::::|h[Crypt Stalker Boots]|h|r"
+        env.state.items[13468] = {
+            id = 13468, name = "Black Lotus", link = lotusLink,
+            quality = 1, icon = 134207, sellPrice = 5000, classID = 7, subClassID = 9, bindType = 0,
+        }
+        env.state.items[37001] = {
+            id = 37001, name = "Crypt Stalker Boots", link = bopLink,
+            quality = 3, icon = 132535, sellPrice = 15000, classID = 4, subClassID = 3, bindType = 1,
+        }
+
+        local gwReady = false
+        local gwInfo = { normal = 520000, market = 500000, min = 480000, time = env.state.now - 3600 }
+        local gwDirectPrice = 470000
+        local gwDePrice = 44000
+        local gwCallbacks = {}
+        env.GoldwrightAPI = {
+            version = 3,
+            IsReady = function() return gwReady end,
+            GetPriceInfo = function(q)
+                if q == lotusLink or q == 13468 then return gwInfo end
+                return nil
+            end,
+            GetPrice = function(q, kind)
+                if kind == "disenchant" and (q == bopLink or q == 37001) then return gwDePrice end
+                if q == lotusLink or q == 13468 then return gwDirectPrice end
+                return nil
+            end,
+            RegisterCallback = function(ev, fn) gwCallbacks[ev] = fn end,
+        }
+        eq(ns.Prices.IsAvailable("goldwright"), false, "Goldwright unavailable while IsReady() == false")
+        gwReady = true
+        eq(ns.Prices.IsAvailable("goldwright"), true, "Goldwright available once IsReady() == true")
+
+        ns.Prices.OnAddonLoaded("Goldwright")
+        assert(type(gwCallbacks.READY) == "function", "Goldwright READY callback registered")
+        assert(type(gwCallbacks.PRICES_CHANGED) == "function", "Goldwright PRICES_CHANGED callback registered")
+
+        -- Fresh normal price from GetPriceInfo
+        local v1, s1, ah1, st1 = ns.Prices.Evaluate(lotusLink, 13468)
+        eq(v1, 520000, "Goldwright uses info.normal")
+        eq(s1, "GW", "Goldwright source tag GW")
+        eq(ah1, true, "Goldwright marked AH")
+        eq(st1, false, "1h-old Goldwright data is fresh")
+
+        -- Fallback to market, then min, then GetPrice(item, 'normal'), plus stale timestamp check
+        gwInfo = { market = 505000, min = 480000, time = env.state.now - (3 * 86400) }
+        ns.Prices.InvalidateCache()
+        local v2, _, _, st2 = ns.Prices.Evaluate(lotusLink, 13468)
+        eq(v2, 505000, "Goldwright falls back to info.market when info.normal is nil")
+        eq(st2, true, "3d-old Goldwright info.time flagged stale")
+
+        gwInfo = { min = 480000, time = env.state.now - 100 }
+        ns.Prices.InvalidateCache()
+        local v3, _, _, st3 = ns.Prices.Evaluate(lotusLink, 13468)
+        eq(v3, 480000, "Goldwright falls back to info.min")
+        eq(st3, false, "fresh info.min not stale")
+
+        gwInfo = nil
+        ns.Prices.InvalidateCache()
+        local v4, s4 = ns.Prices.Evaluate(lotusLink, 13468)
+        eq(v4, 470000, "Goldwright falls back to GetPrice(item, 'normal') when GetPriceInfo returns nil")
+        eq(s4, "GW", "GetPrice fallback keeps GW tag")
+
+        -- Debounced callback invalidates cache and refreshes value
+        gwDirectPrice = 550000
+        local timersBefore = #env.state.timers
+        gwCallbacks.PRICES_CHANGED()
+        gwCallbacks.PRICES_CHANGED()
+        gwCallbacks.READY()
+        eq(#env.state.timers, timersBefore + 1, "rapid Goldwright callbacks debounce to one timer")
+        env.state.timers[#env.state.timers].cb()
+        local v5 = ns.Prices.Evaluate(lotusLink, 13468)
+        eq(v5, 550000, "debounced Goldwright callback invalidates cache and picks up new price")
+
+        -- Direct Goldwright disenchant API (GW-DE) on BoP + 5% AH cut toggle
+        local bv, bs, bAH = ns.Prices.Evaluate(bopLink, 37001)
+        eq(bv, 44000, "BoP uses Goldwright direct disenchant price")
+        eq(bs, "GW-DE", "Goldwright DE tag is GW-DE")
+        eq(bAH, false, "BoP DE never marked AH")
+
+        ns.db.prices.deductAHCut = true
+        ns.Prices.InvalidateCache()
+        local bvCut = ns.Prices.Evaluate(bopLink, 37001)
+        eq(bvCut, math.floor(44000 * 0.95 + 0.5), "GW-DE respects 5% AH cut")
+
+        -- Disabling Goldwright skips both AH and direct GW-DE
+        ns.Prices.SetEnabled("goldwright", false)
+        local bvOff, bsOff = ns.Prices.Evaluate(bopLink, 37001)
+        eq(bvOff, 15000, "disabling goldwright falls back to vendor when no other source exists")
+        eq(bsOff, "VND", "disabled goldwright uses VND")
+    end
+
+    -- (c) Universal Forever 1.60.1 Disenchant fallback without TSM/Auctionator (NaowhForever, auxForever, Auctioneer)
+    do
+        local env, ns = boot({ now = 1700600000, locale = "enUS", enchanter = true })
+        wrapIlvl(env)
+        ns.db.prices.deductAHCut = false
+
+        local arm58 = "|cff1eff00|Hitem:37101::::::::60:::::::|h[Felcloth Gloves]|h|r"
+        local wep58 = "|cff1eff00|Hitem:37102::::::::60:::::::|h[Thorium Broadsword]|h|r"
+        local arm12 = "|cff1eff00|Hitem:37103::::::::60:::::::|h[Apprentice Boots]|h|r"
+        local arm23 = "|cff1eff00|Hitem:37104::::::::60:::::::|h[Scribe Bracers]|h|r"
+        local arm63 = "|cff1eff00|Hitem:37105::::::::60:::::::|h[High-Ilvl Greaves]|h|r"
+        local rare58 = "|cff0070dd|Hitem:37106::::::::60:::::::|h[Baron's Cape]|h|r"
+        local rare63 = "|cff0070dd|Hitem:37107::::::::60:::::::|h[Raid-Tier Dagger]|h|r"
+        local epic60 = "|cffa335ee|Hitem:37108::::::::60:::::::|h[Epic Blade]|h|r"
+        local common60 = "|cffffffff|Hitem:37109::::::::60:::::::|h[White Sword]|h|r"
+        local tradeMat = "|cff1eff00|Hitem:37110::::::::60:::::::|h[Green Ore]|h|r"
+        local lowIlvl = "|cff1eff00|Hitem:37111::::::::60:::::::|h[Starter Belt]|h|r"
+        local staleBoe = "|cff1eff00|Hitem:37112::::::::60:::::::|h[Stale Green Legs]|h|r"
+
+        env.state.items[37101] = { id = 37101, name = "Felcloth Gloves", link = arm58, quality = 2, ilvl = 58, icon = 132950, sellPrice = 8000, classID = 4, bindType = 2 }
+        env.state.items[37102] = { id = 37102, name = "Thorium Broadsword", link = wep58, quality = 2, ilvl = 58, icon = 135320, sellPrice = 12000, classID = 2, bindType = 2 }
+        env.state.items[37103] = { id = 37103, name = "Apprentice Boots", link = arm12, quality = 2, ilvl = 12, icon = 132535, sellPrice = 200, classID = 4, bindType = 2 }
+        env.state.items[37104] = { id = 37104, name = "Scribe Bracers", link = arm23, quality = 2, ilvl = 23, icon = 132600, sellPrice = 500, classID = 4, bindType = 2 }
+        env.state.items[37105] = { id = 37105, name = "High-Ilvl Greaves", link = arm63, quality = 2, ilvl = 63, icon = 132535, sellPrice = 10000, classID = 4, bindType = 2 }
+        env.state.items[37106] = { id = 37106, name = "Baron's Cape", link = rare58, quality = 3, ilvl = 58, icon = 133765, sellPrice = 15000, classID = 4, bindType = 1 }
+        env.state.items[37107] = { id = 37107, name = "Raid-Tier Dagger", link = rare63, quality = 3, ilvl = 63, icon = 135641, sellPrice = 20000, classID = 2, bindType = 1 }
+        env.state.items[37108] = { id = 37108, name = "Epic Blade", link = epic60, quality = 4, ilvl = 60, icon = 135320, sellPrice = 30000, classID = 2, bindType = 1 }
+        env.state.items[37109] = { id = 37109, name = "White Sword", link = common60, quality = 1, ilvl = 60, icon = 135320, sellPrice = 5000, classID = 2, bindType = 0 }
+        env.state.items[37110] = { id = 37110, name = "Green Ore", link = tradeMat, quality = 2, ilvl = 60, icon = 134566, sellPrice = 500, classID = 7, bindType = 0 }
+        env.state.items[37111] = { id = 37111, name = "Starter Belt", link = lowIlvl, quality = 2, ilvl = 4, icon = 132502, sellPrice = 100, classID = 4, bindType = 2 }
+        env.state.items[37112] = { id = 37112, name = "Stale Green Legs", link = staleBoe, quality = 2, ilvl = 58, icon = 134580, sellPrice = 10000, classID = 4, bindType = 2 }
+
+        -- Verify GetItemMeta captures itemLevel (4th return of GetItemInfo)
+        local m58 = ns.Prices.GetItemMeta(arm58, 37101)
+        eq(m58.itemLevel, 58, "GetItemMeta records itemLevel from GetItemInfo")
+
+        -- Zero AH sources installed -> NEVER invent DE value from vendor prices
+        local noDeVal, noDeSrc = ns.Prices.GetDisenchantValue(arm58, 37101)
+        eq(noDeVal, nil, "DE fallback returns nil when 0 AH sources are available")
+        eq(noDeSrc, nil, "DE fallback source is nil without AH data")
+
+        -- Pure NaowhForever user (NO TSM, NO Auctionator, NO Goldwright!)
+        local matPrices = {
+            [10940] = 1000,   -- Strange Dust: 10s
+            [10938] = 2000,   -- Lesser Magic Essence: 20s
+            [10998] = 4000,   -- Lesser Astral Essence: 40s
+            [10978] = 6000,   -- Small Glimmering Shard: 60s
+            [16204] = 8000,   -- Illusion Dust: 80s
+            [16203] = 40000,  -- Greater Eternal Essence: 4g
+            [14344] = 50000,  -- Large Brilliant Shard: 5g
+            [20725] = 200000, -- Nexus Crystal: 20g
+        }
+        env.NaowhForever = {
+            AuctionPrice = function(id)
+                if matPrices[id] then return matPrices[id], env.state.now end
+                if id == 37101 then return 9000, env.state.now end
+                return nil
+            end,
+        }
+        ns.Prices.InvalidateCache()
+
+        -- 56-60 Uncommon Armor: 1.125*8000 + 0.30*40000 + 0.05*50000 = 9000 + 12000 + 2500 = 23500
+        local vArm58, sArm58 = ns.Prices.GetDisenchantValue(arm58, 37101)
+        eq(vArm58, 23500, "Uncommon Armor ilvl 58 Forever DE value via NaowhForever")
+        eq(sArm58, "NF-DE", "NaowhForever DE fallback tagged NF-DE")
+
+        -- 56-60 Uncommon Weapon: 1.125*40000 + 0.33*8000 + 0.03*50000 = 45000 + 2640 + 1500 = 49140
+        local vWep58, sWep58 = ns.Prices.GetDisenchantValue(wep58, 37102)
+        eq(vWep58, 49140, "Uncommon Weapon ilvl 58 Forever DE value (essence-heavy) via NaowhForever")
+        eq(sWep58, "NF-DE", "Weapon DE fallback tagged NF-DE")
+
+        -- Low/mid/high brackets: ilvl 12 (1.2*1000 + 0.3*2000 = 1800), ilvl 23 (3.75*1000 + 0.225*4000 + 0.1*6000 = 5250),
+        -- ilvl 63 (2.625*8000 + 0.5*40000 + 0.05*50000 = 43500)
+        eq(ns.Prices.GetDisenchantValue(arm12, 37103), 1800, "ilvl 5-15 Armor bracket exact")
+        eq(ns.Prices.GetDisenchantValue(arm23, 37104), 5250, "ilvl 21-25 Armor bracket exact (uses Lesser Astral 10998)")
+        eq(ns.Prices.GetDisenchantValue(arm63, 37105), 43500, "ilvl 61+ Armor bracket exact")
+
+        -- BoP Rare ilvl 58 evaluated directly via Prices.Evaluate with 5% AH cut: 50000 * 0.95 = 47500 > 15000 vendor
+        ns.db.prices.deductAHCut = true
+        ns.Prices.InvalidateCache()
+        local bVal, bSrc, bAH = ns.Prices.Evaluate(rare58, 37106)
+        eq(bVal, 47500, "BoP Rare ilvl 58 uses NF-DE with 5% AH cut")
+        eq(bSrc, "NF-DE", "BoP Rare source tag is NF-DE")
+        eq(bAH, false, "BoP Rare DE never marked AH")
+        ns.db.prices.deductAHCut = false
+
+        -- Protected / non-disenchantable classes return nil
+        eq(ns.Prices.GetDisenchantValue(epic60, 37108), nil, "Epic gear excluded from DE fallback")
+        eq(ns.Prices.GetDisenchantValue(common60, 37109), nil, "Common gear excluded from DE fallback")
+        eq(ns.Prices.GetDisenchantValue(tradeMat, 37110), nil, "Non-gear trade good excluded from DE fallback")
+        eq(ns.Prices.GetDisenchantValue(lowIlvl, 37111), nil, "ilvl < 5 excluded from DE fallback")
+
+        -- Partial material pricing: if secondary shard is unpriced, conservatively sum only priced mats
+        matPrices[14344] = nil
+        local vPart, sPart = ns.Prices.GetDisenchantValue(arm58, 37101)
+        eq(vPart, 21000, "missing secondary mat conservatively omitted (9000 + 12000 = 21000)")
+        eq(sPart, "NF-DE", "partial mat pricing keeps NF-DE tag")
+        matPrices[14344] = 50000
+
+        -- Smart 1-Click Disenchant queue works end-to-end for pure NaowhForever Enchanter!
+        env.state.bags[0] = { slots = 16, bagType = 0, items = {} }
+        ns.Tracker.StartSession()
+        env.state.bags[0].items[1] = { itemID = 37101, stackCount = 1, hyperlink = arm58, isBound = false }
+        env.FireEvent("CHAT_MSG_LOOT", "You receive loot: " .. arm58 .. ".")
+        env.FireEvent("BAG_UPDATE_DELAYED")
+        local deQ = ns.Disenchant.GetQueue()
+        eq(#deQ, 1, "Enchanter with pure NaowhForever gets 1-click DE candidate without TSM/Auctionator")
+        eq(deQ[1].deValue, 23500, "DE queue uses Forever table value")
+
+        -- Verify Session tab renders NF-DE badge as Arcane DE chip with readable tooltip source
+        env.FireEvent("CHAT_MSG_LOOT", "You receive loot: " .. rare58 .. ".")
+        ns.Window.Show("session")
+        local sessPage
+        for i = 1, #env.state.frames do
+            if env.state.frames[i].lootRows and env.state.frames[i].pbRows then sessPage = env.state.frames[i]; break end
+        end
+        assert(sessPage ~= nil, "session page built")
+        local foundRareRow
+        for i = 1, #sessPage.lootRows do
+            local r = sessPage.lootRows[i]
+            if r._entry and r._entry.id == 37106 then foundRareRow = r; break end
+        end
+        assert(foundRareRow ~= nil, "BoP Rare row visible in Session tab")
+        eq(foundRareRow._badgeTxt, "DE", "NF-DE renders unified DE chip")
+        eq(foundRareRow._tipSrc, "Disenchant · NaowhForever", "NF-DE tooltip resolves source name")
+
+        -- Pure auxForever user: Rare ilvl 63 (0.995*50000 + 0.005*200000 = 49750 + 1000 = 50750) + Trash-BoE DE
+        env.NaowhForever = nil
+        env.AuxForeverAPI = {
+            IsReady = function() return true end,
+            GetLatestPrice = function(q)
+                if q == 14344 then return 50000, 0 end
+                if q == 20725 then return 200000, 0 end
+                if q == 16204 then return 8000, 0 end
+                if q == 16203 then return 40000, 0 end
+                if q == staleBoe or q == 37112 then return 90000, 5 end -- stale BoE (5d >= 2d)
+                return nil
+            end,
+        }
+        ns.Prices.InvalidateCache()
+        local vR63, sR63 = ns.Prices.GetDisenchantValue(rare63, 37107)
+        eq(vR63, 50750, "Rare ilvl 63 Forever DE (99.5% LBS + 0.5% Nexus) via AuxForeverAPI")
+        eq(sR63, "AUX-DE", "AuxForeverAPI DE fallback tagged AUX-DE")
+
+        local vStale, sStale, ahStale, flStale = ns.Prices.Evaluate(staleBoe, 37112)
+        eq(vStale, 23500, "Enchanter stale Trash-BoE falls back to AUX-DE value")
+        eq(sStale, "AUX-DE", "Trash-BoE DE source tag is AUX-DE")
+        eq(ahStale, false, "Trash-BoE DE not counted as AH")
+        eq(flStale, true, "stale flag preserved on stale Trash-BoE")
+
+        -- Pure Auctioneer user: DE fallback tagged AUC-DE
+        env.AuxForeverAPI = nil
+        env.AucAdvanced = {
+            API = {
+                GetMarketValue = function(link)
+                    if link == "item:14344" then return 50000 end
+                    return nil
+                end,
+            },
+        }
+        ns.Prices.InvalidateCache()
+        local vAucDe, sAucDe = ns.Prices.GetDisenchantValue(rare58, 37106)
+        eq(vAucDe, 50000, "Auctioneer material price fuels Forever DE fallback")
+        eq(sAucDe, "AUC-DE", "Auctioneer DE fallback tagged AUC-DE")
+    end
+
+    -- (d) sanitizePriority migration: 6-source -> 7-source & fresh default order
+    do
+        local _, nsFresh = boot({ locale = "enUS" })
+        eq(#nsFresh.db.prices.priority, 7, "fresh default priority has 7 sources")
+        eq(nsFresh.db.prices.priority[1], "tsm", "fresh #1 tsm")
+        eq(nsFresh.db.prices.priority[2], "auctionator", "fresh #2 auctionator")
+        eq(nsFresh.db.prices.priority[3], "naowh", "fresh #3 naowh")
+        eq(nsFresh.db.prices.priority[4], "goldwright", "fresh #4 goldwright")
+        eq(nsFresh.db.prices.priority[5], "auctioneer", "fresh #5 auctioneer")
+        eq(nsFresh.db.prices.priority[6], "aux", "fresh #6 aux")
+        eq(nsFresh.db.prices.priority[7], "vendor", "fresh #7 vendor")
+        eq(nsFresh.db.prices.enabled.goldwright, true, "goldwright enabled by default")
+
+        local v096DB = {
+            schema = 3,
+            prices = {
+                priority = { "tsm", "auctionator", "naowh", "auctioneer", "aux", "vendor" },
+                enabled = { tsm = true, auctionator = true, naowh = true, auctioneer = true, aux = true, vendor = true },
+            },
+        }
+        local _, nsMig = boot({ locale = "enUS", savedDB = v096DB })
+        eq(#nsMig.db.prices.priority, 7, "0.9.6 DB migrated to 7 sources")
+        eq(nsMig.db.prices.priority[6], "goldwright", "goldwright inserted right before vendor")
+        eq(nsMig.db.prices.priority[7], "vendor", "vendor stays last fallback")
+        eq(nsMig.db.prices.enabled.goldwright, true, "migrated DB enables goldwright by default")
+    end
 end)
 
 if failed > 0 then

@@ -166,7 +166,7 @@ function DE.Scan()
                         local meta = ns.Prices.GetItemMeta(link, info.itemID)
                         -- SAFETY: Uncommon (2) & Rare (3) gear only; Epics/Legendaries stay protected
                         if meta and (meta.quality == 2 or meta.quality == 3) then
-                            local deVal = ns.Prices.GetDisenchantValue(link, info.itemID)
+                            local deVal = ns.Prices.GetDisenchantValue(link, info.itemID, meta)
                             if deVal and deVal > 0 then
                                 local vendor = meta.sellPrice or 0
                                 local altVal = vendor

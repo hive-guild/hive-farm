@@ -4,7 +4,7 @@ local ADDON_NAME, ns = ...
 
 ns.NAME = ADDON_NAME or "HIVEFarm"
 ns.TITLE = "HIVE Farm"
-ns.VERSION = "0.9.6"
+ns.VERSION = "0.9.7"
 ns.FOREVER_CAP = 5
 ns.LOCKOUT_WINDOW = 3600
 
@@ -172,7 +172,7 @@ end
 -- ---------------------------------------------------------------------------
 -- Defaults & Account-Wide SavedVariables (HIVEFarmDB)
 -- ---------------------------------------------------------------------------
-local DEFAULT_PRIORITY = { "tsm", "auctionator", "naowh", "auctioneer", "aux", "vendor" }
+local DEFAULT_PRIORITY = { "tsm", "auctionator", "naowh", "goldwright", "auctioneer", "aux", "vendor" }
 
 local DEFAULTS = {
     schema = 3,
@@ -205,7 +205,7 @@ local DEFAULTS = {
     },
     prices = {
         priority = DEFAULT_PRIORITY,
-        enabled = { tsm = true, auctionator = true, naowh = true, auctioneer = true, aux = true, vendor = true },
+        enabled = { tsm = true, auctionator = true, naowh = true, goldwright = true, auctioneer = true, aux = true, vendor = true },
         tsmSource = "DBMinBuyout",
         deductAHCut = true,
         deductRepairs = true,
@@ -230,6 +230,7 @@ local DEFAULTS = {
     pendingVendor = nil,
     run = nil,
     bestRuns = nil,
+    runHistory = nil,
 }
 
 local function copyValue(v)
@@ -250,7 +251,7 @@ local function mergeDefaults(target, defaults)
 end
 
 local function sanitizePriority(list)
-    local valid = { tsm = true, auctionator = true, naowh = true, auctioneer = true, aux = true, vendor = true }
+    local valid = { tsm = true, auctionator = true, naowh = true, goldwright = true, auctioneer = true, aux = true, vendor = true }
     local seen, clean = {}, {}
     if type(list) == "table" then
         for _, key in ipairs(list) do
@@ -328,6 +329,7 @@ function ns.InitDB()
     HIVEFarmDB.activeInstance = nil
     HIVEFarmDB.lastResetAt = nil
     if type(HIVEFarmDB.bestRuns) ~= "table" then HIVEFarmDB.bestRuns = {} end
+    if type(HIVEFarmDB.runHistory) ~= "table" then HIVEFarmDB.runHistory = {} end
     if type(HIVEFarmDB.lifetime) ~= "table" then
         HIVEFarmDB.lifetime = {
             elapsed = 0,
@@ -423,7 +425,9 @@ end
 -- Slash commands: /hf and /hivefarm
 -- ---------------------------------------------------------------------------
 function ns.HandleSlash(raw)
-    local cmd = (raw or ""):lower():match("^%s*(%S*)") or ""
+    local trimmed = (raw or ""):lower():match("^%s*(.-)%s*$") or ""
+    local cmd, arg1, arg2 = trimmed:match("^(%S*)%s*(%S*)%s*(%S*)")
+    cmd = cmd or ""
     local L = ns.L or {}
     if cmd == "" or cmd == "options" or cmd == "config" or cmd == "window" then
         if ns.Window and ns.Window.Toggle then ns.Window.Toggle() end
@@ -493,6 +497,21 @@ function ns.HandleSlash(raw)
         else
             ns.Print(("%s · %s"):format(stateTxt, lockStr))
         end
+    elseif cmd == "share" then
+        if ns.Tracker and ns.Tracker.ShareSummary then
+            local chan, kind = nil, "session"
+            if arg1 == "run" then
+                kind = "run"
+                chan = (arg2 ~= "") and arg2 or nil
+            elseif arg1 == "session" then
+                kind = "session"
+                chan = (arg2 ~= "") and arg2 or nil
+            elseif arg1 ~= "" then
+                chan = arg1
+                if arg2 == "run" then kind = "run" end
+            end
+            ns.Tracker.ShareSummary(chan, kind)
+        end
     elseif cmd == "tour" then
         if ns.Tour and ns.Tour.Show then ns.Tour.Show() end
     elseif cmd == "testdrop" then
@@ -513,6 +532,9 @@ function ns.HandleSlash(raw)
         printRaw("  " .. (L.SLASH_HELP_1 or "|cffffcf54/hf|r window · |cffffcf54/hf show / hide|r HUD · |cffffcf54/hf swap|r style"))
         printRaw("  " .. (L.SLASH_HELP_2 or "|cffffcf54/hf start / pause / new|r session · |cffffcf54/hf status|r summary"))
         printRaw("  " .. (L.SLASH_HELP_3 or "|cffffcf54/hf reset|r instances · |cffffcf54/hf lock / unlock|r position · |cffffcf54/hf tour|r"))
+        if L.SLASH_HELP_4 then
+            printRaw("  " .. L.SLASH_HELP_4)
+        end
     end
 end
 

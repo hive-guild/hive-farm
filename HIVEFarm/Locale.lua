@@ -309,6 +309,38 @@ local EN = {
     TOUR_R2_TXT = "Counts only after Start (never old gear) · survives /reload.",
     TOUR_R3_KEY = "Instances & prices",
     TOUR_R3_TXT = "Run timer, 5/hr cap, 1-click reset & auto price lookup.",
+
+    -- Recent runs history & voluntary chat share
+    SEC_RUNS = "Runs",
+    RUNS_TAB_BEST = "Best",
+    RUNS_TAB_RECENT = "Recent",
+    NO_RECENT_RUNS = "Finished runs appear here with time and value.",
+    RUN_TIP_DURATION = "Time",
+    RUN_TIP_VALUE = "Run value",
+    RUN_TIP_BEST = "Best time",
+    RUN_TIP_DELTA = "vs. best",
+    RUN_TIP_CHAR = "Character",
+    BTN_SHARE = "Share",
+    SHARE_TIP_TITLE = "Share summary",
+    SHARE_TIP_EMPTY = "Start a session or finish a run first to share a summary.",
+    SHARE_ACT_SESSION = "Share session",
+    SHARE_ACT_GUILD = "Share to guild",
+    SHARE_ACT_RUN = "Share last run",
+    SHARE_ACT_THIS_RUN = "Share this run",
+    SHARE_CHAN_RAID = "Raid",
+    SHARE_CHAN_PARTY = "Party",
+    SHARE_CHAN_GUILD = "Guild",
+    SHARE_CHAN_SAY = "Say",
+    SHARE_CHAN_LOCAL = "Local chat",
+    SHARE_LOCKOUTS_FMT = "%d/%d Lockouts",
+    SHARE_PB_TAG = "PB",
+    MSG_SHARE_EMPTY = "Nothing to share yet — start a session or finish a run first.",
+    MSG_SHARE_LOCAL = "Shown only to you (no party, raid or guild).",
+    MSG_SHARE_NO_CHAN = "Channel (%s) isn't active right now — shown only to you.",
+    SLASH_HELP_4 = "|cffffcf54/hf share [run] [party/guild/say]|r post a quick one-liner",
+
+    -- Price sources (Goldwright / auxForever)
+    SRC_GOLDWRIGHT = "Goldwright",
 }
 
 local DE = {
@@ -613,6 +645,38 @@ local DE = {
     TOUR_R2_TXT = "Zählt erst ab Start (nie altes Gear) · läuft über /reload weiter.",
     TOUR_R3_KEY = "Instanzen & Preise",
     TOUR_R3_TXT = "Run-Timer, 5/Std.-Limit, 1-Klick-Reset & Preis-Addons.",
+
+    -- Letzte Runs & freiwilliges Chat-Teilen
+    SEC_RUNS = "Runs",
+    RUNS_TAB_BEST = "Bestzeit",
+    RUNS_TAB_RECENT = "Letzte",
+    NO_RECENT_RUNS = "Abgeschlossene Runs landen hier mit Zeit und Ertrag.",
+    RUN_TIP_DURATION = "Dauer",
+    RUN_TIP_VALUE = "Run-Ertrag",
+    RUN_TIP_BEST = "Bestzeit",
+    RUN_TIP_DELTA = "zur Bestzeit",
+    RUN_TIP_CHAR = "Charakter",
+    BTN_SHARE = "Teilen",
+    SHARE_TIP_TITLE = "Kurzstand teilen",
+    SHARE_TIP_EMPTY = "Starte erst eine Session oder lauf einen Run, bevor du teilst.",
+    SHARE_ACT_SESSION = "Session teilen",
+    SHARE_ACT_GUILD = "An Gilde teilen",
+    SHARE_ACT_RUN = "Letzten Run teilen",
+    SHARE_ACT_THIS_RUN = "Diesen Run teilen",
+    SHARE_CHAN_RAID = "Schlachtzug",
+    SHARE_CHAN_PARTY = "Gruppe",
+    SHARE_CHAN_GUILD = "Gilde",
+    SHARE_CHAN_SAY = "Sagen",
+    SHARE_CHAN_LOCAL = "Lokal im Chat",
+    SHARE_LOCKOUTS_FMT = "%d/%d Instanzen",
+    SHARE_PB_TAG = "PB",
+    MSG_SHARE_EMPTY = "Noch nichts zum Teilen da — starte erst eine Session oder lauf einen Run.",
+    MSG_SHARE_LOCAL = "Nur für dich sichtbar (keine Gruppe, kein Raid, keine Gilde).",
+    MSG_SHARE_NO_CHAN = "Dieser Kanal (%s) ist gerade nicht aktiv — nur für dich sichtbar.",
+    SLASH_HELP_4 = "|cffffcf54/hf share [run] [party/guild/say]|r Kurzstand im Chat teilen",
+
+    -- Preisquellen (Goldwright / auxForever)
+    SRC_GOLDWRIGHT = "Goldwright",
 }
 
 local locale = type(GetLocale) == "function" and GetLocale() or "enUS"

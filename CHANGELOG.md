@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.7
+
+- **Goldwright & auxForever price support:** Added **Goldwright** (`GoldwrightAPI` v3 with live `READY`/`PRICES_CHANGED` refresh and native disenchant values) as a built-in price source in the **Prices** tab, and updated **aux** support to read **auxForever**'s official `AuxForeverAPI` (including price age checks, while keeping legacy `aux-addon` as fallback).
+- **Disenchant values without TSM or Auctionator:** Enchanters running **NaowhForever**, **Goldwright**, **auxForever** or **Auctioneer** alone now get the 1-click Disenchant button too, backed by a built-in WoW Forever (`1.60.1`) disenchant material table evaluated against your active price source.
+- **Recent runs history & voluntary one-click share:** Toggle the **Runs** panel in the **Session** tab between **Best** and **Recent** to review your last 20 dungeon runs with duration, personal-best pace and gold earned. Click **Share** (or click any recent run / run `/hf share`) to post a clean one-liner to your party, raid or guild when you want to — never automatically and never to `/say` or `/trade` unasked.
+
 ## 0.9.6
 
 - **Reliable Valuable Drop alerts even outside an active session:** Looting a valuable drop (such as a rare or epic BoE recipe) now triggers the Highlight Drop toast whenever **Highlight drops from** is enabled — even if your GPH session is still in **Ready** or paused — without starting or altering your session numbers. Pushed items and non-farm windows (AH, mail, merchant, trade, bank) stay safely filtered out.

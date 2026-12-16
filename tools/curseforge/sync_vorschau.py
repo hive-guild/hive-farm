@@ -158,9 +158,9 @@ TEMPLATE = """<!doctype html>
       <div class="cf-head">
         <img src="https://media.forgecdn.net/avatars/2285/897/639324318200178566.png" alt="HIVE Farm avatar">
         <div class="cf-head-main">
-          <h1 class="cf-title">HIVE Farm – Gold per Hour, Lockouts &amp; Run Timer</h1>
+          <h1 class="cf-title">HIVE Farm – Gold per Hour, Loot &amp; Instance Lockout Tracker</h1>
           <div class="cf-by">By <b>flyleaf_</b></div>
-          <p class="cf-summary">Honest gold per hour (GPH) for WoW Forever: counts only what you farm, tracks your 5/h lockouts, times your runs and shows which spot pays best. Works with TSM, Auctionator, NaowhForever, aux or vendor prices.</p>
+          <p class="cf-summary">The dungeon farming HUD for WoW Forever: honest gold per hour (GPH), loot tracker, 5/h instance lockouts, run timer, 1-click reset and disenchant. Works with TSM, Auctionator, NaowhForever, Goldwright, auxForever or vendor prices alone.</p>
           <div class="cf-meta"><span>Updated <b>Dec 2026</b></span><span>Game Version <b>__GAME_VERSION__</b></span></div>
         </div>
         <div class="cf-install">Install</div>
@@ -181,7 +181,7 @@ __CF_BODY__
             <dt>License</dt><dd>MIT</dd>
           </dl>
           <h4>Categories</h4>
-          <div class="cf-cats"><span>Auction &amp; Economy</span><span>Bags &amp; Inventory</span><span>HUDs</span><span>Enchanting</span></div>
+          <div class="cf-cats"><span>Auction &amp; Economy</span><span>Bags &amp; Inventory</span><span>Boss Encounters</span><span>Enchanting</span></div>
         </aside>
       </div>
     </div>
@@ -198,7 +198,7 @@ __CF_BODY__
       <div class="wowup-head">
         <img src="https://media.forgecdn.net/avatars/2285/897/639324318200178566.png" alt="HIVE Farm avatar">
         <div>
-          <div class="wowup-title">HIVE Farm – Gold per Hour, Lockouts &amp; Run Timer</div>
+          <div class="wowup-title">HIVE Farm – Gold per Hour, Loot &amp; Instance Lockout Tracker</div>
           <div class="wowup-sub">By flyleaf_ &middot; HIVE Farm __VERSION__ &middot; WoW Forever __GAME_VERSION__</div>
         </div>
       </div>

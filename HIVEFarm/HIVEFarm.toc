@@ -3,13 +3,13 @@
 ## Notes: Clean gold-per-hour tracker, instance run timer with personal bests, 5/h lockout slots and one-click instance reset for WoW Forever.
 ## Notes-deDE: Aufgeräumter Gold-pro-Stunde-Tracker, Instanz-Run-Timer mit Bestzeiten, 5/Std.-Lockouts und 1-Klick-Reset für WoW Forever.
 ## Category: Gold
-## Version: 0.9.6
+## Version: 0.9.7
 ## Author: HIVE Guild
 ## X-License: MIT
 ## X-Curse-Project-ID: 1863739
 ## IconTexture: Interface\AddOns\HIVEFarm\Media\Brand\icon
 ## SavedVariables: HIVEFarmDB
-## OptionalDeps: TradeSkillMaster, Auctionator, NaowhForever, NaowhForever_QoL, NaowhForever_Market, NaowhForever_AuctionData, Auc-Advanced, aux-addon
+## OptionalDeps: TradeSkillMaster, Auctionator, NaowhForever, NaowhForever_QoL, NaowhForever_Market, NaowhForever_AuctionData, Goldwright, Auc-Advanced, auxForever, auxForever_AppData, aux-addon
 ## AddonCompartmentFunc: HIVEFarm_OnAddonCompartmentClick
 ## AddonCompartmentFuncOnEnter: HIVEFarm_OnAddonCompartmentEnter
 ## AddonCompartmentFuncOnLeave: HIVEFarm_OnAddonCompartmentLeave
