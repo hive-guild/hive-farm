@@ -181,7 +181,7 @@ __CF_BODY__
             <dt>License</dt><dd>MIT</dd>
           </dl>
           <h4>Categories</h4>
-          <div class="cf-cats"><span>Auction &amp; Economy</span><span>Bags &amp; Inventory</span><span>Boss Encounters</span><span>Enchanting</span></div>
+          <div class="cf-cats"><span>Auction &amp; Economy</span><span>Bags &amp; Inventory</span><span>Boss Encounters</span><span>Enchanting</span><span>Miscellaneous</span></div>
         </aside>
       </div>
     </div>

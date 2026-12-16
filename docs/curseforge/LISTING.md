@@ -13,14 +13,15 @@ Dieses Dokument bündelt die Projekt-Settings, die Dual-Rendering-Regeln (CurseF
 | **Projektname** (58 Z.) | `HIVE Farm – Gold per Hour, Loot & Instance Lockout Tracker` |
 | **Summary** (236 / 256 Z.) | `The dungeon farming HUD for WoW Forever: honest gold per hour (GPH), loot tracker, 5/h instance lockouts, run timer, 1-click reset and disenchant. Works with TSM, Auctionator, NaowhForever, Goldwright, auxForever or vendor prices alone.` |
 | **Hauptkategorie** | **Auction & Economy** |
-| **Nebenkategorien** | **Bags & Inventory**, **Boss Encounters**, **Professions > Enchanting** *(ersetzt `Unit Frames > HUDs`; alternativ `Miscellaneous`)* |
+| **Nebenkategorien** | **Bags & Inventory**, **Boss Encounters**, **Professions > Enchanting**, **Miscellaneous** *(ersetzt `Unit Frames > HUDs`)* |
+| **Source-Repository** | `https://github.com/hive-guild/hive-farm` (GitHub, `PUBLIC`, *No automatic packaging*) |
 | **Spielversion** | **World of Warcraft: Forever (`1.60.1`)** |
 | **Lizenz** | **MIT License** (Name & Signet ausgenommen in `HIVEFarm/LICENSE.txt`, Schrift `Inter` unter SIL OFL 1.1 in `HIVEFarm/Media/Fonts/OFL.txt`) |
 | **Third-Party Distribution** | **Allow distribution to 3rd party** (WoWUp-fähig) |
 | **Kommentare** | **An** |
 | **Avatar** | `docs/curseforge/art/avatar.png` (`https://media.forgecdn.net/avatars/2285/897/639324318200178566.png`) |
 | **Beschreibung** | `docs/curseforge/description-draft.md` (`descriptionType: 1`, HTML, synchronisiert mit `docs/curseforge/vorschau.html` via `python3 -I tools/curseforge/sync_vorschau.py` und veröffentlicht via `node tools/curseforge/description.mjs`) |
-| **Eingebettetes Bild** | `showcase-overview-en.png` (aktuell live unter `https://media.forgecdn.net/attachments/2374/565/showcase-overview-en-png.png`; **wichtig:** nach einem neuen 0.9.7-Upload via `gallery.mjs` die neue Attachment-URL in `description-draft.md` eintragen, `sync_vorschau.py` laufen lassen und erst danach `description.mjs` pushen!) |
+| **Eingebettetes Bild** | `showcase-overview-en.png` (live unter `https://media.forgecdn.net/attachments/2416/429/showcase-overview-en-png.png`; nach einem künftigen `gallery.mjs`-Upload neue Attachment-URL in `description-draft.md` eintragen, `sync_vorschau.py` laufen lassen und danach `description.mjs` pushen) |
 | **Galerie** | `docs/curseforge/gallery.json` + `docs/curseforge/art/*.png` (gebaut mit `python3 -I tools/curseforge/build_showcase.py`, veröffentlicht via `node tools/curseforge/gallery.mjs`) |
 | **Paket & Release** | `python3 -I tools/package.py` & `python3 -I tools/release.py <Version>` (mit `--dry-run` vorab lokal prüfbar) |
 
@@ -50,8 +51,8 @@ Alle folgenden Schritte verändern externe Seiten oder schicken Nachrichten an D
 1. **Autorenportal -> Project Details (`authors.curseforge.com/#/projects/1863739`):**
    - **Project Name** setzen auf: `HIVE Farm – Gold per Hour, Loot & Instance Lockout Tracker`
    - **Summary** setzen auf: `The dungeon farming HUD for WoW Forever: honest gold per hour (GPH), loot tracker, 5/h instance lockouts, run timer, 1-click reset and disenchant. Works with TSM, Auctionator, NaowhForever, Goldwright, auxForever or vendor prices alone.`
-   - **Categories** prüfen/setzen: Hauptkategorie `Auction & Economy`; Nebenkategorien `Bags & Inventory`, `Boss Encounters`, `Professions > Enchanting` (`Unit Frames > HUDs` entfernen).
-   - **Source / Issues-Links** eintragen, sobald das GitHub-Repo öffentlich steht (stärkt Vertrauen & WoWUp-Metadaten).
+   - **Categories** prüfen/setzen: Hauptkategorie `Auction & Economy`; Nebenkategorien `Bags & Inventory`, `Boss Encounters`, `Professions > Enchanting`, `Miscellaneous` (`Unit Frames > HUDs` entfernen).
+   - **Source-Link** (`Source` -> GitHub): `https://github.com/hive-guild/hive-farm` (mit *No automatic packaging*; stärkt Vertrauen & WoWUp-Metadaten).
 2. **Galerie aktualisieren (0.9.7-Renderbilder):**
    - Alle drei Bilder (`showcase-overview-en.png`, `gallery-session-en.png`, `gallery-prices-hud-en.png`) sind auf `0.9.7` mit 1:1-Blizzard-Icons gebaut (optional echten Ingame-Screenshot als 1. oder 4. Bild ergänzen).
    - `node tools/curseforge/gallery.mjs` ausführen und die neue Attachment-ID von `showcase-overview-en-png.png` notieren.
