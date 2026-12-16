@@ -24,7 +24,7 @@ Schlanker, ruhiger Gold-pro-Stunde-Tracker, Instanz-Run-Timer mit Bestzeiten, 5/
 - `/hf start` / `/hf pause` — Session starten oder pausieren
 - `/hf new` — frische Session starten
 - `/hf status` — aktuellen Session- und Lockout-Stand kurz im Chat ausgeben
-- `/hf share [run] [party|guild|say]` — optional einen kurzen Session- oder Run-Einzeiler teilen
+- `/hf share [run] [party|raid|guild|say]` — optional einen kurzen Session- oder Run-Einzeiler teilen
 - `/hf reset` — Instanzen resetten
 - `/hf lock` / `/hf unlock` — HUD-Position sperren oder entsperren
 - `/hf tour` — kurze Erststart-Tour erneut öffnen

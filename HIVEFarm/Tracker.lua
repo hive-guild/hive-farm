@@ -27,6 +27,8 @@ local pendingItemLoads = {}
 local pendingStandaloneAlerts = {}
 local pbFlashUntil = 0
 local consumableSnap = nil
+local lastShareSentAt = -1000
+local SHARE_COOLDOWN_SEC = 5
 
 local CONSUMABLE_CLASS = { [0] = true, [5] = true, [6] = true }
 
@@ -1962,7 +1964,7 @@ local function safeBoolCall(fn)
     return v == true or (type(v) == "number" and v ~= 0)
 end
 
-local function shareChannelLabel(chan)
+function Tracker.ShareChannelLabel(chan)
     local L = ns.L or {}
     if chan == "RAID" then return L.SHARE_CHAN_RAID or "Raid" end
     if chan == "PARTY" then return L.SHARE_CHAN_PARTY or "Party" end
@@ -1971,15 +1973,31 @@ local function shareChannelLabel(chan)
     return L.SHARE_CHAN_LOCAL or "Local chat"
 end
 
+function Tracker.CanShare()
+    local s = ns.db and ns.db.session
+    if type(s) == "table" then
+        local now = ns.Now()
+        local live = (s.running and ns.PlainNum(s.resumedAt) and now >= s.resumedAt) and (now - s.resumedAt) or 0
+        if ((s.elapsed or 0) + live) > 0
+            or (s.rawCopper or 0) > 0 or (s.itemCopper or 0) > 0
+            or (s.repairCopper or 0) > 0 or (s.consumableCopper or 0) > 0 then
+            return true
+        end
+    end
+    local hist = ns.db and ns.db.runHistory
+    if type(hist) == "table" and #hist > 0 then return true end
+    return ns.db and type(ns.db.run) == "table" and true or false
+end
+
 function Tracker.ResolveShareChannel(channel)
     local req = ns.PlainStr(channel) and channel:lower():match("^%s*(.-)%s*$") or ""
     local inRaid = safeBoolCall(_G.IsInRaid)
     local inGroup = safeBoolCall(_G.IsInGroup)
     local inGuild = safeBoolCall(_G.IsInGuild)
     if req == "" or req == "auto" then
+        -- Never auto-post to guild or /say on plain click; guild requires explicit Shift-click or /hf share guild.
         if inRaid then return "RAID", nil end
         if inGroup then return "PARTY", nil end
-        if inGuild then return "GUILD", nil end
         return nil, nil
     end
     if req == "raid" or req == "r" then
@@ -1991,7 +2009,7 @@ function Tracker.ResolveShareChannel(channel)
     elseif req == "say" or req == "s" then
         return "SAY", nil
     end
-    return nil, nil
+    return nil, "INVALID"
 end
 
 function Tracker.FormatShareText(kind, now, runEntry)
@@ -2047,7 +2065,7 @@ function Tracker.FormatShareText(kind, now, runEntry)
     end
 
     local st = Tracker.GetStats(t)
-    if not st.hasData and not st.running then return nil end
+    if not st.hasData then return nil end
     local useNet = ns.db and ns.db.prices and (ns.db.prices.deductRepairs or ns.db.prices.deductConsumables)
     local shownGph = useNet and (st.netGph or 0) or (st.gph or 0)
     local shownTot = useNet and (st.net or 0) or (st.gross or 0)
@@ -2066,19 +2084,36 @@ function Tracker.ShareSummary(channel, kind, runEntry)
         return false, nil, nil
     end
     local chan, unavail = Tracker.ResolveShareChannel(channel)
-    local sendFn = (C_ChatInfo and type(C_ChatInfo.SendChatMessage) == "function" and C_ChatInfo.SendChatMessage)
-        or _G.SendChatMessage
-    if chan and type(sendFn) == "function" then
-        local ok = pcall(sendFn, text, chan)
-        if ok then
-            return true, chan, text
+    if chan then
+        local nowMono = monoNow()
+        if (nowMono - lastShareSentAt) < SHARE_COOLDOWN_SEC then
+            ns.Print(L.MSG_SHARE_COOLDOWN or "Hold on a second before sharing again.")
+            return false, "COOLDOWN", nil
+        end
+        local chatLocked = C_ChatInfo and type(C_ChatInfo.InChatMessagingLockdown) == "function"
+            and safeBoolCall(C_ChatInfo.InChatMessagingLockdown)
+        if chatLocked then
+            ns.Print(text)
+            ns.Print(L.MSG_SHARE_LOCKED or "Chat is currently restricted — shown only to you.")
+            return false, "LOCKDOWN", text
+        end
+        local sendFn = (C_ChatInfo and type(C_ChatInfo.SendChatMessage) == "function" and C_ChatInfo.SendChatMessage)
+            or _G.SendChatMessage
+        if type(sendFn) == "function" then
+            local ok = pcall(sendFn, text, chan)
+            if ok then
+                lastShareSentAt = nowMono
+                return true, chan, text
+            end
         end
     end
     ns.Print(text)
-    if unavail then
-        ns.Print((L.MSG_SHARE_NO_CHAN or "Channel (%s) isn't active right now — shown only to you."):format(shareChannelLabel(unavail)))
+    if unavail == "INVALID" then
+        ns.Print(L.MSG_SHARE_INVALID or "Use party, raid, guild or say — shown only to you.")
+    elseif unavail then
+        ns.Print((L.MSG_SHARE_NO_CHAN or "Channel (%s) isn't active right now — shown only to you."):format(Tracker.ShareChannelLabel(unavail)))
     elseif not channel or channel == "" or channel == "auto" then
-        ns.Print(L.MSG_SHARE_LOCAL or "Shown only to you (no party, raid or guild).")
+        ns.Print(L.MSG_SHARE_LOCAL or "Shown only to you (no party or raid — Shift-click for guild).")
     end
     return false, "LOCAL", text
 end

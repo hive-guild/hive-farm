@@ -619,10 +619,7 @@ local function buildSessionTab(parent)
                 end
                 UI.TipSpacer(tip)
                 local chan = ns.Tracker.ResolveShareChannel(nil)
-                local chanTxt = (chan == "RAID" and L.SHARE_CHAN_RAID)
-                    or (chan == "PARTY" and L.SHARE_CHAN_PARTY)
-                    or (chan == "GUILD" and L.SHARE_CHAN_GUILD)
-                    or L.SHARE_CHAN_LOCAL
+                local chanTxt = ns.Tracker.ShareChannelLabel(chan)
                 UI.TipHint(tip, L.TIP_KEY_LCLICK, ("%s (%s)"):format(L.SHARE_ACT_THIS_RUN, chanTxt))
                 UI.TipHint(tip, L.TIP_KEY_SHIFT, L.SHARE_ACT_GUILD)
                 tip:Show()
@@ -2230,9 +2227,7 @@ local function refreshStatusPill()
     if activeTab == "session" then
         statusPill:Hide()
         if shareBtn then
-            local hasSess = ns.Tracker.FormatShareText("session") ~= nil
-            local hasRun = ns.Tracker.FormatShareText("run") ~= nil
-            shareBtn._disabled = not (hasSess or hasRun)
+            shareBtn._disabled = not (ns.Tracker.CanShare and ns.Tracker.CanShare())
             if shareBtn.Paint then shareBtn:Paint(shareBtn._hovered) end
             shareBtn:Show()
         end
@@ -2448,10 +2443,7 @@ local function build()
         local tip = _G.GameTooltip
         if not tip then return end
         local chan = ns.Tracker.ResolveShareChannel(nil)
-        local chanTxt = (chan == "RAID" and L.SHARE_CHAN_RAID)
-            or (chan == "PARTY" and L.SHARE_CHAN_PARTY)
-            or (chan == "GUILD" and L.SHARE_CHAN_GUILD)
-            or L.SHARE_CHAN_LOCAL
+        local chanTxt = ns.Tracker.ShareChannelLabel(chan)
         local sessTxt = ns.Tracker.FormatShareText("session")
         local runTxt = ns.Tracker.FormatShareText("run")
         tip:SetOwner(self, UI.TipAnchor(self))
@@ -2462,9 +2454,11 @@ local function build()
             UI.TipSpacer(tip)
             if sessTxt then
                 UI.TipHint(tip, L.TIP_KEY_LCLICK, L.SHARE_ACT_SESSION)
+            elseif runTxt then
+                UI.TipHint(tip, L.TIP_KEY_LCLICK, L.SHARE_ACT_RUN)
             end
             UI.TipHint(tip, L.TIP_KEY_SHIFT, L.SHARE_ACT_GUILD)
-            if runTxt then
+            if sessTxt and runTxt then
                 UI.TipHint(tip, L.TIP_KEY_RCLICK, L.SHARE_ACT_RUN)
             end
         else

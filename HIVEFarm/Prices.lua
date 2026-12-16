@@ -674,7 +674,8 @@ function Prices.Evaluate(itemLink, itemID)
     -- BoP, Quest and Poor (gray trash) never get Auction House prices
     if isBoP or isQuest or isPoor then
         local val, src = vendor, "VND"
-        if isBoP and db.bopUseDisenchant then
+        if isBoP and db.bopUseDisenchant
+            and ns.Disenchant and ns.Disenchant.IsEnchanter and ns.Disenchant.IsEnchanter() then
             local deVal, deSrc = Prices.GetDisenchantValue(itemLink, resolvedID, meta)
             if Prices.MeetsDisenchantMargin(deVal, val) then
                 val, src = deVal, deSrc

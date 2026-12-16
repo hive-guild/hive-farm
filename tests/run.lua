@@ -73,7 +73,7 @@ end)
 
 -- 2. Price source cascade, AH cut, BoP protection, error isolation, stale detection
 test("price priority cascade and BoP / AH cut protection", function()
-    local env, ns = boot()
+    local env, ns = boot({ enchanter = true })
     local orbLink = "|cffffffff|Hitem:12811::::::::60:::::::|h[Righteous Orb]|h|r"
     local bopLink = "|cff0070dd|Hitem:18377::::::::60:::::::|h[Quickstrike Blade]|h|r"
     local grayLink = "|cff9d9d9d|Hitem:9999::::::::60:::::::|h[Broken Fang]|h|r"
@@ -126,9 +126,18 @@ test("price priority cascade and BoP / AH cut protection", function()
     eq(stale, true, "3-day scan flagged stale")
 
     local bv, bsrc, bAH = ns.Prices.Evaluate(bopLink, 18377)
-    eq(bsrc, "ATR-DE", "BoP uses disenchant over vendor")
+    eq(bsrc, "ATR-DE", "Enchanter BoP uses disenchant over vendor")
     eq(bv, 61750, "BoP DE value respects 5% AH cut on mats")
     eq(bAH, false, "BoP never marked AH")
+
+    -- Non-Enchanter always values BoP honestly at vendor price (never unreachable DE mats)
+    env.state.enchanter = false
+    ns.Disenchant.RefreshSpellCache()
+    local nbv, nbsrc = ns.Prices.Evaluate(bopLink, 18377)
+    eq(nbsrc, "VND", "Non-Enchanter BoP uses honest vendor price")
+    eq(nbv, 40000, "Non-Enchanter BoP gets vendor copper")
+    env.state.enchanter = true
+    ns.Disenchant.RefreshSpellCache()
 
     local gv, gsrc = ns.Prices.Evaluate(grayLink, 9999)
     eq(gsrc, "VND", "gray trash uses vendor")
@@ -4817,8 +4826,15 @@ test("Recent runs history, accurate runCopper, voluntary chat share and Session 
 
     -- Fresh DB has empty runHistory and empty share state
     eq(#ns.Tracker.GetRunHistory(), 0, "fresh DB starts with empty runHistory")
+    eq(ns.Tracker.CanShare(), false, "fresh DB CanShare is false")
     eq(ns.Tracker.FormatShareText("session"), nil, "empty session produces nil share text")
     eq(ns.Tracker.FormatShareText("run"), nil, "empty run produces nil share text")
+
+    -- Running session with 0s elapsed and 0 loot must NOT share a "0g/h · 0g" line
+    ns.Tracker.StartSession()
+    eq(ns.Tracker.CanShare(), false, "brand-new 0s/0g running session CanShare is false")
+    eq(ns.Tracker.FormatShareText("session", env.state.now), nil, "0s/0g running session returns nil share text")
+    ns.Tracker.ResetSession(false)
 
     local sent = {}
     local inGuild = false
@@ -4930,18 +4946,41 @@ test("Recent runs history, accurate runCopper, voluntary chat share and Session 
     eq(#sent, 0, "solo never calls SendChatMessage")
     assert(#env.state.chat > chatBefore, "solo prints summary locally")
 
-    -- Solo in guild -> GUILD
+    -- Solo in guild -> still LOCAL on plain auto-click (never silently posts to guild chat!)
     inGuild = true
-    local okG, chanG = ns.Tracker.ShareSummary(nil, "session")
-    eq(okG, true, "guild member auto-shares to GUILD")
-    eq(chanG, "GUILD", "resolved channel GUILD")
+    local okSoloG, chanSoloG = ns.Tracker.ShareSummary(nil, "session")
+    eq(okSoloG, false, "solo guild member stays LOCAL on plain auto-share")
+    eq(chanSoloG, "LOCAL", "solo guild member resolved channel is LOCAL")
+    eq(#sent, 0, "solo guild member plain click never calls SendChatMessage")
+
+    -- Explicit guild share works when requested, and triggers 5s anti-double-click cooldown
+    local okG, chanG = ns.Tracker.ShareSummary("guild", "session")
+    eq(okG, true, "explicit guild share posts to GUILD")
+    eq(chanG, "GUILD", "explicit guild channel GUILD")
     eq(sent[#sent].chan, "GUILD", "SendChatMessage received GUILD")
+
+    local sentAfterG = #sent
+    local okDup, chanDup = ns.Tracker.ShareSummary("guild", "session")
+    eq(okDup, false, "immediate double-click blocked by cooldown")
+    eq(chanDup, "COOLDOWN", "double-click returns COOLDOWN")
+    eq(#sent, sentAfterG, "cooldown prevents duplicate SendChatMessage")
+
+    -- Chat messaging lockdown (Forever 16001) falls back cleanly to local print
+    env.state.now = env.state.now + 6
+    env.C_ChatInfo.InChatMessagingLockdown = function() return true end
+    local okLock, chanLock = ns.Tracker.ShareSummary("guild", "session")
+    eq(okLock, false, "chat messaging lockdown blocks SendChatMessage")
+    eq(chanLock, "LOCKDOWN", "chat lockdown returns LOCKDOWN")
+    eq(#sent, sentAfterG, "lockdown never calls SendChatMessage")
+    env.C_ChatInfo.InChatMessagingLockdown = nil
 
     -- In party + guild -> auto picks PARTY; explicit guild picks GUILD
     env.state.inGroup = true
+    env.state.now = env.state.now + 6
     local okP, chanP = ns.Tracker.ShareSummary(nil, "session")
     eq(okP, true, "party member auto-shares to PARTY")
     eq(chanP, "PARTY", "resolved channel PARTY")
+    env.state.now = env.state.now + 6
     local okExpG, chanExpG = ns.Tracker.ShareSummary("guild", "run")
     eq(okExpG, true, "explicit guild overrides party")
     eq(chanExpG, "GUILD", "explicit guild resolved GUILD")
@@ -4949,27 +4988,34 @@ test("Recent runs history, accurate runCopper, voluntary chat share and Session 
 
     -- In raid -> auto picks RAID
     env.state.inRaid = true
+    env.state.now = env.state.now + 6
     local okR, chanR = ns.Tracker.ShareSummary(nil, "session")
     eq(okR, true, "raid member auto-shares to RAID")
     eq(chanR, "RAID", "resolved channel RAID")
 
-    -- Disallowed spam channel (trade) is rejected safely to local print
+    -- Disallowed spam channel (trade) is rejected safely to local print with clear hint
     local sentBeforeTrade = #sent
+    local chatBeforeTrade = #env.state.chat
     local okTrade, chanTrade = ns.Tracker.ShareSummary("trade", "session")
     eq(okTrade, false, "trade channel blocked safely")
     eq(chanTrade, "LOCAL", "trade falls back to LOCAL")
     eq(#sent, sentBeforeTrade, "trade never calls SendChatMessage")
+    assert(#env.state.chat >= chatBeforeTrade + 2, "invalid channel prints local hint")
 
     -- Explicit /hf share slash commands (party, guild, say, run)
+    env.state.now = env.state.now + 6
     ns.HandleSlash("share party")
     eq(sent[#sent].chan, "PARTY", "/hf share party posts to PARTY")
+    env.state.now = env.state.now + 6
     ns.HandleSlash("share run guild")
     eq(sent[#sent].chan, "GUILD", "/hf share run guild posts to GUILD")
     assert(sent[#sent].msg:find("Stratholme:", 1, true), "/hf share run guild posts run text")
+    env.state.now = env.state.now + 6
     ns.HandleSlash("share say")
     eq(sent[#sent].chan, "SAY", "/hf share say posts to SAY when explicitly requested")
 
     -- Throwing SendChatMessage is pcall-guarded
+    env.state.now = env.state.now + 6
     env.SendChatMessage = function() error("chat locked") end
     local okErr, chanErr = ns.Tracker.ShareSummary("guild", "session")
     eq(okErr, false, "throwing SendChatMessage caught cleanly via pcall")
@@ -5001,13 +5047,16 @@ test("Recent runs history, accurate runCopper, voluntary chat share and Session 
     eq(env.HIVEFarmWindow.shareBtn:IsShown(), true, "shareBtn shown on Session tab")
     eq(env.HIVEFarmWindow.statusPill:IsShown(), false, "statusPill hidden on Session tab")
     local sentBeforeBtn = #sent
+    env.state.now = env.state.now + 6
     env.HIVEFarmWindow.shareBtn:Click("LeftButton")
     eq(#sent, sentBeforeBtn + 1, "clicking shareBtn sends session summary")
     eq(sent[#sent].chan, "RAID", "shareBtn left-click uses auto channel")
+    env.state.now = env.state.now + 6
     env.state.shiftDown = true
     env.HIVEFarmWindow.shareBtn:Click("LeftButton")
     eq(sent[#sent].chan, "GUILD", "shareBtn Shift-click prefers GUILD")
     env.state.shiftDown = false
+    env.state.now = env.state.now + 6
     env.HIVEFarmWindow.shareBtn:Click("RightButton")
     assert(sent[#sent].msg:find("Zul'Farrak:", 1, true), "shareBtn right-click shares last run")
 
@@ -5149,7 +5198,7 @@ test("auxForever (AuxForeverAPI + stale + legacy fallback), GoldwrightAPI v3 + c
     -- (b) GoldwrightAPI (v3): IsReady, GetPriceInfo (normal/market/min + stale), GetPrice fallback,
     --     debounced READY / PRICES_CHANGED callbacks & direct GW-DE
     do
-        local env, ns = boot({ now = 1700600000, locale = "enUS" })
+        local env, ns = boot({ now = 1700600000, locale = "enUS", enchanter = true })
         ns.db.prices.deductAHCut = false
         local lotusLink = "|cffffffff|Hitem:13468::::::::60:::::::|h[Black Lotus]|h|r"
         local bopLink = "|cff0070dd|Hitem:37001::::::::60:::::::|h[Crypt Stalker Boots]|h|r"
@@ -5584,13 +5633,19 @@ test("All-7-sources cascade fits cleanly above TSM label (EN + deDE), vendor sto
             env.FireEvent("BAG_UPDATE_DELAYED")
 
             local _, src = ns.Prices.Evaluate(bopBlue, 39200)
-            eq(src, mode.tag, mode.tag .. " (" .. tostring(isEnch) .. "): BoP evaluated with expected DE tag")
             local mCands = ns.BagActions.ScanMerchant()
             if isEnch then
+                eq(src, mode.tag, mode.tag .. " (Enchanter): BoP evaluated with expected DE tag")
                 eq(#mCands, 0, mode.tag .. ": Enchanter keeps BoP drop out of merchant sell for DE slot")
                 eq(#ns.Disenchant.GetQueue(), 1, mode.tag .. ": Enchanter gets BoP drop in DE queue")
             else
-                eq(#mCands, 1, mode.tag .. ": Non-Enchanter sells BoP drop with " .. mode.tag .. " at merchant")
+                eq(src, "VND", mode.tag .. " (Non-Enchanter): BoP honestly valued at vendor price")
+                eq(#mCands, 1, mode.tag .. ": Non-Enchanter sells BoP drop at merchant")
+                -- Also verify BagActions still sells legacy/persisted *-DE tagged BoP entries for Non-Enchanters
+                local itKey = ns.Tracker.ItemKey(bopBlue, 39200)
+                ns.db.session.items[itKey].source = mode.tag
+                local mLegacy = ns.BagActions.ScanMerchant()
+                eq(#mLegacy, 1, mode.tag .. ": Non-Enchanter sells BoP drop even if tagged " .. mode.tag)
                 ns.Tracker.ResetSession(false)
                 local postCands = ns.BagActions.ScanMerchant()
                 eq(#postCands, 1, mode.tag .. ": Non-Enchanter BoP drop stays sellable after session reset")
