@@ -551,54 +551,104 @@ local function instanceEnv(locale)
     local MARA = "Maraudon"
     local BRD = de and "Schwarzfelstiefen" or "Blackrock Depths"
 
-    -- Earlier lifetime runs (2h ago, so lockouts expired cleanly before the live session)
+    -- Earlier lifetime farming across several raid-prep sessions (lockouts expire cleanly between blocks)
+    local function earlierBatch(runs, fn)
+        env.state.zoneName = WORLD1
+        ns.Tracker.StartSession()
+        for i = 1, runs do
+            fn(i)
+            if i % 4 == 0 and i < runs then
+                ns.Tracker.ResetSession()
+                env.state.now = env.state.now + 7200
+                ns.Lockouts.Prune()
+                env.state.zoneName = WORLD1
+                ns.Tracker.StartSession()
+            end
+        end
+        ns.Tracker.ResetSession()
+        env.state.now = env.state.now + 7200
+        ns.Lockouts.Prune()
+    end
+
+    -- Earlier open-world sessions: Winterspring (2h 12m -> ~77g @ 35g/h) & Eastern Plaguelands (1h 38m -> ~52g @ 32g/h)
     env.state.zoneName = WORLD1
     ns.Tracker.StartSession()
-    -- Winterspring (12:00 -> 7g 00s = 35g/h)
-    env.state.now = env.state.now + 720
-    money(env, 2, 48, 0)
-    loot(env, 14047, 16)
-    loot(env, 7910)
-    loot(env, 9999, 4)
-
-    -- Maraudon run #1 (13:20 -> 16g 67s = 75g/h)
-    enterInstance(env, 349, MARA)
-    env.state.now = env.state.now + 800
-    money(env, 7, 94, 0)
-    loot(env, 12364)
-    loot(env, 7910, 2)
-    loot(env, 14047, 7)
-    loot(env, 9999)
-    leaveAndReset(env, ns, WORLD2, MARA)
-
-    -- Eastern Plaguelands (14:00 -> 7g 47s = 32g/h)
-    env.state.now = env.state.now + 840
-    money(env, 2, 95, 0)
-    loot(env, 14047, 15)
-    loot(env, 7910)
-    loot(env, 9999, 5)
-
-    -- Stratholme (22:00 -> 23g 47s = 64g/h)
-    enterInstance(env, 329, STRAT)
-    env.state.now = env.state.now + 1320
-    money(env, 8, 25, 0)
-    loot(env, 14344, 3)
-    loot(env, 7910, 2)
-    loot(env, 14047, 8)
-    leaveAndReset(env, ns, WORLD2, STRAT)
-
-    -- Blackrock Depths (14:30 -> 12g 57s = 52g/h)
-    enterInstance(env, 230, BRD)
-    env.state.now = env.state.now + 870
-    money(env, 6, 36, 0)
-    loot(env, 14344)
-    loot(env, 14047, 14)
-    loot(env, 9999, 4)
-    leaveAndReset(env, ns, WORLD1, BRD)
-
+    for _ = 1, 11 do
+        env.state.now = env.state.now + 720
+        money(env, 2, 60, 0)
+        loot(env, 14047, 16)
+        loot(env, 7910)
+        loot(env, 9999, 4)
+    end
+    env.state.zoneName = WORLD2
+    env.FireEvent("ZONE_CHANGED_NEW_AREA")
+    for _ = 1, 7 do
+        env.state.now = env.state.now + 840
+        money(env, 2, 95, 0)
+        loot(env, 14047, 15)
+        loot(env, 7910)
+        loot(env, 9999, 5)
+    end
     ns.Tracker.ResetSession()
     env.state.now = env.state.now + 7200
     ns.Lockouts.Prune()
+
+    -- Earlier Maraudon: 21 runs @ 13:20 (matches 13:20 PB -> ~350g @ 75g/h; +1 live run = 22 runs, ~367g)
+    earlierBatch(21, function()
+        enterInstance(env, 349, MARA)
+        env.state.now = env.state.now + 800
+        money(env, 7, 94, 0)
+        loot(env, 12364)
+        loot(env, 7910, 2)
+        loot(env, 14047, 7)
+        loot(env, 9999)
+        leaveAndReset(env, ns, WORLD2, MARA)
+    end)
+
+    -- Earlier Zul'Farrak: 17 runs @ 12:30 (above 12:15 PB -> ~247g @ 70g/h; +live = 18 runs, ~273g)
+    earlierBatch(17, function()
+        enterInstance(env, 209, ZF)
+        env.state.now = env.state.now + 750
+        money(env, 8, 65, 0)
+        loot(env, 14344)
+        loot(env, 14047, 14)
+        loot(env, 9999, 3)
+        leaveAndReset(env, ns, WORLD2, ZF)
+    end)
+
+    -- Earlier Stratholme: 9 runs @ 22:00 (PB 22:00 -> ~211g @ 64g/h)
+    earlierBatch(9, function()
+        enterInstance(env, 329, STRAT)
+        env.state.now = env.state.now + 1320
+        money(env, 8, 25, 0)
+        loot(env, 14344, 3)
+        loot(env, 7910, 2)
+        loot(env, 14047, 8)
+        leaveAndReset(env, ns, WORLD2, STRAT)
+    end)
+
+    -- Earlier Dire Maul: 10 runs @ 13:50 (above 13:40 PB -> ~133g @ 58g/h; +1 live run = 11 runs, ~147g)
+    earlierBatch(10, function()
+        enterInstance(env, 429, DM)
+        env.state.now = env.state.now + 830
+        money(env, 4, 90, 0)
+        loot(env, 12364)
+        loot(env, 14344)
+        loot(env, 14047, 3)
+        loot(env, 9999)
+        leaveAndReset(env, ns, WORLD2, DM)
+    end)
+
+    -- Earlier Blackrock Depths: 9 runs @ 14:30 (PB 14:30 -> ~112g @ 51g/h)
+    earlierBatch(9, function()
+        enterInstance(env, 230, BRD)
+        env.state.now = env.state.now + 870
+        money(env, 6, 36, 0)
+        loot(env, 14344)
+        loot(env, 14047, 14)
+        loot(env, 9999, 4)
+        leaveAndReset(env, ns, WORLD1, BRD)
+    end)
 
     -- Live session (58:30 total, 4/5 instance lockouts, realistic ~63g/h)
     env.state.zoneName = WORLD1

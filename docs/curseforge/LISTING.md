@@ -21,7 +21,7 @@ Dieses Dokument bündelt die Projekt-Settings, die Dual-Rendering-Regeln (CurseF
 | **Kommentare** | **An** |
 | **Avatar** | `docs/curseforge/art/avatar.png` (`https://media.forgecdn.net/avatars/2285/897/639324318200178566.png`) |
 | **Beschreibung** | `docs/curseforge/description-draft.md` (`descriptionType: 1`, HTML, synchronisiert mit `docs/curseforge/vorschau.html` via `python3 -I tools/curseforge/sync_vorschau.py` und veröffentlicht via `node tools/curseforge/description.mjs`) |
-| **Eingebettetes Bild** | `showcase-overview-en.png` (live unter `https://media.forgecdn.net/attachments/2416/429/showcase-overview-en-png.png`; nach einem künftigen `gallery.mjs`-Upload neue Attachment-URL in `description-draft.md` eintragen, `sync_vorschau.py` laufen lassen und danach `description.mjs` pushen) |
+| **Eingebettetes Bild** | `showcase-overview-en.png` (live unter `https://media.forgecdn.net/attachments/2417/944/showcase-overview-en-png.png`; nach einem künftigen `gallery.mjs`-Upload neue Attachment-URL in `description-draft.md` eintragen, `sync_vorschau.py` laufen lassen und danach `description.mjs` pushen) |
 | **Galerie** | `docs/curseforge/gallery.json` + `docs/curseforge/art/*.png` (gebaut mit `python3 -I tools/curseforge/build_showcase.py`, veröffentlicht via `node tools/curseforge/gallery.mjs`) |
 | **Paket & Release** | `python3 -I tools/package.py` & `python3 -I tools/release.py <Version>` (mit `--dry-run` vorab lokal prüfbar) |
 
