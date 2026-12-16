@@ -307,7 +307,7 @@ function BA.ScanMerchant()
                                     local isEnchanter = ns.Disenchant and ns.Disenchant.IsEnchanter
                                         and ns.Disenchant.IsEnchanter()
                                     local nonEnchanterBoPDE = isBoP and (not isEnchanter)
-                                        and (sessEntry.source == "ATR-DE" or sessEntry.source == "TSM-DE")
+                                        and (type(sessEntry.source) == "string" and sessEntry.source:find("%-DE$") ~= nil)
                                     -- Gear with stale AH fallback or Rare BoEs are never auto-sold unless explicitly marked.
                                     -- Non-Enchanters can neither trade nor DE BoP gear, so session BoP gear is always sellable.
                                     local autoGearVendor = isEquippable

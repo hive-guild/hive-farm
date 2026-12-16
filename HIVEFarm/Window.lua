@@ -618,7 +618,12 @@ local function buildSessionTab(parent)
                     UI.TipRow(tip, L.RUN_TIP_CHAR, rec.char, C.text2, C.text2)
                 end
                 UI.TipSpacer(tip)
-                UI.TipHint(tip, L.TIP_KEY_LCLICK, L.SHARE_ACT_THIS_RUN)
+                local chan = ns.Tracker.ResolveShareChannel(nil)
+                local chanTxt = (chan == "RAID" and L.SHARE_CHAN_RAID)
+                    or (chan == "PARTY" and L.SHARE_CHAN_PARTY)
+                    or (chan == "GUILD" and L.SHARE_CHAN_GUILD)
+                    or L.SHARE_CHAN_LOCAL
+                UI.TipHint(tip, L.TIP_KEY_LCLICK, ("%s (%s)"):format(L.SHARE_ACT_THIS_RUN, chanTxt))
                 UI.TipHint(tip, L.TIP_KEY_SHIFT, L.SHARE_ACT_GUILD)
                 tip:Show()
             elseif self._best then

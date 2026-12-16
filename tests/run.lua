@@ -5539,6 +5539,64 @@ test("All-7-sources cascade fits cleanly above TSM label (EN + deDE), vendor sto
         eq(#hist, 1, "run recorded across char switch")
         eq(hist[1].char, "Mainmage", "run history preserves starting character name instead of alt")
     end
+
+    -- (d) Non-enchanter 1-click merchant sell includes BoP gear valued via NF-DE / GW-DE / AUX-DE
+    --     (while Enchanters keep it protected for the Disenchant slot)
+    for _, mode in ipairs({
+        { tag = "NF-DE", setup = function(env)
+            env.NaowhForever = { AuctionPrice = function(id) return id == 14344 and 40000 or nil, env.state.now end }
+        end },
+        { tag = "GW-DE", setup = function(env)
+            env.GoldwrightAPI = {
+                IsReady = function() return true end,
+                GetPrice = function(_, kind) return kind == "disenchant" and 40000 or nil end,
+            }
+        end },
+        { tag = "AUX-DE", setup = function(env)
+            env.AuxForeverAPI = {
+                IsReady = function() return true end,
+                GetLatestPrice = function(q)
+                    return tostring(q):find("14344", 1, true) and 40000 or nil, 0
+                end,
+            }
+        end },
+    }) do
+        for _, isEnch in ipairs({ false, true }) do
+            local env, ns = boot({ now = 1700800000, locale = "enUS", enchanter = isEnch })
+            ns.db.prices.deductAHCut = false
+            local bopBlue = "|cff0070dd|Hitem:39200::::::::60:::::::|h[Boss Drop Chest]|h|r"
+            env.state.items[39200] = {
+                id = 39200, name = "Boss Drop Chest", link = bopBlue,
+                quality = 3, sellPrice = 15000, classID = 4, subClassID = 1, bindType = 1,
+            }
+            local origInfo = env.C_Item.GetItemInfo
+            env.C_Item.GetItemInfo = function(q)
+                local a, b, c, d, e, f, g, h, i, j, k, l, m, n = origInfo(q)
+                if a and tostring(q):find("39200", 1, true) then d = 58 end
+                return a, b, c, d, e, f, g, h, i, j, k, l, m, n
+            end
+            mode.setup(env)
+            ns.Prices.InvalidateCache()
+            env.state.bags[0] = { slots = 16, bagType = 0, items = {} }
+            ns.Tracker.StartSession()
+            env.state.bags[0].items[1] = { itemID = 39200, stackCount = 1, hyperlink = bopBlue, isBound = true }
+            env.FireEvent("CHAT_MSG_LOOT", "You receive loot: " .. bopBlue .. ".")
+            env.FireEvent("BAG_UPDATE_DELAYED")
+
+            local _, src = ns.Prices.Evaluate(bopBlue, 39200)
+            eq(src, mode.tag, mode.tag .. " (" .. tostring(isEnch) .. "): BoP evaluated with expected DE tag")
+            local mCands = ns.BagActions.ScanMerchant()
+            if isEnch then
+                eq(#mCands, 0, mode.tag .. ": Enchanter keeps BoP drop out of merchant sell for DE slot")
+                eq(#ns.Disenchant.GetQueue(), 1, mode.tag .. ": Enchanter gets BoP drop in DE queue")
+            else
+                eq(#mCands, 1, mode.tag .. ": Non-Enchanter sells BoP drop with " .. mode.tag .. " at merchant")
+                ns.Tracker.ResetSession(false)
+                local postCands = ns.BagActions.ScanMerchant()
+                eq(#postCands, 1, mode.tag .. ": Non-Enchanter BoP drop stays sellable after session reset")
+            end
+        end
+    end
 end)
 
 if failed > 0 then
