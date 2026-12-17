@@ -797,7 +797,7 @@ local function showReview()
 end
 -- A merchant may close before the final bag notification arrives. Keep
 -- listening for that click only, without carrying its counter or selections
--- into a subsequent visit. The original 1.5s timeout still applies.
+-- into a subsequent visit.
 local function closeMerchant()
     merchantOpen, saleClosed = false, true
     soldThisVisit, selected = 0, {}
@@ -951,11 +951,22 @@ local function ensureMerchantButton()
     return btn
 end
 
--- An unrelated bag event can precede the server's first response. Only
--- an observed lock and release on this exact stack signal a failed sale.
+local function movedFromOffer(item)
+    local loc = C_Item.GetItemLocation(item.guid)
+    if not ns.Plain(loc) or not loc then return end
+    if not loc:IsBagAndSlot() then return true end
+    local bag, slot = loc:GetBagAndSlot()
+    return ns.PlainNum(bag) and ns.PlainNum(slot) and (bag ~= item.bag or slot ~= item.slot)
+end
+
+-- An unrelated bag event can precede the server's first response. A
+-- confirmed move or a lock and release of this stack retires that click.
 local function saleRejected(item)
     local guid = ID.GUID(item.bag, item.slot)
-    if not guid then return false end -- an unreadable slot is not a rejection
+    if not guid then
+        local ok, moved = pcall(movedFromOffer, item)
+        return ok and moved
+    end
     if guid ~= item.guid then return true end
     local ok, info = pcall(C_Container.GetContainerItemInfo, item.bag, item.slot)
     if not ok or not ID.Readable(info) then return false end
@@ -964,7 +975,7 @@ local function saleRejected(item)
     elseif item.sawLock then return true end
 end
 
-local function settleSales(finished)
+local function settleSales(recovery)
     if not awaitingSale then return end
     local changed
     for guid, item in pairs(awaitingSale) do
@@ -973,7 +984,7 @@ local function settleSales(finished)
             changed = ns.Tracker.ConfirmSale(item) or changed
             if not saleClosed then soldThisVisit = soldThisVisit + 1 end
             awaitingSale[guid] = nil
-        elseif finished or saleRejected(item) then
+        elseif saleRejected(item) or (recovery and not item.sawLock) then
             awaitingSale[guid] = nil
         end
     end
@@ -1092,7 +1103,9 @@ function BA.SellBatch(pressedOffer, pressedCount)
     soldThisVisit = soldThisVisit + sold
     if submitted and merchantOpen then
         awaitingSale, saleClosed = submitted, false
-        -- A single recovery read. Never send another sale from a timer.
+        -- Release unanswered clicks once. A locked stack still belongs to
+        -- the server request, even if the merchant has since closed. Its
+        -- normal bag/unlock events settle it without a second sale.
         C_Timer.After(1.5, function()
             if awaitingSale == submitted then
                 settleSales(true)
@@ -1179,7 +1192,7 @@ local function finishConsumption(pending, amount)
     if not pending or pending.session ~= ns.db.session or ns.Now() - pending.at > 10 then return nil end
     if not pending.success or ID.CursorBusy() or not ID.Consumed(pending.item, amount) then return pending end
     if pending.origin and ((pending.running and pending.session.running)
-        or (pending.opened and pending.session.autoPauseReason == "resting")) then
+        or pending.session.autoPauseReason == "resting") then
         ns.Tracker.DecrementItem(pending.item.key, amount, pending.origin)
     end
 end

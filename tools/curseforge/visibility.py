@@ -47,7 +47,7 @@ def compare(source, data, draft):
                 "topics_missing": sorted(set(draft["topics"]) - set(row["topics"]))}
     version = row["tag_name"].removeprefix("v")
     names = {asset["name"] for asset in row["assets"]}
-    return {"tag": row["tag_name"], "zip": "HIVEFarm-" + version + ".zip" in names,
+    return {"tag": row["tag_name"], "zip": f"HIVEFarm-{version}-forever.zip" in names,
             "release_json": "release.json" in names}
 
 

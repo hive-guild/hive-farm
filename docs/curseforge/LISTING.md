@@ -1,6 +1,6 @@
 # HIVE Farm 1.0 auf CurseForge
 
-**Lokaler Entwurf vom 17.12.2026.** Vor der Veröffentlichung steht der Spieltest mit `1.0.0-rc.3` an. Auf CurseForge ist [0.9.7](https://www.curseforge.com/wow/addons/hive-farm/files/10357462) die aktuelle Datei. Die Seite, das Paket für 1.0 und alle Beiträge warten auf Freigabe.
+**Lokaler Entwurf vom 17.12.2026.** Vor der Veröffentlichung steht der Spieltest mit `1.0.0-rc.4` an. Auf CurseForge ist [0.9.7](https://www.curseforge.com/wow/addons/hive-farm/files/10357462) die aktuelle Datei. Die Seite, das Paket für 1.0 und alle Beiträge warten auf Freigabe.
 
 [Seite, Galerie, Suchtreffer, WowUp und Ankündigung ansehen](vorschau.html) · [Spieltest und Marktvergleich](../FARM-1.0.md)
 
@@ -58,7 +58,7 @@ Für die [Ankündigungen](launch.json) gibt es je ein [deutsches](art/farm-1-0-d
 
 ### GitHub und WowUp
 
-Der [WowUp Hub](https://wowup.io/guide/wowup/hub) kann öffentliche GitHub-Releases einlesen. Vorbereitet sind die ersten vier Bilder in `.previews/` am Tag, ein ZIP mit `HIVEFarm/` auf der ersten Ebene und eine separate `release.json` mit `forever` und `16001`. Die [GitHub-Themen](project.json) enthalten die Kategoriebegriffe `wow-auction-economy`, `wow-bags-inventory` und `wow-enchanting`. Die CurseForge-Seite wird nur bei bisher leerer Homepage ergänzt. Ein GitHub-Release allein garantiert keine Aufnahme oder Platzierung.
+Der [WowUp Hub](https://wowup.io/guide/wowup/hub) kann öffentliche GitHub-Releases einlesen. Vorbereitet sind die ersten vier Bilder in `.previews/` am Tag, ein ZIP mit `HIVEFarm/` auf der ersten Ebene und eine separate `release.json` mit `forever` und `16001`. Für die [Installation per GitHub-Link](https://wowup.io/guide/get-addons/overview) heißt das dortige Paket `HIVEFarm-1.0.0-forever.zip`. Auch ohne lesbare Metadaten kann WowUp so den Client erkennen. Der Inhalt ist bytegleich mit dem CurseForge-Paket. Die [GitHub-Themen](project.json) enthalten die Kategoriebegriffe `wow-auction-economy`, `wow-bags-inventory` und `wow-enchanting`. Die CurseForge-Seite wird nur bei bisher leerer Homepage ergänzt. Ein GitHub-Release allein garantiert keine Aufnahme oder Platzierung.
 
 Der Link zu [HIVE Combat](https://www.curseforge.com/wow/addons/hive-combat) bleibt am Ende der Beschreibung. Ein Rückverweis passt bei einer späteren Aktualisierung von Combat. Für [Wago](https://docs.wago.io/api/releases) fehlt ein eigenes Projekt mit ID. Dieser Kanal ist nicht eingerichtet.
 

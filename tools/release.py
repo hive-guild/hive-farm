@@ -193,15 +193,20 @@ def test_archive(path):
     print(f"{path.name} mit {count} Dateien entpackt und getestet.")
 
 
-def hub_metadata(path, version):
-    # BigWigs packager format. WowUp reads this separate GitHub release asset.
+def hub_assets(path, version):
+    # WowUp reads BigWigs metadata first. Its GitHub fallback needs a
+    # client suffix as well, or the bare zip can be mistaken for Retail.
+    archive = path.with_name(f"{ADDON}-{version}-forever.zip")
+    archive.write_bytes(path.read_bytes())
+    if archive.read_bytes() != path.read_bytes():
+        fail("Das WowUp-Paket weicht vom geprüften Addon ab.")
     payload = {"releases": [{
-        "name": DISPLAY, "version": version, "filename": path.name, "nolib": False,
+        "name": DISPLAY, "version": version, "filename": archive.name, "nolib": False,
         "metadata": [{"flavor": "forever", "interface": 16001}],
     }]}
     target = path.with_name("release.json")
     target.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    return target
+    return archive, target
 
 
 def upload(path, key, project_id, game_version_id, notes, version, release_type):
@@ -352,14 +357,14 @@ def main(argv=None):
     if version == info["campaign"]:
         subprocess.run([sys.executable, "-I", "tools/curseforge/pack_draft.py"], check=True)
     print("Tests, Lua-Prüfung, Galerie und Vorschau grün.", flush=True)
-    path = build(source)
+    path = build(source, out=DIST)
     test_archive(path)
     if args.dry_run and source != version:
         path = rehearse(source, version)
         test_archive(path)
-    metadata = hub_metadata(path, version)
+    archive, metadata = hub_assets(path, version)
     if args.dry_run:
-        print(f"Lokaler Probelauf abgeschlossen. {metadata} liegt neben {path.name}.")
+        print(f"Lokaler Probelauf abgeschlossen. CurseForge erhält {path.name}, WowUp {archive.name} und {metadata}.")
         print("Keine Verbindung zu externen Diensten, kein Upload, Tag oder Push.")
         return
     gh = args.wowup or args.github_only
@@ -379,7 +384,7 @@ def main(argv=None):
             git("push", "-q", "origin", "main", "v" + version)
             print(f"main und v{version} veröffentlicht.")
     if gh:
-        publish_github(version, path, metadata, notes, options)
+        publish_github(version, archive, metadata, notes, options)
     sync = subprocess.run([sys.executable, "-I", "tools/sync_client.py", "--check"], capture_output=True, text=True)
     if sync.returncode:
         print("Warnung zur Client-Verknüpfung", (sync.stdout or sync.stderr).strip(), file=sys.stderr)

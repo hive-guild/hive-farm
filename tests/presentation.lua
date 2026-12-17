@@ -591,7 +591,12 @@ return function(test, eq, boot)
                     if mode == "denied" then assert(text:find(x.L.TIP_LOCKOUT_SERVER, 1, true)) end
                     button:Click()
                     eq(a.state.resetCalls, 0)
-                    assert(a.state.chat[#a.state.chat]:find(x.L.MSG_ALT_RESET_RISK, 1, true))
+                    local msg = a.state.chat[#a.state.chat]
+                    local warning = assert(msg:find(x.L.MSG_ALT_RESET_RISK, 1, true))
+                    if mode == "denied" then
+                        assert(msg:find(x.L.TIP_LOCKOUT_SERVER, 1, true) < warning)
+                        assert(not msg:find(x.L.MSG_RESET_OVERRIDE, 1, true))
+                    end
                 end
                 check(hud.resetBtn)
                 check(session.resetBtn)
@@ -613,6 +618,60 @@ return function(test, eq, boot)
                 eq(parked.resetOffline, true)
                 x.Lockouts.ResetTooltip(micro.resetBtn)
                 assert(not table.concat(a.GameTooltip.lines):find(x.L.MSG_ALT_RESET_RISK, 1, true))
+            end
+        end
+    end)
+
+    test("Confirmed group resets separate copies after an exit and outlive an expired hourly row", function()
+        for _, mode in ipairs({ "exit", "parked", "otherGroup", "failed", "solo", "leader" }) do
+            local farmer, alt = "Player-1-123F", "Player-1-123A"
+            local e, n = boot({ playerGUID = farmer, locale = "enUS", now = 1700000000 })
+            n.Tracker.StartSession()
+            e.state.inGroup = mode ~= "solo"
+            visit(e, 209, "Zul'Farrak")
+            e.FireEvent("CHAT_MSG_MONEY", "You loot 2 Gold.")
+            e.state.now = e.state.now + 270
+            local last = e.state.now
+            if mode ~= "parked" then
+                visit(e)
+                e.state.now = last + 12
+            end
+            e.FireEvent("PLAYER_LOGOUT")
+            eq(n.db.lockouts[1].lastAt, last, "time outside never extends a visit")
+
+            local a, x = boot({ playerGUID = alt, locale = "enUS", skipWorld = true, savedDB = n.db,
+                now = last + (mode == "parked" and 3610 or 30) })
+            a.state.inGroup, a.state.isLeader = true, mode ~= "leader"
+            a.GetNumGroupMembers = function() return mode == "leader" and 3 or 2 end
+            a.state.partyUnits.party1 = { name = "Farmer", guid = mode == "otherGroup" and "Player-1-BEEF" or farmer }
+            a.state.partyUnits.party2 = { name = "Lead", guid = "Player-1-BADD", isLeader = true }
+            a.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+            if mode == "leader" then
+                a.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", "RESET:209:Zul'Farrak", "PARTY", "Lead")
+            else
+                local line = mode == "failed" and a.INSTANCE_RESET_FAILED or a.INSTANCE_RESET_SUCCESS
+                a.FireEvent("CHAT_MSG_SYSTEM", line:format("Zul'Farrak"))
+            end
+            local reset = mode == "exit" or mode == "parked" or mode == "leader"
+            eq(x.db.activeInstances[farmer].resetOffline == true, reset, mode)
+            a.FireEvent("PLAYER_LOGOUT")
+            local f, y = boot({ playerGUID = farmer, locale = "enUS", now = a.state.now + 10, savedDB = x.db, skipWorld = true })
+            f.state.inGroup = mode ~= "solo"
+            f.state.inInstance, f.state.instanceType, f.state.instanceName, f.state.instanceID = true, "party", "Zul'Farrak", 209
+            f.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+            eq(y.Tracker.GetRunState().elapsed, 0)
+            eq(y.Tracker.GetRunState().copper, 0)
+            f.FireEvent("CHAT_MSG_MONEY", "You loot 1 Gold.")
+            f.state.now = f.state.now + 130
+            visit(f)
+            local history = y.Tracker.GetRunHistory()
+            eq(#history, reset and 2 or 1, mode)
+            eq(#y.Lockouts.GetSlots(), reset and mode ~= "parked" and 2 or 1, mode)
+            eq(history[#history].duration, 270)
+            eq(history[#history].copper, 20000)
+            if reset then
+                eq(history[1].copper, 10000)
+                eq(history[1].duration, 130)
             end
         end
     end)

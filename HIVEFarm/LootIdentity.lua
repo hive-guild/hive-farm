@@ -187,6 +187,21 @@ function ID.Origin(item)
     if ID.Owns(item.guid, item.key, item.stackCount) then return approved[item.guid] end
 end
 
+-- Only fill in a delayed map on existing evidence. Never create a receipt,
+-- change its timestamp, or grant an item permission after the fact.
+function ID.AssignMap(from, zone, run)
+    local function assign(row)
+        if row.run == from and not row.zone then row.zone, row.run = zone, run end
+    end
+    for _, receipt in pairs(receipts) do assign(receipt) end
+    for _, record in pairs(approved or {}) do
+        assign(record)
+        if record.parts then
+            for _, part in ipairs(record.parts) do assign(part) end
+        end
+    end
+end
+
 function ID.Trim(s, zone)
     for _, records in pairs(s.lootGuids or {}) do
         for _, record in pairs(records) do

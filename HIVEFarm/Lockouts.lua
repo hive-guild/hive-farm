@@ -276,7 +276,7 @@ end
 -- inside) or no combat/loot occurred inside.
 function Lockouts.HasUnresetInstance(now)
     local cur = getActive()
-    if not cur or cur.inside then return false end
+    if not cur or cur.inside or cur.resetOffline then return false end
     local t = now or ns.Now()
     local seen = ns.PlainNum(cur.exitedAt) and cur.exitedAt or cur.enteredAt
     if not ns.PlainNum(seen) then return false end
@@ -289,19 +289,18 @@ end
 function Lockouts.ReconcileZone(inFarm)
     if not ns.db then return false end
     if inFarm == nil then inFarm = isFarmInstance() end
-    if inFarm == nil then return false end
+    if inFarm == nil then return false, true end
     local cur = getActive()
     local trackedInside = (cur ~= nil and cur.inside == true)
-    if ns.Tracker.waitingForMap or inFarm ~= trackedInside then
+    local instID
+    if inFarm then
+        instID = getInstanceMeta()
+        if not instID or instID <= 0 then return false, true end
+    end
+    if ns.Tracker.waitingForMap or ns.Tracker.pendingMap or inFarm ~= trackedInside
+        or (inFarm and cur.instanceID ~= instID) then
         Lockouts.OnZoneCheck()
         return true
-    end
-    if inFarm and cur then
-        local instID = getInstanceMeta()
-        if ns.PlainNum(instID) and instID > 0 and cur.instanceID ~= instID then
-            Lockouts.OnZoneCheck()
-            return true
-        end
     end
     return false
 end
@@ -341,35 +340,68 @@ local function markReset(id)
     if row then row.reset = true end
 end
 
--- A successful reset on another character is visible through the shared
--- saved variables, even though the farmer missed the group message offline.
--- Match the original, still-counted visit, even after a long pause on
--- character selection. Switching characters is not evidence of a reset.
-local function loggedOutFarmer(now, id)
+local function offlineVisit(other, cur, owner, now)
+    return other ~= owner and cur.wasInGroup and not cur.wasReload
+        and not cur.resetOffline and cur.counted and not cur.refused
+        and ns.PlainNum(cur.loggedOutAt) and now >= cur.loggedOutAt
+end
+
+-- Only a farmer still inside a counted visit risks a return to the bind
+-- location. A reset confirmation has a different lifetime (see below).
+local function loggedOutFarmer(now)
     local owner = ns.CharKey()
-    local latest, target
     for other, cur in pairs(ns.db.activeInstances) do
-        if other ~= owner and cur.inside and cur.wasInGroup and not cur.wasReload
-            and not cur.resetOffline and cur.counted and not cur.refused
-            and (not id or cur.instanceID == id) and ns.PlainNum(cur.loggedOutAt)
-            and now >= cur.loggedOutAt and now - cur.loggedOutAt < WINDOW
-            and (not target or cur.loggedOutAt > target.loggedOutAt) then
+        if cur.inside and offlineVisit(other, cur, owner, now) and now - cur.loggedOutAt < WINDOW then
             local row = previousEntry(cur.instanceID, other)
             if row and row.time == cur.enteredAt and now - stamp(row) < WINDOW then
-                latest, target = other, cur
+                return other
             end
         end
     end
-    return latest, target
+end
+
+-- Offline party units can be temporarily unreadable. A complete roster
+-- can rule out a different group, a partial roster cannot.
+local function inResetGroup(owner)
+    if not owner:match("^Player%-") or not UnitGUID or not GetNumGroupMembers then return end
+    local ok, n = pcall(GetNumGroupMembers)
+    if not ok or not ns.PlainNum(n) or n < 2 then return end
+    local raid = IsInRaid and IsInRaid()
+    local prefix, complete = raid and "raid" or "party", true
+    for i = 1, raid and n or n - 1 do
+        local read, guid = pcall(UnitGUID, prefix .. i)
+        if not read or not ns.PlainStr(guid) or guid == "" then complete = false
+        elseif guid == owner then return true end
+    end
+    if complete then return false end
 end
 
 local function markOfflineReset(id, now)
     if not id or id <= 0 or not isInAnyGroup() then return end
-    local owner, target = loggedOutFarmer(now, id)
-    if not target then return end
-    target.resetOffline = true
-    local row = previousEntry(id, owner)
-    if row and row.time == target.enteredAt then row.reset = true end
+    local db, owner = ns.db, ns.CharKey()
+    local latest, latestRow, matched
+    for other, cur in pairs(db.activeInstances) do
+        if cur.instanceID == id and offlineVisit(other, cur, owner, now) then
+            local row = previousEntry(id, other)
+            if row and row.time ~= cur.enteredAt then row = nil end
+            local run = db.parkedRuns and db.parkedRuns[other]
+            -- A farmer outside can re-enter a counted copy. A farmer
+            -- inside can still own a parked timer long after its slot aged out.
+            if row or (run and run.instanceID == id and run.loggedOutAt) then
+                local member = inResetGroup(other)
+                if member then
+                    matched, cur.resetOffline = true, true
+                    if row then row.reset = true end
+                elseif member == nil and (not latest or cur.loggedOutAt > latest.loggedOutAt) then
+                    latest, latestRow = cur, row
+                end
+            end
+        end
+    end
+    if not matched and latest then
+        latest.resetOffline = true
+        if latestRow then latestRow.reset = true end
+    end
 end
 
 local function altAtRisk(count)
@@ -378,10 +410,11 @@ end
 
 local function warnBeforeReset(event)
     if warnedAlt or isFarmInstance() ~= false or not isInAnyGroup() then return end
-    local _, count = Lockouts.GetSlots()
+    local _, count, _, _, denied = Lockouts.GetSlots()
     if not altAtRisk(count) then return end
     warnedAlt = true
-    ns.Print(("%d/%d · %s"):format(count, CAP, ns.L.MSG_ALT_RESET_RISK))
+    local label = denied and ns.L.TIP_LOCKOUT_SERVER or ("%d/%d ·"):format(count, CAP)
+    ns.Print(label .. " " .. ns.L.MSG_ALT_RESET_RISK)
     if event == "GROUP_ROSTER_UPDATE" then ns.Emit("LOCKOUTS_CHANGED") end
 end
 
@@ -390,9 +423,11 @@ function Lockouts.OnZoneCheck()
     Lockouts.Prune(now)
     local inFarm = isFarmInstance()
     if inFarm == nil then return end
+    local pending = ns.Tracker.pendingMap
+    local started = inFarm and pending and pending.since or now
     local wasWaiting = ns.Tracker.waitingForMap
     if wasWaiting then
-        ns.Tracker.ReconcileLoginRun(now)
+        ns.Tracker.ReconcileLoginRun(started)
         if ns.Tracker.waitingForMap then return end
     end
     local cur = getActive()
@@ -439,13 +474,13 @@ function Lockouts.OnZoneCheck()
             -- A pre-1.0 character swap could leave an inside marker without a timer.
             -- Recover tracking without spending a second lockout slot.
             if wasOutside or not ns.db.run then
-                ns.Emit("INSTANCE_REENTERED", instID, name, now, wasOutside and cur.dirty)
+                ns.Emit("INSTANCE_REENTERED", instID, name, started, wasOutside and cur.dirty)
             end
         else
             setActive({
                 instanceID = instID,
                 name = name,
-                enteredAt = now,
+                enteredAt = started,
                 dirty = false,
                 counted = not ns.db.entryDeniedUntil,
                 awaitActivity = ns.db.entryDeniedUntil,
@@ -460,12 +495,17 @@ function Lockouts.OnZoneCheck()
             latestTransfer = nil
             closeVisit(now)
             if not ns.db.entryDeniedUntil then
-                local row = Lockouts.RecordSlot(name, instID, now, true)
+                local row = Lockouts.RecordSlot(name, instID, started, true)
                 latestTransfer = { current = getActive(), row = row }
             end
-            ns.Emit("INSTANCE_ENTERED", instID, name, now)
+            ns.Emit("INSTANCE_ENTERED", instID, name, started)
+        end
+        if pending then
+            markCurrentDirty()
+            ns.Tracker.ResolveMap(instID, name)
         end
     else
+        ns.Tracker.pendingMap = nil
         if cur and cur.inside then
             local prior = previousEntry(cur.instanceID)
             if prior and cur.counted then prior.dirty = cur.dirty end
@@ -492,10 +532,14 @@ end
 
 function Lockouts.OnActivity(source)
     -- Loot or combat may be the first event after a portal transition.
-    Lockouts.ReconcileZone()
+    local _, loading = Lockouts.ReconcileZone()
     local cur = getActive()
     if cur and cur.refused then return end
     if source == "loot" and lootingItem then return end
+    if loading then
+        ns.Tracker.HoldMapActivity()
+        return
+    end
     markCurrentDirty()
     ns.Tracker.MarkRunActivity()
 end
@@ -506,6 +550,9 @@ local function resolveInstanceID(name, active)
         return active.instanceID
     end
     if ns.db then
+        for _, cur in pairs(ns.db.activeInstances) do
+            if cur.name == name and ns.PlainNum(cur.instanceID) and cur.instanceID > 0 then return cur.instanceID end
+        end
         if type(ns.db.lockouts) == "table" then
             for i = #ns.db.lockouts, 1, -1 do
                 local e = ns.db.lockouts[i]
@@ -630,6 +677,7 @@ local function handleDenial(msg)
     local now = ns.Now()
     if lastDenial == now then return true end -- chat and UI error can report the same refusal
     lastDenial = now
+    ns.Tracker.pendingMap = nil
     -- One rolling hour is the maximum lifetime of this observation, NOT a
     -- new hour-long penalty. The server provides no exact release time.
     ns.db.entryDeniedUntil = now + WINDOW
@@ -820,10 +868,12 @@ function Lockouts.TriggerReset(allowCapOverride)
             ns.Print(L.MSG_RESET_BLOCKED_INSIDE)
         elseif reason == "leader" then
             ns.Print(L.MSG_RESET_BLOCKED_LEADER)
+        elseif reason == "capped" and not nextIn then
+            ns.Print(L.TIP_LOCKOUT_SERVER .. (altAtRisk(CAP) and " " .. L.MSG_ALT_RESET_RISK or ""))
         elseif reason == "alt" or (reason == "capped" and altAtRisk(CAP)) then
             ns.Print(L.MSG_ALT_RESET_RISK .. " " .. L.MSG_RESET_OVERRIDE)
         elseif reason == "capped" then
-            ns.Print(nextIn and L.MSG_RESET_BLOCKED_CAPPED:format(ns.FormatDuration(nextIn)) or L.TIP_LOCKOUT_SERVER)
+            ns.Print(L.MSG_RESET_BLOCKED_CAPPED:format(ns.FormatDuration(nextIn)))
         end
         return false, reason
     end
@@ -928,9 +978,9 @@ ns.On("LOGIN", function()
     end)
     ns.RegisterEvent("PLAYER_LOGOUT", function()
         local cur = getActive()
-        if cur and cur.inside then
+        if cur then
             cur.loggedOutAt = ns.Now()
-            closeVisit(cur.loggedOutAt)
+            if cur.inside then closeVisit(cur.loggedOutAt) end
             cur.wasReload = ns.pendingReload and true or false
             cur.wasInGroup = isInAnyGroup()
         end

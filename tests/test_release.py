@@ -42,10 +42,13 @@ class VisibilityTests(unittest.TestCase):
         for slug, present in (("hive-farm", True), ("hive-farm/", True), ("hive-farm-copy", False)):
             xml = source + "/addons/" + slug + "</loc></url></urlset>"
             self.assertEqual(v.compare("directory", xml, self.draft)["slug_in_sitemap"], present)
-        assets = [{"name": "HIVEFarm-1.0.0.zip"}, {"name": "release.json"}]
+        assets = [{"name": "HIVEFarm-1.0.0-forever.zip"}, {"name": "release.json"}]
         data = json.dumps({"tag_name": "v1.0.0", "assets": assets})
         self.assertEqual(v.compare("github_release", data, self.draft),
                          {"tag": "v1.0.0", "zip": True, "release_json": True})
+        for wrong in ("HIVEFarm-1.0.0.zip", "HIVEFarm-1.0.1-forever.zip", "HIVEFarm-1.0.0-classic.zip"):
+            bad = data.replace("HIVEFarm-1.0.0-forever.zip", wrong)
+            self.assertFalse(v.compare("github_release", bad, self.draft)["zip"])
 
     def test_unknown_responses_never_claim_missing_listings(self):
         def absent():
@@ -172,7 +175,8 @@ class ReleaseTests(unittest.TestCase):
                     expected = expected.replace(r.package.version().encode(), target_version.encode())
                 self.assertEqual(z.read(name), expected)
         asset = json.loads(target.with_name("release.json").read_text())["releases"][0]
-        self.assertEqual(asset["filename"], target.name)
+        self.assertEqual(asset["filename"], f"HIVEFarm-{target_version}-forever.zip")
+        self.assertEqual(target.with_name(asset["filename"]).read_bytes(), target.read_bytes())
         self.assertEqual(asset["metadata"], [{"flavor": "forever", "interface": 16001}])
 
     def test_unrelated_or_unapproved_version_cannot_reach_the_network(self):
@@ -197,10 +201,11 @@ class ReleaseTests(unittest.TestCase):
             r.github_plan(info, current)
 
     def test_git_host_release_reuses_verified_tag_and_never_touches_curseforge(self):
-        r.publish_github("1.0.0", Path("HIVEFarm-1.0.0.zip"), Path("release.json"), "notes", [])
+        r.publish_github("1.0.0", Path("HIVEFarm-1.0.0-forever.zip"), Path("release.json"), "notes", [])
         command = self.run.call_args.args[0]
         self.assertEqual(command[:4], ["gh", "release", "create", "v1.0.0"])
         self.assertIn("--verify-tag", command)
+        self.assertEqual([arg for arg in command if arg.endswith(".zip")], ["HIVEFarm-1.0.0-forever.zip"])
         self.assertIn("release.json", command)
         self.post.assert_not_called()
         self.key.assert_not_called()

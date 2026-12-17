@@ -4,20 +4,20 @@ Track **gold per hour, loot and dungeon runs in World of Warcraft: Forever** (1.
 
 [Download on CurseForge](https://www.curseforge.com/wow/addons/hive-farm) · [Changelog](CHANGELOG.md) · [Deutsch](#einstieg)
 
-**Local test build 1.0.0-rc.3.** Type `/hf status` to see which version is running. The public download may be an earlier version. These screenshots use sample runs.
+**Local test build 1.0.0-rc.4.** Type `/hf status` to see which version is running. The public download may be an earlier version. These screenshots use sample runs.
 
 ![Live gold per hour, session value and time on the compact HUD](docs/curseforge/art/gallery-farms-en.png)
 
 [Compare solo farms](docs/curseforge/art/showcase-overview-en.png) · [Check a merchant sale](docs/curseforge/art/gallery-session-en.png) · [Switch layouts](docs/curseforge/art/gallery-hud-en.png)
 
 1. Choose a HUD in the quick tour and press **Start** when you begin farming. The arrows next to the gear switch layouts. The gear opens the menu. You can also right-click the HIVE Farm minimap icon or use `/hf`.
-2. Watch your run time and loot. An asterisk marks estimates. Each visit counts from entry until an hour after you leave or log out inside. If you log out in a dungeon with a group, your reset alt gets a warning from 4/5. A normal click on **Reset** then stops you from risking a trip back to your hearthstone location. Shift-click to try anyway. Only WoW can confirm entry. A reset or an expiring local timer won’t clear **Entry denied**.
+2. Watch your run time and loot. An asterisk marks estimates. HIVE Farm counts each visit from entry until an hour after you leave or log out inside. If you log out in a dungeon with a group, your reset alt gets a warning from 4/5. A normal click on **Reset** then stops you from risking a trip back to your hearthstone location. Shift-click to try anyway. Only WoW can confirm entry. A reset or an expiring local timer won’t clear **Entry denied**.
 3. Open **Stats** or use `/hf stats` to compare farming spots. After three complete runs of a dungeon, see the median of your last three to five runs there.
 4. In **Prices**, set one minimum profit for auctions and disenchanting. New installs start at **5%**. Updates keep your previous disenchant setting. When enabled, the 5% auction cut comes off both estimates before this comparison.
 5. **Left-click** a drop to use its vendor price for this session. Click again to restore automatic pricing. **Shift-click** to always offer this item for sale, even when auction or disenchant prices are higher. Shift-click again to remove the rule.
 6. Hover over the merchant button to check each batch of up to 12 stacks. **Grey items already in your bags are included.** Grey items go first, then the rest in order of increasing stack value. That leaves more expensive gear near the top of the buyback list.
 7. **Review soulbound gear** can show possible matches from older sessions. Check each item carefully. Older gear can look identical. **Review unpriced loot** lets you pick common drops and tradeable white or green gear without an auction price, even if you have no price addon. Nothing is selected by default. **Add to sale** updates the preview. Selling takes a separate click.
-8. In town, open freshly looted containers or disenchant gear from the HUD. Coins, items and materials count toward the original farm while the timer stays paused. A manual pause hides these actions. If you open a container directly from your bags, its contents count only while the session is running. They stay out of the dungeon totals.
+8. In town, open freshly looted containers or disenchant gear from the HUD. Coins, items and materials count toward the original farm while the timer stays paused. Your repair costs still count in town. A manual pause hides these actions. If you open a container directly from your bags, its contents count only while the session is running. They stay out of the dungeon totals.
 
 ## Einstieg
 
@@ -25,7 +25,7 @@ Wähle in der **Kurzen Tour** dein HUD und klicke vor dem Farmen auf **Start**. 
 
 Die ersten 60 Sekunden beruhigen die Hochrechnung. Deine Session bleibt beim Neuladen, Ausloggen und kurzen Charakterwechseln erhalten. Mit **Neu** und **Sicher?** beginnst du eine neue Session. Bestzeiten und Statistik bleiben dabei erhalten.
 
-**Was ist mein Run wert?** Sicheres Gold umfasst geplünderte Münzen und den Händlerwert der entsprechend bewerteten Beute. Ein Stern markiert geschätzte Auktions- oder Materialwerte. Reparaturen und Verbrauchskosten kannst du gesondert abziehen. Ein Minus bleibt sichtbar. Offene Preise können nachträglich eintreffen.
+**Was ist mein Run wert?** Sicheres Gold umfasst geplünderte Münzen und den Händlerwert der entsprechend bewerteten Beute. Ein Stern markiert geschätzte Auktions- oder Materialwerte. Reparaturen und Verbrauchskosten kannst du gesondert abziehen. Deine Reparaturen zählen auch während der automatischen Stadtpause. Ein Minus bleibt sichtbar. Offene Preise können nachträglich eintreffen.
 
 **Wie typisch war der Run?** Nach dem Verlassen erscheint kurz der letzte Durchgang. Unter **Session → Letzte** stehen die letzten 20 Runs. In **Statistik** siehst du ab drei vollständigen Messungen den Median aus bis zu fünf Runs pro Instanz. Der Tooltip zeigt die Spanne. Ein einzelner Glückstreffer fällt dadurch weniger ins Gewicht. Bei einer Rückkehr in dieselbe erkannte Kopie zählt die Fortsetzung nicht als zweiter vollständiger Run.
 
@@ -33,7 +33,7 @@ Die ersten 60 Sekunden beruhigen die Hochrechnung. Deine Session bleibt beim Neu
 
 **Reset auf dem Alt?** Wenn dein Farmchar in einer Gruppe im Dungeon ausgeloggt ist, kann ihn WoW nach einem Reset beim Einloggen zum Ruhesteinort schicken. Deshalb warnt dich HIVE Farm auf dem Gruppen-Alt schon **ab 4/5** im Chat und am Resetknopf, solange der Besuch noch zählt. Ein normaler Klick hält an. Mit **Umschalt-Klick** kannst du den Reset trotzdem versuchen. WoWs eigenes Menü bleibt bedienbar. Beim normalen Solo-Reset außerhalb des Dungeons genügt bei 4/5 ein Klick.
 
-Ein Charakterwechsel oder Verbindungsabbruch allein startet keinen neuen Run. Setzt jemand die Instanz zurück, während kein Charakter mit HIVE Farm die Bestätigung sieht, kann das Addon die neue Kopie beim Einloggen nicht sicher erkennen.
+Mit einem bestätigten Gruppenreset beginnt beim nächsten Eintritt ein neuer Run, auch wenn du vor dem Ausloggen schon durch das Portal gegangen bist. Ein Charakterwechsel oder Verbindungsabbruch allein startet keinen neuen Run. Setzt jemand die Instanz zurück, während kein Charakter mit HIVE Farm die Bestätigung sieht, kann das Addon die neue Kopie beim Einloggen nicht sicher erkennen.
 
 **Eintritt abgelehnt** bedeutet, dass WoW den letzten Versuch gesperrt hat. Die genaue Restzeit liefert das Spiel nicht. Die Meldung bleibt beim Ablauf eines gezählten Besuchs, beim Reset und beim Neuladen bestehen. Sie verschwindet bei Aktivität in einer erkannten neuen Instanz oder spätestens eine Stunde nach der letzten Ablehnung. Das ist keine neue Stunde Wartezeit. Mit Umschalt-Klick kannst du draußen trotzdem einen Reset versuchen.
 
