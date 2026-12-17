@@ -20,7 +20,7 @@
   {
     "file": "gallery-timer-en.png",
     "title": "Run timer and instance count",
-    "description": "The micro bar keeps your run time, loot value and hourly instance count in view without covering the next pull.",
+    "description": "The micro bar keeps your run time, session value and hourly instance count in view without covering the next pull.",
     "featured": false
   },
   {

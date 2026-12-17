@@ -3,6 +3,8 @@ from contextlib import ExitStack, redirect_stdout
 import io
 import json
 from pathlib import Path
+import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -57,6 +59,30 @@ class VisibilityTests(unittest.TestCase):
             report = v.snapshot(self.draft)
             self.assertNotIn("lua", report["repository"]["topics_missing"])
             self.assertEqual(report["github_release"]["status"], "no_public_release")
+
+
+class ListingPerformanceTests(unittest.TestCase):
+    def test_loot_comparison_is_supported_in_both_event_orders(self):
+        # The 1.0 launch copy is a comparison to the released v0.9.7 addon
+        # (tree 58a5b6b2), measured with this same mixed ten-drop fixture.
+        # Subsequent patches don't need to rewrite the 1.0 announcement.
+        if r.package.version().split("-rc.")[0] != "1.0.0":
+            self.skipTest("Only the 1.0 launch advertises this comparison.")
+        baseline = {"chat": 2184, "bags": 2016}
+        output = subprocess.check_output(["lua5.1", "tests/measure.lua"], text=True, cwd=ROOT)
+        rows = re.findall(r"^10 drops, (chat|bags) first: (\d+) slot reads \(84 slots, 64 old items\)$", output, re.M)
+        self.assertEqual(sorted(order for order, _ in rows), sorted(baseline))
+        results = []
+        for order, reads in rows:
+            self.assertGreater(int(reads), 0)
+            results.append(int(100 * (1 - int(reads) / baseline[order]) + 0.5))
+        body = (ROOT / "docs/curseforge/description-draft.md").read_text(encoding="utf-8")
+        advertised = [str(min(results))]
+        self.assertEqual(re.findall(r"(\d+)% fewer bag slot checks", body), advertised)
+        notes = r.changelog("1.0.0")
+        self.assertEqual(re.findall(r"(\d+)% fewer bag slot checks", notes), advertised)
+        self.assertEqual(re.findall(r"(\d+) % weniger Abfragen einzelner Taschenplätze", notes), advertised)
+        self.assertIn("0.9.7", body)
 
 
 class ReleaseTests(unittest.TestCase):

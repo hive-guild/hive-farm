@@ -4,23 +4,23 @@ Track **gold per hour, loot and dungeon runs in World of Warcraft: Forever** (1.
 
 [Download on CurseForge](https://www.curseforge.com/wow/addons/hive-farm) · [Changelog](CHANGELOG.md) · [Deutsch](#einstieg)
 
-**Local test build 1.0.0-rc.1.** The public download may be an earlier version. These screenshots use sample runs.
+**Local test build 1.0.0-rc.2.** Type `/hf status` to see which version is running. The public download may be an earlier version. These screenshots use sample runs.
 
 ![Live gold per hour, session value and time on the compact HUD](docs/curseforge/art/gallery-farms-en.png)
 
 [Compare solo farms](docs/curseforge/art/showcase-overview-en.png) · [Check a merchant sale](docs/curseforge/art/gallery-session-en.png) · [Switch layouts](docs/curseforge/art/gallery-hud-en.png)
 
-1. Choose a HUD in the quick tour and press **Start** when you begin farming. The arrows next to the gear switch layouts. The gear opens the menu. You can also right-click the Farm minimap icon or use `/hf`.
-2. Watch your run time and loot. An asterisk marks estimates. The hourly count tracks recorded visits. WoW can turn you away even at 4/5. A reset or an expiring local timer won’t clear the **Entry denied** warning.
+1. Choose a HUD in the quick tour and press **Start** when you begin farming. The arrows next to the gear switch layouts. The gear opens the menu. You can also right-click the HIVE Farm minimap icon or use `/hf`.
+2. Watch your run time and loot. An asterisk marks estimates. Each visit counts from entry until an hour after you leave or log out inside. At 5/5 HIVE Farm warns your reset alt before you risk a trip back to your hearthstone location. Only WoW can confirm entry. A reset or an expiring local timer won’t clear **Entry denied**.
 3. Open **Stats** or use `/hf stats` to compare farming spots. After three complete runs of a dungeon, see the median of your last three to five runs there.
 4. In **Prices**, set one minimum profit for auctions and disenchanting. New installs start at **5%**. Updates keep your previous disenchant setting. When enabled, the 5% auction cut comes off both estimates before this comparison.
 5. **Left-click** a drop to use its vendor price for this session. Click again to restore automatic pricing. **Shift-click** to always offer this item for sale, even when auction or disenchant prices are higher. Shift-click again to remove the rule.
 6. Hover over the merchant button to check each batch of up to 12 stacks. **Grey items already in your bags are included.** Other items need a matching loot record. Without an auction source, **Sell without AH prices** warns you before selling tradeable green gear.
-7. **Review soulbound gear** can show possible matches from older sessions. **Review unpriced loot** lets you select common drops without an auction price. Check each item carefully. Older gear can look identical. **Add to sale** updates the preview. Selling still takes a separate click.
+7. **Review soulbound gear** can show possible matches from older sessions. **Review unpriced loot** lets you pick common drops and green gear your auction addon hasn’t priced. If disenchanting meets your margin, the gear stays in your bags until you can check the auction price. Check each item carefully. Older gear can look identical. **Add to sale** updates the preview. Selling still takes a separate click.
 
 ## Einstieg
 
-Wähle in der **Kurzen Tour** dein HUD und klicke vor dem Farmen auf **Start**. Mit den **Pfeilen neben dem Zahnrad** wechselst du zwischen Kachel und Leiste. Das **Zahnrad** öffnet das Menü. Dafür gehen auch ein Rechtsklick aufs Farm-Symbol an der Minimap oder `/hf`.
+Wähle in der **Kurzen Tour** dein HUD und klicke vor dem Farmen auf **Start**. Mit den **Pfeilen neben dem Zahnrad** wechselst du zwischen Kachel und Leiste. Das **Zahnrad** öffnet das Menü. Dafür gehen auch ein Rechtsklick auf das Minimap-Symbol oder `/hf`.
 
 Die ersten 60 Sekunden beruhigen die Hochrechnung. Deine Session bleibt beim Neuladen, Ausloggen und kurzen Charakterwechseln erhalten. Mit **Neu** und **Sicher?** beginnst du eine neue Session. Bestzeiten und Statistik bleiben dabei erhalten.
 
@@ -28,7 +28,9 @@ Die ersten 60 Sekunden beruhigen die Hochrechnung. Deine Session bleibt beim Neu
 
 **Wie typisch war der Run?** Nach dem Verlassen erscheint kurz der letzte Durchgang. Unter **Session → Letzte** stehen die letzten 20 Runs. In **Statistik** siehst du ab drei vollständigen Messungen den Median aus bis zu fünf Runs pro Instanz. Der Tooltip zeigt die Spanne. Ein einzelner Glückstreffer fällt dadurch weniger ins Gewicht. Bei einer Rückkehr in dieselbe erkannte Kopie zählt die Fortsetzung nicht als zweiter vollständiger Run.
 
-**Was zählt der Timer?** Jede neue Instanz zählt ab Eintritt 60 Minuten. Das Limit liegt bei fünf pro Stunde. Ein Reset lässt den Stundenplatz belegt. Ein Wiedereintritt in dieselbe erkannte Kopie kostet keinen weiteren Eintrag. Bei 4/5 steht **Fast am Limit**. WoW kann dich bereits abweisen. Bei fünf gezählten Besuchen zeigt die Kachel **Limit voll**, die Leiste **5/5**. Die einzelnen Ablaufzeiten findest du im Tooltip und im Sessionfenster.
+**Was zählt der Timer?** Jede neue Instanz zählt sofort. Solange du drin bist, steht beim Besuch **Im Run**. Nach dem Verlassen oder Ausloggen in der Instanz zählt der Besuch vorsichtshalber noch eine Stunde. Das sind lokale Zeiten. Bei **4/5** steht **Fast am Limit**. WoW kann dich bereits abweisen. Bei fünf gezählten Besuchen zeigt die Kachel **Limit voll**, die Leiste **5/5**. Ein Reset gibt keinen Platz zurück. Dieselbe erkannte Kopie zählt beim Wiedereintritt nur einmal.
+
+**Reset auf dem Alt?** Loggst du in der Gruppe im Dungeon aus und wechselst direkt zum Alt, siehst du dort bei 5/5 eine Warnung vor dem Reset. Sonst kann dein Farmchar beim Einloggen am Ruhesteinort landen. Der Resetknopf im Addon hält dann an. WoWs eigenes Menü bleibt bedienbar.
 
 **Eintritt abgelehnt** bedeutet, dass WoW den letzten Versuch gesperrt hat. Die genaue Restzeit liefert das Spiel nicht. Die Meldung bleibt beim Ablauf eines gezählten Besuchs, beim Reset und beim Neuladen bestehen. Sie verschwindet bei Aktivität in einer erkannten neuen Instanz oder spätestens eine Stunde nach der letzten Ablehnung. Das ist keine neue Stunde Wartezeit. Mit Umschalt-Klick kannst du draußen trotzdem einen Reset versuchen.
 
@@ -44,17 +46,17 @@ Unter **Preise → Mindestgewinn für AH und Entzaubern** stellst du beides zusa
 ### Beim Händler
 
 - Öffne den Tooltip über dem Verkaufsknopf. Dort stehen die nächsten Stapel, ihr Wert und Gründe für zurückgehaltene Beute. Ein Klick verkauft bis zu zwölf Stapel. **Weiterverkaufen** bietet den Rest an. Der Zähler steigt erst, wenn die betreffenden Stapel aus der Tasche verschwunden sind.
-- **Graue Gegenstände aus dem Altbestand** kommen wie bisher mit in den Verkauf. Für andere Gegenstände braucht Farm eine eindeutige Zuordnung zur erfassten Beute. Das gilt auch im Reagenzienbeutel. Alte Ausrüstung, gemischte Stapel, Quests, Epics, Ausrüstungssets und übersprungene Entzauberungen bleiben aus dem normalen Angebot.
+- **Graue Gegenstände aus dem Altbestand** kommen wie bisher mit in den Verkauf. Andere Gegenstände müssen eindeutig zur erfassten Beute gehören. Das gilt auch im Reagenzienbeutel. Alte Ausrüstung, gemischte Stapel, Quests, Epics, Ausrüstungssets und übersprungene Entzauberungen bleiben aus dem normalen Angebot.
 - Hat eine ältere Session die Zuordnung verloren, erscheint nach dem normalen Angebot gegebenenfalls **Gebundene Beute prüfen**. Die Liste enthält mögliche Treffer aus deinen Instanzruns. Auch ein älteres, gleiches Teil kann dabei sein. Nichts ist vorausgewählt. Prüfe jedes Stück und übernimm nur deine Auswahl mit **Zum Verkauf**. Erst der nächste Verkaufsklick verkauft sie. Beim Schließen des Händlers verfällt die Auswahl. Diese Liste erlaubt kein Entzaubern.
 - Bei geringer Nachfrage kann **Schwer verkäufliche BoEs** deine Goldschätzung senken. Für Händler und Entzaubern zählt trotzdem der volle verfügbare AH-Erlös nach Gebühren.
-- Bei **Beute ohne AH-Preis prüfen** kannst du einzelne weiße Verbrauchsgegenstände und sonstigen Beifang ohne bekannten Kurs nur für diesen Besuch auswählen. Gibt es beide Arten von Vorschlägen, heißt der Knopf **Beute prüfen**. Materialien, Rezepte und blaue handelbare Ausrüstung bleiben ohne verlässlichen Preis in der Tasche.
-- Liefert eine aktive AH-Quelle für ein grünes Ausrüstungsteil keinen Preis, bleibt es ebenfalls in der Tasche. Ohne aktive Quelle kann Farm grüne Ausrüstung zum Händlerpreis anbieten. Der Knopf warnt dann mit **Verkaufen ohne AH-Preis**. Fällt ein zuvor erkannter Preis aus oder fehlen einzelne Materialpreise, hält Farm den Fund zurück.
+- Bei **Beute ohne AH-Preis prüfen** kannst du weißen Beifang und grüne Ausrüstung, für die dein Preis-Addon noch keinen Kurs kennt, nur für diesen Besuch auswählen. Gibt es beide Arten von Vorschlägen, heißt der Knopf **Beute prüfen**. Materialien, Rezepte und blaue handelbare Ausrüstung bleiben ohne verlässlichen Preis in der Tasche.
+- Erreicht der Materialwert den Mindestgewinn gegenüber dem Händlerpreis, bleibt ein grünes Teil ohne AH-Kurs in der Tasche. Sobald ein Preis vorliegt, vergleicht HIVE Farm den Erlös im AH mit dem Materialwert. Ohne aktive AH-Quelle kann grüne Ausrüstung ins Händlerangebot kommen. Der Knopf warnt dann mit **Verkaufen ohne AH-Preis**. Fällt ein zuvor erkannter Preis aus oder kann deine aktive Preisquelle den Materialwert nicht mehr berechnen, bleibt der Fund in der Tasche. Bei Ausrüstung mit Zufallsbonus genügt der Preis des Grundgegenstands nicht für den automatischen Preisvergleich.
 - **Linksklick** auf eine Beutezeile setzt den Händlerpreis für diese Session. Ein weiterer Klick schaltet wieder auf automatische Bewertung. Das Händlerangebot bleibt dabei gleich.
 - **Shift-Klick** bietet diese Variante samt Zufallsbonus dauerhaft zum Verkauf an, auch bei besseren AH- oder Entzauberpreisen. Ein weiterer Shift-Klick entfernt die Regel. Verkauft wird erst mit dem Verkaufsknopf beim Händler.
 - Die Mindestqualität filtert nur die Statistik. Auch ausgeblendete Beute kann unter den Aktionen auftauchen.
-- Für eindeutig zugeordnete Verkäufe steht der Händlererlös in der laufenden Session fest. Spätere AH-Preise gelten nur für den Rest. Der Rückblick auf einen abgeschlossenen Run zeigt den Stand am Ausgang.
+- Für eindeutig zugeordnete Verkäufe steht der Händlererlös in der laufenden Session fest. Spätere AH-Preise gelten nur für den Rest. Der Rückblick zeigt den Wert am Ausgang. Ein erst danach gewonnener Gruppenwurf zählt noch für den Run, in dem gewürfelt wurde.
 - Verzauberer können passende neue grüne und blaue Ausrüstung direkt im HUD entzaubern. Rechtsklick oder **×** überspringt den Vorschlag. Das Löschen von grauem Plunder bei Platzmangel braucht einen zweiten Klick.
-- Für frisch gelootete Muscheln erscheint **Öffnen** unter den HUD-Aktionen, sobald die Tasche lesbar und entsperrt ist. Plunder bei höchstens zwei freien Plätzen und lohnendes Entzaubern stehen davor. Rechtsklick überspringt diese Art Behälter für die Session. Öffnest du eine erkannte Muschel im HUD während der automatischen Stadtpause, zählt ihr Inhalt weiter zur Session. Die Uhr bleibt stehen.
+- Für frisch gelootete Muscheln erscheint **Öffnen** unter den HUD-Aktionen, sobald die Tasche lesbar und entsperrt ist. Plunder bei höchstens zwei freien Plätzen und lohnendes Entzaubern stehen davor. Rechtsklick überspringt diese Art Behälter für die Session. Auch in der automatischen Stadtpause zählen Muschelinhalt und Materialien aus dem Entzaubern zur Session, wenn du die Muschel oder die Ausrüstung über das HUD verarbeitest. Die Uhr bleibt stehen.
 
 ### Preise, HUD und Befehle
 
@@ -62,13 +64,13 @@ Du kannst TradeSkillMaster, Auctionator, NaowhForever, Goldwright, Auctioneer un
 
 | Aktion im Spiel | Befehl |
 | --- | --- |
-| Zahnrad im HUD oder Rechtsklick aufs Farm-Symbol an der Minimap | `/hf` oder `/hivefarm` |
+| Zahnrad im HUD oder Rechtsklick auf das Minimap-Symbol | `/hf` oder `/hivefarm` |
 | **Kurze Tour** unten im Fenster oder **Statistik** oben | `/hf tour` · `/hf stats` |
 | **Start**, **Pause** oder **Neu** in der Session | `/hf start` · `/hf pause` · `/hf new` |
-| Eigenen Stand und Instanzlimit im Chat lesen | `/hf status` |
+| Geladene Version, Session und Instanzlimit im Chat lesen | `/hf status` |
 | **Reset** außerhalb der Instanz und des Kampfes, solo oder als Gruppenleiter | `/hf reset` führt zum Knopf |
-| Linksklick aufs Farm-Symbol an der Minimap blendet das HUD ein oder aus | `/hf show` · `/hf hide` · `/hf toggle` |
-| Pfeile neben dem Zahnrad oder Umschalt-Klick aufs Farm-Symbol | `/hf swap` · `/hf compact` · `/hf micro` |
+| Linksklick auf das Minimap-Symbol blendet das HUD ein oder aus | `/hf show` · `/hf hide` · `/hf toggle` |
+| Pfeile neben dem Zahnrad oder Umschalt-Klick auf das Minimap-Symbol | `/hf swap` · `/hf compact` · `/hf micro` |
 | **HUD → Position sperren** | `/hf lock` · `/hf unlock` |
 | **Teilen** für die Session oder Umschalt-Klick auf einen letzten Run für diesen Durchgang | `/hf share [run] [party\|raid\|guild\|say]` |
 | Fundmeldung ausprobieren | `/hf testdrop` |

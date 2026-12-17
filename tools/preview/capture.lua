@@ -1146,12 +1146,18 @@ local function merchantSet(locale)
     e.FireEvent("MERCHANT_CLOSED")
     e.state.now = e.state.now + 3
     for _, timer in ipairs(e.state.timers) do if timer.delay == 1 then timer.cb() end end
+    n.db.prices.priority = { "auctionator", "vendor" }
+    e.Auctionator.API.v1.GetAuctionPriceByItemLink = function() return nil end
+    n.Prices.InvalidateCache()
     e.state.bags[0].items[10] = { itemID = 3928, stackCount = 2, hyperlink = link(e, 3928) }
+    e.state.bags[0].items[11] = { itemID = 15215, stackCount = 1, hyperlink = link(e, 15215) }
     loot(e, 3928, 2)
+    loot(e, 15215)
     e.FireEvent("BAG_UPDATE_DELAYED")
     e.FireEvent("MERCHANT_SHOW")
     button:Click()
-    assert(review:IsShown() and #review.items == 7 and button.label:GetText() == n.L.MERCHANT_REVIEW_MIX)
+    assert(review:IsShown() and #review.items == 8 and button.label:GetText() == n.L.MERCHANT_REVIEW_MIX)
+    assert(review.items[8].id == 15215 and review.items[8].manualReview == "price")
     review.rows[7]:Click()
     snapshot(e, "merchant-review-mixed-" .. locale, focus, { margin = 12 })
     e.FireEvent("MERCHANT_CLOSED")
@@ -1197,12 +1203,20 @@ local function merchantValueSet(locale)
     local btn = e.HIVEFarmMerchantSellBtn
     assert(btn.label:GetText() == n.L.MERCHANT_NO_AH)
     snapshot(e, "merchant-unpriced-" .. locale, { "HIVEFarmMerchantSellBtn" }, { margin = 12 })
+    -- With a price addon but no listing, only the grey weapon is in the
+    -- first batch. The green sword is a separate choice for this visit.
+    e.FireEvent("MERCHANT_CLOSED")
+    n.db.prices.priority = { "auctionator", "vendor" }
+    e.Auctionator.API.v1.GetAuctionPriceByItemLink = function() return nil end
+    n.Prices.InvalidateCache()
+    e.FireEvent("MERCHANT_SHOW")
+    assert(#n.BagActions.GetMerchantQueue() == 1 and n.BagActions.GetMerchantQueue()[1].id == 4018)
     btn:Click()
     btn:Click()
     local panel = e.HIVEFarmMerchantReview
-    assert(#panel.items == 4 and btn.label:GetText() == n.L.MERCHANT_REVIEW_PRICE)
-    panel.rows[1]:Click()
-    panel.rows[3]:Click()
+    assert(#panel.items == 5 and btn.label:GetText() == n.L.MERCHANT_REVIEW_PRICE)
+    assert(panel.items[1].id == 15215 and not next(panel.picks))
+    for _, i in ipairs({ 1, 3, 4 }) do panel.rows[i]:Click() end
     snapshot(e, "merchant-review-price-" .. locale, { "HIVEFarmMerchantSellBtn", "HIVEFarmMerchantReview" }, { margin = 12 })
     panel.apply:Click()
     btn:Click()

@@ -321,7 +321,7 @@ def build_overview(preview_dir):
 
 def build_session_and_helpers(preview_dir):
     panel = "window-merchant-enUS"
-    require_labels(preview_dir, panel, "9 items", "Mageweave Cloth", "20×", "AH", "1g 90s", "Vendor",
+    require_labels(preview_dir, panel, "9 entries", "Mageweave Cloth", "20×", "AH", "1g 90s", "Vendor",
                    "Left-click", "Use vendor price for this session", "Shift-click", "Always offer this item for sale",
                    "The Hand of Antu'sul", "Zum'rah's Vexing Cane", "Sang'thraze the Deflector",
                    "Gahz'rilla Fang", "Gahz'rilla Scale Armor", "Bad Mojo Mask", "Whetted Claymore", "Crochet Cloak")

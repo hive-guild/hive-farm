@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { checkOrder, mode } from "../tools/curseforge/gallery.mjs";
 import { asset, fileInput, matchGallery, path, publicDescription, readDraft, verifyGallery } from "../tools/curseforge/listing.mjs";
-import { mode as descriptionMode, syncDescription } from "../tools/curseforge/description.mjs";
+import { fingerprint, mode as descriptionMode, syncDescription } from "../tools/curseforge/description.mjs";
 
 const draft = readDraft();
 const { entries } = draft;
@@ -55,7 +55,13 @@ test("featured picture above the page, only the matching micro bar inside the te
   const source = readFileSync(new URL("../docs/curseforge/vorschau.html", import.meta.url), "utf8");
   const html = source.split('id="description"')[1].split("<aside>")[0];
   assert.equal(html.split(entries[0].file).length, 2);
-  assert.ok(html.indexOf(entries[0].file) < html.indexOf("See what each run"));
+  const headline = html.indexOf("New in 1.0");
+  assert.ok(html.indexOf(entries[0].file) < headline && headline < html.indexOf("gallery-timer-en.png"));
+  const news = html.slice(headline, html.indexOf("gallery-timer-en.png"));
+  assert.match(news, /10 items at once[^.]*fewer bag slot checks.*0\.9\.7/);
+  assert.doesNotMatch(news, /\bin our (test|benchmark|measurement)/i);
+  assert.doesNotMatch(draft.body, /(?<!HIVE )\bFarm\b/);
+  assert.match(html, /micro bar[^<]*<\/p>\s*<p><a [^>]+><img src="art\/gallery-timer-en\.png"/i);
   assert.equal(html.match(/<img\b/g).length, 2);
 });
 
@@ -97,6 +103,17 @@ test("verified picture URLs are inserted only into the outgoing copy", async () 
   assert.ok(!html.includes(upload[0].url));
 });
 
+test("HTML normalization keeps the full destination, order and scope of each link and image", () => {
+  const input = '<a title="open" href="https://example.org/a?x=1&amp;y=2">Tips &amp; tricks</a>';
+  const expected = fingerprint(input);
+  assert.equal(fingerprint("<A HREF='https://EXAMPLE.ORG:443/a?x=1&#38;y=2' title='x > y'>Tips &#38; tricks</a>"), expected);
+  for (const changed of [input.replace("href=", "data-href="), input.replace("href=", 'href="other" href='),
+    input.replace("/a?", "/b?"), input.replace("x=1", "x=2"), input.replace(">Tips", "></a>Tips").slice(0, -4),
+    "<!-- " + input + " -->Tips &amp; tricks", input.replace("href=", "title=")]) {
+    assert.notEqual(fingerprint(changed), expected);
+  }
+});
+
 test("simulate read-only, approved, repeated and conflicting description updates", async t => {
   t.mock.method(globalThis, "fetch", cdn);
   const author = "https://authors.curseforge.com";
@@ -125,4 +142,16 @@ test("simulate read-only, approved, repeated and conflicting description updates
   assert.equal(await syncDescription(page, draft, true), true);
   assert.equal(await syncDescription(page, draft, true), true);
   assert.equal(changes, 1);
+  const original = html;
+  for (const changed of [
+    original.replace("/hive-farm/gallery", "/hive-farm/files"), original.replace("/hive-combat", "/other"),
+    original.replace(/href="[^"]+"/, ""), original.replace(/href="[^"]+hive-combat"/, ""),
+    original.replace("media.forgecdn.net", "other.example"), original.replace("-png.png", "-new.png"),
+    original.replace('src="https:', 'data-src="https:'), original.replace(/<a [^>]+>/g, "").replaceAll("</a>", ""),
+  ]) {
+    assert.notEqual(changed, original);
+    html = changed;
+    assert.equal(await syncDescription(page, draft), false);
+    assert.equal(changes, 1);
+  }
 });

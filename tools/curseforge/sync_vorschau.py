@@ -41,6 +41,40 @@ VOID_TAGS = {
 DOCS = Path(DRAFT).parent
 
 
+class _PublishedContent(HTMLParser):
+    """Compare visible words and destinations after CurseForge rewrites the markup."""
+
+    def __init__(self):
+        super().__init__()
+        self.parts = []
+        self.words = []
+
+    def flush_words(self):
+        text = " ".join(" ".join(self.words).split())
+        if text:
+            self.parts.append(["text", text])
+        self.words.clear()
+
+    def handle_data(self, data):
+        self.words.append(data)
+
+    def handle_starttag(self, tag, attrs):
+        if tag in ("a", "img"):
+            self.flush_words()
+            key = "href" if tag == "a" else "src"
+            values = [value for name, value in attrs if name == key]
+            self.parts.append([tag, values[0] if len(values) == 1 else None])
+
+    def handle_endtag(self, tag):
+        if tag == "a":
+            self.flush_words()
+            self.parts.append(["/a", ""])
+
+    def close(self):
+        super().close()
+        self.flush_words()
+
+
 class _SanitizerValidator(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=False)
@@ -273,6 +307,12 @@ def render():
 
 
 def main():
+    if sys.argv[1:] == ["--fingerprint"]:
+        parser = _PublishedContent()
+        parser.feed(sys.stdin.read())
+        parser.close()
+        print(json.dumps(parser.parts))
+        return 0
     expected = render()
     sync_hub("--check" in sys.argv[1:])
     if "--check" in sys.argv[1:]:

@@ -1,12 +1,12 @@
 # HIVE Farm 1.0 auf CurseForge
 
-**Lokaler Entwurf vom 17.12.2026.** Vor der Veröffentlichung steht der Spieltest mit `1.0.0-rc.1` an. Auf CurseForge ist [0.9.7](https://www.curseforge.com/wow/addons/hive-farm/files/10357462) die aktuelle Datei. Die Seite, das Paket für 1.0 und alle Beiträge warten auf Freigabe.
+**Lokaler Entwurf vom 17.12.2026.** Vor der Veröffentlichung steht der Spieltest mit `1.0.0-rc.2` an. Auf CurseForge ist [0.9.7](https://www.curseforge.com/wow/addons/hive-farm/files/10357462) die aktuelle Datei. Die Seite, das Paket für 1.0 und alle Beiträge warten auf Freigabe.
 
 [Seite, Galerie, Suchtreffer, WowUp und Ankündigung ansehen](vorschau.html) · [Spieltest und Marktvergleich](../FARM-1.0.md)
 
 ## Die Projektseite
 
-Titel, Slug und Avatar bleiben. Der Titel deckt die Suche nach Gold pro Stunde, Beute und Instanzlimit bereits ab. Der Kurztext nennt die Solo-Farmen und zeigt, dass man mit den Händlerpreisen loslegen kann. In die ersten Zeilen der Beschreibung gehört, was man nach drei Runs über seinen Farmspot weiß. Die Version steht bei der Datei, in den Änderungen und in den beiden Ankündigungen. So kann das Titelbild beim nächsten Patch stehen bleiben.
+Titel, Slug und Avatar bleiben. Der Titel deckt die Suche nach Gold pro Stunde, Beute und Instanzlimit bereits ab. Der Kurztext nennt die Solo-Farmen und zeigt, dass man mit den Händlerpreisen loslegen kann. Direkt unter dem Titelbild folgt ein kurzer Einstieg mit **New in 1.0**. Der Hinweis verbindet den sichtbaren Rückblick auf den letzten Run und die Vorschau beim Händler mit einem [gemessenen Unterschied beim Plündern](../FARM-1.0.md#aufwand-und-laufzeit). Die Versionsnummer bleibt aus dem Bild, damit es beim nächsten Patch stehen bleiben kann.
 
 | Feld | Vorbereiteter Inhalt |
 | --- | --- |
@@ -25,7 +25,7 @@ Der bisherige Kurztext umfasst 236 Zeichen. Die sechs optionalen Preisquellen st
 
 ## Galerie in dieser Reihenfolge
 
-CurseForge zeigt das erste Bild bereits über der Beschreibung. Der Einstieg darunter hat deshalb zwei kurze Absätze. Das einzige Bild im Text zeigt die Micro-Leiste. Alle Details sind auch im [Galerieentwurf](gallery.json) hinterlegt.
+CurseForge zeigt das erste Bild bereits über der Beschreibung. Der Einstieg trennt dieses Bild vom nächsten Motiv. Erst nach den Neuigkeiten zu 1.0 folgt die Micro-Leiste als einziges Bild im Text. Alle Details sind auch im [Galerieentwurf](gallery.json) hinterlegt.
 
 1. [Gold per hour](art/gallery-farms-en.png) zeigt Gold pro Stunde, Wert und Dauer derselben laufenden Session im Kompakt-HUD.
 2. [Compare your solo farms](art/showcase-overview-en.png) zeigt in der Statistik vier Solo-Farmen nach Gold pro Stunde sortiert. Links stehen die Dungeonzeilen vergrößert.
@@ -97,5 +97,5 @@ python3 -I tools/release.py 1.0.0 --dry-run
 1. Spieltests abschließen. Für die endgültige Fassung Version in TOC und Core auf `1.0.0` setzen und die Entwurfshinweise in README und Changelog anpassen. Auf sauberem main den Probelauf für den endgültigen Stand wiederholen.
 2. **Datei und Tag.** Das Release-Werkzeug ohne `--dry-run` überträgt die Datei und ihren Changelog über die [offizielle Upload-API](https://support.curseforge.com/en/support/solutions/articles/9000197321-curseforge-upload-api) für Forever 1.60.1. Es erstellt und pusht den Tag mit main. Vor dem Upload setzt es einen Beleg im gemeinsamen Git-Verzeichnis unter `hivefarm-uploads/`. Bei fehlender Bestätigung zuerst den Beleg mit der Datei im Autorenportal vergleichen. Ein bestätigter Upload desselben Stands wird wiederverwendet.
 3. **Optionales GitHub-Release.** Mit Freigabe dafür bündelt `--wowup` auch GitHub-Release, Themen und Homepage. Nach einem Abbruch nach dem Tag-Push kann `--github-only` genau bei diesem Tag fortsetzen. Bestehende GitHub-Releases zuerst abgleichen.
-4. **Projektseite.** Die Datei-API pflegt weder die Projektfelder noch die Galerie. `node tools/curseforge/gallery.mjs --plan` ist offline. `--check` liest die Redaktionsansicht. Mit separater Freigabe kann `--apply --with-description` in einer angemeldeten Redaktionssitzung die Bilder ergänzen, sortieren und die Beschriftung prüfen. Erst nach Abgleich der Dateien mit ForgeCDN und erneuter Prüfung der Reihenfolge setzt es die Bildadresse in der ausgehenden Beschreibung ein. Ältere Bilder bleiben erhalten. Bei voller Galerie, fehlender Bestätigung, veränderter Oberfläche oder unklarer Zuordnung anhalten. Nach einem unterbrochenen Upload zuerst `dist/curseforge/1863739/upload-pending.json` mit der Galerie abgleichen. Diese Portalbedienung kann sich ändern und ist nicht Teil des Release-Skripts.
+4. **Projektseite.** Die Datei-API pflegt weder die Projektfelder noch die Galerie. `node tools/curseforge/gallery.mjs --plan` ist offline. `--check` liest die Redaktionsansicht. Mit separater Freigabe kann `--apply --with-description` in einer angemeldeten Redaktionssitzung die Bilder ergänzen, sortieren und die Beschriftung prüfen. Erst nach Abgleich der Dateien mit ForgeCDN und erneuter Prüfung der Reihenfolge setzt es die Bildadresse in der ausgehenden Beschreibung ein. Die anschließende Prüfung vergleicht den sichtbaren Text, die vollständigen Bildadressen und die Ziele der Links zur Galerie und zu HIVE Combat. Ältere Bilder bleiben erhalten. Bei voller Galerie, fehlender Bestätigung, veränderter Oberfläche oder unklarer Zuordnung anhalten. Nach einem unterbrochenen Upload zuerst `dist/curseforge/1863739/upload-pending.json` mit der Galerie abgleichen. Diese Portalbedienung kann sich ändern und ist nicht Teil des Release-Skripts.
 5. **Sichtkontrolle.** Kurztext, Kategorien und aktiviertes Karussell im Autorenportal abgleichen. Den Projektlink, die installierbare Datei, das erste Bild und die Darstellung im hellen und dunklen Modus sowie mobil prüfen. Ältere Anhänge nur mit eigener Freigabe entfernen. Dasselbe gilt für externe Beiträge und Verzeichniseinreichungen.

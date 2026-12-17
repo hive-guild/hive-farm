@@ -1,20 +1,24 @@
 // --plan runs locally. --check reads the author page. Only --apply can publish.
-import { pathToFileURL } from "node:url";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { connectBrowser, sleep } from "./_browser.mjs";
 import { PROJECT, attachments, publicDescription, readDraft, verifyGallery } from "./listing.mjs";
 
 const HOME = `https://authors.curseforge.com/#/projects/${PROJECT}/description`;
-const norm = (s) => {
-  const html = String(s ?? "");
-  // Characters written as entities or as themselves are the same text (27.11.2026: the draft writes them as characters to
-  // stay under the author site's size limit, HTTP 413 at 99613 bytes).
-  const ENT = { amp: "&", quot: '"', apos: "'", rsquo: "’", nbsp: "\u00a0", ndash: "\u2013", mdash: "\u2014", hellip: "\u2026", rarr: "\u2192", times: "\u00d7", middot: "\u00b7" };
-  const text = html.replace(/<[^>]+>/g, " ").replace(/&(amp|quot|apos|rsquo|nbsp|ndash|mdash|hellip|rarr|times|middot);/g, (_, e) => ENT[e])
-    .replace(/\s+/g, " ").trim();
-  // The gallery's attachment paths too: a fresh gallery gives the hero pictures new URLs with the same text (27.11.2026).
-  const media = (html.match(/attachments\/\d+\/\d+\//g) || []).join(",");
-  return `${text}|img=${(html.match(/<img/g) || []).length}|escaped=${(html.match(/&lt;/g) || []).length}|media=${media}`;
-};
+// Use the same HTML parser as the offline preview. It understands entities,
+// comments and quoted attributes, so alt or data-href cannot fake a target.
+export function fingerprint(html) {
+  const script = fileURLToPath(new URL("./sync_vorschau.py", import.meta.url));
+  const parts = JSON.parse(execFileSync("python3", ["-I", script, "--fingerprint"], {
+    input: String(html ?? ""), encoding: "utf8",
+  }));
+  for (const part of parts) {
+    if (part[0] !== "a" && part[0] !== "img") continue;
+    try { part[1] = new URL(part[1]).href; }
+    catch { part[1] = null; }
+  }
+  return JSON.stringify(parts);
+}
 
 const get = (page) => page.evaluate(async (id) => {
   if (location.origin !== "https://authors.curseforge.com") throw Error("Unexpected author origin");
@@ -35,9 +39,10 @@ export async function syncDescription(page, draft, apply = false, force = false)
   if (typeof current.body[field] !== "string") throw Error("Unbekanntes Beschreibungsformat.");
   const verified = await verifyGallery(draft.entries, await attachments(page));
   const html = publicDescription(draft.body, verified);
-  const same = norm(current.body[field]) === norm(html);
+  const expected = fingerprint(html);
+  const same = fingerprint(current.body[field]) === expected;
   if (!apply || (same && !force)) {
-    console.log(same ? "Beschreibung und Bildadressen stimmen." : "Die Beschreibung weicht ab.");
+    console.log(same ? "Beschreibung, Links und Bildadressen stimmen." : "Die Beschreibung weicht ab.");
     return same;
   }
   const fresh = await get(page);
@@ -52,7 +57,7 @@ export async function syncDescription(page, draft, apply = false, force = false)
   for (let i = 0; i < 5; i++) {
     if (i) await sleep(3000);
     const after = await get(page);
-    if (after.status === 200 && norm(after.body[field]) === norm(html)) return true;
+    if (after.status === 200 && fingerprint(after.body[field]) === expected) return true;
   }
   throw Error("Die neue Beschreibung ist noch nicht bestätigt.");
 }

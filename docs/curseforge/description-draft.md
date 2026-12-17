@@ -1,15 +1,17 @@
-<p style="font-size:18px;line-height:1.5"><strong>See what each run is worth.</strong> HIVE Farm tracks your gold and loot as you play. Compare dungeons and open-world farms by gold per hour. After three full runs of a dungeon, you’ll see what a typical run earns you.</p>
+<p style="font-size:18px;line-height:1.5"><strong>Which farm pays best?</strong> Rank your dungeons and open-world spots by gold per hour. No price addon required.</p>
 
-<p><strong>More room for the fight.</strong> The micro bar keeps your run timer and hourly instance count in view. Once outside, reset the dungeon with one click.</p>
+<p style="line-height:1.55"><strong style="font-size:18px">New in 1.0</strong><br/>See your last run’s time and loot on the HUD. Preview each sale at the vendor.<br/>Looting 10 items at once takes <strong>96% fewer bag slot checks</strong> than in 0.9.7.</p>
+
+<p>The micro bar shows your run time, gold per hour and how many instances you’ve visited.</p>
 
 <p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-timer-en.png" alt="Zul'Farrak micro bar showing a run time of 10:15 and four of five instance visits recorded this hour." style="width:100%;display:block;border-radius:8px"/></a></p>
 
-<p><strong>Decide what to keep.</strong> Coins and vendor prices are shown separately from auction and disenchant estimates (*). Set one minimum profit for both, after auction fees.</p>
+<p><strong>Between runs.</strong> Check the five-instance limit before resetting. The count is local. If WoW turns you away, the HUD shows <strong>Entry denied</strong>.</p>
 
-<p><strong>Preview each sale.</strong> Check the next batch before you sell, including any grey items already in your bags. Enchanters can disenchant drops right from the HUD.</p>
+<p><strong>Sell, auction or disenchant?</strong> Compare vendor prices with auction and material estimates (*) after fees. Set one minimum profit for both. Vendor sales include grey items already in your bags. Enchanters can disenchant straight from the HUD.</p>
 
 <hr style="border:1px solid #494949"/>
 
-<p style="font-size:14px;line-height:1.55"><strong>WoW Forever 1.60.1</strong> · English and German. Vendor prices work on their own. Optional price sources include TradeSkillMaster (TSM), Auctionator, NaowhForever, Goldwright, Auctioneer and auxForever.</p>
+<p style="font-size:14px;line-height:1.55"><strong>WoW Forever 1.60.1</strong> · English and German. Optional price sources include TradeSkillMaster (TSM), Auctionator, NaowhForever, Goldwright, Auctioneer and auxForever.</p>
 
 <p style="font-size:14px;line-height:1.55">For class resources and procs, see <a href="https://www.curseforge.com/wow/addons/hive-combat" target="_blank">HIVE Combat</a>.</p>

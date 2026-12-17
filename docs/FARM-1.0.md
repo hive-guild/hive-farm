@@ -1,6 +1,6 @@
 # HIVE Farm 1.0 · Produktcheck und Spieltest
 
-Stand 17.12.2026 · WoW Forever 1.60.1 · Lokaler Kandidat `1.0.0-rc.1`
+Stand 17.12.2026 · WoW Forever 1.60.1 · Lokaler Kandidat `1.0.0-rc.2`
 
 ## Wann lohnt sich noch ein Run?
 
@@ -27,7 +27,7 @@ Die Quellen belegen den Kontext der Beispiele. Bei den Videos wurden öffentlich
 | Hauptfenster | Ähnliche Schriftgrößen, zu wenig Platz für deutsche Begriffe | Vier Reiter bleiben. Mehr Platz für die Werte, 752 × 548 UI-Einheiten, deutlicherer Text und reduzierte Trennlinien. Lange Beutenamen behalten einen Tooltip. |
 | HUD | Gold, Inventarwert und möglicher Verkaufserlös waren schwer zu unterscheiden | Getrennte Werte für Münzen und Händlererlös sowie geschätzte Auktionen und Entzauberungen. Noch ungeklärte Preise, Kosten und Verluste bleiben sichtbar. Kompakt, Micro und rahmenlos bleiben verfügbar. |
 | Runs | Eine Bestzeit beantwortet die Frage nach dem Ertrag nur teilweise | Rückblick beim Verlassen, letzte Runs zuerst, Bestzeiten separat. Der typische Run nutzt die mittleren Werte der letzten drei bis fünf vollständig gemessenen Durchgänge je Instanz. Im Tooltip stehen Spanne und sicherer Anteil. |
-| Stundenlimit | Bei 4/5 konnte der Server bereits sperren | Bei 4/5 steht **Fast am Limit**. Nach einer Ablehnung zeigt Farm **Eintritt abgelehnt**. Der Ablauf eines gezählten Besuchs hebt den Hinweis nicht auf. Ein Reset gibt keinen Stundenplatz zurück. |
+| Stundenlimit | Bei 4/5 konnte der Server bereits sperren | Ab Eintritt zählen und erst eine Stunde nach Verlassen oder Ausloggen austragen. Auf dem Reset-Alt bei 5/5 vor dem Rückport warnen. Nach einer Ablehnung bleibt **Eintritt abgelehnt** auch beim Ablauf eines gezählten Besuchs sichtbar. Ein Reset gibt keinen Stundenplatz zurück. |
 | Preise | Zwei getrennte Entscheidungen für AH und Entzaubern | Unter **Zahnrad → Preise** gilt ein Mindestgewinn für beides. Bei einer Neuinstallation sind es 5 %, beim Update bleibt die bisherige Entzauber-Marge erhalten. Die aktivierte AH-Gebühr geht vor dem Vergleich von beiden Schätzungen ab. |
 | Händler | Teilverkäufe sahen abgeschlossen aus, Materialien und einzelne Taschen fehlten | Stapel mit eindeutiger Herkunft einschließlich Reagenzienbeutel prüfen, Preis beim Klick neu bewerten, bestätigte Abgänge zählen und Folgestapel anbieten. |
 | Ausrüstung | Gleichnamige Kopien, Sortieren und verspätete Preise gefährden die Zuordnung | Den konkreten Gegenstand und die Menge prüfen. Bei unklarer Zuordnung aus dem normalen Angebot lassen. Bei einer älteren Session gegebenenfalls gebundene Ausrüstung einzeln prüfen. Öffnen und Entzaubern bei geändertem Ziel abbrechen. Müll erst nach Bestätigung löschen. |
@@ -41,6 +41,14 @@ Die Quellen belegen den Kontext der Beispiele. Bei den Videos wurden öffentlich
 - Ein Preis-Addon genügt. Die erste verfügbare Quelle gewinnt gemäß eingestellter Reihenfolge. Die Anzeige trennt Händlerwert und geschätzten Erlös. Einen tatsächlichen AH-Verkauf kann HIVE Farm daraus nicht ableiten.
 - Eine eigene Auktionsdatenbank, ein Kontobuch, Killzähler, Weltkartenrouten und weitere feste Schalter würden Bedienung und Pflege verteuern. Diese Aufgaben decken andere Addons bereits ab. Beim nächsten Test zuerst die Lesbarkeit und die zwei Abläufe am Portal und Händler bewerten.
 
+### Fünf Besuche und der Gruppenreset
+
+HIVE Farm zählt die beobachteten Eintritte über alle Charaktere hinweg. Beim Verlassen oder Ausloggen im Dungeon beginnt für diesen Eintrag eine vorsichtige Stunde Nachlauf. Wer in einer erkannten Kopie bleibt, sieht **Im Run**. Der Tooltip und das Sessionfenster zeigen die lokalen Zeiten. Wann der Forever-Server den nächsten Eintritt erlaubt, ist nicht verlässlich bekannt. Der Ablauf des ersten Timers allein verspricht keinen Einlass. Eine gemeldete Ablehnung hat Vorrang, auch wenn sie vor dem vollständigen Login eintrifft.
+
+Für einen Gruppenreset kurz nach dem Ausloggen im Dungeon erscheint auf dem Alt bei 5/5 einmalig eine Warnung im Chat. Der Resetknopf im Addon hält an. Umschalt-Klick und WoWs eigenes Menü bleiben bedienbar. Eine bestätigte Rücksetzung derselben Instanz markiert die alte Kopie. Der nächste Besuch zählt erst beim Eintritt. Eine Rückkehr direkt in die Stadt verbraucht keinen zusätzlichen Platz.
+
+Der [gemeinsame Test für Portal und Verkauf](../tests/bag_safety.lua) wechselt fünfmal zwischen zwei simulierten Charakteren mit demselben Anzeigenamen und leerem Realm. Der erste Eintritt liegt beim letzten Login bereits über eine Stunde zurück. Der Zähler bleibt bei fünf. Der Händler bietet fünfmal drei neue, gebundene Stücke in zwei Schritten an. Zwei alte Kopien bleiben liegen, die Muschel lässt sich weiter öffnen. Die [Zeitprüfungen](../tests/presentation.lua) decken auch den genauen Ablauf nach dem Verlassen, langsamen Zonenaufbau und den Wechsel aus älteren Spielständen ab.
+
 ## Öffentliche Sichtbarkeit
 
 Am 17.12.2026 zeigte der [öffentliche Projektspiegel](https://api.cfwidget.com/1863739) für [HIVE Farm](https://www.curseforge.com/wow/addons/hive-farm) den neuen Titel mit „Gold per Hour, Loot & Instance Lockout Tracker“, die Forever-Version 1.60.1 und [Datei 10357462](https://www.curseforge.com/wow/addons/hive-farm/files/10357462) vom 16.12. um 15:32 UTC. Der Abgleich um 19:30 MEZ zeigte 532 Downloads für das Projekt und 200 für diese Datei. Die Zähler überschneiden sich und enthalten auch erneute Downloads. Sie sagen nichts über Klickrate oder aktive Spieler aus.
@@ -51,7 +59,7 @@ Bei Google war das Projekt unter seinem Namen und im Umfeld des Stundenlimits zu
 
 Öffentliche Beschreibungen und für 1.60.1 markierte Dateien geprüft. Es gab keinen vergleichenden Spieltest der fremden Addons.
 
-| Projekt | Öffentlich belegter Schwerpunkt | Folgerung für Farm |
+| Projekt | Öffentlich belegter Schwerpunkt | Folgerung für HIVE Farm |
 | --- | --- | --- |
 | [Gold Farm Tool](https://www.curseforge.com/wow/addons/gold-farm-tool) · [1.6.0](https://api.cfwidget.com/1863583) | Gold pro Stunde, Loot, Run-Timer, seltene Bosse, Resets | Größte direkte Überschneidung. Die laufende Rate und den Vergleich der Farmspots direkt nacheinander zeigen. |
 | [GoldPerHour Forever](https://www.curseforge.com/wow/addons/goldperhour-forever) · [0.22.0](https://api.cfwidget.com/1834129) | Geldflüsse, Quellen, AH-Verkäufe und Kontoübersicht | Den Unterschied zwischen Händlerwert, Schätzung und tatsächlichem Verkauf klar benennen. |
@@ -84,46 +92,60 @@ Im [Autoren-Dashboard](https://blog.curseforge.com/new-author-dashboard/) eindeu
 
 ## Aufwand und Laufzeit
 
-Vergleich im Lua-5.1-Testclient zwischen `c9e3acf` (0.9.7) und dem aktuellen 1.0-Teststand. Beide nutzen denselben [Messlauf](../tests/measure.lua) mit deutscher Ersteinrichtung inklusive Tour, aktivem HUD und 80 verschiedenen Beuteeinträgen. Nach drei Aufwärmdurchläufen folgen 600 Leerlauftakte und 120 Takte je geöffneter Ansicht. Für die Speichermessung wird die automatische Speicherbereinigung kurz angehalten. Die Zahlen zeigen neu belegten Lua-Speicher je Sekundentakt in diesem Szenario. Sie messen weder die Bildrate noch dauerhaft belegten Arbeitsspeicher im Spiel.
+Im [lokalen Test](../tests/measure.lua) fielen zehn verschiedene Gegenstände auf einmal. Ein Verzauberer hatte 84 Taschenplätze, davon waren 64 belegt. Der Test zählt jeden Aufruf von `GetContainerItemInfo` für einen einzelnen Platz, einschließlich der kurzen Nachprüfungen. Alle drei Stände erkannten dieselben zehn Gegenstände und schlugen dieselben drei Stücke zum Entzaubern vor.
 
-| Beobachtung | 0.9.7 | 1.0 RC 1 |
-| --- | ---: | ---: |
-| Erzeugte Frames nach Login mit Tour | 102 | 87 |
-| Erzeugte Frames nach erstem Öffnen der Session | 308 | 149 |
-| Leerlauf | 0 KiB | 0 KiB |
-| Aktives HUD | 19,85 KiB | 18,37 KiB |
-| Session | 76,44 KiB | 29,93 KiB |
-| Statistik | 46,90 KiB | 46,54 KiB |
-| Preise | 67,19 KiB | 22,31 KiB |
+| Reihenfolge beim Plündern | 0.9.7 | 1.0 vor der letzten Optimierung | 1.0 RC 2 |
+| --- | ---: | ---: | ---: |
+| Beutemeldungen zuerst | 2.184 | 252 | 84 |
+| Taschenänderung zuerst | 2.016 | 252 | 87 |
 
-Mit `lua5.1 tests/measure.lua` lässt sich der aktuelle Stand prüfen. Ein optionaler Verzeichnispfad zum entpackten Addon lädt eine Vergleichsversion. Am meisten sparen die erst beim Öffnen erzeugten Reiter und die reduzierte Arbeit im Sekundenrhythmus auf den Seiten Session und Preise. Die Statistik berechnet beim geöffneten Fenster die laufenden Raten und ihre Reihenfolge weiter.
+Für die [Projektseite](curseforge/description-draft.md) zählt die kleinere der beiden Verbesserungen gegenüber 0.9.7, auf ganze Prozent gerundet. Das sind 96 % weniger Abfragen in diesem Beispiel. Der [Veröffentlichungstest](../tests/test_release.py) wiederholt beide Fälle und gleicht die Zahl mit der Beschreibung ab. Vor dem Verkauf und dem Entzaubern bleiben die Prüfungen beim Klick bestehen.
 
-Der aktuelle Belastungstest prüft zusätzlich zehn direkt aufeinanderfolgende Beutemeldungen für einen Verzauberer mit 84 Taschenplätzen. Bei zuerst eintreffenden Chatmeldungen waren vor dem verzögerten Taschenereignis 1.680 Zugriffe auf die Taschen nötig. Jetzt sind es davor null und danach insgesamt 252 in derselben Probe. Ändert sich die Entzauberliste, kann eine weitere Runde hinzukommen. Unmittelbar vor einem Klick erfolgt weiterhin die Sicherheitsprüfung.
+Der zweite Messlauf verwendet das deutsche Addon mit Tour und danach 80 verschiedenen Beuteeinträgen. Nach drei Aufwärmtakten folgen 600 Takte im Leerlauf und je 120 Takte im aktiven HUD und mit geöffneten Reitern. Die automatische Speicherbereinigung pausiert während jeder Messung. Die KiB-Werte zeigen den neu angelegten Lua-Speicher pro Sekundentakt inklusive simulierter UI-Aufrufe. Daraus lassen sich weder der dauerhaft belegte Arbeitsspeicher noch die Bildrate in WoW ableiten.
+
+| Beobachtung | 0.9.7 | 1.0 vor der letzten Optimierung | 1.0 RC 2 |
+| --- | ---: | ---: | ---: |
+| Erzeugte Frames nach Login mit Tour | 102 | 87 | 87 |
+| Erzeugte Frames nach erstem Öffnen der Session | 308 | 149 | 149 |
+| Leerlauf | 0 KiB | 0 KiB | 0 KiB |
+| Aktives HUD | 19,85 KiB | 17,52 KiB | 1,82 KiB |
+| Session | 76,44 KiB | 29,08 KiB | 2,86 KiB |
+| Statistik | 46,90 KiB | 45,69 KiB | 3,22 KiB |
+| Preise | 67,19 KiB | 21,46 KiB | 2,19 KiB |
+
+Zum Nachmessen `lua5.1 tests/measure.lua` im Projekt aufrufen. Mit dem Pfad zu einem entpackten `HIVEFarm/` als Argument verwendet derselbe Messlauf die dortige Version. Die Vergleiche nutzen den veröffentlichten Stand `v0.9.7` und den Zwischenstand `9db08dd`.
+
+### Verkauf mit vollen Taschen
 
 Ein eigener [Verkaufstest](../tests/bag_safety.lua) stellt 72 von 84 belegten Hauptplätzen und 4 von 10 Plätzen im Reagenzienbeutel mit künstlichen Gegenständen nach. Von 26 geprüften Stapeln wurden 12 und anschließend 8 verkauft. Sechs blieben wegen besserer Werte, Questschutz, epischer Qualität oder gemischtem Bestand zurück. 50 alte Ausrüstungsteile blieben unberührt. Für die neu gefarmte Beute müssen Lootmeldung und Taschenänderung zeitnah zusammenpassen. Bei mehr als zwei Sekunden Abstand, unklarer Menge oder Beute direkt während des ersten Ladescans kann ein Stapel in der Tasche bleiben.
 
-Der zweite Test bildet einen Gruppenwechsel, Rausport und eine Pause in der Stadt nach. Fünf bestätigte Einzelstücke müssen nach vorübergehend leeren Taschen oder fehlenden Kennungen wieder im Angebot stehen. Für ältere Sessions mit verlorenen Nachweisen gibt es eine getrennte Prüfung. Bei Runs aus 0.9.7 muss die gespeicherte Besuchszeit den Namen und Realm eindeutig zuordnen. Der Test wählt aus 38 passenden Stücken 13 aus, verkauft sie in zwei Klicks und prüft, dass 25 zurückbleiben. Diese Zahlen sind Testdaten. Ein Überschuss an identischen Stücken, ein anderes Set, ein besserer Materialpreis und ein geändertes Ziel werden gesondert geprüft.
+Der zweite Test bildet einen Gruppenwechsel, Rausport und eine Pause in der Stadt nach. Fünf bestätigte Einzelstücke müssen nach vorübergehend leeren Taschen oder fehlenden Kennungen wieder im Angebot stehen. Für ältere Sessions mit verlorenen Nachweisen gibt es eine getrennte Prüfung. Bei Runs aus 0.9.7 muss die gespeicherte Besuchszeit den Namen und Realm eindeutig zuordnen. Der Test wählt aus 38 passenden Stücken 13 aus, verkauft sie in zwei Klicks und prüft, dass 25 zurückbleiben. Diese Zahlen sind Testdaten. Verkaufte Stücke zählen beim nächsten Abgleich nicht mehr mit. Eine zusätzliche Kopie, ein anderes Set, ein besserer Materialpreis und ein geändertes Ziel werden gesondert geprüft.
 
 ### Wert und Herkunft der Beute
 
 - Das Addon unterscheidet den angezeigten Farmwert von der Entscheidung beim Händler. Eine Verkaufsrate unter 3 % kann die Anzeige vorsichtiger machen. Beim Verkaufen und Entzaubern zählt trotzdem der volle verfügbare AH-Erlös nach Gebühren.
 - In der Beuteliste verwendet **Linksklick** für diese Session den Händlerpreis. Der goldene Rahmen markiert die manuelle Bewertung. Ein weiterer Klick stellt die automatische Bewertung wieder her. **Shift-Klick** setzt oder entfernt die dauerhafte Verkaufsregel. Diese Regel hat Vorrang vor dem Preisvergleich und gilt bei Zufallsboni nur für die gewählte Variante. Unter der Liste stehen die jeweils verfügbaren Aktionen.
-- Ohne aktives Preis-Addon warnt **Verkaufen ohne AH-Preis** vor handelbaren grünen Teilen. Fehlt bei einer aktiven Quelle der Preis, hält Farm diese Ausrüstung zurück. Weißer Beifang ohne frühere Bewertung lässt sich für einen Händlerbesuch einzeln auswählen. Handwerkswaren und Rezepte bleiben ohne verlässlichen Preis geschützt.
-- Für eindeutig erfasste Verkäufe der laufenden Session bleibt der Händlererlös auch nach dem nächsten AH-Besuch stehen. Bei Teilverkäufen werden die übrigen Exemplare weiter bewertet. Der Rückblick auf abgeschlossene Runs bleibt eine Momentaufnahme. Für ältere Ausrüstung ohne eindeutigen Nachweis wird der damalige Schätzwert nicht rückwirkend ersetzt.
-- Die Mindestqualität gilt für die Statistik. Für frische Muscheln und Verkäufe bleibt der Beleg erhalten. Während der automatischen Stadtpause werden per HUD geöffnete Sessionbehälter und noch ausstehende, im Dungeon erfasste Gruppenwürfe gezielt berücksichtigt. Die Uhr bleibt stehen. Ein manuell gestoppter Run bleibt gestoppt.
+- Ohne aktives Preis-Addon warnt **Verkaufen ohne AH-Preis** vor handelbaren grünen Teilen. Fehlt bei einer aktiven Quelle der Preis, kannst du grüne Ausrüstung und weißen Beifang ohne früheren Kurs für einen Händlerbesuch einzeln auswählen. Lohnt sich das Entzaubern gegenüber dem Händler, bleibt ein grünes Teil ohne AH-Kurs geschützt, bis der Vergleich mit dem Auktionswert möglich ist. Handwerkswaren und Rezepte bleiben ohne verlässlichen Preis geschützt.
+- Für eindeutig erfasste Verkäufe der laufenden Session bleibt der Händlererlös auch nach dem nächsten AH-Besuch stehen. Bei Teilverkäufen werden die übrigen Exemplare weiter bewertet. Der Rückblick auf abgeschlossene Runs bleibt eine Momentaufnahme. Ein später gewonnener Instanzwurf ergänzt den ursprünglichen Run, auch wenn schon die nächste Runde läuft. Das korrigiert die Messung, ohne einen weiteren Run zu erzeugen. Für ältere Ausrüstung ohne eindeutigen Nachweis wird der damalige Schätzwert nicht rückwirkend ersetzt.
+- Die Mindestqualität gilt für die Statistik. Für frische Muscheln und Verkäufe bleibt der Beleg erhalten. Während der automatischen Stadtpause zählen per HUD geöffnete Sessionbehälter, die Materialien aus bestätigtem Entzaubern im HUD und noch ausstehende, im Dungeon erfasste Gruppenwürfe. Die Uhr bleibt stehen. Ein manuell gestoppter Run bleibt gestoppt.
+
+Beim Charakterwechsel trennt HIVE Farm die Taschen anhand der von WoW gelieferten Spielerkennung. Enthält eine alte Session nur einen mehrdeutigen Namensschlüssel, ist für die Übernahme eines gebundenen Einzelstücks die exakt passende Gegenstandskennung nötig. Weitere plausible Treffer aus den früheren Runs erscheinen allenfalls einzeln zur Prüfung. Nichts ist vorausgewählt. Ein zu großer Bestand gleicher Stücke, ein anderer Satz Ausrüstung, eine Verzauberung oder ein Preisrisiko können die Auswahl verhindern.
 
 ### Gegenprobe mit Auctionator
 
-Für den aktualisierten Kandidaten liefen die Preis- und Entzauberfunktionen von Auctionator 360 mit künstlichen Preisen im Lua-Testclient. Bei 231 Kombinationen aus Ausrüstungstyp, Qualität und Gegenstandsstufe bis 65 stimmte der Nettoerlös. In 703 Einzelproben wurde jeweils ein Preis auf drei Tage Alter gesetzt. Farm erkannte jedes Mal den veralteten Preis. Ein weiterer Test prüfte den Händlerklick, während sich der AH-Preis, der Materialwert oder das Alter des Preises für Nexuskristalle änderte.
+Für den aktualisierten Kandidaten liefen die Preis- und Entzauberfunktionen von Auctionator 360 mit künstlichen Preisen im Lua-Testclient. Bei 231 Kombinationen aus Ausrüstungstyp, Qualität und Gegenstandsstufe bis 65 stimmte der Nettoerlös. In 703 Einzelproben wurde jeweils ein Preis auf drei Tage Alter gesetzt. HIVE Farm erkannte jedes Mal den veralteten Preis. Ein weiterer Test prüfte den Händlerklick, während sich der AH-Preis, der Materialwert oder das Alter des Preises für Nexuskristalle änderte.
 
-Auctionator 360 berücksichtigt bei blauen Gegenständen schon ab Gegenstandsstufe 56 eine kleine Chance auf einen Nexuskristall. Ab Stufe 66 verwendet seine Tabelle Materialien einer späteren Erweiterung. Farm berechnet diesen Bereich mit der Forever-Tabelle und den gewählten Preisquellen. Liefert eine Quelle keine Altersangaben, kann Farm die Aktualität des Preises nicht prüfen.
+26 weitere Proben mit der Preisabfrage und Schlüsselbildung von Auctionator 360 prüfen Ausrüstung mit Zufallsbonus bei künstlichen Kursen. Die Tests unterscheiden ältere Links mit Suffix und Forever-Links mit Bonusliste. Für die Verkaufsentscheidung genügt der Grundpreis einer solchen Variante nicht. Bei Auctionator muss sich die Variante über den Gegenstandslink und den zugehörigen Schlüssel bestätigen lassen. Bietet die Quelle eine Altersprüfung nur für die Gegenstands-ID an, kann sie einen alten Kurs sperren. Der Preis muss weiterhin zur Variante gehören. Fehlen einem Verzauberer bei aktiver Quelle die benötigten Materialpreise, bleibt auch gebundene Beute in der Tasche, bis der Vergleich wieder möglich ist.
+
+Auctionator 360 berücksichtigt bei blauen Gegenständen schon ab Gegenstandsstufe 56 eine kleine Chance auf einen Nexuskristall. Ab Stufe 66 verwendet seine Tabelle Materialien einer späteren Erweiterung. HIVE Farm berechnet diesen Bereich mit der Forever-Tabelle und den gewählten Preisquellen. Liefert eine Quelle keine Altersangaben, lässt sich die Aktualität des Preises nicht prüfen.
 
 ## Spieltest vor der Entscheidung über 1.0
 
-Beim ersten Wechsel von 0.9.7 wegen der neuen Schriften und Texturen WoW vollständig neu starten. Läuft schon der erste 1.0-Kandidat, reicht für die Lua-Änderungen `/reload`. Für die neuen Ersatzbilder von Stratholme und Blackmaw Hold WoW vollständig neu starten. Öffne das Menü über das **Zahnrad** oder per Rechtsklick aufs Farm-Symbol an der Minimap. Unten steht die Version. Vorhandene Statistiken und Einstellungen sollen bleiben. Für die folgenden Verkaufsfälle nach dem Update neu looten. Ungewisse Kopien gehören nicht zum normalen Angebot. Für die einmalige Nachprüfung einer älteren Session zuerst den Händler besuchen, bevor du mit **Neu** die Session leerst.
+Beim ersten Wechsel von 0.9.7 wegen der neuen Schriften und Texturen WoW vollständig neu starten. Läuft schon der erste 1.0-Kandidat, reicht für die Lua-Änderungen `/reload`. Für die neuen Ersatzbilder von Stratholme und Blackmaw Hold WoW vollständig neu starten. Öffne das Menü über das **Zahnrad** oder per Rechtsklick auf das Minimap-Symbol. Die geladene Version steht unten im Fenster und im Ergebnis von `/hf status`. Vorhandene Statistiken und Einstellungen sollen bleiben. Für die folgenden Verkaufsfälle nach dem Update neu looten. Ungewisse Kopien gehören nicht zum normalen Angebot. Für die einmalige Nachprüfung einer älteren Session zuerst den Händler besuchen, bevor du mit **Neu** die Session leerst.
 
 | Priorität | Ablauf | Erwartung |
 | --- | --- | --- |
+| 1 | Beim gewohnten Gruppenreset den Farmchar in der Instanz ausloggen und auf den Alt wechseln. Bei 5/5 vor dem Reset stoppen. | Auf dem Alt erscheint die Warnung vor dem Rückport schon beim Einloggen. Der Resetknopf im Addon lässt keinen Reset durch. Zähler und Tooltip beziehen den letzten Aufenthalt ein. |
 | 1 | In Zul’Farrak vier Eintritte beobachten, verlassen, zurücksetzen. Falls WoW am Portal „You have entered too many instances recently.“ meldet, HUD und **Session → Instanzen** vergleichen. Den Chatstand liefert auch `/hf status`. | Bei 4/5 **Fast am Limit** und in der Micro-Leiste **4/5**. Bei WoW-Ablehnung 5/5 und **Eintritt abgelehnt**, auch mit fünf bekannten Zeiten. Kein grünes Signal beim Ablauf einer lokalen Zeit. Reset oder Rückkehr in dieselbe Kopie allein heben den Hinweis nicht auf. Aktivität in einer erkannten neuen Instanz oder spätestens eine Stunde nach der letzten Ablehnung beendet ihn. |
 | 1 | Vor dem ersten Pull wieder hinausgehen, erneut dieselbe Instanz betreten. Im selben Run neu laden oder vom Friedhof zurückkehren. | Ein gezählter Besuch, keine leere Bestzeit und kein zusätzlicher Start für dieselbe Kopie. Ein bestätigter Reset und neuer Eintritt zählen getrennt. |
 | 1 | Mit `Start` neue Ausrüstung und Materialien aufnehmen, darunter einen frischen Stapel im Reagenzienbeutel, einen alten Mischstapel und etwas mit höherem AH-Wert. Beim Händler zuerst den Tooltip lesen. | Nur die für diesen Klick angezeigten Stapel werden angeboten. Die 20g-Meldeschwelle entscheidet keinen Verkauf. Bei mehr als zwölf Stapeln folgt die nächste Menge. Einen eigenen grauen Gegenstand kann der Händlerknopf ebenfalls verkaufen. |
@@ -134,7 +156,7 @@ Beim ersten Wechsel von 0.9.7 wegen der neuen Schriften und Texturen WoW vollst�
 | 1 | Mit Verzauberung einen lohnenden Fund prüfen. Vor dem Klick umsortieren, ein anderes Stück anlegen, die Preisquelle wechseln und den Vorgang im Kampf beobachten. | Bei geändertem Ziel oder unklarem Preis kein Zugriff auf den Ersatz. Keine blockierte Aktion im Kampf. Verschobene Gegenstände bekommen höchstens ein neu geprüftes Angebot. |
 | 1 | Eine Muschel mit Statistikfilter Grün+ aufnehmen. Nach dem Rückport über das HUD in der Stadt öffnen. | Der Knopf erscheint bei lesbarer Tasche. Die Statistik zählt nur Beute ab der gewählten Qualität. Die automatische Pause bleibt erhalten. |
 | 1 | Eine grüne handelbare Waffe mit hoher AH-Bewertung und schwacher Nachfrage sowie eine andere Variante derselben Waffe prüfen. | Der höhere Nettoerlös schützt die wertvolle Variante bei Verkauf und Entzaubern. Die dauerhafte Händlerregel der anderen Variante ändert daran nichts. |
-| 1 | Beim Händler weißen Beifang ohne AH-Preis zusammen mit neuem Bossloot prüfen. | Bestätigtes Händlerloot steht zuerst im Angebot. Für die Einmalauswahl bleibt der Beifang zunächst abgewählt. Bei geschlossenem Händler verfällt die Auswahl. |
+| 1 | Beim Händler grünes Ausrüstungsteil und weißen Beifang ohne AH-Kurs zusammen mit neuem Bossloot prüfen. | Bestätigtes Händlerloot steht zuerst im Angebot. Grüne Ausrüstung und Beifang ohne lohnendere Alternative sind anfangs abgewählt. Ein neuer höherer AH-Preis oder das Schließen des Händlers hebt die Wahl auf. |
 | 2 | **Zahnrad → Kurze Tour** unten rechts öffnen. Die goldenen Pfeile in der Vorschau und die Hinweiszeile darüber anklicken. Dann **HUD einblenden** wählen und die Pfeile neben dem Zahnrad ausprobieren. | Beide Vorschauen zeigen das Stratholme-Bild mittig neben 09:42. Erst **HUD einblenden** übernimmt die Auswahl. Die Pfeile im echten HUD wechseln die Ansicht direkt. Die Session läuft unberührt weiter. |
 | 2 | Drei vollständige Runs derselben Instanz mit laufender Session abschließen. Einen Drop erst nach dem Ausgang bewerten lassen. | Rückblick und **Statistik** stimmen überein. Der mittlere Wert bleibt bei einem einzelnen Glückstreffer plausibel. Das Sternchen und offene Preise sind erkennbar. |
 | 2 | Kompakt, Micro und rahmenlos mit eigener UI-Skalierung sowie 100 % und 130 % vergleichen. Barrow Deeps, Mount Hyjal und einen Dungeon mit Modellporträt ansehen. | Münzen im Logo, Wortmarke und Zahlen sind lesbar. Keine dunklen Ränder, leeren Bilder oder Motive der vorherigen Zeile beim Scrollen. |
