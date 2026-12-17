@@ -124,16 +124,23 @@ end
 -- ---------------------------------------------------------------------------
 -- Formatting (tabular-friendly gold & durations)
 -- ---------------------------------------------------------------------------
+local cachedThousandsSep
 local function thousandsSep()
-    local loc = type(GetLocale) == "function" and GetLocale() or "enUS"
-    return (loc == "deDE") and "." or ","
+    if not cachedThousandsSep then
+        local loc = type(GetLocale) == "function" and GetLocale() or "enUS"
+        cachedThousandsSep = (loc == "deDE") and "." or ","
+    end
+    return cachedThousandsSep
 end
 
 local function formatGroupedInt(n)
-    local s = ("%d"):format(floor(abs(n)))
-    if #s <= 3 then return s end
+    local v = floor(abs(n))
+    if v < 1000 then return ("%d"):format(v) end
     local sep = thousandsSep()
-    local out = s
+    if v < 1000000 then
+        return ("%d%s%03d"):format(floor(v / 1000), sep, v % 1000)
+    end
+    local out = ("%d"):format(v)
     while true do
         local nextOut, k = out:gsub("^(-?%d+)(%d%d%d)", "%1" .. sep .. "%2")
         out = nextOut
@@ -457,9 +464,14 @@ local function onEvent(_, event, ...)
     end
     local list = eventHandlers[event]
     if list then
+        local id = ns.LootIdentity
+        local scoped = id and id.BeginSnapshotScope
+            and (event == "BAG_UPDATE_DELAYED" or event == "PLAYER_ENTERING_WORLD" or event == "MERCHANT_SHOW")
+        if scoped then id.BeginSnapshotScope() end
         for i = 1, #list do
             pcall(list[i], event, ...)
         end
+        if scoped then id.EndSnapshotScope() end
     end
 end
 

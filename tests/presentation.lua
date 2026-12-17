@@ -871,4 +871,199 @@ return function(test, eq, boot)
         eq(requested, n.db.runHistory[1])
         eq(session.pbRows[1].gold:GetText(), "5g 00s")
     end)
+
+    test("Stats ranks a first-second drop and breaks exact hourly ties like the full view", function()
+        for _, mode in ipairs({ "gph", "safeGph" }) do
+            for _, firstSecond in ipairs({ true, false }) do
+                local e, n = boot({ locale = "deDE" })
+                n.Tracker.StartSession()
+                run(e, 12, 144, 209, "Zul'Farrak") -- 300g/h
+                e.state.zoneName = "Feralas"
+                e.FireEvent("ZONE_CHANGED_NEW_AREA")
+                e.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 6 Gold.")
+                if not firstSecond then e.state.now = e.state.now + 71 end
+                n.Window.Show("stats")
+                local stats = find(e, "clearBtn")
+                stats.sortSeg.buttons[mode == "gph" and 2 or 3]:Click()
+                eq(stats.rows[1]._zone.name, firstSecond and "Zul'Farrak" or "Feralas")
+                e.state.now = e.state.now + 1 -- 360g/h or 300g/h
+                for _, t in ipairs(e.state.tickers) do t.cb() end
+                local zones = n.Tracker.GetLifetimeStats(nil, false, mode).zones
+                eq(zones[1].name, firstSecond and "Feralas" or "Zul'Farrak")
+                eq(stats.rows[1]._zone.name, zones[1].name, mode .. " / first second " .. tostring(firstSecond))
+                eq(stats.rows[2]._zone.name, zones[2].name)
+                eq(stats.rows[1].gph:GetText(), n.FormatGPH(zones[1][mode]) .. n.L.GPH_UNIT_SHORT)
+            end
+        end
+    end)
+
+    test("Active 1s ticks update HUD, Session, Stats, Prices and Minimap live without calling heavy snapshots", function()
+        local e, n = boot({ locale = "deDE" })
+        local function tick(steps)
+            for _ = 1, (steps or 1) do
+                e.state.now = e.state.now + 1
+                for _, timer in ipairs(e.state.tickers) do timer.cb() end
+            end
+        end
+        n.HUD.SetShown(true)
+        n.Tracker.StartSession()
+        for i = 1, 80 do
+            local name, id = "Beute " .. i, 35000 + i
+            local l = ("|cffffffff|Hitem:%d::::::::60:::::::|h[%s]|h|r"):format(id, name)
+            e.state.items[id] = { name = name, link = l, quality = 1, icon = 132892,
+                sellPrice = 200 + i * 10, bindType = 0, classID = 7 }
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(l))
+        end
+        local compact = find(e, "runBlock")
+        local miniBtn = e.HIVEFarmMinimapBtn
+        -- Prime ticks past the 60s GPH ramp so every second changes both clock and GPH.
+        tick(58)
+        n.Window.Show("session")
+        local sess = find(e, "slotRows")
+        n.Window.Show("stats")
+        local statsPage = find(e, "clearBtn")
+        n.Window.Show("prices")
+        n.Window.Show("session")
+        tick(1) -- t=59 (still in 60s ramp)
+
+        local origStats = n.Tracker.GetStats
+        local origSort = n.Tracker.GetSortedItems
+        local origLife = n.Tracker.GetLifetimeStats
+        local origOverlay = n.Disenchant.SyncSecureOverlay
+        local function guardOn()
+            n.Tracker.GetStats = function() error("steady tick called GetStats") end
+            n.Tracker.GetSortedItems = function() error("steady tick called GetSortedItems") end
+            n.Tracker.GetLifetimeStats = function() error("steady tick called GetLifetimeStats") end
+            n.Disenchant.SyncSecureOverlay = function() error("steady tick called SyncSecureOverlay") end
+        end
+        local function guardOff()
+            n.Tracker.GetStats = origStats
+            n.Tracker.GetSortedItems = origSort
+            n.Tracker.GetLifetimeStats = origLife
+            n.Disenchant.SyncSecureOverlay = origOverlay
+        end
+
+        guardOn()
+        tick(5) -- t=64: crosses 60s ramp while Session is active
+        eq(compact.clock:GetText(), "00:01:04", "compact clock updated live on fast path")
+        eq(sess.kpis[4].val:GetText(), "00:01:04", "session KPI 4 clock updated live")
+        guardOff()
+        local expectGph = n.FormatGPH(n.Tracker.GetStats().gph)
+        eq(compact.gph:GetText(), expectGph, "compact GPH matches exact live rate after 60s ramp")
+        eq(sess.kpis[1].val:GetText(), expectGph, "session KPI 1 GPH matches exact live rate")
+
+        -- Stats tab steady ticks update KPI 4, active zone gph and r._zone hover data without GetLifetimeStats.
+        n.Window.Show("stats")
+        guardOn()
+        tick(6) -- t=70
+        eq(statsPage.kpis[4].val:GetText(), "00:01:10", "stats KPI 4 elapsed updated live")
+        eq(statsPage.rows[1]._zone.elapsed, 70, "stats active row tooltip data kept live")
+        guardOff()
+        local liveSnap = n.Tracker.GetLifetimeStats()
+        eq(statsPage.rows[1].gph:GetText(), n.FormatGPH(liveSnap.zones[1].gph) .. n.L.GPH_UNIT_SHORT, "stats row GPH matches full snapshot")
+
+        -- Prices tab steady ticks update the live status pill without heavy queries.
+        n.Window.Show("prices")
+        guardOn()
+        tick(5) -- t=75
+        guardOff()
+        local pillText = find(e, "shareBtn").statusPill.fs:GetText()
+        assert(pillText:find(n.FormatGPH(n.Tracker.GetStats().gph), 1, true), "status pill GPH stayed live on Prices tab")
+
+        -- Minimap status dot transitions without calling Tracker.GetStats.
+        if miniBtn then
+            n.Tracker.GetStats = function() error("minimap dot called GetStats") end
+            n.Tracker.PauseSession()
+            eq(miniBtn._dotState, "paused", "minimap dot switched to paused")
+            n.Tracker.StartSession()
+            eq(miniBtn._dotState, "running", "minimap dot switched back to running")
+            n.Tracker.GetStats = origStats
+        end
+    end)
+
+    test("1s tick fast paths handle lockout expiry, run timer buckets, PB delta, Stats sort inversion, recap expiry and hover", function()
+        local e, n = boot()
+        local function tick(steps)
+            for _ = 1, (steps or 1) do
+                e.state.now = e.state.now + 1
+                for _, timer in ipairs(e.state.tickers) do timer.cb() end
+            end
+        end
+        n.HUD.SetShown(true)
+        n.Tracker.StartSession()
+        local compact = find(e, "runBlock")
+
+        -- 1. Establish a Maraudon PB of 3602s and a second spot (Zul'Farrak) for Stats sort inversion.
+        run(e, 10, 3602, 349, "Maraudon")
+        -- Recap is visible right after run finish and expires cleanly at 60s via 1s tick.
+        eq(compact.runBlock:IsShown(), true, "recap row visible after run finish")
+        e.state.now = e.state.now + 59
+        tick(1)
+        eq(compact.runBlock:IsShown(), false, "recap row hides automatically on 60s expiry tick")
+
+        -- 2. Enter Maraudon for active run timer crossing 59:59 -> 01:00:00 and PB delta -0:01 -> 0:00 -> +0:01.
+        e.FireEvent("CHAT_MSG_SYSTEM", "Maraudon has been reset.")
+        visit(e, 349, "Maraudon")
+        e.FireEvent("LOOT_OPENED", true, false)
+        e.state.now = e.state.now + 3598
+        n.HUD.Refresh()
+        tick(1) -- 3599s (59:59)
+        eq(compact.runTime:GetText(), "59:59")
+        tick(1) -- 3600s (01:00:00 bucket transition!)
+        eq(compact.runTime:GetText(), "01:00:00", "run timer switches cleanly into HH:MM:SS width bucket")
+        tick(1) -- 3601s (-0:01)
+        eq(compact.runDelta:GetText(), "-0:01")
+        tick(1) -- 3602s (0:00)
+        eq(compact.runDelta:GetText(), "0:00")
+        tick(1) -- 3603s (+0:01)
+        eq(compact.runDelta:GetText(), "+0:01", "PB delta flips cleanly from ahead to behind")
+
+        -- 3. Hover preservation on ActionButton across 1s ticks + newBtn confirm timeout expiry.
+        compact.playBtn._scripts.OnEnter(compact.playBtn)
+        eq(compact.playBtn._hovered, true)
+        tick(1)
+        eq(compact.playBtn._hovered, true, "button hover state preserved across ticks")
+        compact.newBtn:Click()
+        eq(compact.newBtn.label:GetText(), n.L.BTN_CONFIRM)
+        e.state.now = e.state.now + 4
+        tick(1)
+        eq(compact.newBtn.label:GetText(), n.L.BTN_NEW_SHORT, "newBtn confirm expires cleanly on tick")
+
+        -- 4. Lockout countdown ticking + exact-second expiration + leader flip unlocking resetBtn in Session tab.
+        visit(e) -- leave Maraudon -> 1 active lockout slot
+        e.state.inGroup, e.state.isLeader = true, false
+        n.Window.Show("session")
+        local sess = find(e, "slotRows")
+        eq(sess.resetBtn._disabled, true, "non-leader cannot reset")
+        e.state.isLeader = true
+        tick(1)
+        eq(sess.resetBtn._disabled, false, "leader flip unlocks resetBtn on tick")
+        local timerBefore = sess.slotRows[1].timer:GetText()
+        tick(1)
+        assert(sess.slotRows[1].timer:GetText() ~= timerBefore, "Session lockout countdown ticks live")
+        e.state.now = e.state.now + 3600
+        tick(1)
+        eq(#n.Lockouts.GetSlots(), 0, "lockout expired cleanly")
+        eq(sess.visitsEmpty:IsShown(), true, "Session switches back to empty state on lockout expiry tick")
+
+        -- 5. Stats tab sorted by GPH re-sorts automatically when live active zone drops below 2nd spot.
+        n.Tracker.ResetLifetime()
+        n.Tracker.ResetSession(true)
+        -- Spot A (Zul'Farrak): 10g in 60s -> 600g/h
+        run(e, 10, 60, 209, "Zul'Farrak")
+        -- Active Spot B (Open World): 12g in 60s -> 720g/h initially (#1), then at 80s -> 540g/h (< 600g/h -> #2!).
+        e.state.zoneName = "Feralas"
+        e.FireEvent("ZONE_CHANGED_NEW_AREA")
+        e.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 12 Gold.")
+        e.state.now = e.state.now + 60
+        n.Window.Show("stats")
+        local statsPage = find(e, "clearBtn")
+        statsPage.sortSeg.buttons[2]:Click()
+        eq(statsPage.rows[1]._zone.name, "Feralas", "active spot starts #1 by GPH")
+        eq(statsPage.rows[2]._zone.name, "Zul'Farrak", "second spot starts #2 by GPH")
+        e.state.now = e.state.now + 19
+        tick(1) -- Feralas elapsed = 80s -> 540g/h < 600g/h
+        eq(statsPage.rows[1]._zone.name, "Zul'Farrak", "Stats automatically re-sorts on live GPH inversion")
+        eq(statsPage.rows[2]._zone.name, "Feralas", "active spot drops to #2 after GPH inversion")
+    end)
 end

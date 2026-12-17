@@ -174,12 +174,18 @@ end
 -- An unavailable portrait or local file falls back to a static image, then
 -- the caller's vector icon. These textures never receive a filter override.
 function Media.SetZone(tex, name, key)
+    if tex._farmZone ~= nil and tex._farmZoneName == name and tex._farmZoneKey == key then
+        return true
+    end
     local art = ns.Instances.Find(name, key)
     local token = art or (ns.PlainStr(name) and name)
-    if token and tex._farmZone == token then return true end
-    tex._farmZone = nil
+    if token and tex._farmZone == token then
+        tex._farmZoneName, tex._farmZoneKey = name, key
+        return true
+    end
+    tex._farmZone, tex._farmZoneName, tex._farmZoneKey = nil, nil, nil
     if art and art.portrait and showPortrait(tex, art.portrait) then
-        tex._farmZone = token
+        tex._farmZone, tex._farmZoneName, tex._farmZoneKey = token, name, key
         return true
     end
     local path = staticIcon(art, name)
@@ -187,7 +193,7 @@ function Media.SetZone(tex, name, key)
     if Media.SetTex(tex, path) == false then
         if not art or not art.icon or not art.zone or Media.SetTex(tex, ZONES_PREFIX .. art.zone) == false then return false end
     end
-    tex._farmZone = token
+    tex._farmZone, tex._farmZoneName, tex._farmZoneKey = token, name, key
     return true
 end
 

@@ -98,9 +98,9 @@ function Review.AddValue(tip, run)
     end
 end
 
-function Review.Latest()
+function Review.Latest(now)
     if recent and recentSession == ns.db.session and ns.db.runHistory[1] == recent
-        and not ns.db.run and ns.Now() < recent.at + 60 then return recent end
+        and not ns.db.run and (now or ns.Now()) < recent.at + 60 then return recent end
 end
 
 local function dismiss()

@@ -8,7 +8,9 @@ return function(test, eq, boot)
     local function setup(enchanter, db, char, initial)
         local e, n = boot({ enchanter = enchanter, savedDB = db, charName = char, skipWorld = true, locale = "enUS" })
         e.state.items[10002] = { id = 10002, name = "Boots", link = link, quality = 2, icon = 132535, sellPrice = 8000, bindType = 2, classID = 4 }
-        e.Auctionator = { API = { v1 = {
+        e.Auctionator = { Utilities = { DBKeyFromLink = function(l, callback)
+            callback(l == link and { "gr:10002:5", "10002" } or { "10002" })
+        end }, API = { v1 = {
             GetDisenchantPriceByItemLink = function() return 25000 end,
             -- A test that installs a link quote for the boots supplies their
             -- exact variant unless it explicitly simulates a fallback.
@@ -2000,6 +2002,36 @@ return function(test, eq, boot)
         end
     end)
 
+    test("An exact flag alone cannot certify unresolvable or expired variant prices", function()
+        for _, fault in ipairs({ "missing helper", "expired", "no age", "throws" }) do
+            for _, ench in ipairs({ false, true }) do
+                local e, n, b = setup(ench)
+                local api, cold = e.Auctionator.API.v1, false
+                api.GetAuctionPriceByItemLink = function() return cold and 3000 or 600000 end
+                api.GetAuctionAgeByItemID = function(_, id)
+                    if cold and id == 10002 then
+                        if fault == "throws" then error("source not ready") end
+                        if fault == "no age" then return nil end
+                        if fault == "expired" then return 3 end
+                    end
+                    return 0
+                end
+                n.Tracker.StartSession()
+                b[1] = gear()
+                receipt(e)
+                e.FireEvent("BAG_UPDATE_DELAYED")
+                eq(n.Prices.GetQuote(link, 10002).hasQuote, true)
+                cold = true
+                if fault == "missing helper" then e.Auctionator.Utilities = nil end
+                eq(#n.Disenchant.Scan(true), 0, fault)
+                e.FireEvent("MERCHANT_SHOW")
+                eq(n.BagActions.SellBatch(), 0, fault)
+                eq(e.HIVEFarmMerchantSellBtn._review, false, fault)
+                assert(b[1])
+            end
+        end
+    end)
+
     test("Forever bonus lists keep sale rules, receipts and prices on their own variants", function()
         local eagle = "|cnIQ2:|Hitem:10002::::::::14:1485::1:1:12718:1:28:5239:::::|h[Boots of the Eagle]|h|r"
         local bear = eagle:gsub("12718", "12722"):gsub("Eagle", "Bear")
@@ -2798,6 +2830,132 @@ return function(test, eq, boot)
         eq(kept[17].itemID, 7973)
     end)
 
+    test("Interrupted bag callbacks cannot reuse earlier slot data after an item moved", function()
+        for _, why in ipairs({ "new session", "unlock", "event" }) do
+            local e, n, b = setup(true)
+            n.Tracker.StartSession()
+            b[1] = gear()
+            receipt(e)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(#n.Disenchant.GetQueue(), 1)
+            local scan = n.Disenchant.Scan
+            local inside
+            n.Disenchant.Scan = function()
+                inside = n.LootIdentity.IsSnapshotFresh()
+                error("interrupted during the scan")
+            end
+            if why == "new session" then
+                eq(pcall(n.BagActions.PersistSessionVendorLoot), false)
+            elseif why == "unlock" then
+                e.FireEvent("ITEM_UNLOCKED", 0, 1)
+                eq(pcall(e.state.timers[#e.state.timers].cb), false)
+            else
+                -- The stub normally surfaces every handler error. Reproduce
+                -- WoW's protected event loop for this injected exception.
+                local actual = e.pcall
+                e.pcall = pcall
+                e.FireEvent("BAG_UPDATE_DELAYED")
+                e.pcall = actual
+            end
+            n.Disenchant.Scan = scan
+            eq(inside, true, why)
+            eq(n.LootIdentity.HasCurrentBagScan(), false, why)
+            b[2], b[1] = b[1], gear(true)
+            eq(#scan(), 0, why .. " must check the old slot again")
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(n.LootIdentity.HasCurrentBagScan(), false, why)
+            eq(n.Disenchant.GetQueue()[1].slot, 2)
+        end
+    end)
+
+    test("A missing GUID or loading backpack cannot charge a whole stack of potions", function()
+        for _, fault in ipairs({ "potions", "backpack", "unrelated" }) do
+            local e, n, b = setup(true)
+            local l = "|cffffffff|Hitem:13444::::::::60:::::::|h[Major Mana Potion]|h|r"
+            e.state.items[13444] = { id = 13444, name = "Major Mana Potion", link = l, quality = 1,
+                sellPrice = 500, bindType = 0, classID = 0 }
+            b[1] = { itemID = 13444, stackCount = 10, hyperlink = l, guid = "potions" }
+            n.db.prices.deductConsumables = true
+            n.Tracker.StartSession()
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            local slots = e.C_Container.GetContainerNumSlots
+            if fault == "backpack" then
+                e.C_Container.GetContainerNumSlots = function(bag) return bag == 0 and 0 or slots(bag) end
+            elseif fault == "unrelated" then
+                b[2] = gear()
+                b[2].guid = false
+            else
+                b[1].guid = false
+            end
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(n.Tracker.GetStats().consumableCopper, 0, fault)
+            e.C_Container.GetContainerNumSlots = slots
+            b[1].guid, b[1].stackCount = "potions", 9
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(n.Tracker.GetStats().consumableCopper, 500, fault)
+        end
+    end)
+
+    test("Auctionator and Goldwright keep separate material ages in either order at the vendor", function()
+        for _, reverse in ipairs({ false, true }) do
+            local e, n, b = setup(true)
+            local expired = true
+            e.Auctionator.API.v1.GetAuctionAgeByItemID = function() return 0 end
+            e.Auctionator.API.v1.GetDisenchantPriceByItemLink = function(_, l)
+                if l:find("item:15058:", 1, true) then return 6000 end
+            end
+            e.GoldwrightAPI = {
+                GetPriceInfo = function(id)
+                    return { normal = 6000, time = e.state.now - (expired and id == 14344 and 3 * 86400 or 0) }
+                end,
+                GetPrice = function(_, kind) if kind == "disenchant" then return 6000 end end,
+            }
+            n.Tracker.StartSession()
+            -- Only the first boss drop has a direct Auctionator estimate.
+            for index, id in ipairs({ 15058, 15066 }) do
+                local slot = reverse and 3 - index or index
+                local l = ("|cnIQ3:|Hitem:%d::::::::60:::::::|h[Boss %d]|h|r"):format(id, index)
+                e.state.items[id] = { id = id, name = "Boss " .. index, quality = 3,
+                    bindType = 1, link = l, sellPrice = 8000, classID = 4 }
+                b[slot] = { itemID = id, stackCount = 1, hyperlink = l, isBound = true }
+                e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(l))
+            end
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.FireEvent("MERCHANT_SHOW")
+            local offer = n.BagActions.GetMerchantQueue()
+            eq(#offer, 1)
+            eq(offer[1].slot, reverse and 2 or 1)
+            expired = false
+            n.BagActions.RefreshMerchantButton()
+            eq(#n.BagActions.GetMerchantQueue(), 2)
+            expired = true
+            eq(n.BagActions.SellBatch(), 0)
+            eq(#n.BagActions.GetMerchantQueue(), 1)
+        end
+    end)
+
+    test("A failed read during merchant scans must not pin material ages into a later sale", function()
+        local e, n, b = setup(true)
+        e.Auctionator.API.v1.GetAuctionPriceByItemLink = function() return 8000 end
+        e.Auctionator.API.v1.GetDisenchantPriceByItemLink = function() return 5000 end
+        local stale = false
+        e.Auctionator.API.v1.GetAuctionAgeByItemID = function(_,id)
+            return stale and id == 16203 and 3 or 0
+        end
+        n.Tracker.StartSession()
+        b[1] = gear()
+        receipt(e)
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        e.FireEvent("MERCHANT_SHOW")
+        eq(#n.BagActions.GetMerchantQueue(),1,"first offer")
+        local remember = n.Prices.RememberQuotes
+        n.Prices.RememberQuotes = function() error("simulate a scan interrupted by an addon error") end
+        eq(pcall(n.BagActions.ScanMerchant),false)
+        n.Prices.RememberQuotes = remember
+        stale = true
+        eq(#n.BagActions.ScanMerchant(),0,"new scan does not reuse expired material quote")
+    end)
+
     test("White consumables without quotes require one-time consent for the exact fresh stack", function()
         for _, mode in ipairs({ "fresh", "misc", "changed", "moved", "unknown", "before", "after",
             "recipe", "material", "quest", "mixed", "new", "close", "lostQuote" }) do
@@ -3042,5 +3200,210 @@ return function(test, eq, boot)
             eq(n.db.session.recent[1].totalValue, 16000)
             eq(n.db.session.recent[2].totalValue, 24000)
         end
+    end)
+
+    test("Loot bursts share one bag snapshot across identity, DE, openables, junk and consumables without stale-gap blindness", function()
+        for _, bagsFirst in ipairs({ false, true }) do
+            local e, n = boot({ locale = "enUS", enchanter = true, skipWorld = true })
+            local st = e.state
+            e.Auctionator = { API = { v1 = {
+                GetDisenchantPriceByItemLink = function() return 25000 end,
+                GetAuctionPriceByItemLink = function() return 3000 end,
+            } } }
+            st.bags[0] = { slots = 20, bagType = 0, items = {} }
+            for bag = 1, 4 do
+                st.bags[bag] = { slots = 16, bagType = 0, items = {} }
+                for slot = 1, 16 do
+                    local id = 20000 + bag * 100 + slot
+                    local l = ("|cffffffff|Hitem:%d::::::::60:::::::|h[Old %d]|h|r"):format(id, id)
+                    local isPot = (bag == 1 and slot == 1)
+                    st.items[id] = { id = id, name = "Old " .. id, link = l, quality = 1, sellPrice = 225,
+                        classID = isPot and 0 or 7 }
+                    st.bags[bag].items[slot] = { itemID = id, stackCount = isPot and 5 or 1, hyperlink = l, isBound = false }
+                end
+            end
+            st.inInstance, st.instanceType, st.instanceID, st.instanceName = true, "party", 209, "Zul'Farrak"
+            e.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+            n.db.prices.deductConsumables = true
+            n.HUD.SetShown(true)
+            n.Tracker.StartSession()
+
+            local reads, origGet = 0, e.C_Container.GetContainerItemInfo
+            e.C_Container.GetContainerItemInfo = function(...)
+                reads = reads + 1
+                return origGet(...)
+            end
+            local function drainTimers(first)
+                local i = first
+                while i <= #st.timers do
+                    assert(i - first < 100, "unexpected retry loop")
+                    if st.timers[i].delay <= 1 then st.timers[i].cb() end
+                    i = i + 1
+                end
+            end
+
+            -- Burst 1: 10 mixed drops including 3 DE gear, 1 clam (7973) and grey junk.
+            local items = st.bags[0].items
+            st.items[7973] = { id = 7973, name = "Big-mouth Clam", link = clam, icon = 134433, quality = 1, sellPrice = 46, classID = 15 }
+            local firstT = #st.timers + 1
+            for i = 1, 10 do
+                if i == 8 then
+                    items[i] = { itemID = 7973, stackCount = 1, hyperlink = clam, hasLoot = true, iconFileID = 134433 }
+                else
+                    local id = 31000 + i
+                    local q = i == 1 and 3 or (i <= 3 and 2 or (i <= 7 and 1 or 0))
+                    local l = ("|cnIQ%d:|Hitem:%d::::::::60:::::::|h[Drop %d]|h|r"):format(q, id, i)
+                    st.items[id] = { id = id, name = "Drop " .. i, link = l, quality = q, itemLevel = 60,
+                        icon = 132535, sellPrice = i <= 3 and 8000 or 100, bindType = i == 1 and 1 or (i <= 3 and 2 or 0),
+                        classID = i <= 3 and 4 or (i <= 5 and 7 or (i <= 7 and 0 or 15)) }
+                    items[i] = { itemID = id, stackCount = 1, hyperlink = l, isBound = i == 1 }
+                end
+            end
+            if bagsFirst then e.FireEvent("BAG_UPDATE_DELAYED") end
+            for i = 1, 10 do e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(items[i].hyperlink)) end
+            if not bagsFirst then e.FireEvent("BAG_UPDATE_DELAYED") end
+            drainTimers(firstT)
+            eq(#n.Disenchant.GetQueue(), 3, "burst 1 DE queue")
+            assert(reads <= 92, ("burst 1 too many slot reads (%s): %d"):format(tostring(bagsFirst), reads))
+            n.db.hud.showDisenchant = false
+            local openAct = n.BagActions.GetHudAction()
+            eq(openAct and openAct.kind, "open", "burst 1 openables surfaced")
+            eq(openAct and openAct.item and openAct.item.id, 7973, "burst 1 clam identified")
+            n.db.hud.showDisenchant = true
+
+            -- Burst 2 with non-empty session + low bags (<= 2 free triggers ScanJunk) + consumables on.
+            for slot = 11, 18 do
+                local id = 32000 + slot
+                local l = ("|cff9d9d9d|Hitem:%d::::::::60:::::::|h[Junk %d]|h|r"):format(id, slot)
+                st.items[id] = { id = id, name = "Junk " .. slot, link = l, quality = 0, sellPrice = 50 + slot, classID = 15 }
+                items[slot] = { itemID = id, stackCount = 1, hyperlink = l }
+            end
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            reads = 0
+            local secondT = #st.timers + 1
+            local cheapLink = "|cff9d9d9d|Hitem:32999::::::::60:::::::|h[Tiny Pebble]|h|r"
+            st.items[32999] = { id = 32999, name = "Tiny Pebble", link = cheapLink, quality = 0, sellPrice = 5, classID = 15 }
+            items[19] = { itemID = 32999, stackCount = 1, hyperlink = cheapLink }
+            if bagsFirst then e.FireEvent("BAG_UPDATE_DELAYED") end
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(cheapLink))
+            if not bagsFirst then e.FireEvent("BAG_UPDATE_DELAYED") end
+            drainTimers(secondT)
+            eq(n.Tracker.GetFreeBagSlots(), 1, "low bags active in burst 2")
+            local act = n.BagActions.GetHudAction()
+            eq(act and act.kind, "junk", "low bags surfaces cheapest grey junk")
+            eq(act and act.item and act.item.id, 32999, "cheapest grey found via shared snapshot")
+            assert(reads <= 90, ("burst 2 too many slot reads (%s): %d"):format(tostring(bagsFirst), reads))
+
+            -- PRICES_UPDATED with closed merchant checks only the 3 DE candidates (0 full-bag scans for openables/junk),
+            -- and unrelated item-load events schedule 0 timers and read 0 bag slots.
+            reads = 0
+            local beforeTimers = #st.timers
+            n.Emit("PRICES_UPDATED")
+            eq(reads, 3, "PRICES_UPDATED closed merchant checks only the 3 DE slots")
+            reads = 0
+            e.FireEvent("GET_ITEM_INFO_RECEIVED", 99999, true)
+            e.FireEvent("ITEM_DATA_LOAD_RESULT", 99998, true)
+            eq(reads, 0, "unrelated item-load spam performs 0 bag reads")
+            eq(#st.timers, beforeTimers, "unrelated item-load spam schedules 0 timers")
+
+            -- Approved item-load event (clam 7973) still triggers recovery cleanly.
+            e.FireEvent("GET_ITEM_INFO_RECEIVED", 7973, true)
+            assert(#st.timers > beforeTimers, "approved item-load event still schedules recovery")
+
+            -- Gap safety: if any slot has a missing GUID gap, IsSnapshotFresh is false
+            -- so ScanJunk & scanConsumables fall back to live reads and never miss a grey item.
+            local gapLink = "|cff9d9d9d|Hitem:33000::::::::60:::::::|h[Broken Shard]|h|r"
+            st.items[33000] = { id = 33000, name = "Broken Shard", link = gapLink, quality = 0, sellPrice = 1, classID = 15 }
+            items[20] = { itemID = 33000, stackCount = 1, hyperlink = gapLink }
+            st.bags[2].items[1].guid = false
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(n.BagActions.GetHudAction().item.id, 33000, "gap fallback still finds cheapest grey")
+        end
+    end)
+
+    test("Duplicate gear copies deduplicate per-scan AH probes while recording quote evidence on every GUID", function()
+        local e, n, b = setup(true)
+        local ahCalls, deCalls = 0, 0
+        local ahPrice, dePrice = 3000, 25000
+        e.Auctionator.API.v1 = {
+            GetAuctionPriceByItemLink = function() ahCalls = ahCalls + 1; return ahPrice end,
+            GetDisenchantPriceByItemLink = function() deCalls = deCalls + 1; return dePrice end,
+            IsAuctionDataExactByItemLink = function(_, l) return l == link end,
+        }
+        n.Tracker.StartSession()
+        b[1], b[2] = gear(), gear()
+        receipt(e)
+        receipt(e)
+        e.FireEvent("BAG_UPDATE_DELAYED")
+
+        ahCalls, deCalls = 0, 0
+        local q = n.Disenchant.Scan(true)
+        eq(#q, 2, "both identical copies queued for DE")
+        eq(ahCalls, 1, "DE.Scan(true) queries AH once per unique link")
+        eq(deCalls, 1, "DE.Scan(true) queries DE once per unique link")
+        local owner = n.CharKey()
+        local ledger = n.db.session.lootGuids[owner]
+        eq(ledger[q[1].guid].hadQuote, true, "first copy recorded hadQuote")
+        eq(ledger[q[2].guid].hadQuote, true, "second copy recorded hadQuote")
+        eq(ledger[q[1].guid].hadDE, true, "first copy recorded hadDE")
+        eq(ledger[q[2].guid].hadDE, true, "second copy recorded hadDE")
+
+        -- Subsequent AH outage: both copies remain protected because both GUIDs recorded evidence.
+        ahPrice, dePrice = nil, nil
+        e.FireEvent("MERCHANT_SHOW")
+        eq(#n.BagActions.GetMerchantQueue(), 0, "both copies protected after AH outage")
+        e.FireEvent("MERCHANT_CLOSED")
+
+        -- Merchant scan with two sellable copies (vendor 8000 > AH 3000, DE disabled/lower) also deduplicates AH probes.
+        ahPrice, dePrice = 3000, 1000
+        ahCalls, deCalls = 0, 0
+        e.FireEvent("MERCHANT_SHOW")
+        eq(#n.BagActions.GetMerchantQueue(), 2, "both vendor-better copies queued at merchant")
+        eq(ahCalls, 1, "ScanMerchant queries AH once per unique link")
+        e.FireEvent("MERCHANT_CLOSED")
+    end)
+
+    test("Incremental session item totals match full recompute and vendor-override fast path preserves suffix rules", function()
+        local e, n, b = setup(false)
+        local ahLink = "|cffffffff|Hitem:40001::::::::60:::::::|h[Silk Cloth]|h|r"
+        local grayLink = "|cff9d9d9d|Hitem:40002::::::::60:::::::|h[Cracked Fang]|h|r"
+        local baseGear = "|cff1eff00|Hitem:10002::::::::60:::::::|h[Boots]|h|r"
+        e.state.items[40001] = { id = 40001, name = "Silk Cloth", link = ahLink, quality = 1, icon = 132892, sellPrice = 150, bindType = 0, classID = 7 }
+        e.state.items[40002] = { id = 40002, name = "Cracked Fang", link = grayLink, quality = 0, icon = 132892, sellPrice = 75, bindType = 0, classID = 15 }
+        e.Auctionator.API.v1 = {
+            GetAuctionPriceByItemLink = function(_, l)
+                if l == ahLink then return 5000 end
+                if l == baseGear or l == link then return 22000 end
+            end,
+            IsAuctionDataExactByItemLink = function() return true end,
+        }
+        -- Legacy numeric override on 10002 applies ONLY to suffix-free baseGear, NOT suffix variant `link`.
+        n.db.prices.vendorOverrides = { [10002] = true }
+        eq(n.Prices.IsVendorOverride(10002, n.Tracker.ItemKey(baseGear, 10002)), true, "numeric override matches base item")
+        eq(n.Prices.IsVendorOverride(10002, n.Tracker.ItemKey(link, 10002)), false, "numeric override does not leak to suffix variant")
+        eq(n.Prices.IsVendorOverride(40001, n.Tracker.ItemKey(ahLink, 40001)), false, "fast path rejects unrelated item")
+
+        n.db.prices.minQuality = 1
+        n.Tracker.StartSession()
+        e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(ahLink))
+        e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(ahLink))
+        e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(grayLink))
+        e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(baseGear))
+        e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(link))
+        b[1] = { itemID = 40001, stackCount = 2, hyperlink = ahLink }
+        b[2] = { itemID = 40002, stackCount = 1, hyperlink = grayLink }
+        b[3] = { itemID = 10002, stackCount = 1, hyperlink = baseGear }
+        b[4] = gear()
+        e.FireEvent("BAG_UPDATE_DELAYED")
+
+        local s = n.db.session
+        local incV, incA, incI, incP = s.vendorCopper, s.ahEstCopper, s.itemCopper, s.pendingCount
+        n.Tracker.RevalueAllItems()
+        eq(incV, s.vendorCopper, "incremental vendorCopper matches full recompute")
+        eq(incA, s.ahEstCopper, "incremental ahEstCopper matches full recompute")
+        eq(incI, s.itemCopper, "incremental itemCopper matches full recompute")
+        eq(incP, s.pendingCount, "incremental pendingCount matches full recompute")
+        eq(s.vendorCopper, 8000, "only overridden baseGear counted in vendorCopper (gray filtered)")
+        eq(s.ahEstCopper, 30400, "2x Silk Cloth + suffix Boots counted in ahEstCopper (after 5% AH cut)")
     end)
 end

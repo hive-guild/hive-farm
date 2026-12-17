@@ -8,6 +8,7 @@ ns.Prices = Prices
 local CALLER_ID = "HIVEFarm"
 local DEFAULT_PRIORITY = { "tsm", "auctionator", "naowh", "goldwright", "auctioneer", "aux", "vendor" }
 local cache = {}
+local priceRevision = 0
 local atrRegistered = false
 local naowhHooked = false
 local naowhRefreshPending = false
@@ -70,6 +71,19 @@ end
 
 function Prices.InvalidateCache()
     for k in pairs(cache) do cache[k] = nil end
+    priceRevision = priceRevision + 1
+end
+
+-- Keep these tables on the caller's stack. Even if a scan is interrupted,
+-- no subsequent click or nested scan can inherit its prices.
+local function scanCache(scan, source)
+    if not scan then return end
+    if scan.revision ~= priceRevision then
+        scan.revision = priceRevision
+        scan.auctionator, scan.goldwright, scan.materials = nil, nil, nil
+    end
+    if not scan[source] then scan[source] = {} end
+    return scan[source]
 end
 
 local function registerAuctionatorCallback()
@@ -177,12 +191,16 @@ local function overrideKey(id, key)
 end
 
 function Prices.IsVendorOverride(itemID, key)
-    if not ns.db or not ns.db.prices or type(ns.db.prices.vendorOverrides) ~= "table" then
+    local overrides = ns.db and ns.db.prices and ns.db.prices.vendorOverrides
+    if type(overrides) ~= "table" or not next(overrides) then
         return false
     end
     local id = ns.PlainNum(itemID) and math.floor(itemID) or nil
     if not id or id <= 0 then return false end
-    return ns.db.prices.vendorOverrides[overrideKey(id, key)] == true
+    if overrides[id] ~= true and (not key or overrides[key] ~= true) then
+        return false
+    end
+    return overrides[overrideKey(id, key)] == true
 end
 
 function Prices.ToggleVendorOverride(itemID, key)
@@ -313,7 +331,7 @@ local function auctionatorStale(v1, link, id, staleDays)
     return not ok or not ns.PlainNum(days) or days < 0 or days >= (staleDays or 2)
 end
 
-local function queryAuctionator(itemLink, itemID, staleDays)
+local function queryAuctionator(itemLink, itemID, staleDays, exactLink)
     if not Prices.IsAvailable("auctionator") then return nil end
     local v1 = auctionatorAPI()
     if v1 then
@@ -322,7 +340,8 @@ local function queryAuctionator(itemLink, itemID, staleDays)
             local ok, v = pcall(v1.GetAuctionPriceByItemLink, CALLER_ID, itemLink)
             if ok then price, pricedLink = safeNum(v), itemLink end
         end
-        if not price and type(itemID) == "number" and type(v1.GetAuctionPriceByItemID) == "function" then
+        -- For a suffix the ID may veto an old quote, never supply its price.
+        if not price and not exactLink and type(itemID) == "number" and type(v1.GetAuctionPriceByItemID) == "function" then
             local ok, v = pcall(v1.GetAuctionPriceByItemID, CALLER_ID, itemID)
             if ok then price, pricedLink = safeNum(v), nil end
         end
@@ -407,7 +426,6 @@ local function callAuxForever(fn, itemLink, itemID)
 end
 
 local function queryAux(itemLink, itemID, staleDays)
-    if not Prices.IsAvailable("aux") then return nil end
     local api = _G.AuxForeverAPI
     if type(api) == "table"
         and (type(api.GetLatestPrice) == "function" or type(api.GetUsualPrice) == "function") then
@@ -554,11 +572,11 @@ local function auctionatorVariant(link, id)
     local ok, exact = pcall(v1.IsAuctionDataExactByItemLink, CALLER_ID, link)
     if not ok or ns.IsSecret(exact) or exact ~= true then return false end
     local utilities = Auctionator.Utilities
-    if type(utilities) ~= "table" or type(utilities.DBKeyFromLink) ~= "function" then return true end
+    if type(utilities) ~= "table" or type(utilities.DBKeyFromLink) ~= "function" then return false end
     local resolved = false
     ok = pcall(utilities.DBKeyFromLink, link, function(keys)
         local first = type(keys) == "table" and keys[1]
-        resolved = ns.PlainStr(first) and first:find("gr:" .. id .. ":", 1, true) == 1
+        resolved = ns.PlainStr(first) and first:match("^gr:" .. id .. ":.+") ~= nil
     end)
     return ok and resolved
 end
@@ -570,7 +588,7 @@ local function queryVariant(link, id, db)
         if key == "vendor" then break end
         if not db.enabled or db.enabled[key] ~= false then
             if key == "auctionator" and auctionatorVariant(link, id) then
-                local v, stale = queryAuctionator(link, nil, db.staleDays)
+                local v, stale = queryAuctionator(link, id, db.staleDays, true)
                 if v then return v, "ATR", stale end
             elseif key == "naowh" and type(NaowhForever) == "table" and type(NaowhForever.AuctionSuffixPrice) == "function" then
                 local ok, value, at = pcall(NaowhForever.AuctionSuffixPrice, id, link)
@@ -667,7 +685,7 @@ local DIRECT_DE_FALLBACK = { "tsm", "auctionator", "goldwright" }
 
 -- A direct estimate can omit unknown materials. Check the underlying
 -- price ages when the installed API supports it, including for bound items.
-local function directMaterialStatus(key, meta, staleDays)
+local function directMaterialStatus(key, meta, staleDays, scan)
     local v1 = key == "auctionator" and auctionatorAPI()
     local gw = key == "goldwright" and _G.GoldwrightAPI
     if not meta or not ((v1 and type(v1.GetAuctionAgeByItemID) == "function")
@@ -679,22 +697,39 @@ local function directMaterialStatus(key, meta, staleDays)
     if v1 and meta.quality == 3 and meta.itemLevel >= 56 then
         mats = FOREVER_DE_RARE[#FOREVER_DE_RARE][2]
     end
+    local batchMatStatus = scanCache(scan, key)
     local status
     for i = 1, #mats do
         local id = mats[i][1]
         if v1 then
             -- The same adapter uses Greater Magic Essence for 21–30 weapons.
             if meta.classID == 2 and (id == 10998 or id == 11082) then id = 10939 end
-            if auctionatorStale(v1, nil, id, staleDays) then return "stale" end
-        else
-            local ok, info = pcall(gw.GetPriceInfo, id)
-            if not ok or type(info) ~= "table" then
-                status = "partial"
-            elseif expired(info.time, staleDays) then
-                return "stale"
-            elseif not (safeNum(info.normal) or safeNum(info.market) or safeNum(info.min)) then
-                status = "partial"
+            local cached = batchMatStatus and batchMatStatus[id]
+            local isStale
+            if cached ~= nil then
+                isStale = cached == "stale"
+            else
+                isStale = auctionatorStale(v1, nil, id, staleDays)
+                if batchMatStatus then batchMatStatus[id] = isStale and "stale" or false end
             end
+            if isStale then return "stale" end
+        else
+            local cached = batchMatStatus and batchMatStatus[id]
+            if cached == nil then
+                local ok, info = pcall(gw.GetPriceInfo, id)
+                if not ok or type(info) ~= "table" then
+                    cached = "partial"
+                elseif expired(info.time, staleDays) then
+                    cached = "stale"
+                elseif not (safeNum(info.normal) or safeNum(info.market) or safeNum(info.min)) then
+                    cached = "partial"
+                else
+                    cached = false
+                end
+                if batchMatStatus then batchMatStatus[id] = cached end
+            end
+            if cached == "stale" then return "stale"
+            elseif cached == "partial" then status = "partial" end
         end
     end
     return status
@@ -703,7 +738,7 @@ end
 -- Direct DE APIs first (following user db.priority & enabled flags), then universal
 -- Forever 1.60.1 table valued strictly via active AH price sources (never vendor prices; returns nil
 -- if 0 materials have AH data, conservatively sums known AH-priced materials when a mat is unpriced).
-local function queryDisenchant(itemLink, itemID, meta)
+local function queryDisenchant(itemLink, itemID, meta, scan)
     local db = ns.db and ns.db.prices or {}
     local resolvedID = resolveItemID(itemLink, itemID)
     local m = meta or getItemInfoSafe(itemLink, resolvedID)
@@ -715,7 +750,7 @@ local function queryDisenchant(itemLink, itemID, meta)
         if DIRECT_DE_SOURCES[srcKey] and enabled[srcKey] ~= false then
             local v, tag = queryDirectDisenchant(srcKey, itemLink, resolvedID, m)
             if v then
-                return v, tag, directMaterialStatus(srcKey, m, db.staleDays)
+                return v, tag, directMaterialStatus(srcKey, m, db.staleDays, scan)
             end
         end
     end
@@ -729,9 +764,19 @@ local function queryDisenchant(itemLink, itemID, meta)
     local status
     local bestSrc, bestContrib = nil, -1
     local srcTotals = {}
+    local batchMatAuction = scanCache(scan, "materials")
     for i = 1, #mats do
         local matID, expectedQty = mats[i][1], mats[i][2]
-        local matPrice, matSrc, stale = queryAuction(nil, matID, db)
+        local matPrice, matSrc, stale
+        local memo = batchMatAuction and batchMatAuction[matID]
+        if memo then
+            matPrice, matSrc, stale = memo[1], memo[2], memo[3]
+        else
+            matPrice, matSrc, stale = queryAuction(nil, matID, db)
+            if batchMatAuction then
+                batchMatAuction[matID] = { matPrice or false, matSrc, stale }
+            end
+        end
         if matPrice then
             if stale then status = "stale" end
             local contrib = matPrice * expectedQty
@@ -764,8 +809,8 @@ local function auctionProceeds(gross)
     return math.floor((gross * proceedsPct() + 50) / 100)
 end
 
-function Prices.GetDisenchantValue(itemLink, itemID, meta)
-    local deVal, deSrc, status = queryDisenchant(itemLink, itemID, meta)
+function Prices.GetDisenchantValue(itemLink, itemID, meta, scan)
+    local deVal, deSrc, status = queryDisenchant(itemLink, itemID, meta, scan)
     if not deVal then
         return nil, nil, hasAuctionSource(ns.db and ns.db.prices or {}, true) and "missing" or nil
     end
@@ -794,7 +839,7 @@ end
 
 -- Keep the price for selling the item intact separate from a better material
 -- estimate. The tracker, merchant and disenchant button share this decision.
-function Prices.GetQuote(itemLink, itemID, refresh)
+function Prices.GetQuote(itemLink, itemID, refresh, scan)
     local key = itemLink or (itemID and tostring(itemID))
     if not key then return end
     if not refresh and cache[key] then return cache[key] end
@@ -812,14 +857,20 @@ function Prices.GetQuote(itemLink, itemID, refresh)
         if ok then vendor = safeNum(v) or vendor end
     end
     local q = { value = vendor, saleValue = vendor, source = "VND", isAH = false, stale = false, meta = meta }
-    local itemKey = id and ns.Tracker.ItemKey(itemLink or meta.link, id)
-    if (id and Prices.IsVendorOverride(id, itemKey)) or meta.bindType == 4 or meta.quality == 0 then
+    if meta.bindType == 4 or meta.quality == 0 then
         cache[key] = q
         return q
     end
 
     local bound = meta.bindType == 1
     local gear = (meta.quality == 2 or meta.quality == 3) and (meta.classID == 2 or meta.classID == 4)
+    local overrides = db.vendorOverrides
+    local hasOverrides = type(overrides) == "table" and next(overrides) ~= nil
+    local itemKey = (id and (gear or hasOverrides)) and ns.Tracker.ItemKey(itemLink or meta.link, id) or nil
+    if id and hasOverrides and Prices.IsVendorOverride(id, itemKey) then
+        cache[key] = q
+        return q
+    end
     local lowDemand = false
     if not bound then
         local variant = gear and id and itemKey ~= "item:" .. id .. ":0"
@@ -850,7 +901,7 @@ function Prices.GetQuote(itemLink, itemID, refresh)
     -- advisor shows the extra gain separately until materials actually drop.
     -- BoP and low-demand gear keep their configurable material valuations.
     if gear and ns.Disenchant and ns.Disenchant.IsEnchanter() then
-        local de, src, status = Prices.GetDisenchantValue(itemLink, id, meta)
+        local de, src, status = Prices.GetDisenchantValue(itemLink, id, meta, scan)
         q.deValue, q.deStatus = de, status
         if (lowDemand or (bound and db.bopUseDisenchant)) and status ~= "stale" and Prices.MeetsMinProfit(de, vendor) then
             q.value, q.source, q.isAH = de, src, false
@@ -861,8 +912,8 @@ function Prices.GetQuote(itemLink, itemID, refresh)
 end
 
 -- Returns: unitValue (copper), sourceShort, isAH, stale, saleRate, meta, quote
-function Prices.Evaluate(itemLink, itemID, refresh)
-    local q = Prices.GetQuote(itemLink, itemID, refresh)
+function Prices.Evaluate(itemLink, itemID, refresh, scan)
+    local q = Prices.GetQuote(itemLink, itemID, refresh, scan)
     if not q then return 0, "VND", false, false, nil, nil end
     return q.value, q.source, q.isAH, q.stale, q.saleRate, q.meta, q
 end

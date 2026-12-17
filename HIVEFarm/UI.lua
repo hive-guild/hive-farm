@@ -50,10 +50,20 @@ UI.QUALITY = {
     [5] = { 1.000, 0.502, 0.000 },
 }
 
+local qualColorFn, qualColorCache = nil, {}
+
 function UI.QualityColor(q)
-    if C_Item and C_Item.GetItemQualityColor and type(q) == "number" then
-        local ok, r, g, b = pcall(C_Item.GetItemQualityColor, q)
+    local fn = C_Item and C_Item.GetItemQualityColor
+    if fn and type(q) == "number" then
+        if qualColorFn ~= fn then
+            qualColorFn = fn
+            for k in pairs(qualColorCache) do qualColorCache[k] = nil end
+        end
+        local cached = qualColorCache[q]
+        if cached then return cached[1], cached[2], cached[3] end
+        local ok, r, g, b = pcall(fn, q)
         if ok and ns.PlainNum(r) and ns.PlainNum(g) and ns.PlainNum(b) then
+            qualColorCache[q] = { r, g, b }
             return r, g, b
         end
     end
@@ -205,11 +215,15 @@ function UI.OuterKeyline(parent, alpha)
     k.right:SetPoint("BOTTOMLEFT", parent, "BOTTOMRIGHT", 0, 0)
     k.right:SetWidth(px)
 
+    k._shown = true
     function k:SetShown(shown)
-        self.top:SetShown(shown)
-        self.bottom:SetShown(shown)
-        self.left:SetShown(shown)
-        self.right:SetShown(shown)
+        local v = shown and true or false
+        if self._shown == v then return end
+        self._shown = v
+        self.top:SetShown(v)
+        self.bottom:SetShown(v)
+        self.left:SetShown(v)
+        self.right:SetShown(v)
     end
     return k
 end
@@ -227,6 +241,7 @@ function UI.IconButton(parent, size, iconName, tint, hoverTint, onClick, ghost)
     b.ico:SetPoint("CENTER", 0, 0)
     ns.Media.SetTex(b.ico, ns.Media.Icon(iconName))
 
+    b._iconName = iconName
     b._ghost = ghost and true or false
     b._tint = tint or COLOR.text2
     b._hoverTint = hoverTint or COLOR.white
@@ -240,6 +255,7 @@ function UI.IconButton(parent, size, iconName, tint, hoverTint, onClick, ghost)
     b._hoverBgAlpha = ghost and 0.75 or 0.96
     b._disabled = false
     b._frameless = false
+    b._hovered = false
 
     local function paint(hover)
         local fl = b._frameless
@@ -262,30 +278,51 @@ function UI.IconButton(parent, size, iconName, tint, hoverTint, onClick, ghost)
     end
     paint(false)
 
-    function b:SetIcon(name) ns.Media.SetTex(self.ico, ns.Media.Icon(name)) end
+    function b:SetIcon(name)
+        if self._iconName == name then return end
+        self._iconName = name
+        ns.Media.SetTex(self.ico, ns.Media.Icon(name))
+    end
     function b:SetFrameless(fl)
         local nf = fl and true or false
         if self._frameless ~= nf then
             self._frameless = nf
-            paint(false)
+            paint(self._hovered)
         end
     end
     function b:SetPalette(bgCol, bgAlpha, borderCol, hoverBorder, icoCol, hoverIco, borderAlpha)
-        self._bgCol = bgCol or COLOR.stone2
-        self._bgAlpha = bgAlpha ~= nil and bgAlpha or (self._ghost and 0 or 0.78)
-        self._borderCol = borderCol or COLOR.edge
-        self._borderAlpha = borderAlpha ~= nil and borderAlpha or (self._ghost and 0 or 0.75)
-        self._hoverBorder = hoverBorder or COLOR.edge2
-        self._tint = icoCol or COLOR.text2
-        self._hoverTint = hoverIco or COLOR.white
-        paint(false)
+        local nBg = bgCol or COLOR.stone2
+        local nBgA = bgAlpha ~= nil and bgAlpha or (self._ghost and 0 or 0.78)
+        local nBd = borderCol or COLOR.edge
+        local nBdA = borderAlpha ~= nil and borderAlpha or (self._ghost and 0 or 0.75)
+        local nHBd = hoverBorder or COLOR.edge2
+        local nTint = icoCol or COLOR.text2
+        local nHTint = hoverIco or COLOR.white
+        if self._bgCol == nBg and self._bgAlpha == nBgA and self._borderCol == nBd
+            and self._borderAlpha == nBdA and self._hoverBorder == nHBd
+            and self._tint == nTint and self._hoverTint == nHTint then
+            return
+        end
+        self._bgCol = nBg
+        self._bgAlpha = nBgA
+        self._borderCol = nBd
+        self._borderAlpha = nBdA
+        self._hoverBorder = nHBd
+        self._tint = nTint
+        self._hoverTint = nHTint
+        paint(self._hovered)
     end
     function b:SetSoftDisabled(dis)
-        self._disabled = dis and true or false
-        paint(false)
+        local nd = dis and true or false
+        if self._disabled == nd then return end
+        self._disabled = nd
+        paint(self._hovered)
     end
-    b:SetScript("OnEnter", function() paint(true) end)
-    b:SetScript("OnLeave", function() paint(false) end)
+    b:SetScript("OnEnter", function() b._hovered = true; paint(true) end)
+    b:SetScript("OnLeave", function() b._hovered = false; paint(false) end)
+    b:SetScript("OnHide", function()
+        if b._hovered then b._hovered = false; paint(false) end
+    end)
     if onClick then b:SetScript("OnClick", function(self, btn) onClick(self, btn) end) end
     return b
 end
@@ -329,12 +366,15 @@ function UI.ActionButton(parent, width, height, iconName, label, style, onClick)
     b.valFs:SetJustifyH("RIGHT")
     b.valFs:Hide()
 
+    b._iconName = iconName
+    b._labelText = label or ""
     b._useItemIco = false
     b._icoSize = 12
     b._splitVal = nil
     b._valCol = COLOR.gold
     b._frameless = false
     b._pressed = false
+    b._hovered = false
 
     local function syncPress()
         b.content:ClearAllPoints()
@@ -427,38 +467,61 @@ function UI.ActionButton(parent, width, height, iconName, label, style, onClick)
     end
 
     function b:SetAction(newIcon, newLabel)
+        local nextIco = newIcon or self._iconName
+        local nextLbl = newLabel ~= nil and newLabel or self._labelText
+        if not self._useItemIco and self._splitVal == nil and self._iconName == nextIco and self._labelText == nextLbl then
+            return
+        end
         self._useItemIco = false
         self._icoSize = 12
         self._splitVal = nil
+        self._itemTex = nil
         self.itemIco:Hide()
         self.itemIco.keyline:Hide()
         self.ico:Show()
-        if newIcon then ns.Media.SetTex(self.ico, ns.Media.Icon(newIcon)) end
-        if newLabel ~= nil then self.label:SetText(newLabel) end
-        paint(false)
+        if newIcon and self._iconName ~= newIcon then
+            self._iconName = newIcon
+            ns.Media.SetTex(self.ico, ns.Media.Icon(newIcon))
+        end
+        if newLabel ~= nil and self._labelText ~= newLabel then
+            self._labelText = newLabel
+            self.label:SetText(newLabel)
+        end
+        paint(self._hovered)
         layoutContent()
     end
     function b:SetItemAction(blizzTex, newLabel, valText, valCol)
         local bh = (self.GetHeight and self:GetHeight()) or height
         local sz = (ns.PlainNum(bh) and bh <= 24) and 15 or 16
+        local nextSplit = (valText ~= nil and valText ~= "") and valText or nil
+        local nextValCol = valCol or COLOR.gold
+        local nextLbl = newLabel ~= nil and newLabel or self._labelText
+        if self._useItemIco and self._itemTex == blizzTex and self._labelText == nextLbl
+            and self._splitVal == nextSplit and self._valCol == nextValCol and self._icoSize == sz then
+            return
+        end
         self._useItemIco = true
+        self._itemTex = blizzTex
         self._icoSize = sz
-        self._splitVal = (valText ~= nil and valText ~= "") and valText or nil
-        self._valCol = valCol or COLOR.gold
+        self._splitVal = nextSplit
+        self._valCol = nextValCol
         self.itemIco:SetSize(sz, sz)
         ns.Media.SetTex(self.itemIco, blizzTex)
         self.itemIco:SetVertexColor(1, 1, 1, 1)
         self.itemIco:Show()
         self.itemIco.keyline:Show()
         self.ico:Hide()
-        if newLabel ~= nil then self.label:SetText(newLabel) end
+        if newLabel ~= nil then
+            self._labelText = newLabel
+            self.label:SetText(newLabel)
+        end
         if self._splitVal then
             self.valFs:SetText(self._splitVal)
             local fsSz = (ns.PlainNum(bh) and bh <= 24) and 12 or 13
             ns.Media.SetFont(self.label, fsSz, "strong")
             ns.Media.SetFont(self.valFs, fsSz, "num")
         end
-        paint(false)
+        paint(self._hovered)
         layoutContent()
     end
     function b:SetAccentBar(col, alpha)
@@ -479,27 +542,41 @@ function UI.ActionButton(parent, width, height, iconName, label, style, onClick)
             local fsSz = (self._splitVal and ns.PlainNum(bh) and bh <= 24) and 12 or 13
             UI.SetFloatingLegibility(self.label, nf, fsSz, "strong")
             UI.SetFloatingLegibility(self.valFs, nf, fsSz, "num")
+            paint(self._hovered)
         end
-        paint(false)
     end
     function b:SetPalette(bgCol, hoverBg, borderCol, hoverBorder, textCol, icoCol, borderAlpha, bgAlpha)
-        self._bgCol = bgCol or COLOR.stone2
-        self._hoverBg = hoverBg or COLOR.stone3
-        self._bgAlpha = bgAlpha ~= nil and bgAlpha or 1
-        self._borderCol = borderCol or COLOR.edge
-        self._borderAlpha = borderAlpha ~= nil and borderAlpha or 0.80
-        self._hoverBorder = hoverBorder or COLOR.edge2
-        self._textCol = textCol or COLOR.text
+        local nBg = bgCol or COLOR.stone2
+        local nHBg = hoverBg or COLOR.stone3
+        local nBgA = bgAlpha ~= nil and bgAlpha or 1
+        local nBd = borderCol or COLOR.edge
+        local nBdA = borderAlpha ~= nil and borderAlpha or 0.80
+        local nHBd = hoverBorder or COLOR.edge2
+        local nTxt = textCol or COLOR.text
+        if self._bgCol == nBg and self._hoverBg == nHBg and self._bgAlpha == nBgA
+            and self._borderCol == nBd and self._borderAlpha == nBdA
+            and self._hoverBorder == nHBd and self._textCol == nTxt and self._icoCol == icoCol then
+            return
+        end
+        self._bgCol = nBg
+        self._hoverBg = nHBg
+        self._bgAlpha = nBgA
+        self._borderCol = nBd
+        self._borderAlpha = nBdA
+        self._hoverBorder = nHBd
+        self._textCol = nTxt
         self._icoCol = icoCol
-        paint(false)
+        paint(self._hovered)
     end
     function b:SetSoftDisabled(dis)
-        self._disabled = dis and true or false
+        local nd = dis and true or false
+        if self._disabled == nd then return end
+        self._disabled = nd
         if self._disabled and self._pressed then
             self._pressed = false
             syncPress()
         end
-        paint(false)
+        paint(self._hovered)
     end
     function b:RefreshLayout()
         local bw = (self.GetWidth and self:GetWidth()) or width
@@ -512,8 +589,9 @@ function UI.ActionButton(parent, width, height, iconName, label, style, onClick)
 
     layoutContent()
     paint(false)
-    b:SetScript("OnEnter", function() paint(true) end)
+    b:SetScript("OnEnter", function() b._hovered = true; paint(true) end)
     b:SetScript("OnLeave", function()
+        b._hovered = false
         if b._pressed then b._pressed = false; syncPress() end
         paint(false)
     end)
@@ -526,7 +604,10 @@ function UI.ActionButton(parent, width, height, iconName, label, style, onClick)
         if b._pressed then b._pressed = false; syncPress() end
     end)
     b:SetScript("OnHide", function()
+        local wasHover = b._hovered
+        b._hovered = false
         if b._pressed then b._pressed = false; syncPress() end
+        if wasHover then paint(false) end
     end)
     if onClick then b:SetScript("OnClick", function(self, btn) onClick(self, btn) end) end
     return b
@@ -562,18 +643,26 @@ function UI.Border(parent, color, alpha, thickness)
     b.right:SetPoint("BOTTOMRIGHT", parent, "BOTTOMRIGHT", 0, 0)
     b.right:SetWidth(px)
 
+    b._r, b._g, b._b, b._a = c[1], c[2], c[3], a
+    b._shown = true
     function b:SetColor(col, al)
         local na = al ~= nil and al or a
-        self.top:SetColorTexture(col[1], col[2], col[3], na)
-        self.bottom:SetColorTexture(col[1], col[2], col[3], na)
-        self.left:SetColorTexture(col[1], col[2], col[3], na)
-        self.right:SetColorTexture(col[1], col[2], col[3], na)
+        local r, g, bl = col[1], col[2], col[3]
+        if self._r == r and self._g == g and self._b == bl and self._a == na then return end
+        self._r, self._g, self._b, self._a = r, g, bl, na
+        self.top:SetColorTexture(r, g, bl, na)
+        self.bottom:SetColorTexture(r, g, bl, na)
+        self.left:SetColorTexture(r, g, bl, na)
+        self.right:SetColorTexture(r, g, bl, na)
     end
     function b:SetShown(shown)
-        self.top:SetShown(shown)
-        self.bottom:SetShown(shown)
-        self.left:SetShown(shown)
-        self.right:SetShown(shown)
+        local v = shown and true or false
+        if self._shown == v then return end
+        self._shown = v
+        self.top:SetShown(v)
+        self.bottom:SetShown(v)
+        self.left:SetShown(v)
+        self.right:SetShown(v)
     end
     return b
 end
@@ -644,7 +733,9 @@ function UI.Button(parent, width, height, label, style, onClick)
     btn.border = border
     btn.label = fs
     function btn:SetSoftDisabled(dis)
-        self._disabled = dis and true or false
+        local nd = dis and true or false
+        if self._disabled == nd then return end
+        self._disabled = nd
         if self._disabled and self._pressed then self._pressed = false; syncPress() end
         paint(false)
     end
@@ -689,6 +780,12 @@ function UI.Switch(parent, getVal, setVal)
 
     local function sync()
         local on = getVal() and true or false
+        if sw._syncInit and sw._syncOn == on and sw._syncDis == sw._disabled
+            and sw._syncUnavail == sw._unavailable and sw._syncHov == sw._hovered then
+            return
+        end
+        sw._syncInit = true
+        sw._syncOn, sw._syncDis, sw._syncUnavail, sw._syncHov = on, sw._disabled, sw._unavailable, sw._hovered
         sw:SetAlpha(sw._disabled and 0.42 or 1)
         if sw._unavailable then
             UI.SetColor(bg, COLOR.void, 0.72)

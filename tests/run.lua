@@ -410,6 +410,9 @@ test("Smart 1-Click Disenchant safety, combat lockdown and post-cast accounting"
     env.state.items[10005] = { id = 10005, name = "Wertvolle BoE-Hose", link = lootAH, quality = 2, icon = 134580, sellPrice = 8000, bindType = 2, classID = 4 }
 
     env.Auctionator = {
+        Utilities = { DBKeyFromLink = function(l, cb)
+            cb(l == lootGreen and { "gr:10002:5", "10002" } or { "10002" })
+        end },
         API = {
             v1 = {
                 GetAuctionPriceByItemLink = function(_, l)

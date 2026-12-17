@@ -22,6 +22,18 @@ local cachedSpellName = nil
 local cachedSpellIcon = nil
 local deferredOverlays = {}
 local pendingCast, completedCast
+local suppressScan = false
+local FRAMELESS_SKIP_COL = { 0.86, 0.90, 0.96 }
+local FRAMELESS_COUNT_COL = { 0.82, 0.86, 0.92 }
+
+local function byBagSlot(a, b)
+    if a.bag ~= b.bag then return a.bag < b.bag end
+    return a.slot < b.slot
+end
+
+local function byGain(a, b)
+    return a.gain > b.gain
+end
 
 local function tracking(s)
     return s.running or s.autoPauseReason == "resting"
@@ -128,9 +140,9 @@ function DE.SkipNext()
     end
 end
 
-local function quote(link, id, bound, record, refresh)
+local function quote(link, id, bound, record, refresh, scan)
     if not record then return end
-    local q = ns.Prices.GetQuote(link, id, refresh)
+    local q = ns.Prices.GetQuote(link, id, refresh, scan)
     if not q or not q.meta.saleDataReady or (bound and q.meta.bindType == 2) then return end
     ns.Prices.RememberQuotes(record, q)
     if q.stale or q.deStatus == "stale" then return end
@@ -143,17 +155,17 @@ local function quote(link, id, bound, record, refresh)
 end
 
 function DE.Scan(refresh)
-    queue = {}
-    byKey = {}
-    totalGain = 0
-
     local session = ns.db and ns.db.session
     local sessionItems = type(session) == "table" and session.items or nil
     if not DE.IsEnchanter()
         or type(sessionItems) ~= "table"
         or not next(sessionItems)
+        or not ID.HasApproved()
         or not C_Container
         or type(C_Container.GetContainerNumSlots) ~= "function" then
+        if #queue > 0 or next(byKey) or totalGain ~= 0 then
+            queue, byKey, totalGain = {}, {}, 0
+        end
         if lastSig ~= "" then
             lastSig = ""
             ns.Emit("DISENCHANT_UPDATED")
@@ -161,54 +173,84 @@ function DE.Scan(refresh)
         return queue, 0
     end
 
+    queue = {}
+    byKey = {}
+    totalGain = 0
+
     local skips = getSkipMap() or {}
-    local usedPerKey = {}
     local maxBag = tonumber(NUM_BAG_SLOTS) or 4
+    local approvedMap, bagRows = ID.ApprovedRows()
+    local candidates = {}
+    for guid, record in pairs(approvedMap) do
+        local row = bagRows[guid]
+        if row and row.bag and row.bag <= maxBag and row.count == 1 and record.count == 1 then
+            local key = row.key
+            local sessEntry = key and sessionItems[key]
+            if sessEntry and not skips[key] and ID.Record(guid, key, 1)
+                and not ns.Prices.IsVendorOverride(row.id, key)
+                and isEquippableGear(row.link, row.id) then
+                candidates[#candidates + 1] = row
+            end
+        end
+    end
 
-    for bag = 0, maxBag do
-        local okN, numSlots = pcall(C_Container.GetContainerNumSlots, bag)
-        if okN and ns.PlainNum(numSlots) and numSlots > 0 then
-            for slot = 1, numSlots do
-                local okI, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
-                if okI and ID.Readable(info) and not info.isLocked then
-                    local link = ns.PlainStr(info.hyperlink) and info.hyperlink or nil
-                    local key = itemKey(link, info.itemID)
-                    local sessEntry = key and sessionItems[key] or nil
-                    local guid = sessEntry and ID.GUID(bag, slot)
-                    local allowed = ID.LootedCount(sessEntry)
-                    local used = usedPerKey[key] or 0
+    if #candidates > 1 then
+        table.sort(candidates, byBagSlot)
+    end
 
-                    -- SAFETY: only items looted in this session (never pre-session swap gear)
-                    local record = sessEntry and ID.Record(guid, key, 1)
-                    if record and allowed > used and not skips[key] and info.stackCount == 1
-                        and not ns.Prices.IsVendorOverride(info.itemID, key) and isEquippableGear(link, info.itemID)
-                        and not info.hasLoot and not ID.QuestProtected(bag, slot) and not ID.GearProtected(bag, slot, link) then
-                        local meta, deVal, altVal = quote(link, info.itemID, info.isBound, record, refresh)
-                        if meta then
-                            local gain = deVal - altVal
-                            local gainPct = (altVal > 0) and math.floor((gain * 100) / altVal + 0.5) or nil
-                            local cand = {
-                                guid = guid, stackCount = 1,
-                                bag = bag,
-                                slot = slot,
-                                key = key,
-                                link = link,
-                                id = info.itemID,
-                                name = meta.name,
-                                icon = meta.icon or 134400,
-                                quality = meta.quality,
-                                itemLevel = meta.itemLevel,
-                                classID = meta.classID,
-                                deValue = deVal,
-                                altValue = altVal,
-                                gain = gain,
-                                gainPct = gainPct,
-                            }
-                            usedPerKey[key] = used + 1
-                            queue[#queue + 1] = cand
-                            if not byKey[key] then byKey[key] = cand end
-                            totalGain = totalGain + gain
-                        end
+    if #candidates > 0 then
+        local usedPerKey = {}
+        local scan = #candidates > 1 and {} or nil
+        for i = 1, #candidates do
+            local row = candidates[i]
+            local bag, slot, guid = row.bag, row.slot, row.guid
+            local info
+            if ID.IsRowFresh(row) then
+                info = row.info
+            else
+                local okI, liveInfo = pcall(C_Container.GetContainerItemInfo, bag, slot)
+                if okI and ID.GUID(bag, slot) == guid then
+                    info = liveInfo
+                end
+            end
+            if info and ID.Readable(info) and not info.isLocked and info.stackCount == 1 then
+                local link = ns.PlainStr(info.hyperlink) and info.hyperlink or nil
+                local key = (link == row.link and info.itemID == row.id) and row.key or itemKey(link, info.itemID)
+                local sessEntry = key and sessionItems[key] or nil
+                local allowed = ID.LootedCount(sessEntry)
+                local used = usedPerKey[key] or 0
+                local record = sessEntry and ID.Record(guid, key, 1)
+                if record and allowed > used and not skips[key]
+                    and not ns.Prices.IsVendorOverride(info.itemID, key) and isEquippableGear(link, info.itemID)
+                    and not info.hasLoot and not ID.QuestProtected(bag, slot) and not ID.GearProtected(bag, slot, link) then
+                    local qKey = link or info.itemID
+                    local doRefresh = refresh and not (scan and scan[qKey])
+                    if doRefresh and scan then scan[qKey] = true end
+                    local meta, deVal, altVal = quote(link, info.itemID, info.isBound, record, doRefresh, scan)
+                    if meta then
+                        local gain = deVal - altVal
+                        local gainPct = (altVal > 0) and math.floor((gain * 100) / altVal + 0.5) or nil
+                        local cand = {
+                            guid = guid, stackCount = 1,
+                            bag = bag,
+                            slot = slot,
+                            key = key,
+                            link = link,
+                            id = info.itemID,
+                            name = meta.name,
+                            icon = meta.icon or 134400,
+                            quality = meta.quality,
+                            itemLevel = meta.itemLevel,
+                            classID = meta.classID,
+                            deValue = deVal,
+                            altValue = altVal,
+                            gain = gain,
+                            gainPct = gainPct,
+                        }
+                        usedPerKey[key] = used + 1
+                        queue[#queue + 1] = cand
+                        if not byKey[key] then byKey[key] = cand end
+                        totalGain = totalGain + gain
                     end
                 end
             end
@@ -216,7 +258,7 @@ function DE.Scan(refresh)
     end
 
     if #queue > 1 then
-        table.sort(queue, function(a, b) return a.gain > b.gain end)
+        table.sort(queue, byGain)
     end
 
     local sig = queueSignature(queue, totalGain)
@@ -317,6 +359,7 @@ function DE.HideSecureOverlay(btn)
     btn._lastSkipW = nil
     btn._lastSkipH = nil
     btn._lastSkipIco = nil
+    btn._specReady = nil
     if btn.skipBtn then btn.skipBtn._hovered = false end
     if btn._resetVisuals then btn._resetVisuals() end
     if _G.GameTooltip and _G.GameTooltip.IsOwned then
@@ -327,12 +370,19 @@ function DE.HideSecureOverlay(btn)
     btn:Hide()
 end
 
+local function copySpec(spec)
+    if type(spec) ~= "table" then return nil end
+    local out = {}
+    for k, v in pairs(spec) do out[k] = v end
+    return out
+end
+
 -- Positions & arms a UIParent-parented SecureActionButton with a macro spec (DE or Open mode).
 -- Never touches protected frames in combat; auto-hides via SecureStateDriver on entering combat.
 function DE.SyncSecureMacro(btn, slot, visible, strata, spec)
     if not btn then return false end
     if inCombat() then
-        deferredOverlays[btn] = { slot = slot, visible = visible and true or false, strata = strata, spec = spec }
+        deferredOverlays[btn] = { slot = slot, visible = visible and true or false, strata = strata, spec = copySpec(spec) }
         return false
     end
     deferredOverlays[btn] = nil
@@ -402,7 +452,29 @@ function DE.SyncSecureMacro(btn, slot, visible, strata, spec)
     end
 
     if btn.ApplySpec then
-        btn:ApplySpec(spec)
+        local specFl = spec.frameless and true or false
+        local specSkip = spec.onSkip ~= nil
+        local specTheme = spec.theme or DE_THEME
+        local specMode = spec.mode or "disenchant"
+        if not btn._specReady
+            or btn._specMode ~= specMode or btn._specTheme ~= specTheme
+            or btn._specFrameless ~= specFl or btn._specIcon ~= spec.icon
+            or btn._specLabel ~= spec.label or btn._specVal ~= spec.valText
+            or btn._specValCol ~= spec.valCol or btn._specCount ~= spec.countText
+            or btn._specSkip ~= specSkip or btn._specW ~= w or btn._specH ~= h then
+            btn:ApplySpec(spec)
+            btn._specReady = true
+            btn._specMode, btn._specTheme, btn._specFrameless = specMode, specTheme, specFl
+            btn._specIcon, btn._specLabel = spec.icon, spec.label
+            btn._specVal, btn._specValCol, btn._specCount = spec.valText, spec.valCol, spec.countText
+            btn._specSkip, btn._specW, btn._specH = specSkip, w, h
+        else
+            btn._onLeftClick = spec.onLeftClick
+            btn._onRightClick = spec.onRightClick
+            btn._onTooltip = spec.onTooltip
+            btn._onSkip = spec.onSkip
+            btn._onSkipTooltip = spec.onSkipTooltip
+        end
     end
 
     local item = spec.target
@@ -442,6 +514,11 @@ function DE.SyncSecureMacro(btn, slot, visible, strata, spec)
     return true
 end
 
+local overlaySpec = {
+    mode = "disenchant",
+    onSkip = skipButtonTarget,
+}
+
 -- Positions & arms a UIParent-parented SecureActionButton for the next Disenchant candidate.
 function DE.SyncSecureOverlay(btn, slot, visible, strata, label, valText, valCol, frameless, countText)
     if not btn then return false end
@@ -459,17 +536,14 @@ function DE.SyncSecureOverlay(btn, slot, visible, strata, label, valText, valCol
         return false
     end
 
-    return DE.SyncSecureMacro(btn, slot, true, strata, {
-        mode = "disenchant",
-        target = nextItem,
-        label = label,
-        valText = valText,
-        valCol = valCol,
-        countText = countText,
-        frameless = frameless,
-        onSkip = skipButtonTarget,
-        onSkipTooltip = DE.ShowSkipTooltip,
-    })
+    overlaySpec.target = nextItem
+    overlaySpec.label = label
+    overlaySpec.valText = valText
+    overlaySpec.valCol = valCol
+    overlaySpec.countText = countText
+    overlaySpec.frameless = frameless
+    overlaySpec.onSkipTooltip = DE.ShowSkipTooltip
+    return DE.SyncSecureMacro(btn, slot, true, strata, overlaySpec)
 end
 
 function DE.CreateSecureButton(name, width, height)
@@ -599,7 +673,7 @@ function DE.CreateSecureButton(name, width, height)
     end
 
     local function paintSkip(hover)
-        local restCol = btn._frameless and { 0.86, 0.90, 0.96 } or C.text2
+        local restCol = btn._frameless and FRAMELESS_SKIP_COL or C.text2
         if hover then
             UI.SetColor(skipBtn.bg, C.emberSol, btn._frameless and 0.62 or 0.44)
             skipBtn.border:SetColor(C.emberRim, btn._frameless and 0.85 or 0.80)
@@ -720,7 +794,7 @@ function DE.CreateSecureButton(name, width, height)
             local leftAnchor = self.valFs
             if countText and countText ~= "" then
                 self.countFs:SetText(countText)
-                local cc = self._frameless and { 0.82, 0.86, 0.92 } or C.text2
+                local cc = self._frameless and FRAMELESS_COUNT_COL or C.text2
                 self.countFs:SetTextColor(cc[1], cc[2], cc[3], 1)
                 self.countFs:ClearAllPoints()
                 self.countFs:SetPoint("RIGHT", self.valFs, "LEFT", -6, 0)
@@ -741,7 +815,7 @@ function DE.CreateSecureButton(name, width, height)
         elseif countText and countText ~= "" then
             self.valFs:Hide()
             self.countFs:SetText(countText)
-            local cc = self._frameless and { 0.82, 0.86, 0.92 } or C.text2
+            local cc = self._frameless and FRAMELESS_COUNT_COL or C.text2
             self.countFs:SetTextColor(cc[1], cc[2], cc[3], 1)
             self.countFs:ClearAllPoints()
             self.countFs:SetPoint("RIGHT", self, "RIGHT", rightInset, 0)
@@ -981,7 +1055,7 @@ ns.On("PRICES_UPDATED", function() DE.Scan() end)
 ns.On("SESSION_ITEMS_CHANGED", function()
     if pendingCast and pendingCast.session ~= ns.db.session then pendingCast = nil end
     if completedCast and completedCast.session ~= ns.db.session then completedCast = nil end
-    DE.Scan()
+    if not suppressScan then DE.Scan() end
 end)
 ns.On("LOGIN_DATA", function()
     DE.RefreshSpellCache()
@@ -989,7 +1063,12 @@ ns.On("LOGIN_DATA", function()
     -- Refresh only matched equipment, not every item in the bags.
     ns.RegisterEvent("PLAYER_LEAVING_WORLD", function() pendingCast, completedCast = nil, nil end)
     ns.RegisterEvent("PLAYER_ENTERING_WORLD", function() DE.Scan(true) end)
-    ns.RegisterEvent("BAG_UPDATE_DELAYED", function() finishCast(); DE.Scan(true) end)
+    ns.RegisterEvent("BAG_UPDATE_DELAYED", function()
+        suppressScan = true
+        finishCast()
+        suppressScan = false
+        DE.Scan(true)
+    end)
     ns.RegisterEvent("SPELLS_CHANGED", function()
         DE.RefreshSpellCache()
         DE.Scan()

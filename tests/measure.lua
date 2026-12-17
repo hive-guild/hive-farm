@@ -99,7 +99,17 @@ local function burst(bagsFirst)
         if timer.delay <= 1 then timer.cb() end
         i = i + 1
     end
-    assert(#n.Tracker.GetSortedItems() == 10 and #n.Disenchant.GetQueue() == 3, "different loot or queue")
+    -- Faster scans only count if they still find the very same items.
+    local drops, queue = n.Tracker.GetSortedItems(), n.Disenchant.GetQueue()
+    assert(#drops == 10 and #queue == 3, "different loot or queue")
+    local got, offered = {}, {}
+    for _, entry in ipairs(drops) do got[entry.id] = entry.count end
+    for _, entry in ipairs(queue) do offered[entry.id] = entry.slot end
+    for slot = 1, 10 do
+        local id = 30000 + slot
+        assert(got[id] == 1, "wrong loot in the comparison")
+        assert(offered[id] == (slot <= 3 and slot or nil), "wrong disenchant candidate")
+    end
     print(("10 drops, %s first: %d slot reads (%d slots, 64 old items)"):format(
         bagsFirst and "bags" or "chat", reads, 84))
 end

@@ -10,6 +10,7 @@ ID.LastBag = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS
 local session, approved, ready, equipmentReady, leavingWorld, restoring, settling
 local matchQueued, transferReady, legacyOwner
 local incompleteAt, retryBatch
+local snapshotDepth, snapshotSeq, snapshotFresh, snapshotComplete = 0, 0, false, false
 local review = {}
 local location
 local known, fresh, receipts, bags = {}, {}, {}, {}
@@ -95,6 +96,67 @@ end
 
 function ID.Owns(guid, key, count)
     return ID.Record(guid, key, count) ~= nil
+end
+
+function ID.BeginSnapshotScope()
+    snapshotDepth = snapshotDepth + 1
+end
+
+function ID.EndSnapshotScope()
+    if snapshotDepth > 0 then snapshotDepth = snapshotDepth - 1 end
+    if snapshotDepth == 0 then
+        snapshotFresh = false
+        snapshotComplete = false
+    end
+end
+
+-- Timers and button handlers run outside Core's protected event dispatch.
+-- Do not leave a snapshot marked as current when a callback fails.
+local function refreshAndRun(fn)
+    ID.Refresh()
+    fn()
+end
+
+function ID.WithBagScan(fn)
+    ID.BeginSnapshotScope()
+    local ok, err = pcall(refreshAndRun, fn)
+    ID.EndSnapshotScope()
+    if not ok then error(err, 0) end
+end
+
+function ID.HasCurrentBagScan()
+    return snapshotFresh and ready and equipmentReady and not leavingWorld and session == ns.db.session
+end
+
+function ID.IsSnapshotFresh()
+    return snapshotComplete and ID.HasCurrentBagScan()
+end
+
+function ID.IsRowFresh(row)
+    return snapshotFresh and row ~= nil and row.seq == snapshotSeq
+end
+
+function ID.HasApproved()
+    return not leavingWorld and equipmentReady and ready and session == ns.db.session
+        and approved ~= nil and next(approved) ~= nil
+end
+
+function ID.ApprovedRows()
+    if not ID.HasApproved() then return nil, nil end
+    return approved, bags
+end
+
+function ID.HasApprovedID(id)
+    if not ID.HasApproved() or not ns.PlainNum(id) then return false end
+    for guid in pairs(approved) do
+        local row = bags[guid]
+        if row and row.id == id then return true end
+    end
+    return false
+end
+
+function ID.BagRows()
+    return bags
 end
 
 -- A quality filter is a reporting preference, not proof that loot wasn't
@@ -305,7 +367,7 @@ end
 -- Read the whole snapshot before admitting anything. In particular a duplicate
 -- or unreadable copy can occur *after* a perfectly readable one in another bag.
 -- nil denotes a temporarily incomplete bag. false denotes an unsafe read.
-local function snapshot(current, gaps)
+local function snapshot(current, gaps, seq)
     for bag = 0, ID.LastBag do
         local slots = C_Container.GetContainerNumSlots(bag)
         if not ns.PlainNum(slots) or slots < 0 then return false end
@@ -340,7 +402,13 @@ local function snapshot(current, gaps)
                     end
                 else
                     local row = bags[guid] or {}
-                    row.id, row.nextKey, row.nextCount = id, ns.Tracker.ItemKey(info.hyperlink, id), info.stackCount
+                    local link = info.hyperlink
+                    local nextKey = (row.link == link and row.id == id and row.key)
+                        or ns.Tracker.ItemKey(link, id)
+                    row.guid, row.id = guid, id
+                    row.nextKey, row.nextCount = nextKey, info.stackCount
+                    row.nextBag, row.nextSlot, row.nextLink = bag, slot, link
+                    row.nextInfo, row.nextSeq = info, seq
                     if legacyOwner then row.bound = not ns.IsSecret(info.isBound) and info.isBound == true end
                     current[guid] = row
                 end
@@ -436,7 +504,8 @@ end
 local function observe()
     local current, decreased, gaps = {}, {}, {}
     for id in pairs(wornGaps) do gaps[id] = true end
-    local complete = snapshot(current, gaps)
+    snapshotSeq = snapshotSeq + 1
+    local complete = snapshot(current, gaps, snapshotSeq)
     if not complete then return complete end
     local now = GetTime()
     local rollOnly = settling or contexts.MERCHANT_SHOW
@@ -464,6 +533,8 @@ local function observe()
         for guid, row in pairs(bags) do
             if deferred[row.id] then
                 row.nextKey, row.nextCount = row.key, row.count
+                row.nextBag, row.nextSlot, row.nextLink = row.bag, row.slot, row.link
+                row.nextInfo, row.nextSeq = row.info, row.seq
                 current[guid] = row
             end
         end
@@ -534,6 +605,8 @@ local function observe()
         known[guid] = true
         if not settling and not gaps[row.id] and not deferred[row.id] then returning[guid] = nil end
         row.key, row.count = key, count
+        row.bag, row.slot, row.link = row.nextBag, row.nextSlot, row.nextLink
+        row.info, row.seq = row.nextInfo, row.nextSeq
     end
     if next(gaps) or next(uncertain) then
         for key in pairs(receipts) do
@@ -542,6 +615,7 @@ local function observe()
         end
     end
     uncertain = gaps
+    snapshotComplete = (not next(gaps)) and (not next(deferred))
     if restoredCounts then
         for guid, candidate in pairs(review) do
             local key = type(candidate) == "table" and candidate.key or candidate
@@ -617,6 +691,7 @@ local function protectEquipped()
 end
 
 function ID.Refresh()
+    snapshotFresh, snapshotComplete = false, false
     if leavingWorld then return end
     if not equipmentReady or next(wornGaps) then equipmentReady = protectEquipped() end
     if not session or session ~= ns.db.session or not approved then return end
@@ -631,9 +706,20 @@ function ID.Refresh()
     end
     incompleteAt = nil
     ready = equipmentReady and ok and complete
-    if ready then return matched end
+    if ready then
+        snapshotFresh = snapshotDepth > 0
+        return matched
+    end
     if transferReady and equipmentReady and ok then keepRollMatches()
     else fresh, receipts, transferReady = {}, {}, nil end
+end
+
+local function finishSettling()
+    restoring, settling, transferReady, legacyOwner = nil, nil, nil, nil
+    for guid, row in pairs(bags) do
+        if ready and not uncertain[row.id] then returning[guid] = nil end
+    end
+    ns.Emit("SESSION_ITEMS_CHANGED")
 end
 
 -- A loading screen can temporarily empty an entire bag. Suspend missing
@@ -649,18 +735,13 @@ local function settleBags()
     for guid in pairs(review) do returning[guid] = true end
     C_Timer.After(1, function()
         if token ~= settling or leavingWorld then return end
-        ID.Refresh()
-        restoring, settling, transferReady, legacyOwner = nil, nil, nil, nil
-        for guid, row in pairs(bags) do
-            if ready and not uncertain[row.id] then returning[guid] = nil end
-        end
-        ns.Emit("SESSION_ITEMS_CHANGED")
+        ID.WithBagScan(finishSettling)
     end)
 end
 
 function ID.Start(s, fromWorld)
     matchQueued, transferReady, legacyOwner = nil, nil, nil
-    incompleteAt, retryBatch = nil, nil
+    incompleteAt, retryBatch, snapshotFresh, snapshotComplete = nil, nil, false, false
     session, approved, ready, restoring, settling = s, nil, false, nil, nil
     known, fresh, receipts, bags = {}, {}, {}, {}
     uncertain, wornGaps, review, deferred, returning = {}, {}, {}, {}, {}

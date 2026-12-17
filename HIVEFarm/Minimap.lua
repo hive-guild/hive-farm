@@ -84,13 +84,14 @@ end
 
 local function syncStatusDot()
     if not button or not button.statusDot or not ns.Tracker then return end
-    local st = ns.Tracker.GetStats()
-    local isPaused = (not st.running) and (st.hasData or st.autoPauseReason ~= nil)
-    if st.running then
+    local state = ns.Tracker.GetSessionDotState and ns.Tracker.GetSessionDotState() or "ready"
+    if button._dotState == state then return end
+    button._dotState = state
+    if state == "running" then
         button.statusDot:SetVertexColor(C.ok[1], C.ok[2], C.ok[3], 1)
         button.statusKey:Show()
         button.statusDot:Show()
-    elseif isPaused then
+    elseif state == "paused" then
         button.statusDot:SetVertexColor(C.amber[1], C.amber[2], C.amber[3], 1)
         button.statusKey:Show()
         button.statusDot:Show()

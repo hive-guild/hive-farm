@@ -662,22 +662,33 @@ local function handleDenial(msg)
     return true
 end
 
+local patternCache = {}
+
+local function cachedGlobalPattern(globalStr)
+    if not ns.PlainStr(globalStr) or globalStr == "" then return nil end
+    local pat = patternCache[globalStr]
+    if pat == nil then
+        pat = escapeGlobalPattern(globalStr) or false
+        patternCache[globalStr] = pat
+    end
+    return pat or nil
+end
+
 function Lockouts.OnSystemMessage(msg)
     if not ns.PlainStr(msg) or handleDenial(msg) then return end
     local now = ns.Now()
 
     -- Failed resets leave activeInstance intact (e.g. party member still inside)
-    local failGlobals = { INSTANCE_RESET_FAILED, INSTANCE_RESET_FAILED_OFFLINE, INSTANCE_RESET_FAILED_ZONING }
-    for i = 1, #failGlobals do
-        local patFail = escapeGlobalPattern(failGlobals[i])
-        if patFail and msg:match(patFail) then
-            ns.Emit("LOCKOUTS_CHANGED")
-            return
-        end
+    local p1 = cachedGlobalPattern(INSTANCE_RESET_FAILED)
+    local p2 = cachedGlobalPattern(INSTANCE_RESET_FAILED_OFFLINE)
+    local p3 = cachedGlobalPattern(INSTANCE_RESET_FAILED_ZONING)
+    if (p1 and msg:match(p1)) or (p2 and msg:match(p2)) or (p3 and msg:match(p3)) then
+        ns.Emit("LOCKOUTS_CHANGED")
+        return
     end
 
     -- Only genuine INSTANCE_RESET_SUCCESS matching our active instance clears it and syncs party
-    local patOk = escapeGlobalPattern(INSTANCE_RESET_SUCCESS)
+    local patOk = cachedGlobalPattern(INSTANCE_RESET_SUCCESS)
     if patOk then
         local resetName = msg:match(patOk)
         if resetName then
@@ -698,7 +709,7 @@ function Lockouts.OnSystemMessage(msg)
 end
 
 -- Returns: canReset (bool), reason ("ok"|"combat"|"inside"|"leader"|"capped"), nextFreeIn
-function Lockouts.CanReset(allowCapOverride)
+function Lockouts.CanReset(allowCapOverride, knownCount, knownNextIn)
     if type(InCombatLockdown) == "function" and InCombatLockdown() then
         return false, "combat", nil
     end
@@ -709,7 +720,11 @@ function Lockouts.CanReset(allowCapOverride)
             return false, "leader", nil
         end
     end
-    local _, count, _, nextIn = Lockouts.GetSlots()
+    local count, nextIn = knownCount, knownNextIn
+    if count == nil then
+        local _
+        _, count, _, nextIn = Lockouts.GetSlots()
+    end
     if count >= CAP and not allowCapOverride then
         return false, "capped", nextIn
     end
