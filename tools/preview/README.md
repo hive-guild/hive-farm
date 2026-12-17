@@ -22,12 +22,12 @@ Der Komplettlauf umfasst 108 Szenen und 324 Bilder. Jede Szene hat drei Auflösu
 | --- | --- |
 | `hud-compact-` · `hud-micro-` | Bereit, aktiver Run, rahmenlos, Goldziel, Platzmangel und Müllbestätigung, Beutel, große Werte |
 | `large-scale` · `pending` · `loss` | Größeres HUD, offene Preise und Verluste |
-| `last-start` · `denied` | Letzter geschätzter Start und tatsächliche Ablehnung durch WoW |
+| `last-start` · `denied` | Warnung bei 4/5 erfassten Eintritten und tatsächliche Ablehnung durch WoW |
 | `barrow` · `hyjal` · `raids` | Raid-Icons im HUD und Fenster, beide Ahn’Qiraj-Instanzen |
 | `recap` | Vollständiger Stratholme-Run mit einer Rechtschaffenen Kugel und Vergleichswert |
 | `window-session` · `window-stats` | Session, Bestzeit, letzte Runs, Statistik und Sonderfälle |
-| `window-prices` · `window-hud` | Preisquellen einschließlich aller sieben Positionen und HUD-Einstellungen |
-| `tour` · `toast-bigdrop` | Beide HUD-Stile in der Tour und Fundmeldung |
+| `window-prices` · `window-hud` | Alle sieben Preisquellen, gemeinsame Marge, AH-Gebühr und HUD-Einstellungen |
+| `tour` · `toast-bigdrop` | Beide HUD-Stile mit Stratholme, Pfeilen zum Wechseln und Zahnrad fürs Menü sowie Fundmeldung |
 | `merchant-` | Erstes Angebot, Folgeklick, bestätigte Verkäufe und zurückgehaltene Beute |
 | `minimap-` | Freier und angedockter Knopf mit und ohne Mauszeiger, nur deDE |
 

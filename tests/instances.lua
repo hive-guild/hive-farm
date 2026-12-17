@@ -69,6 +69,47 @@ return function(test, eq, boot)
         eq(tex._texture, prefix .. "stratholme")
     end)
 
+    test("Both tour layouts use Stratholme art anchored to the visible run time, with a matching fallback", function()
+        for _, native in ipairs({ true, false }) do
+            local e, n = boot({ savedDB = { schema = 3, tourSeen = true } })
+            e.UIParent:SetScale(768 / 1080)
+            local renders = 0
+            e.SetPortraitTextureFromCreatureDisplayID = function(t, id)
+                renders = renders + 1
+                if native then t:SetTexture("model:" .. id) end
+            end
+            n.Tour.Show()
+            local tour = e.HIVEFarmTour
+            for _, mode in ipairs({ "compact", "micro", "compact" }) do
+                n.Tour.SelectMode(mode)
+                local micro = mode == "micro"
+                local demo = micro and tour.demoMicro or tour.demoCompact
+                eq(demo:IsShown(), true)
+                eq(demo.runIcon:GetTexture(), native and "model:10729" or prefix .. "stratholme")
+                eq(demo.runTime:GetText(), "09:42")
+                local point, timer, edge, gap, y = demo.runIcon:GetPoint()
+                eq(point, "RIGHT")
+                eq(timer, demo.runTime)
+                eq(edge, "LEFT")
+                eq(gap, micro and -5 or -6)
+                eq(y, micro and 0 or n.UI.Pixel(demo))
+            end
+            for _, scale in ipairs({ 1.25, 1.5, 2, 1 }) do
+                e.UIParent:SetScale(scale * 768 / 1080)
+                n.Tour.Show()
+                local offset = select(5, tour.demoCompact.runIcon:GetPoint())
+                eq(offset, (scale == 1 or scale == 2) and 1 / scale or 0, "optical alignment at " .. scale)
+                n.Tour.SelectMode("micro")
+                local micro = tour.demoMicro.runIcon
+                eq(micro:GetWidth(), scale == 2 and 17.5 or 17)
+                eq(micro:GetWidth(), micro:GetHeight())
+                eq(select(5, micro:GetPoint()), scale == 2 and -0.25 or 0)
+            end
+            eq(renders, 2, "switching layouts reuses each portrait")
+            eq(#n.db.lockouts, 0)
+        end
+    end)
+
     test("Both raid icons reach active HUD, recap, session, PB and stats using only their Forever IDs", function()
         for id, slug in pairs({ [2981] = "hyjal-summit", [3052] = "barrow-deeps" }) do
             local e, n = boot()

@@ -277,6 +277,82 @@ return function(test, eq, boot)
         eq(e.state.resetCalls, 0)
     end)
 
+    test("Tour and help teach the current HUD buttons first and preview clicks leave the active session alone", function()
+        for _, locale in ipairs({ "deDE", "enUS" }) do
+            local e, n = boot({ locale = locale })
+            local tour = e.HIVEFarmTour
+            n.Tracker.StartSession()
+            local session = n.db.session
+            for _, mode in ipairs({ "compact", "micro" }) do
+                n.HUD.SetMode(mode)
+                n.Tour.Show()
+                local micro = mode == "micro"
+                local icon = n.Media.Icon(micro and "expand" or "collapse")
+                local demo = micro and tour.demoMicro or tour.demoCompact
+                eq(tour.swapHint.ico:GetTexture(), icon)
+                eq(tour.swapHint.caption:GetText(), n.L.TOUR_LEAD)
+                eq(tour.swapHint.command:GetText(), "/hf swap")
+                eq(demo.swapBtn.ico:GetTexture(), icon)
+                eq(demo.menuBtn.ico:GetTexture(), n.Media.Icon("gear"))
+                local anchor, _, _, x, y = tour:GetPoint()
+                eq(anchor, "TOP")
+                local first = #e.state.chat + 1
+                n.HandleSlash("help")
+                assert(e.state.chat[first]:find(icon, 1, true))
+                assert(e.state.chat[first]:find(n.Media.Icon("gear"), 1, true))
+                tour.swapHint:Click()
+                eq(n.Tour.GetSelectedMode(), micro and "compact" or "micro")
+                local changed = micro and tour.demoCompact or tour.demoMicro
+                eq(tour.swapHint.ico:GetTexture(), changed.swapBtn.ico:GetTexture())
+                eq(tour:GetPoint(), anchor)
+                eq(select(4, tour:GetPoint()), x)
+                eq(select(5, tour:GetPoint()), y)
+                eq(n.db.hud.mode, mode)
+                eq(tour.menuBtn.ico:GetTexture(), n.Media.Icon("gear"))
+                eq(tour.menuBtn.command:GetText(), "/hf")
+                if micro then changed.menuBtn:Click() else tour.menuBtn:Click() end
+                eq(tour:IsShown(), false)
+                eq(e.HIVEFarmWindow:IsShown(), true)
+                eq(n.db.hud.mode, mode)
+                eq(n.db.hud.shown, false)
+                eq(n.db.session, session)
+                eq(session.running, true)
+            end
+            n.Tour.Show()
+            tour._scripts.OnDragStop(tour)
+            eq(tour:GetPoint(), "TOPLEFT")
+            local top = select(5, tour:GetPoint())
+            tour.swapHint:Click()
+            eq(select(5, tour:GetPoint()), top, "a dragged tour keeps its top edge too")
+        end
+    end)
+
+    test("Lockout text warns at four entries without promising another start or abbreviating the estimate", function()
+        for _, locale in ipairs({ "deDE", "enUS" }) do
+            local e, n = boot({ locale = locale })
+            local expected = locale == "deDE"
+                and { "Alle Plätze frei", "4 Plätze frei", "3 Plätze frei", "2 Plätze frei", "Fast am Limit" }
+                or { "All slots free", "4 slots free", "3 slots free", "2 slots free", "Near the limit" }
+            n.HUD.SetShown(true)
+            n.Window.Show("session")
+            for count = 0, 4 do
+                if count > 0 then n.Lockouts.RecordSlot("Stratholme", 329) end
+                eq(n.Lockouts.StartText(count, 240), expected[count + 1])
+                eq(n.Lockouts.StartText(count, 240, true), count .. "/5")
+            end
+            local hud, session = find(e, "lockMeta"), find(e, "slotRows")
+            eq(hud.lockMeta:GetText(), expected[5])
+            eq(session.lockCount:GetText(), expected[5])
+            eq(session.slotRows[5].name:GetText(), n.L.OPEN_SLOT)
+            n.Lockouts.ShowLockoutTooltip(hud)
+            assert(table.concat(e.GameTooltip.lines):find(n.L.TIP_LOCKOUT_EST, 1, true))
+            n.HUD.SetMode("micro")
+            eq(find(e, "runFs").lockTxt:GetText(), "4/5")
+            e.SlashCmdList.HIVEFARM("status")
+            assert(e.state.chat[#e.state.chat]:find(expected[5], 1, true))
+        end
+    end)
+
     test("Zul'Farrak: a server refusal at a locally estimated 4/5 wins on all surfaces and survives reload", function()
         local e, n = boot({ locale = "enUS" })
         n.HUD.SetShown(true)

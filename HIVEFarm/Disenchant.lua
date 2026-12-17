@@ -125,28 +125,22 @@ function DE.SkipNext()
 end
 
 local function quote(link, id, bound, record, refresh)
-    local meta = ns.Prices.GetItemMeta(link, id)
-    if not record or not meta or meta.bindType == 4 or (bound and meta.bindType == 2)
-        or (meta.quality ~= 2 and meta.quality ~= 3) then return end
-    local expected = ns.Prices.GetDisenchantValue(link, id, meta)
-    local alternate = meta.sellPrice or 0
-    if not bound and meta.bindType ~= 1 then
-        local market, _, isAH, stale, _, live = ns.Prices.Evaluate(link, id, refresh)
-        if not live or stale then return end
-        if ns.Prices.HasQuote(link, id) then
-            record.hadQuote = true
-        elseif record.hadQuote then
-            return
-        end
-        if isAH and market > alternate then alternate = market end
-    end
-    if ns.Prices.MeetsDisenchantMargin(expected, alternate) then
-        record.hadDE = true
-        return meta, expected, alternate
+    if not record then return end
+    local q = ns.Prices.GetQuote(link, id, refresh)
+    if not q or not q.meta.saleDataReady or (bound and q.meta.bindType == 2) then return end
+    ns.Prices.RememberQuotes(record, q)
+    if q.stale or q.deStatus == "stale" then return end
+    -- Rare tradeable gear also needs a fresh listing at the merchant. Never
+    -- destroy it just because the auction addon has not seen this item yet.
+    if not bound and q.meta.bindType ~= 1 and not q.hasQuote and (record.hadQuote or q.meta.quality == 3) then return end
+    -- The known part of a fresh material estimate is a lower bound. It can
+    -- justify keeping the gear for disenchanting, never selling it for less.
+    if ns.Prices.MeetsMinProfit(q.deValue, q.saleValue) then
+        return q.meta, q.deValue, q.saleValue
     end
 end
 
-function DE.Scan()
+function DE.Scan(refresh)
     queue = {}
     byKey = {}
     totalGain = 0
@@ -187,7 +181,7 @@ function DE.Scan()
                     if record and allowed > used and not skips[key] and info.stackCount == 1
                         and not ns.Prices.IsVendorOverride(info.itemID) and isEquippableGear(link, info.itemID)
                         and not info.hasLoot and not ID.QuestProtected(bag, slot) then
-                        local meta, deVal, altVal = quote(link, info.itemID, info.isBound, record)
+                        local meta, deVal, altVal = quote(link, info.itemID, info.isBound, record, refresh)
                         if meta then
                             local gain = deVal - altVal
                             local gainPct = (altVal > 0) and math.floor((gain * 100) / altVal + 0.5) or nil
@@ -949,8 +943,10 @@ ns.On("PRICES_UPDATED", function() DE.Scan() end)
 ns.On("SESSION_ITEMS_CHANGED", function() DE.Scan() end)
 ns.On("LOGIN_DATA", function()
     DE.RefreshSpellCache()
-    ns.RegisterEvent("PLAYER_ENTERING_WORLD", function() DE.Scan() end)
-    ns.RegisterEvent("BAG_UPDATE_DELAYED", function() finishCast(); DE.Scan() end)
+    -- A quote can arrive after the loot message without a price callback.
+    -- Refresh only matched equipment, not every item in the bags.
+    ns.RegisterEvent("PLAYER_ENTERING_WORLD", function() DE.Scan(true) end)
+    ns.RegisterEvent("BAG_UPDATE_DELAYED", function() finishCast(); DE.Scan(true) end)
     ns.RegisterEvent("SPELLS_CHANGED", function()
         DE.RefreshSpellCache()
         DE.Scan()

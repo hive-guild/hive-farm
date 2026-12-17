@@ -8,13 +8,13 @@
   {
     "file": "gallery-session-en.png",
     "title": "Keep it or sell it?",
-    "description": "Check the value of each drop, time your runs and see your estimated instance starts. The merchant button shows how many stacks it can sell now and how many it kept.",
+    "description": "Check each drop, time your runs and see when you are near the hourly instance limit. The merchant button shows how many stacks it can sell now and how many it kept.",
     "featured": false
   },
   {
     "file": "gallery-prices-hud-en.png",
     "title": "Price sources, costs and HUD settings",
-    "description": "Pick a price source, set your disenchant margin and decide whether repairs and supplies count against your gold per hour. Hide the parts of the HUD you don't use.",
+    "description": "Choose a price source and one minimum profit for auctions and disenchanting. Include the auction cut, repairs or supplies in your estimates. Hide the parts of the HUD you don't use.",
     "featured": false
   }
 ]

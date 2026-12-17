@@ -182,10 +182,11 @@ function Lockouts.StartText(count, nextIn, short)
         if not nextIn then return short and L.LOCKOUTS_FULL or L.START_DENIED end
         return (short and L.START_WAIT_BRIEF or L.START_IN):format(ns.FormatDuration(nextIn))
     end
-    local left = CAP - count
-    if short then return L.START_BRIEF:format(left) end
+    -- In the micro bar the fraction labels the filled pips, not the nearby bag space.
+    if short then return ("%d/%d"):format(count, CAP) end
     if count == 0 then return L.ALL_FREE end
-    return left == 1 and L.START_LAST or L.START_MORE:format(left)
+    if count == CAP - 1 then return L.START_LAST end
+    return L.START_MORE:format(CAP - count)
 end
 
 function Lockouts.RecordSlot(name, instanceID, stamp)

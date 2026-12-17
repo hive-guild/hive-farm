@@ -213,29 +213,25 @@ end
 local function holdForValue(link, id, meta, bound, record, entry)
     local gear = meta.classID == 2 or meta.classID == 4
     if bound and not gear then return "protected" end
-    local _, source, isAH, stale, _, live = ns.Prices.Evaluate(link, id, true)
+    local q = ns.Prices.GetQuote(link, id, true)
+    local live = q and q.meta
     if not live or not live.saleDataReady or live.sellPrice ~= meta.sellPrice then return "waiting" end
+    ns.Prices.RememberQuotes(record, q)
     if not bound then
-        local quoted = ns.Prices.HasQuote(link, id)
-        if quoted or stale then record.hadQuote = true end
-        if stale then return "unknown" end
-        if isAH or source ~= "VND" then return "better" end
+        if q.stale then return "unknown" end
+        if q.saleValue > meta.sellPrice then return "better" end
         -- A current quote below the vendor threshold counts for all tradeable
         -- classes. An outage must never downgrade a prior quote into a sale.
-        if not quoted and (record.hadQuote or (entry and (entry.hadQuote or entry.forcedVendor))) then
+        if not q.hasQuote and (record.hadQuote or (entry and entry.forcedVendor)) then
             return "unknown"
         end
-        if (not gear or meta.quality == 3) and not ns.Prices.IsConfirmedVendor(link, id) then
+        if (not gear or meta.quality == 3) and not q.ahBelowMinimum then
             return "unknown"
         end
     end
     if gear and meta.quality >= 2 and ns.Disenchant.IsEnchanter() then
-        local de = ns.Prices.GetDisenchantValue(link, id, meta)
-        if not de and record.hadDE then return "unknown" end
-        if ns.Prices.MeetsDisenchantMargin(de, meta.sellPrice) then
-            record.hadDE = true
-            return "better"
-        end
+        if q.deStatus or (not q.deValue and record.hadDE) then return "unknown" end
+        if ns.Prices.MeetsMinProfit(q.deValue, meta.sellPrice) then return "better" end
     end
 end
 
@@ -352,10 +348,12 @@ function BA.PersistSessionVendorLoot()
         local c = cands[i]
         if c.fromSession and not c.isGray then
             local pv = getPendingVendor(true)
+            local record = ID.Origin(c)
             pv[c.guid] = {
                 guid = c.guid, key = c.key, id = c.id, stackCount = c.stackCount,
                 manual = ns.Prices.IsVendorOverride(c.id),
-                hadQuote = ns.Prices.HasQuote(c.link, c.id) or nil,
+                hadQuote = record and record.hadQuote,
+                hadDE = record and record.hadDE,
             }
             added = added + c.stackCount
         end

@@ -400,6 +400,395 @@ return function(test, eq, boot)
         end
     end)
 
+    local function pricesPage(e, n)
+        n.Window.Show("prices")
+        for _, frame in ipairs(e.state.frames) do
+            if frame.profitSeg then return frame end
+        end
+        error("missing shared profit control")
+    end
+
+    test("Profit presets show the first qualifying AH listing to the copper, with the current cut in both languages", function()
+        for _, locale in ipairs({ "deDE", "enUS" }) do
+            local e, n = boot({ locale = locale, savedDB = { schema = 3, prices = { deMinMarginPct = "invalid" } } })
+            eq(n.Prices.GetMinProfitPct(), 5)
+            local page = pricesPage(e, n)
+            local gross
+            e.state.items[10002] = { id = 10002, name = "Cloth", link = link, quality = 1, sellPrice = 1000, bindType = 0, classID = 7 }
+            e.Auctionator = { API = { v1 = { GetAuctionPriceByItemLink = function() return gross end } } }
+            local thresholds = { 1054, 1105, 1158, 1263, 1368 }
+            for _, cut in ipairs({ true, false }) do
+                if not cut then page.tAH:Click() end
+                eq(n.db.prices.deductAHCut, cut)
+                for i, pct in ipairs({ 0, 5, 10, 20, 30 }) do
+                    local button = page.profitSeg.buttons[i]
+                    local required = 1000 + math.max(1, pct * 10)
+                    local price = cut and thresholds[i] or required
+                    button._scripts.OnEnter(button)
+                    local tip = table.concat(e.GameTooltip.lines, " ")
+                    assert(tip:find(n.L.OPT_MIN_PROFIT, 1, true))
+                    local example = cut and n.L.OPT_MIN_PROFIT_CUT or n.L.OPT_MIN_PROFIT_NO_CUT
+                    assert(tip:find(example:format(n.FormatGold(price)), 1, true), tip)
+                    button._scripts.OnLeave(button)
+                    button:Click()
+                    eq(n.Prices.GetMinProfitPct(), pct)
+                    gross = price - 1
+                    eq(n.Prices.Evaluate(link, 10002, true), 1000, "one copper short at " .. pct)
+                    eq(n.Prices.GetQuote(link, 10002).ahBelowMinimum, true)
+                    gross = price
+                    local net, src = n.Prices.Evaluate(link, 10002, true)
+                    eq(src, "ATR")
+                    eq(net, required)
+                    eq(n.Prices.GetQuote(link, 10002).ahBelowMinimum, false)
+                end
+            end
+            eq(n.db.hud.dropAlertGold, 20, "profit settings do not alter the alert")
+        end
+    end)
+
+    test("Changing the shared margin reprices a live drop and the open merchant offer before a click", function()
+        local e, n, b = setup(false, { schema = 3, prices = { deMinMarginPct = 10 } })
+        local item = e.state.items[10002]
+        item.sellPrice, item.classID, item.quality, item.bindType = 10000, 7, 1, 0
+        local gross = 11368 -- 1g 08s net, above the old flat 5s cap
+        e.Auctionator.API.v1.GetAuctionPriceByItemLink = function() return gross end
+        n.Tracker.StartSession()
+        b[1] = gear()
+        receipt(e)
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        local page = pricesPage(e, n)
+        e.FireEvent("MERCHANT_SHOW")
+        eq(n.Prices.GetMinProfitPct(), 10)
+        eq(n.Tracker.GetStats().vendorCopper, 10000)
+        eq(#n.BagActions.GetMerchantQueue(), 1)
+        page.profitSeg.buttons[2]:Click()
+        eq(n.Tracker.GetStats().ahEstCopper, 10800)
+        eq(#n.BagActions.GetMerchantQueue(), 0)
+        eq(n.BagActions.SellBatch(), 0)
+        page.profitSeg.buttons[3]:Click()
+        eq(#n.BagActions.GetMerchantQueue(), 1)
+        gross = 11579 -- 1g 10s net, exactly the saved threshold
+        e.HIVEFarmMerchantSellBtn:Click()
+        eq(#e.state.soldItems, 0, "new price wins over the visible offer")
+        eq(#n.BagActions.GetMerchantQueue(), 0)
+        gross = 11368
+        n.BagActions.RefreshMerchantButton()
+        eq(n.BagActions.SellBatch(), 1)
+        eq(#e.state.soldItems, 1)
+    end)
+
+    test("Auction and disenchant profit compare net payouts once, including a tie and a one-copper boundary", function()
+        local e, n, b = setup(true)
+        e.state.items[10002].sellPrice = 10000
+        local auction, materials = 11000, 11052
+        e.Auctionator.API.v1.GetAuctionPriceByItemLink = function() return auction end
+        e.Auctionator.API.v1.GetDisenchantPriceByItemLink = function() return materials end
+        n.Tracker.StartSession()
+        b[1] = gear()
+        receipt(e)
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        local function check(ah, de, sell, alternative, expected)
+            auction, materials = ah, de
+            n.Prices.InvalidateCache()
+            n.Emit("PRICES_UPDATED")
+            eq(#n.BagActions.ScanMerchant(), sell, "vendor with " .. ah .. "/" .. de)
+            local queue = n.Disenchant.GetQueue()
+            eq(#queue, expected and 1 or 0, "disenchant with " .. ah .. "/" .. de)
+            if expected then
+                eq(queue[1].altValue, alternative)
+                eq(queue[1].deValue, expected)
+                eq(queue[1].gain, expected - alternative)
+            end
+        end
+        check(11000, 11052, 1)               -- 4.50% AH, 4.99% materials
+        check(11000, 11053, 0, 10000, 10500) -- vendor is the qualifying sale
+        check(11053, 11052, 0)               -- net AH hits the threshold exactly
+        check(12000, 12599, 0)               -- 1c short of a 5% improvement over net AH
+        check(12000, 12600, 0, 11400, 11970)
+        local page = pricesPage(e, n)
+        page.tAH:Click()
+        check(12000, 12600, 0, 12000, 12600)
+        page.profitSeg.buttons[1]:Click()
+        check(10000, 10000, 1)
+        check(10001, 10001, 0)
+        check(10001, 10002, 0, 10001, 10002)
+    end)
+
+    test("Losing an AH quote below the previous margin cannot authorize a sale after lowering it", function()
+        local e, n, b = setup(false)
+        local api = e.Auctionator.API.v1
+        api.GetAuctionPriceByItemLink = function() return 8700 end -- 82s65c vs 80s vendor
+        n.Tracker.StartSession()
+        b[1] = gear()
+        receipt(e)
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        api.GetAuctionPriceByItemLink = nil
+        pricesPage(e, n).profitSeg.buttons[1]:Click()
+        e.FireEvent("MERCHANT_SHOW")
+        eq(n.BagActions.SellBatch(), 0)
+        api.GetAuctionPriceByItemLink = function() return 8000 end
+        n.BagActions.RefreshMerchantButton()
+        eq(n.BagActions.SellBatch(), 1)
+    end)
+
+    test("A lost disenchant quote stays protected after a margin change, New and reload", function()
+        for _, reset in ipairs({ false, true }) do
+            local e, n, b = setup(true, { schema = 3, prices = { deMinMarginPct = 10 } })
+            local api = e.Auctionator.API.v1
+            api.GetAuctionPriceByItemLink = function() return 8000 end
+            api.GetDisenchantPriceByItemLink = function() return 9000 end -- 8550 net vs 8000
+            n.Tracker.StartSession()
+            b[1] = gear()
+            receipt(e)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(#n.Disenchant.GetQueue(), 0)
+            if reset then
+                n.Tracker.ResetSession(false)
+                e, n = setup(true, n.db, nil, b)
+                api = e.Auctionator.API.v1
+                api.GetAuctionPriceByItemLink = function() return 8000 end
+            end
+            api.GetDisenchantPriceByItemLink = nil
+            pricesPage(e, n).profitSeg.buttons[2]:Click()
+            e.FireEvent("MERCHANT_SHOW")
+            eq(n.BagActions.SellBatch(), 0)
+            api.GetDisenchantPriceByItemLink = function() return 9000 end
+            n.BagActions.RefreshMerchantButton()
+            eq(#n.BagActions.GetMerchantQueue(), 0)
+            api.GetDisenchantPriceByItemLink = function() return 8000 end
+            n.BagActions.RefreshMerchantButton()
+            eq(n.BagActions.SellBatch(), 1, "a fresh low material price releases the exact item")
+        end
+    end)
+
+    test("A disenchant estimate at loot time survives a missing price before the first bag update", function()
+        local e, n, b = setup(true)
+        e.state.items[10002].bindType = 1
+        n.Tracker.StartSession()
+        receipt(e)
+        eq(n.Tracker.GetStats().ahEstCopper, 23750)
+        e.Auctionator.API.v1.GetDisenchantPriceByItemLink = nil
+        e.FireEvent("AUCTION_HOUSE_CLOSED")
+        b[1] = gear()
+        b[1].isBound = true
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        e.FireEvent("MERCHANT_SHOW")
+        eq(n.BagActions.SellBatch(), 0)
+        eq(#n.Disenchant.GetQueue(), 0)
+    end)
+
+    test("A quote seen while the bag is locked protects the item after that source disappears", function()
+        local e, n, b, button = setup(true)
+        local api = e.Auctionator.API.v1
+        n.Tracker.StartSession()
+        b[1] = gear()
+        receipt(e)
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        eq(#n.Disenchant.GetQueue(), 1)
+        b[1].isLocked = true
+        api.GetAuctionPriceByItemLink = function() return 500000 end
+        e.FireEvent("AUCTION_HOUSE_CLOSED")
+        eq(n.Tracker.GetStats().ahEstCopper, 475000)
+        api.GetAuctionPriceByItemLink = nil
+        e.FireEvent("AUCTION_HOUSE_CLOSED")
+        b[1].isLocked = false
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        eq(#n.Disenchant.GetQueue(), 0)
+        button:Click()
+        eq(#e.state.secureClicks, 0)
+        e.FireEvent("MERCHANT_SHOW")
+        eq(n.BagActions.SellBatch(), 0)
+    end)
+
+    test("Incomplete or stale material prices cannot downgrade profitable disenchant loot into a sale", function()
+        local e, n, b, button = setup(true)
+        e.Auctionator = nil
+        local values = { [10002] = 8000, [16204] = 5000, [16203] = 40000, [14344] = 5000 }
+        local stale
+        e.NaowhForever = { AuctionPrice = function(id)
+            return values[id], e.state.now - (stale and id == 16203 and 3 * 86400 or 0)
+        end }
+        n.Tracker.StartSession()
+        b[1] = gear()
+        receipt(e)
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        eq(n.Disenchant.GetQueue()[1].deValue, 16981)
+        stale = true
+        button:Click()
+        eq(#e.state.secureClicks, 0, "an old material price cannot arm disenchant")
+        e.FireEvent("AUCTION_HOUSE_CLOSED")
+        eq(#n.Disenchant.GetQueue(), 0)
+        values[16203] = 5000
+        e.FireEvent("MERCHANT_SHOW")
+        eq(n.Prices.GetQuote(link, 10002).deValue, 7006)
+        eq(n.BagActions.SellBatch(), 0)
+        stale, values[16203] = false, nil
+        n.BagActions.RefreshMerchantButton()
+        eq(n.Prices.GetQuote(link, 10002).deValue, 5581)
+        eq(n.BagActions.SellBatch(), 0)
+        values[16203] = 5000
+        n.BagActions.RefreshMerchantButton()
+        eq(n.BagActions.SellBatch(), 1)
+    end)
+
+    test("Auctionator material age applies to its aggregate estimate and per-ID fallback before selling", function()
+        for _, direct in ipairs({ true, false }) do
+            local e, n, b = setup(true)
+            local age = 0
+            local api = e.Auctionator.API.v1
+            api.GetAuctionPriceByItemLink = function() return 8000 end
+            api.GetDisenchantPriceByItemLink = direct and function() return 7375 end or nil
+            api.GetAuctionPriceByItemID = function() return 5000 end
+            api.GetAuctionAgeByItemID = function(_, id)
+                if id == 16203 then return age end
+                return 0
+            end
+            n.Tracker.StartSession()
+            b[1] = gear()
+            receipt(e)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.FireEvent("MERCHANT_SHOW")
+            eq(#n.BagActions.GetMerchantQueue(), 1)
+            age = 3
+            eq(n.BagActions.SellBatch(), 0)
+            age = nil
+            n.BagActions.RefreshMerchantButton()
+            eq(#n.BagActions.GetMerchantQueue(), 0)
+            age = 0
+            n.BagActions.RefreshMerchantButton()
+            eq(n.BagActions.SellBatch(), 1)
+        end
+    end)
+
+    test("Auctionator's extra crystal and weapon essence affect the safety of a direct disenchant price", function()
+        local e, n, b, button = setup(true)
+        local api = e.Auctionator.API.v1
+        local oldID, gross = 20725, 25000
+        api.GetAuctionPriceByItemLink = function() return 8000 end
+        api.GetDisenchantPriceByItemLink = function() return gross end
+        api.GetAuctionAgeByItemID = function(_, id) return id == oldID and 3 or 0 end
+        e.state.items[10002].quality = 3
+        n.Tracker.StartSession()
+        b[1] = gear()
+        receipt(e)
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        eq(select(3, n.Prices.GetDisenchantValue(link, 10002)), "stale", "check the extra mat even without a metadata argument")
+        eq(#n.Disenchant.GetQueue(), 0)
+        oldID = nil
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        eq(#n.Disenchant.GetQueue(), 1)
+        oldID = 20725
+        button:Click()
+        eq(#e.state.secureClicks, 0)
+        gross = 6000
+        e.FireEvent("MERCHANT_SHOW")
+        eq(#n.BagActions.GetMerchantQueue(), 0)
+        oldID = nil
+        n.BagActions.RefreshMerchantButton()
+        eq(n.BagActions.SellBatch(), 1)
+        oldID = 10939
+        for _, level in ipairs({ 21, 25, 26, 30 }) do
+            local meta = { classID = 2, quality = 2, itemLevel = level }
+            eq(select(3, n.Prices.GetDisenchantValue(link, 10002, meta)), "stale")
+            meta.classID = 4
+            eq(select(3, n.Prices.GetDisenchantValue(link, 10002, meta)), nil)
+        end
+    end)
+
+    test("Auctionator prices high-level Forever gear from Forever materials instead of expansion materials", function()
+        local e, n = setup(true)
+        local api = e.Auctionator.API.v1
+        local direct = 0
+        api.GetDisenchantPriceByItemLink = function() direct = direct + 1; return 100000 end
+        api.GetAuctionPriceByItemLink = function() return 8000 end
+        api.GetAuctionPriceByItemID = function(_, id) return ({ [14344] = 10000, [20725] = 50000 })[id] end
+        api.GetAuctionAgeByItemID = function() return 0 end
+        local meta = { classID = 4, quality = 3, itemLevel = 65 }
+        eq(n.Prices.GetDisenchantValue(link, 10002, meta), 95000)
+        meta.itemLevel = 66
+        local value, source, status = n.Prices.GetDisenchantValue(link, 10002, meta)
+        eq(direct, 1)
+        eq(value, 9690)
+        eq(source, "ATR-DE")
+        eq(status, nil)
+    end)
+
+    test("A disenchant quote first seen on the bag event protects against a later price outage", function()
+        for _, reset in ipairs({ false, true }) do
+            local e, n, b = setup(true)
+            local api = e.Auctionator.API.v1
+            api.GetDisenchantPriceByItemLink = nil
+            n.Tracker.StartSession()
+            receipt(e)
+            b[1] = gear()
+            api.GetDisenchantPriceByItemLink = function() return 25000 end
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(n.Disenchant.GetQueue()[1].deValue, 23750)
+            api.GetDisenchantPriceByItemLink = nil
+            if reset then n.Tracker.ResetSession(false) end
+            e.FireEvent("MERCHANT_SHOW")
+            e.HIVEFarmMerchantSellBtn:Click()
+            eq(#e.state.soldItems, 0)
+        end
+    end)
+
+    test("A missing vendor price is not free gear, and rare tradeable gear needs a live AH quote to disenchant", function()
+        for _, mode in ipairs({ "missingVendor", "rare" }) do
+            local e, n, b, button = setup(true)
+            local meta = e.state.items[10002]
+            local api = e.Auctionator.API.v1
+            if mode == "rare" then meta.quality = 3 else meta.sellPrice = nil end
+            api.GetDisenchantPriceByItemLink = function() return mode == "rare" and 9000 or 100 end
+            n.Tracker.StartSession()
+            b[1] = gear()
+            b[1].quality = meta.quality
+            receipt(e)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(#n.BagActions.ScanMerchant(), 0)
+            eq(#n.Disenchant.GetQueue(), 0)
+            button:Click()
+            eq(#e.state.secureClicks, 0, mode)
+            if mode == "rare" then
+                api.GetAuctionPriceByItemLink = function() return 8000 end
+            else
+                meta.sellPrice = 0 -- an explicitly unsellable item can still have material value
+            end
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(#n.Disenchant.GetQueue(), 1, mode)
+            button:Click()
+            eq(#e.state.secureClicks, 1)
+        end
+    end)
+
+    test("Goldwright aggregate disenchant quotes cannot trigger an action with expired material prices", function()
+        local e, n, b, button = setup(true)
+        local stale, value = true, 25000
+        e.Auctionator = nil
+        e.GoldwrightAPI = {
+            GetPriceInfo = function(id)
+                return { normal = 8000, time = e.state.now - (stale and id == 16203 and 3 * 86400 or 0) }
+            end,
+            GetPrice = function(_, kind) if kind == "disenchant" then return value end end,
+        }
+        n.Tracker.StartSession()
+        b[1] = gear()
+        receipt(e)
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        eq(#n.Disenchant.GetQueue(), 0)
+        stale = false
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        eq(#n.Disenchant.GetQueue(), 1)
+        stale = true
+        button:Click()
+        eq(#e.state.secureClicks, 0)
+        value = 6000
+        e.FireEvent("MERCHANT_SHOW")
+        eq(#n.BagActions.GetMerchantQueue(), 0)
+        stale = false
+        n.BagActions.RefreshMerchantButton()
+        eq(n.BagActions.SellBatch(), 1)
+    end)
+
     test("Fresh AH price after the cut decides even for a rare BoE, never for a quest starter", function()
         local e, n, b = setup(false)
         e.state.items[10002].quality = 3

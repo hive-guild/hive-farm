@@ -243,7 +243,8 @@ local function getItemInfoSafe(itemLink, itemID)
         itemLevel = itemLevel,
         icon = ns.Plain(icon) and icon or nil,
         sellPrice = safeNum(sellPrice) or 0,
-        saleDataReady = ns.PlainNum(quality) and quality >= 0 and ns.PlainNum(bindType) and cid ~= nil,
+        saleDataReady = ns.PlainNum(quality) and quality >= 0 and ns.PlainNum(bindType) and cid ~= nil
+            and ns.PlainNum(sellPrice) and sellPrice >= 0,
         classID = cid,
         subClassID = scid,
         bindType = ns.PlainNum(bindType) and bindType or 0,
@@ -284,29 +285,38 @@ local function queryTSM(itemLink, itemID, tsmSource)
     return price, false, saleRate
 end
 
+-- Auctionator's age APIs return nil once a listing has aged out. If the
+-- method exists, a missing or failed age check cannot confirm a fresh price.
+local function auctionatorStale(v1, link, id, staleDays)
+    local fn, key
+    if link and type(v1.GetAuctionAgeByItemLink) == "function" then
+        fn, key = v1.GetAuctionAgeByItemLink, link
+    elseif id and type(v1.GetAuctionAgeByItemID) == "function" then
+        fn, key = v1.GetAuctionAgeByItemID, id
+    else
+        return false
+    end
+    local ok, days = pcall(fn, CALLER_ID, key)
+    return not ok or not ns.PlainNum(days) or days < 0 or days >= (staleDays or 2)
+end
+
 local function queryAuctionator(itemLink, itemID, staleDays)
     if not Prices.IsAvailable("auctionator") then return nil end
     local v1 = auctionatorAPI()
     if v1 then
-        local price
+        local price, pricedLink
         if itemLink and type(v1.GetAuctionPriceByItemLink) == "function" then
             local ok, v = pcall(v1.GetAuctionPriceByItemLink, CALLER_ID, itemLink)
-            if ok then price = safeNum(v) end
+            if ok then price, pricedLink = safeNum(v), itemLink end
         end
         if not price and type(itemID) == "number" and type(v1.GetAuctionPriceByItemID) == "function" then
             local ok, v = pcall(v1.GetAuctionPriceByItemID, CALLER_ID, itemID)
-            if ok then price = safeNum(v) end
+            if ok then price, pricedLink = safeNum(v), nil end
         end
         if not price then return nil end
 
-        local stale = false
-        if itemLink and type(v1.GetAuctionAgeByItemLink) == "function" then
-            local okA, days = pcall(v1.GetAuctionAgeByItemLink, CALLER_ID, itemLink)
-            if okA and ns.PlainNum(days) and days >= (staleDays or 2) then
-                stale = true
-            end
-        end
-        return price, stale, nil
+        if type(v1.GetAuctionAgeByItemID) ~= "function" then pricedLink = itemLink end
+        return price, auctionatorStale(v1, pricedLink, itemID, staleDays), nil
     end
 
     if type(Atr_GetAuctionPrice) == "function" and itemLink then
@@ -314,6 +324,10 @@ local function queryAuctionator(itemLink, itemID, staleDays)
         if ok then return safeNum(v), false, nil end
     end
     return nil
+end
+
+local function expired(at, staleDays)
+    return ns.PlainNum(at) and at > 0 and ns.Now() - at >= (staleDays or 2) * 86400
 end
 
 local function queryNaowh(itemLink, itemID, staleDays)
@@ -324,15 +338,7 @@ local function queryNaowh(itemLink, itemID, staleDays)
     if not ok then return nil end
     local price = safeNum(val)
     if not price then return nil end
-    local stale = false
-    if ns.PlainNum(at) and at > 0 then
-        local now = ns.Now()
-        local limitSec = (staleDays or 2) * 86400
-        if now > at and (now - at) >= limitSec then
-            stale = true
-        end
-    end
-    return price, stale, nil
+    return price, expired(at, staleDays), nil
 end
 
 local function queryGoldwright(itemLink, itemID, staleDays)
@@ -349,13 +355,7 @@ local function queryGoldwright(itemLink, itemID, staleDays)
         end
         if ok and type(info) == "table" then
             price = safeNum(info.normal) or safeNum(info.market) or safeNum(info.min)
-            if price and ns.PlainNum(info.time) and info.time > 0 then
-                local now = ns.Now()
-                local limitSec = (staleDays or 2) * 86400
-                if now > info.time and (now - info.time) >= limitSec then
-                    stale = true
-                end
-            end
+            stale = expired(info.time, staleDays)
         end
     end
     if not price and type(gw.GetPrice) == "function" then
@@ -497,7 +497,9 @@ local function lookupDisenchantMats(quality, classID, ilvl)
     return tbl[#tbl][2]
 end
 
-local function queryMaterialAHPrice(matID, db)
+-- Both intact items and disenchant materials use the same source order, age
+-- checks and stop at the user's vendor fallback. Only prices are returned here.
+local function queryAuction(itemLink, id, db)
     local prio = db.priority or DEFAULT_PRIORITY
     local enabled = db.enabled or {}
     for i = 1, #prio do
@@ -505,33 +507,39 @@ local function queryMaterialAHPrice(matID, db)
         if srcKey == "vendor" then break end
         if enabled[srcKey] ~= false then
             if srcKey == "tsm" then
-                local v = queryTSM(nil, matID, db.tsmSource)
-                if v then return v, "TSM" end
+                local v, stale, rate = queryTSM(itemLink, id, db.tsmSource)
+                if v then return v, "TSM", stale, rate end
             elseif srcKey == "auctionator" then
-                local v = queryAuctionator(nil, matID, db.staleDays)
-                if v then return v, "ATR" end
+                local v, stale = queryAuctionator(itemLink, id, db.staleDays)
+                if v then return v, "ATR", stale end
             elseif srcKey == "naowh" then
-                local v = queryNaowh(nil, matID, db.staleDays)
-                if v then return v, "NF" end
+                local v, stale = queryNaowh(itemLink, id, db.staleDays)
+                if v then return v, "NF", stale end
             elseif srcKey == "goldwright" then
-                local v = queryGoldwright(nil, matID, db.staleDays)
-                if v then return v, "GW" end
-            elseif srcKey == "auctioneer" then
-                local matMeta = getItemInfoSafe(nil, matID)
-                local matLink = (matMeta and matMeta.link) or ("item:" .. tostring(matID))
-                local v = queryAuctioneer(matLink)
-                if v then return v, "AUC" end
+                local v, stale = queryGoldwright(itemLink, id, db.staleDays)
+                if v then return v, "GW", stale end
+            elseif srcKey == "auctioneer" and Prices.IsAvailable("auctioneer") then
+                local link = itemLink
+                if not link and id then
+                    local meta = getItemInfoSafe(nil, id)
+                    link = (meta and meta.link) or ("item:" .. tostring(id))
+                end
+                local v, stale = queryAuctioneer(link)
+                if v then return v, "AUC", stale end
             elseif srcKey == "aux" then
-                local v = queryAux(nil, matID, db.staleDays)
-                if v then return v, "AUX" end
+                local v, stale = queryAux(itemLink, id, db.staleDays)
+                if v then return v, "AUX", stale end
             end
         end
     end
     return nil, nil
 end
 
-local function queryDirectDisenchant(srcKey, itemLink, itemID)
+local function queryDirectDisenchant(srcKey, itemLink, itemID, meta)
     if srcKey == "auctionator" then
+        -- Auctionator 360 switches to expansion materials above level 65.
+        -- Let the Forever table price these drops from the same AH sources.
+        if meta and meta.itemLevel and meta.itemLevel > 65 then return end
         local v1 = auctionatorAPI()
         if v1 then
             if itemLink and type(v1.GetDisenchantPriceByItemLink) == "function" then
@@ -575,36 +583,75 @@ end
 local DIRECT_DE_SOURCES = { auctionator = true, tsm = true, goldwright = true }
 local DIRECT_DE_FALLBACK = { "tsm", "auctionator", "goldwright" }
 
+-- A direct estimate can omit unknown materials. Check the underlying
+-- price ages when the installed API supports it, including for bound items.
+local function directMaterialStatus(key, meta, staleDays)
+    local v1 = key == "auctionator" and auctionatorAPI()
+    local gw = key == "goldwright" and _G.GoldwrightAPI
+    if not meta or not ((v1 and type(v1.GetAuctionAgeByItemID) == "function")
+        or (gw and type(gw.GetPriceInfo) == "function")) then return end
+    local mats = lookupDisenchantMats(meta.quality, meta.classID, meta.itemLevel)
+    if not mats then return end
+    -- Check the materials actually used by Auctionator's direct quote. Its
+    -- 56–65 blue bracket already includes the chance of a Nexus Crystal.
+    if v1 and meta.quality == 3 and meta.itemLevel >= 56 then
+        mats = FOREVER_DE_RARE[#FOREVER_DE_RARE][2]
+    end
+    local status
+    for i = 1, #mats do
+        local id = mats[i][1]
+        if v1 then
+            -- The same adapter uses Greater Magic Essence for 21–30 weapons.
+            if meta.classID == 2 and (id == 10998 or id == 11082) then id = 10939 end
+            if auctionatorStale(v1, nil, id, staleDays) then return "stale" end
+        else
+            local ok, info = pcall(gw.GetPriceInfo, id)
+            if not ok or type(info) ~= "table" then
+                status = "partial"
+            elseif expired(info.time, staleDays) then
+                return "stale"
+            elseif not (safeNum(info.normal) or safeNum(info.market) or safeNum(info.min)) then
+                status = "partial"
+            end
+        end
+    end
+    return status
+end
+
 -- Direct DE APIs first (following user db.priority & enabled flags), then universal
 -- Forever 1.60.1 table valued strictly via active AH price sources (never vendor prices; returns nil
 -- if 0 materials have AH data, conservatively sums known AH-priced materials when a mat is unpriced).
 local function queryDisenchant(itemLink, itemID, meta)
     local db = ns.db and ns.db.prices or {}
+    local resolvedID = resolveItemID(itemLink, itemID)
+    local m = meta or getItemInfoSafe(itemLink, resolvedID)
     local enabled = db.enabled or {}
     local prio = (type(db.priority) == "table" and #db.priority > 0) and db.priority or DIRECT_DE_FALLBACK
     for i = 1, #prio do
         local srcKey = prio[i]
         if srcKey == "vendor" then break end
         if DIRECT_DE_SOURCES[srcKey] and enabled[srcKey] ~= false then
-            local v, tag = queryDirectDisenchant(srcKey, itemLink, itemID)
-            if v then return v, tag end
+            local v, tag = queryDirectDisenchant(srcKey, itemLink, resolvedID, m)
+            if v then
+                return v, tag, directMaterialStatus(srcKey, m, db.staleDays)
+            end
         end
     end
 
-    local resolvedID = resolveItemID(itemLink, itemID)
-    local m = meta or getItemInfoSafe(itemLink, resolvedID)
     if not m then return nil, nil end
     local mats = lookupDisenchantMats(m.quality, m.classID, m.itemLevel)
     if not mats then return nil, nil end
 
     local total = 0
     local pricedCount = 0
+    local status
     local bestSrc, bestContrib = nil, -1
     local srcTotals = {}
     for i = 1, #mats do
         local matID, expectedQty = mats[i][1], mats[i][2]
-        local matPrice, matSrc = queryMaterialAHPrice(matID, db)
+        local matPrice, matSrc, stale = queryAuction(nil, matID, db)
         if matPrice then
+            if stale then status = "stale" end
             local contrib = matPrice * expectedQty
             total = total + contrib
             pricedCount = pricedCount + 1
@@ -621,199 +668,116 @@ local function queryDisenchant(itemLink, itemID, meta)
     if pricedCount == 0 then return nil, nil end
     local rounded = safeNum(total)
     if not rounded then return nil, nil end
-    return rounded, (bestSrc or "EST") .. "-DE"
+    if pricedCount < #mats and not status then status = "partial" end
+    return rounded, (bestSrc or "EST") .. "-DE", status
+end
+
+-- Auction prices and the expected material yield are gross. Deduct the cut
+-- once per outcome, rounded to the nearest copper, before comparing profits.
+local function proceedsPct()
+    return ns.db and ns.db.prices.deductAHCut and 95 or 100
+end
+
+local function auctionProceeds(gross)
+    return math.floor((gross * proceedsPct() + 50) / 100)
 end
 
 function Prices.GetDisenchantValue(itemLink, itemID, meta)
-    local deVal, deSrc = queryDisenchant(itemLink, itemID, meta)
+    local deVal, deSrc, status = queryDisenchant(itemLink, itemID, meta)
     if not deVal then return nil, nil end
-    local db = ns.db and ns.db.prices or {}
-    if db.deductAHCut then
-        deVal = math.floor(deVal * 0.95 + 0.5)
-    end
-    return deVal, deSrc
+    return auctionProceeds(deVal), deSrc, status
 end
 
-function Prices.GetDisenchantMinMarginPct()
-    local pct = ns.db and ns.db.prices and tonumber(ns.db.prices.deMinMarginPct)
-    if not ns.PlainNum(pct) then return 10 end
-    if pct < 0 then return 0 end
-    if pct > 100 then return 100 end
-    return math.floor(pct + 0.5)
+function Prices.GetMinProfitPct()
+    return ns.db and ns.db.prices.deMinMarginPct or ns.DEFAULT_MIN_PROFIT_PCT
 end
 
--- True when disenchanting beats altVal by at least the configured minimum gain margin (%).
--- Exact integer math avoids floating-point rounding quirks; base == 0 accepts any positive DE value.
-function Prices.MeetsDisenchantMargin(deVal, altVal)
-    if not ns.PlainNum(deVal) or deVal <= 0 then return false end
-    local base = (ns.PlainNum(altVal) and altVal > 0) and altVal or 0
-    if deVal <= base then return false end
-    local pct = Prices.GetDisenchantMinMarginPct()
-    if pct <= 0 or base == 0 then return true end
-    return (deVal - base) * 100 >= base * pct
+-- An exact margin qualifies. At 0% a tie still favours selling the item intact.
+local function minimumProceeds(base, pct)
+    return base + math.max(1, math.ceil(base * pct / 100))
 end
 
--- Returns: unitValue (copper), sourceShort, isAH, stale, saleRate, meta
-function Prices.Evaluate(itemLink, itemID, refresh)
+function Prices.MeetsMinProfit(net, base)
+    return ns.PlainNum(net) and ns.PlainNum(base) and base >= 0
+        and net >= minimumProceeds(base, Prices.GetMinProfitPct())
+end
+
+-- Invert auctionProceeds for the example on each margin button. Show the
+-- smallest listing price whose rounded payout reaches the required gain.
+function Prices.MinAuctionPrice(vendor, pct)
+    return math.ceil((minimumProceeds(vendor, pct) * 100 - 50) / proceedsPct())
+end
+
+-- Keep the price for selling the item intact separate from a better material
+-- estimate. The tracker, merchant and disenchant button share this decision.
+function Prices.GetQuote(itemLink, itemID, refresh)
     local key = itemLink or (itemID and tostring(itemID))
-    if not key then return 0, "VND", false, false, nil, nil end
-    -- A saved session (or a new auction scan without an event) may have
-    -- outlived its valuation. Recheck only the item about to be acted on.
-    if refresh then cache[key] = nil end
-    local hit = cache[key]
-    if hit then
-        return hit.value, hit.source, hit.isAH, hit.stale, hit.saleRate, hit.meta
-    end
-
+    if not key then return end
+    if not refresh and cache[key] then return cache[key] end
+    -- A cached or saved estimate is never sufficient for a hardware action.
+    cache[key] = nil
     local db = ns.db and ns.db.prices or {}
-    local resolvedID = resolveItemID(itemLink, itemID)
-    local meta = getItemInfoSafe(itemLink, resolvedID)
-    if not meta then
-        -- Wait for async item metadata before pricing, so BoP/Quest/Poor checks are never bypassed
-        return 0, "VND", false, false, nil, nil
-    end
+    local id = resolveItemID(itemLink, itemID)
+    local meta = getItemInfoSafe(itemLink, id)
+    if not meta then return end -- Wait for async metadata, including quality and binding.
+
     local vendor = meta.sellPrice or 0
     local atr = vendor == 0 and auctionatorAPI()
     if atr and type(atr.GetVendorPriceByItemLink) == "function" and itemLink then
         local ok, v = pcall(atr.GetVendorPriceByItemLink, CALLER_ID, itemLink)
-        if ok and safeNum(v) then vendor = safeNum(v) end
+        if ok then vendor = safeNum(v) or vendor end
+    end
+    local q = { value = vendor, saleValue = vendor, source = "VND", isAH = false, stale = false, meta = meta }
+    if (id and Prices.IsVendorOverride(id)) or meta.bindType == 4 or meta.quality == 0 then
+        cache[key] = q
+        return q
     end
 
-    -- Permanent user override: always force vendor price (no AH lookup, no big-drop alert)
-    if resolvedID and Prices.IsVendorOverride(resolvedID) then
-        local res = { value = vendor, source = "VND", isAH = false, stale = false, saleRate = nil, meta = meta }
-        cache[key] = res
-        return res.value, res.source, res.isAH, res.stale, res.saleRate, meta
-    end
-
-    local isBoP = (meta.bindType == 1)
-    local isQuest = (meta.bindType == 4)
-    local isPoor = (meta.quality == 0)
-
-    -- BoP, Quest and Poor (gray trash) never get Auction House prices
-    if isBoP or isQuest or isPoor then
-        local val, src = vendor, "VND"
-        if isBoP and db.bopUseDisenchant
-            and ns.Disenchant and ns.Disenchant.IsEnchanter and ns.Disenchant.IsEnchanter() then
-            local deVal, deSrc = Prices.GetDisenchantValue(itemLink, resolvedID, meta)
-            if Prices.MeetsDisenchantMargin(deVal, val) then
-                val, src = deVal, deSrc
-            end
-        end
-        local res = { value = val, source = src, isAH = false, stale = false, saleRate = nil, meta = meta }
-        cache[key] = res
-        return res.value, res.source, res.isAH, res.stale, res.saleRate, meta
-    end
-
-    local prio = db.priority or DEFAULT_PRIORITY
-    local enabled = db.enabled or {}
-    local foundVal, foundSrc, isAH, isStale, saleRate
-
-    for i = 1, #prio do
-        local srcKey = prio[i]
-        if srcKey == "vendor" or enabled[srcKey] ~= false then
-            if srcKey == "tsm" then
-                local v, st, sr = queryTSM(itemLink, resolvedID, db.tsmSource)
-                if v then foundVal, foundSrc, isAH, isStale, saleRate = v, "TSM", true, st, sr; break end
-            elseif srcKey == "auctionator" then
-                local v, st, sr = queryAuctionator(itemLink, resolvedID, db.staleDays)
-                if v then foundVal, foundSrc, isAH, isStale, saleRate = v, "ATR", true, st, sr; break end
-            elseif srcKey == "naowh" then
-                local v, st, sr = queryNaowh(itemLink, resolvedID, db.staleDays)
-                if v then foundVal, foundSrc, isAH, isStale, saleRate = v, "NF", true, st, sr; break end
-            elseif srcKey == "goldwright" then
-                local v, st, sr = queryGoldwright(itemLink, resolvedID, db.staleDays)
-                if v then foundVal, foundSrc, isAH, isStale, saleRate = v, "GW", true, st, sr; break end
-            elseif srcKey == "auctioneer" then
-                local v, st, sr = queryAuctioneer(itemLink)
-                if v then foundVal, foundSrc, isAH, isStale, saleRate = v, "AUC", true, st, sr; break end
-            elseif srcKey == "aux" then
-                local v, st, sr = queryAux(itemLink, resolvedID, db.staleDays)
-                if v then foundVal, foundSrc, isAH, isStale, saleRate = v, "AUX", true, st, sr; break end
-            elseif srcKey == "vendor" then
-                foundVal, foundSrc, isAH, isStale = vendor, "VND", false, false
-                break
+    local bound = meta.bindType == 1
+    local gear = (meta.quality == 2 or meta.quality == 3) and (meta.classID == 2 or meta.classID == 4)
+    local lowDemand = false
+    if not bound then
+        local gross, src, stale, rate = queryAuction(itemLink, id, db)
+        if gross then
+            local net = auctionProceeds(gross)
+            local worthListing = Prices.MeetsMinProfit(net, vendor)
+            lowDemand = gear and db.protectTrashBoE ~= false
+                and (stale or (ns.PlainNum(rate) and rate < 0.03))
+            q.stale, q.saleRate = stale == true, rate
+            q.hasQuote = not q.stale
+            q.ahBelowMinimum = q.hasQuote and not worthListing
+            if worthListing and not lowDemand then
+                q.value, q.saleValue, q.source, q.isAH = net, net, src, true
             end
         end
     end
 
-    if not foundVal then
-        foundVal, foundSrc, isAH, isStale = vendor, "VND", false, false
-    end
-
-    local hadFreshAH = (isAH == true) and (not isStale)
-    local ahBelowVendor = false
-
-    -- Trash-BoE protection: slow-moving or stale green/blue equippable BoEs fall back to DE (for Enchanters) or Vendor
-    local isTrashBoE = isAH and db.protectTrashBoE ~= false
-        and (meta.quality == 2 or meta.quality == 3)
-        and (meta.classID == 2 or meta.classID == 4)
-        and meta.bindType ~= 1 and meta.bindType ~= 4
-        and ((ns.PlainNum(saleRate) and saleRate < 0.03) or isStale == true)
-    if isTrashBoE then
-        local val, src = vendor, "VND"
-        if ns.Disenchant and ns.Disenchant.IsEnchanter and ns.Disenchant.IsEnchanter() then
-            local deVal, deSrc = Prices.GetDisenchantValue(itemLink, resolvedID, meta)
-            if Prices.MeetsDisenchantMargin(deVal, vendor) then
-                val, src = deVal, deSrc
-            end
+    -- For ordinary tradeable gear the tracker counts the intact item. The
+    -- advisor shows the extra gain separately until materials actually drop.
+    -- BoP and low-demand gear keep their configurable material valuations.
+    if gear and ns.Disenchant and ns.Disenchant.IsEnchanter() then
+        local de, src, status = Prices.GetDisenchantValue(itemLink, id, meta)
+        q.deValue, q.deStatus = de, status
+        if (lowDemand or (bound and db.bopUseDisenchant)) and status ~= "stale" and Prices.MeetsMinProfit(de, q.saleValue) then
+            q.value, q.source, q.isAH = de, src, false
         end
-        foundVal, foundSrc, isAH = val, src, false
     end
-
-    local isVendorMarginClass = (meta.classID == 2 or meta.classID == 4 or meta.classID == 9
-        or (meta.classID == 15 and meta.subClassID == 0))
-    local vendorFloor = vendor
-    if isVendorMarginClass and vendor > 0 then
-        -- Within <= 5% and <= 5s over vendor (after AH cut when enabled): AH listing/deposit isn't worth it
-        vendorFloor = vendor + math.min(500, math.floor(vendor * 0.05 + 0.5))
-    end
-
-    -- Never value a tradeable item below its guaranteed vendor floor (or within negligible AH margin for gear/recipes/misc-junk)
-    if isAH then
-        local netAH = db.deductAHCut and math.floor(foundVal * 0.95 + 0.5) or foundVal
-        if vendor > 0 and netAH <= vendorFloor then
-            if hadFreshAH then ahBelowVendor = true end
-            -- A stale low listing cannot authorize a sale, even at the vendor floor.
-            foundVal, foundSrc, isAH = vendor, "VND", false
-        elseif db.deductAHCut then
-            foundVal = netAH
-        end
-    elseif vendor > foundVal then
-        foundVal, foundSrc, isAH, isStale = vendor, "VND", false, false
-    end
-
-    local res = {
-        value = foundVal,
-        source = foundSrc,
-        isAH = isAH,
-        stale = isStale and true or false,
-        saleRate = saleRate,
-        ahBelowVendor = ahBelowVendor,
-        hasQuote = hadFreshAH,
-        meta = meta,
-    }
-    cache[key] = res
-    return res.value, res.source, res.isAH, res.stale, res.saleRate, meta
+    cache[key] = q
+    return q
 end
 
--- Distinguish an explicit vendor decision from a failed lookup.
-function Prices.HasQuote(itemLink, itemID)
-    local res = cache[itemLink or tostring(itemID)]
-    return res and res.hasQuote
+-- Returns: unitValue (copper), sourceShort, isAH, stale, saleRate, meta, quote
+function Prices.Evaluate(itemLink, itemID, refresh)
+    local q = Prices.GetQuote(itemLink, itemID, refresh)
+    if not q then return 0, "VND", false, false, nil, nil end
+    return q.value, q.source, q.isAH, q.stale, q.saleRate, q.meta, q
 end
 
--- True only when a fresh (non-stale) AH source confirmed the item is worth <= vendor price.
--- Prevents auto-vendoring rare recipes or misc items merely because no AH scan/listing exists.
-function Prices.IsConfirmedVendor(itemLink, itemID)
-    local key = itemLink or (itemID and tostring(itemID))
-    if not key then return false end
-    local hit = cache[key]
-    if not hit then
-        Prices.Evaluate(itemLink, itemID)
-        hit = cache[key]
-    end
-    return hit ~= nil and hit.ahBelowVendor == true
+-- A low quote can become profitable after a margin change. Remember that a
+-- price existed even if the current estimate is vendor, but never reuse it.
+function Prices.RememberQuotes(record, quote)
+    if quote.hasQuote or quote.stale then record.hadQuote = true end
+    if quote.deValue then record.hadDE = true end
 end
 
 function Prices.MovePriority(index, delta)

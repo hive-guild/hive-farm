@@ -7,6 +7,7 @@ ns.TITLE = "HIVE Farm"
 ns.VERSION = "1.0.0-rc.1"
 ns.FOREVER_CAP = 5
 ns.LOCKOUT_WINDOW = 3600
+ns.DEFAULT_MIN_PROFIT_PCT = 5
 
 local floor, abs, max = math.floor, math.abs, math.max
 
@@ -212,7 +213,8 @@ local DEFAULTS = {
         deductConsumables = false,
         bopUseDisenchant = true,
         protectTrashBoE = true,
-        deMinMarginPct = 10,
+        -- Reuse the saved disenchant setting for both comparisons, including a deliberate 0%.
+        deMinMarginPct = ns.DEFAULT_MIN_PROFIT_PCT,
         vendorOverrides = {},
         minQuality = 0,          -- 0 = Poor (all), 1 = Common, 2 = Uncommon, 3 = Rare
         staleDays = 2,
@@ -303,9 +305,9 @@ function ns.InitDB()
     if HIVEFarmDB.prices.protectTrashBoE == nil then
         HIVEFarmDB.prices.protectTrashBoE = true
     end
-    local dmm = tonumber(HIVEFarmDB.prices.deMinMarginPct)
-    if not ns.PlainNum(dmm) then dmm = 10 end
-    HIVEFarmDB.prices.deMinMarginPct = max(0, math.min(100, floor(dmm + 0.5)))
+    local margin = tonumber(HIVEFarmDB.prices.deMinMarginPct)
+    if not ns.PlainNum(margin) then margin = ns.DEFAULT_MIN_PROFIT_PCT end
+    HIVEFarmDB.prices.deMinMarginPct = max(0, math.min(100, floor(margin + 0.5)))
     if type(HIVEFarmDB.prices.vendorOverrides) ~= "table" then
         HIVEFarmDB.prices.vendorOverrides = {}
     end
@@ -524,7 +526,8 @@ function ns.HandleSlash(raw)
             })
         end
     else
-        ns.Print(L.SLASH_HELP_HEAD or "Commands:")
+        local swap = ns.db.hud.mode == "micro" and "expand" or "collapse"
+        ns.Print(L.SLASH_HELP_HEAD:format(ns.UI.TipIcon(ns.Media.Icon(swap)), ns.UI.TipIcon(ns.Media.Icon("gear"))))
         printRaw("  " .. (L.SLASH_HELP_1 or "|cffffcf54/hf|r window · |cffffcf54/hf show / hide|r HUD · |cffffcf54/hf swap|r style"))
         printRaw("  " .. (L.SLASH_HELP_2 or "|cffffcf54/hf start / pause / new|r session · |cffffcf54/hf status|r summary"))
         printRaw("  " .. (L.SLASH_HELP_3 or "|cffffcf54/hf reset|r instances · |cffffcf54/hf lock / unlock|r position · |cffffcf54/hf tour|r"))

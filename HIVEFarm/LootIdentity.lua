@@ -65,6 +65,11 @@ end
 function ID.Record(guid, key, count)
     local record = equipmentReady and ready and session == ns.db.session and approved and approved[guid]
     if type(record) == "table" and record.key == key and record.count == count and session.items[key] then
+        -- Pricing can change while the slot is locked or before the bag event.
+        -- Only inherit evidence to withhold an action, never to authorize one.
+        local entry = session.items[key]
+        if entry.hadQuote then record.hadQuote = true end
+        if entry.hadDE then record.hadDE = true end
         return record
     end
 end
@@ -159,7 +164,7 @@ local function reconcile(key, now)
                 approved[guid] = {
                     key = key, count = (entry.base or 0) + entry.count,
                     zone = receipt.zone, run = receipt.run, trimmed = receipt.trimmed,
-                    hadQuote = receipt.hadQuote or entry.hadQuote, hadDE = entry.hadDE,
+                    hadQuote = receipt.hadQuote or entry.hadQuote, hadDE = receipt.hadDE or entry.hadDE,
                 }
             end
             fresh[guid] = nil
@@ -297,7 +302,7 @@ function ID.OnLoot(s, key, qty, zone, run)
     local entry = s.items[key]
     receipts[key] = {
         count = qty, at = now, zone = zone, run = run,
-        hadQuote = entry and (entry.hadQuote or entry.stale or entry.source ~= "VND"),
+        hadQuote = entry and entry.hadQuote, hadDE = entry and entry.hadDE,
     }
     -- BAG_UPDATE_DELAYED may precede CHAT_MSG_LOOT or follow it.
     reconcile(key, now)

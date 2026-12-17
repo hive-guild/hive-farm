@@ -1357,13 +1357,13 @@ function Tracker.RevalueAllItems(pendingOnly, itemID)
     for key, entry in pairs(s.items) do
         local waiting = entry.pendingQualityCheck or entry.pendingDropAlertQty
         if not pendingOnly or (waiting and (not itemID or entry.id == itemID)) then
-            local unitVal, src, stale, saleRate, meta
+            local unitVal, src, stale, saleRate, meta, quote
             if entry.forcedVendor then
                 meta = ns.Prices.GetItemMeta(entry.link, entry.id)
                 unitVal, src, stale = meta and meta.sellPrice or 0, "VND", false
             else
                 local _
-                unitVal, src, _, stale, saleRate, meta = ns.Prices.Evaluate(entry.link, entry.id)
+                unitVal, src, _, stale, saleRate, meta, quote = ns.Prices.Evaluate(entry.link, entry.id)
             end
             if meta then
                 if entry.pendingQualityCheck and meta.quality < minQ then
@@ -1375,9 +1375,7 @@ function Tracker.RevalueAllItems(pendingOnly, itemID)
                     entry.icon = meta.icon
                     entry.unitValue = unitVal
                     entry.totalValue = unitVal * (entry.count or 1)
-                    if entry.stale or (entry.source and entry.source ~= "VND") or stale or src ~= "VND" then
-                        entry.hadQuote = true
-                    end
+                    if quote then ns.Prices.RememberQuotes(entry, quote) end
                     entry.source = src
                     entry.stale = stale
                     entry.saleRate = saleRate
@@ -1423,14 +1421,14 @@ function Tracker.AddLootedItem(itemLink, itemID, qty)
     local key = Tracker.ItemKey(itemLink, itemID)
     if not key then return end
     local existing = s.items[key]
-    local unitVal, src, stale, saleRate, meta
+    local unitVal, src, stale, saleRate, meta, quote
     if existing and existing.forcedVendor then
         meta = ns.Prices.GetItemMeta(itemLink, itemID)
         unitVal = (meta and meta.sellPrice) or existing.unitValue or 0
         src, stale, saleRate = "VND", false, nil
     else
         local _
-        unitVal, src, _, stale, saleRate, meta = ns.Prices.Evaluate(itemLink, itemID)
+        unitVal, src, _, stale, saleRate, meta, quote = ns.Prices.Evaluate(itemLink, itemID)
     end
 
     local minQ = (ns.db and ns.db.prices and ns.db.prices.minQuality) or 0
@@ -1478,9 +1476,7 @@ function Tracker.AddLootedItem(itemLink, itemID, qty)
     entry.count = entry.count + qty
     entry.unitValue = unitVal
     entry.totalValue = entry.unitValue * entry.count
-    if entry.stale or (entry.source and entry.source ~= "VND") or stale or src ~= "VND" then
-        entry.hadQuote = true
-    end
+    if quote then ns.Prices.RememberQuotes(entry, quote) end
     entry.source = src
     entry.stale = stale
     entry.saleRate = saleRate
@@ -2312,6 +2308,15 @@ function Tracker.OnLogin()
     local now = ns.Now()
     local s = ensureSession()
     restoreCharacterRun(s)
+    -- Older sessions recorded the selected source but not separate evidence
+    -- for a disenchant quote. Preserve it before a new price scan can run.
+    for _, entry in pairs(s.items) do
+        if ns.PlainStr(entry.source) and entry.source:sub(-3) == "-DE" then
+            entry.hadDE = true
+        elseif entry.stale or (entry.source and entry.source ~= "VND") then
+            entry.hadQuote = true
+        end
+    end
     -- Rebuild event subscriptions for unresolved items, without re-pricing
     -- already valued drops using a bank alt's profession or price sources.
     recomputeItemTotal(s)

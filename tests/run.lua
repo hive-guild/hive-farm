@@ -47,6 +47,8 @@ test("load-time silence, defaults and schema 1->2 migration", function()
     eq(ns.db.prices.priority[1], "tsm", "TSM first in default priority")
     eq(ns.db.prices.priority[2], "auctionator", "Auctionator second")
     eq(ns.db.prices.enabled.vendor, true, "vendor always enabled")
+    eq(ns.Prices.GetMinProfitPct(), 5, "new players start with a 5% margin for auction and disenchant")
+    eq(ns.db.prices.deductAHCut, true, "both estimates start net of the auction cut")
     eq(ns.Tracker.GetStats().running, false, "fresh session starts calmly Ready/Idle")
 
     -- Old schema 1 DB with accidental login bag-scan gear gets wiped cleanly once
@@ -79,7 +81,7 @@ test("price priority cascade and BoP / AH cut protection", function()
     local grayLink = "|cff9d9d9d|Hitem:9999::::::::60:::::::|h[Broken Fang]|h|r"
 
     env.state.items[12811] = { name = "Righteous Orb", link = orbLink, quality = 1, icon = 134500, sellPrice = 10000, bindType = 0 }
-    env.state.items[18377] = { name = "Quickstrike Blade", link = bopLink, quality = 3, icon = 135300, sellPrice = 40000, bindType = 1 }
+    env.state.items[18377] = { name = "Quickstrike Blade", link = bopLink, quality = 3, icon = 135300, sellPrice = 40000, bindType = 1, classID = 2 }
     env.state.items[9999]  = { name = "Broken Fang", link = grayLink, quality = 0, icon = 134100, sellPrice = 5000, bindType = 0 }
 
     local atrCallback
@@ -2971,7 +2973,7 @@ test("A fresh quote can clear farmed recipes, miscellaneous items and trade good
         [miscOther]        = { price = 1000, age = 0 },  -- Below vendor, a fresh quote for this drop
         [cheapTrade]       = { price = 1000, age = 0 },  -- Below vendor, a fresh quote for this drop
         [rareValRecipe]    = { price = 50000, age = 0 }, -- valuable blue recipe (5g vs 40s) -> MUST stay protected!
-        [nearMarginRecipe] = { price = 4350, age = 0 },  -- fresh AH 43s 50c (41s 33c net = +3.3% <= 5% & <= 5s) -> confirmed vendor!
+        [nearMarginRecipe] = { price = 4350, age = 0 },  -- fresh AH 43s 50c (41s 33c net = +3.3% < 5%) -> confirmed vendor
     }
     env.Auctionator = { API = { v1 = {
         GetAuctionPriceByItemLink = function(_, l) return ahPrices[l] and ahPrices[l].price or nil end,
@@ -3852,27 +3854,28 @@ test("30. HUD top-anchor migration, drag normalization & steady New-session rese
     env.state.combat = false
 end)
 
-test("31. Disenchant min profit margin (10% default + menu), [x] skip icon button & combat-lockdown safety", function()
+test("31. Shared profit margin (saved 10% + menu), [x] skip icon button & combat-lockdown safety", function()
     -- 1. Default margin & DB sanitization (preserves 0, clamps out-of-range)
     local _, ns0 = boot({ locale = "deDE", now = 1700000000, savedDB = { schema = 3, tourSeen = true, prices = { deMinMarginPct = 0 } } })
     eq(ns0.db.prices.deMinMarginPct, 0, "saved 0% margin is preserved")
-    eq(ns0.Prices.GetDisenchantMinMarginPct(), 0, "getter returns 0% when set to 0")
+    eq(ns0.Prices.GetMinProfitPct(), 0, "getter returns 0% when set to 0")
 
     local _, nsC = boot({ locale = "deDE", now = 1700000000, savedDB = { schema = 3, tourSeen = true, prices = { deMinMarginPct = 250 } } })
     eq(nsC.db.prices.deMinMarginPct, 100, "oversized margin clamps to 100")
 
-    -- 2. Main test environment (Enchanter, deDE, default 10% margin)
-    local env, ns = boot({ locale = "deDE", now = 1700000000, enchanter = true })
-    eq(ns.db.prices.deMinMarginPct, 10, "deMinMarginPct defaults to 10%")
+    -- 2. Existing enchanters retain their original selection.
+    local env, ns = boot({ locale = "deDE", now = 1700000000, enchanter = true,
+        savedDB = { schema = 3, prices = { deMinMarginPct = 10 } } })
+    eq(ns.Prices.GetMinProfitPct(), 10, "saved 10% applies to both comparisons")
     ns.db.prices.deductAHCut = false
     ns.db.hud.shown = true
 
-    -- Exact boundary checks on Prices.MeetsDisenchantMargin
-    eq(ns.Prices.MeetsDisenchantMargin(10025, 10000), false, "+25c (+0.25%) rejected at 10% margin")
-    eq(ns.Prices.MeetsDisenchantMargin(10999, 10000), false, "+9.99% rejected at 10% margin")
-    eq(ns.Prices.MeetsDisenchantMargin(11000, 10000), true, "exact +10.00% accepted at 10% margin")
-    eq(ns.Prices.MeetsDisenchantMargin(500, 0), true, "0c vendor item with positive DE value accepted")
-    eq(ns.Prices.MeetsDisenchantMargin(10000, 10000), false, "zero gain always rejected")
+    -- Exact boundary checks on Prices.MeetsMinProfit
+    eq(ns.Prices.MeetsMinProfit(10025, 10000), false, "+25c (+0.25%) rejected at 10% margin")
+    eq(ns.Prices.MeetsMinProfit(10999, 10000), false, "+9.99% rejected at 10% margin")
+    eq(ns.Prices.MeetsMinProfit(11000, 10000), true, "exact +10.00% accepted at 10% margin")
+    eq(ns.Prices.MeetsMinProfit(500, 0), true, "0c vendor item with positive DE value accepted")
+    eq(ns.Prices.MeetsMinProfit(10000, 10000), false, "zero gain always rejected")
 
     local tinyBoP = "|cff1eff00|Hitem:51001::::::::60:::::::|h[Winzgewinn-Gürtel]|h|r"      -- 1g vendor, 1g 25c DE (+0.25%)
     local borderBoP = "|cff1eff00|Hitem:51002::::::::60:::::::|h[Zehnprozent-Armschienen]|h|r" -- 1g vendor, 1g 10s DE (+10%)
@@ -3988,25 +3991,25 @@ test("31. Disenchant min profit margin (10% default + menu), [x] skip icon butto
     local pricesPage
     for i = 1, #env.state.frames do
         local fr = env.state.frames[i]
-        if fr.deMarginSeg and fr.tBoP then pricesPage = fr; break end
+        if fr.profitSeg and fr.tBoP then pricesPage = fr; break end
     end
-    assert(pricesPage, "Prices tab deMarginSeg control built")
-    eq(#pricesPage.deMarginSeg.buttons, 5, "deMarginSeg exposes 5 preset steps (0/5/10/20/30%)")
+    assert(pricesPage, "Prices tab profitSeg control built")
+    eq(#pricesPage.profitSeg.buttons, 5, "profitSeg exposes 5 preset steps (0/5/10/20/30%)")
 
     -- At 0% only the stale item stays protected despite a potential gain.
-    pricesPage.deMarginSeg.buttons[1]:Click("LeftButton")
+    pricesPage.profitSeg.buttons[1]:Click("LeftButton")
     eq(ns.db.prices.deMinMarginPct, 0, "clicking 0% updates deMinMarginPct live")
     eq(#ns.Disenchant.GetQueue(), 5, "at 0% the stale BoE remains protected from disenchant")
     eq(#ns.BagActions.ScanMerchant(), 0, "at 0% margin below-margin items become DE and leave merchant sell")
 
     -- Click 20% -> only bigBlue (+150%) remains
-    pricesPage.deMarginSeg.buttons[4]:Click("LeftButton")
+    pricesPage.profitSeg.buttons[4]:Click("LeftButton")
     eq(ns.db.prices.deMinMarginPct, 20, "clicking 20% updates deMinMarginPct live")
     eq(#ns.Disenchant.GetQueue(), 1, "at 20% margin only bigBlue (+150%) remains")
 
     -- Restore 10% -> back to 2 items (bigBlue, borderBoP)
-    pricesPage.deMarginSeg.buttons[3]:Click("LeftButton")
-    eq(ns.db.prices.deMinMarginPct, 10, "clicking 10% restores default margin")
+    pricesPage.profitSeg.buttons[3]:Click("LeftButton")
+    eq(ns.db.prices.deMinMarginPct, 10, "clicking 10% restores the original margin")
     eq(#ns.Disenchant.GetQueue(), 2, "2 items back in DE queue at 10%")
 
     -- 4. Crisp [x] skip icon button on HUD (Compact, Micro, Frameless) and Session Window

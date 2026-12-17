@@ -1962,36 +1962,39 @@ local function buildPricesTab(parent)
         end, 44)
     p.tTrashBoE:SetPoint("TOPLEFT", RX, -287)
 
-    local deMarginLbl = UI.Text(p, 13, C.text2, "strong")
-    deMarginLbl:SetPoint("TOPLEFT", RX, -340)
-    deMarginLbl:SetText(L.OPT_DE_MARGIN)
+    local profitLbl = UI.Text(p, 13, C.text2, "strong")
+    profitLbl:SetPoint("TOPLEFT", RX, -340)
+    profitLbl:SetText(L.OPT_MIN_PROFIT)
 
-    p.deMarginSeg = UI.Segmented(p, RW, 24, {
+    local margins = {
         { value = 0,  label = "0%" },
         { value = 5,  label = "5%" },
         { value = 10, label = "10%" },
         { value = 20, label = "20%" },
         { value = 30, label = "30%" },
-    }, function() return ns.Prices.GetDisenchantMinMarginPct() end, function(v)
+    }
+    p.profitSeg = UI.Segmented(p, RW, 24, margins, ns.Prices.GetMinProfitPct, function(v)
         ns.db.prices.deMinMarginPct = v
         ns.Prices.InvalidateCache()
         ns.Emit("PRICES_UPDATED")
     end, "stone")
-    p.deMarginSeg:SetPoint("TOPLEFT", RX, -360)
-    if p.deMarginSeg.buttons then
-        for i = 1, #p.deMarginSeg.buttons do
-            local segBtn = p.deMarginSeg.buttons[i]
-            segBtn:HookScript("OnEnter", function(self)
-                local tip = _G.GameTooltip
-                if not tip then return end
-                tip:SetOwner(self, UI.TipAnchor(self))
-                tip:ClearLines()
-                UI.TipHeader(tip, L.OPT_DE_MARGIN, C.arcane)
-                tip:AddLine(L.OPT_DE_MARGIN_TIP, C.text2[1], C.text2[2], C.text2[3], true)
-                tip:Show()
-            end)
-            segBtn:HookScript("OnLeave", hideTip)
-        end
+    p.profitSeg:SetPoint("TOPLEFT", RX, -360)
+    for i, button in ipairs(p.profitSeg.buttons) do
+        local option = margins[i]
+        button:HookScript("OnEnter", function(self)
+            local tip = _G.GameTooltip
+            if not tip then return end
+            tip:SetOwner(self, UI.TipAnchor(self))
+            tip:ClearLines()
+            UI.TipHeader(tip, L.OPT_MIN_PROFIT, C.gold, option.label, C.text)
+            tip:AddLine(L.OPT_MIN_PROFIT_TIP, C.text2[1], C.text2[2], C.text2[3], true)
+            UI.TipSpacer(tip)
+            local example = ns.db.prices.deductAHCut and L.OPT_MIN_PROFIT_CUT or L.OPT_MIN_PROFIT_NO_CUT
+            local listing = ns.Prices.MinAuctionPrice(1000, option.value)
+            tip:AddLine(example:format(ns.FormatGold(listing)), C.text[1], C.text[2], C.text[3], true)
+            tip:Show()
+        end)
+        button:HookScript("OnLeave", hideTip)
     end
 
     local qLbl = UI.Text(p, 13, C.text2, "strong")
@@ -2108,7 +2111,7 @@ local function buildPricesTab(parent)
         p.tCons:Sync()
         p.tBoP:Sync()
         p.tTrashBoE:Sync()
-        p.deMarginSeg:Sync()
+        p.profitSeg:Sync()
         p.qSeg:Sync()
     end
     return p
