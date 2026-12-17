@@ -490,7 +490,7 @@ return function(test, eq, boot)
 
     test("0.9.7 keeps BoP values through an auction scan on a different character", function()
         local key, zone, at, owner = "item:10002:-19", "inst:209", 1700000000, "Farm-ForeverEU"
-        for _, when in ipairs({ "parked", "unknown", "both" }) do
+        for _, when in ipairs({ "parked", "unknown", "both", "unknownBoth", "unknownBagsFirst" }) do
             for _, enchanter in ipairs({ true, false }) do
                 -- The 0.9.7 session format predates lootGuids, run.owner and
                 -- per-looter estimates. The saved source was ATR-DE or VND.
@@ -502,7 +502,8 @@ return function(test, eq, boot)
                     running = true, startedAt = at, elapsed = 150, itemCopper = value, items = { [key] = row },
                     recent = { { key = key, link = link, qty = 1, at = at } },
                 } }
-                if when ~= "unknown" then
+                local unknown = when:find("unknown", 1, true) ~= nil
+                if not unknown then
                     db.run = { char = "Farm", key = "209", name = "Zul'Farrak", instanceID = 209,
                         loggedOutAt = at + 150, elapsed = 150, hadActivity = true, items = { [key] = 1 } }
                     db.activeInstances = { [owner] = { instanceID = 209, name = "Zul'Farrak", inside = true,
@@ -511,11 +512,13 @@ return function(test, eq, boot)
                 local a, x, ab = loginWithBoots(not enchanter, "Bank", db)
                 eq(x.Tracker.GetStats().gross, value, when)
                 eq(x.Prices.Evaluate(link, 10002), 55500 - value)
-                if when == "both" then
-                    for _, t in ipairs(a.state.timers) do if t.delay == 1 then t.cb() end end
+                if when ~= "unknown" and when ~= "parked" then
+                    finishLoad(a)
                     ab[1] = gear()
                     ab[1].isBound = true
+                    if when == "unknownBagsFirst" then a.FireEvent("BAG_UPDATE_DELAYED") end
                     receipt(a)
+                    eq(x.Tracker.GetStats().gross, 55500, when)
                     a.FireEvent("BAG_UPDATE_DELAYED")
                     a.FireEvent("AUCTION_HOUSE_CLOSED")
                     eq(x.Tracker.GetStats().gross, 55500)
@@ -523,10 +526,51 @@ return function(test, eq, boot)
                 end
                 a.FireEvent("PLAYER_LOGOUT")
                 local _, y = loginWithBoots(enchanter, "Farm", x.db)
-                if when ~= "unknown" then eq(y.Tracker.GetRunHistory()[1].copper, value, when) end
+                if not unknown then eq(y.Tracker.GetRunHistory()[1].copper, value, when) end
                 eq(#y.BagActions.ScanMerchant(), 0)
                 eq(#y.Disenchant.GetQueue(), 0)
             end
+        end
+    end)
+
+    test("0.9.7 sale rules follow a single bonus link and refuse combined legacy variants", function()
+        local eagle = "|cnIQ2:|Hitem:10002::::::::14:1485::1:1:12718:1:28:5239:::::|h[Boots of the Eagle]|h|r"
+        local key = "item:10002:0"
+        for _, mode in ipairs({ "single", "mixed", "baseFirst", "short" }) do
+            local qty = (mode == "single" or mode == "short") and 1 or 2
+            local item = mode == "baseFirst" and eagle:gsub(":1:12718:", "::") or eagle
+            if mode == "short" then item = "item:10002" end
+            local entry = { key = key, id = 10002, link = item, count = qty, name = "Boots", quality = 2,
+                source = "VND", unitValue = 8000, totalValue = qty * 8000, lastAt = 1700000100, zoneCounts = { ["inst:209"] = qty } }
+            local db = { schema = 3, session = { running = true, startedAt = 1700000000, elapsed = 150,
+                items = { [key] = entry }, recent = { { key = key, link = item, qty = qty } } },
+                run = { char = "Farm", name = "Zul'Farrak", key = "209", instanceID = 209,
+                    loggedOutAt = 1700000150, elapsed = 150, hadActivity = true, items = { [key] = qty } },
+                activeInstances = { ["Farm-ForeverEU"] = { instanceID = 209, name = "Zul'Farrak", inside = true,
+                    enteredAt = 1700000000, loggedOutAt = 1700000150, counted = true, dirty = true } } }
+            local a, x = setup(false, db, "Bank")
+            local row = x.Tracker.GetSortedItems()[1]
+            local exact = x.Tracker.ItemKey(eagle, 10002)
+            eq(x.db.session.recent[1].key, row.key)
+            eq(x.db.parkedRuns["Farm-ForeverEU"].items[row.key], qty, mode)
+            eq(x.Tracker.ToggleVendorOverride(row.key, 10002), mode == "single", mode)
+            eq(x.Prices.IsVendorOverride(10002, exact), mode == "single", mode)
+            eq(x.Prices.IsVendorOverride(10002, "item:10002:0:b12722"), false)
+            eq(x.Prices.IsVendorOverride(10002, key), false)
+            eq(x.Prices.IsVendorOverride(10002), false)
+            if mode ~= "single" then
+                x.Window.Show("session")
+                for _, page in ipairs(a.state.frames) do
+                    if page.lootRows and page.slotRows then
+                        page.lootRows[1]:ShowLootTip()
+                        eq(page.ruleHint:GetText(), x.L.TIP_RULE_UNCLEAR)
+                        break
+                    end
+                end
+            end
+            a.FireEvent("PLAYER_LOGOUT")
+            local _, y = setup(false, x.db, "Farm")
+            eq(y.Tracker.GetRunHistory()[1].copper, qty * 8000, mode)
         end
     end)
 
@@ -567,6 +611,73 @@ return function(test, eq, boot)
             eq(x.db.session.recent[1].totalValue, value)
             eq(row.pendingRevalue, nil)
             eq(#x.BagActions.ScanMerchant(), 0)
+        end
+    end)
+
+    test("New on an alt preserves verified offers, never a replacement or a withdrawn rule", function()
+        local allowed = { sale = true, rule = true, bound = true, loading = true, leaving = true, altLoot = true }
+        for _, mode in ipairs({ "sale", "rule", "bound", "loading", "leaving", "altLoot",
+            "changedGUID", "changedVariant", "changedStack", "withdrawn", "removed", "skipped",
+            "better", "noPrice", "set", "disenchant", "sold", "upgraded" }) do
+            local ench = mode == "disenchant"
+            local e, n, b = setup(ench, nil, "Farm")
+            n.Tracker.StartSession()
+            local owner, key = n.CharKey(), n.Tracker.ItemKey(link)
+            b[1] = gear()
+            b[1].guid = "VerifiedFarmDrop"
+            if mode == "bound" then
+                e.state.items[10002].bindType, e.state.items[10002].quality = 1, 3
+                b[1].isBound = true
+            end
+            receipt(e)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            if mode == "rule" or mode == "withdrawn" then eq(n.Tracker.ToggleVendorOverride(key, 10002), true) end
+            if mode == "skipped" then n.Disenchant.SkipItem(key) end
+            if mode == "sold" then
+                e.FireEvent("MERCHANT_SHOW")
+                eq(n.BagActions.SellBatch(), 1)
+                e.FireEvent("BAG_UPDATE_DELAYED")
+                b[1] = gear()
+                b[1].guid = "VerifiedFarmDrop"
+                e.FireEvent("MERCHANT_CLOSED")
+            end
+            if mode == "leaving" then e.FireEvent("PLAYER_LEAVING_WORLD") end
+            e.FireEvent("PLAYER_LOGOUT")
+            local a, x, ab = setup(false, n.db, "Bank")
+            if mode == "removed" then x.Tracker.RemoveItem(key) end
+            x.Tracker.ResetSession(mode == "altLoot")
+            eq(#x.BagActions.ScanMerchant(), 0, "the alt cannot sell the farmer's item")
+            if mode == "withdrawn" then eq(x.Tracker.ToggleVendorOverride(key, 10002), false) end
+            if mode == "altLoot" then
+                ab[1] = gear()
+                receipt(a)
+                a.FireEvent("BAG_UPDATE_DELAYED")
+            end
+            a.FireEvent("PLAYER_LOGOUT")
+            if mode == "changedGUID" then b[1].guid = "DifferentBoots" end
+            if mode == "changedVariant" then b[1].hyperlink = link:gsub("%-19:", "-20:") end
+            if mode == "changedStack" then b[1].stackCount = 2 end
+            if mode == "upgraded" then b[1].hyperlink = old end
+            local f, y, bag = setup(ench, x.db, "Farm", mode == "loading" and {} or b)
+            if mode == "loading" then bag[1] = b[1]; f.FireEvent("BAG_UPDATE_DELAYED") end
+            if mode == "bound" then f.state.items[10002].bindType, f.state.items[10002].quality = 1, 3 end
+            if mode == "set" then f.C_Container.GetContainerItemEquipmentSetInfo = function() return true end end
+            if mode == "better" or mode == "rule" then f.Auctionator.API.v1.GetAuctionPriceByItemLink = function() return 100000 end end
+            if mode == "noPrice" then f.Auctionator.API.v1.GetAuctionPriceByItemLink = function() return nil end end
+            finishLoad(f)
+            f.FireEvent("MERCHANT_SHOW")
+            local queue = y.BagActions.GetMerchantQueue()
+            eq(#queue, allowed[mode] and 1 or 0, mode)
+            if allowed[mode] then
+                eq(queue[1].guid, "VerifiedFarmDrop", mode)
+                eq(queue[1].fromSession, false, mode)
+                eq(y.BagActions.SellBatch(), 1, mode)
+                f.FireEvent("BAG_UPDATE_DELAYED")
+                eq(y.db.pendingVendor[owner].VerifiedFarmDrop, nil, mode)
+                eq(y.Tracker.GetStats().itemCopper, mode == "altLoot" and 8000 or 0, mode)
+            else
+                eq(y.BagActions.SellBatch(), 0, mode)
+            end
         end
     end)
 
@@ -2513,6 +2624,49 @@ return function(test, eq, boot)
             eq(n.db.session.zoneElapsed["inst:209"], r.duration, when)
             eq(r.measured, when ~= "combat")
             eq(r.isNewPB, when ~= "combat")
+        end
+    end)
+
+    test("An early drop and a pause after relog preserve the same seconds on the run and the spot", function()
+        for _, mode in ipairs({ "relog", "reload", "new", "transfer" }) do
+            for _, resume in ipairs({ true, false }) do
+                local e, n = boot({ locale = "enUS", now = 1700000000 })
+                n.Tracker.StartSession()
+                e.state.inInstance, e.state.instanceType, e.state.instanceID, e.state.instanceName = true, "party", 209, "Zul'Farrak"
+                e.FireEvent("ZONE_CHANGED_NEW_AREA")
+                e.FireEvent("CHAT_MSG_MONEY", "You loot 2 Gold.")
+                e.state.now = e.state.now + 150
+                if mode ~= "transfer" then
+                    if mode == "reload" then e.C_UI.Reload() end
+                    e.FireEvent("PLAYER_LOGOUT")
+                    if mode == "new" then n.db.activeInstances[n.CharKey()].resetOffline = true end
+                    e, n = boot({ locale = "enUS", now = e.state.now + 50, savedDB = n.db, skipWorld = true })
+                end
+                e.state.inInstance, e.state.instanceType, e.state.instanceID, e.state.instanceName = true, "party", 0, ""
+                if mode == "transfer" then e.FireEvent("ZONE_CHANGED_NEW_AREA")
+                else e.FireEvent("PLAYER_ENTERING_WORLD", mode ~= "reload", mode == "reload") end
+                e.FireEvent("CHAT_MSG_MONEY", "You loot 1 Gold.")
+                e.state.now = e.state.now + 3
+                n.Tracker.PauseSession()
+                e.state.now = e.state.now + 20
+                if resume then
+                    n.Tracker.StartSession()
+                    e.state.now = e.state.now + 5
+                end
+                e.state.instanceID, e.state.instanceName = 209, "Zul'Farrak"
+                e.FireEvent("ZONE_CHANGED_NEW_AREA")
+                if not resume then n.Tracker.StartSession() end
+                e.state.now = e.state.now + 70
+                e.state.inInstance, e.state.instanceType = false, "none"
+                e.FireEvent("ZONE_CHANGED_NEW_AREA")
+                local run = n.Tracker.GetRunHistory()[1]
+                local active = resume and 228 or 223
+                eq(n.Tracker.GetStats().elapsed, active, mode)
+                eq(n.db.session.zoneElapsed["inst:209"], active, mode)
+                eq(run.duration, mode == "new" and active - 150 or active, mode)
+                eq(run.copper, mode == "new" and 10000 or 30000, mode)
+                eq(run.measured, true, mode)
+            end
         end
     end)
 

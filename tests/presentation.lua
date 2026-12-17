@@ -266,6 +266,46 @@ return function(test, eq, boot)
         n.Tracker.GetStats = get
     end)
 
+    test("Identical gear tooltips distinguish characters across realms without showing their GUIDs", function()
+        local link = "|cff1eff00|Hitem:10002::::::-19:111:60:::::::|h[Boots]|h|r"
+        for _, locale in ipairs({ "deDE", "enUS" }) do
+            local function login(guid, realm, db)
+                local e, n = boot({ playerGUID = guid, charName = "Vex", realm = realm, locale = locale,
+                    savedDB = db, skipWorld = true })
+                e.state.items[10002] = { id = 10002, name = "Boots", link = link, quality = 2,
+                    icon = 132535, sellPrice = 8000, bindType = 1, classID = 4 }
+                e.state.bags[0] = { slots = 16, bagType = 0, items = {} }
+                e.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+                for _, t in ipairs(e.state.timers) do if t.delay == 1 then t.cb() end end
+                n.Tracker.StartSession()
+                e.state.bags[0].items[1] = { itemID = 10002, stackCount = 1, hyperlink = link, isBound = true, guid = "Loot-" .. realm }
+                e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(link))
+                e.FireEvent("BAG_UPDATE_DELAYED")
+                return e, n
+            end
+            local a, x = login("Player-1-AAAA", "First")
+            a.FireEvent("PLAYER_LOGOUT")
+            local e, n = login("Player-2-BBBB", "Second", x.db)
+            n.Window.Show("session")
+            local page = find(e, "slotRows")
+            local first
+            for i = 1, 2 do
+                local row = page.lootRows[i]
+                row:ShowLootTip()
+                local tip = table.concat(e.GameTooltip.lines, "\n")
+                local expected = row._entry.looter == 1 and "Vex-First" or "Vex-Second"
+                assert(tip:find(n.L.LOOTED_BY, 1, true) and tip:find(expected, 1, true), tip)
+                assert(not tip:find("Player-", 1, true))
+                if expected == "Vex-First" then first = row end
+            end
+            assert(first)
+            eq(#n.BagActions.ScanMerchant(), 1)
+            first:Click("RightButton")
+            eq(#n.Tracker.GetSortedItems(), 1)
+            eq(#n.BagActions.ScanMerchant(), 1, "removing the other row preserves the active character's offer")
+        end
+    end)
+
     test("Loot hints distinguish pricing, permanent sale rules, undo and completed sales in both languages", function()
         for _, locale in ipairs({ "deDE", "enUS" }) do
             local e, n = boot({ locale = locale })

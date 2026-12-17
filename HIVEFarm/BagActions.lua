@@ -172,13 +172,13 @@ end
 -- #1 Smart Session Vendor Sell (strict rules + 12-slot buyback safety net
 --    + per-char pendingVendor persistence for farmed loot after session ends)
 -- ---------------------------------------------------------------------------
-local function getPendingVendor(create)
+local function getPendingVendor(create, owner)
     if not ns.db then return nil end
     if type(ns.db.pendingVendor) ~= "table" then
         if not create then return nil end
         ns.db.pendingVendor = {}
     end
-    local ck = ns.CharKey()
+    local ck = owner or ns.CharKey()
     local tbl = ns.db.pendingVendor[ck]
     if type(tbl) ~= "table" then
         if not create then return nil end
@@ -426,9 +426,42 @@ function BA.ScanMerchant()
     return cands, totalVal, batchCount, batchVal
 end
 
+-- The character pressing New cannot see the other characters' bags.
+-- Carry only exact receipts still present at logout. They are never a
+-- sale by themselves: the owner must pass the usual live checks again.
+local function carryOffer(s, owner, guid, row)
+    local entry = type(row) == "table" and s.items[row.key]
+    if not entry or entry.pendingQualityCheck or (s.skipDE and s.skipDE[row.key])
+        or not ns.PlainNum(entry.quality) or entry.quality <= 0 or entry.quality >= 4
+        or (entry.vendorPrice or 0) <= 0 or not ns.PlainNum(row.count)
+        or row.count <= 0 or row.count > ID.LootedCount(entry) then return end
+    local variant = ns.Tracker.ItemKey(entry.link, entry.id)
+    if not variant or variant ~= (entry.variantKey or row.key) then return end
+    local manual = ns.Prices.IsVendorOverride(entry.id, variant)
+    if not manual and (entry.source ~= "VND" or entry.stale) then return end
+    getPendingVendor(true, owner)[guid] = {
+        guid = guid, key = variant, id = entry.id, stackCount = row.count, manual = manual,
+        hadQuote = row.hadQuote or entry.hadQuote, hadDE = row.hadDE or entry.hadDE,
+    }
+end
+
+local function persistOfflineOffers(s)
+    if not s.carried or not s.lootGuids then return end
+    local current = ns.CharKey()
+    for owner, records in pairs(s.lootGuids) do
+        local carried = owner ~= current and s.carried[owner]
+        if type(carried) == "table" and type(records) == "table" and not (s.upgradeReview and s.upgradeReview[owner]) then
+            for guid, row in pairs(records) do
+                if carried[guid] then carryOffer(s, owner, guid, row) end
+            end
+        end
+    end
+end
+
 -- Called right before Tracker.ResetSession clears session.items so farmed vendor loot
 -- (including dungeon BoP Blues) stays queued on the merchant Sell button after the session ends.
 function BA.PersistSessionVendorLoot()
+    persistOfflineOffers(ns.db.session)
     -- Reset may precede the delayed bag event for the final drop.
     ID.WithBagScan(ns.Disenchant.Scan)
     local cands = BA.ScanMerchant()

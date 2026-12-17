@@ -122,13 +122,38 @@ function Tracker.LootKey(link, id)
     return key
 end
 
+-- The GUID remains the authority. Names are only for distinguishing
+-- visually identical drops when hovering over the loot list.
+local function rememberLooterName(s, owner, index)
+    if not index or not ns.PlainStr(owner) then return end
+    local name = owner
+    if owner == ns.CharKey() then name = ns.legacyCharacter or owner end
+    if name:match("^Player%-%d+%-%x+$") then
+        local parked = ns.db.parkedRuns and ns.db.parkedRuns[owner]
+        name = parked and parked.char
+    end
+    if not name or name == "" then return end
+    s.looterNames = s.looterNames or {}
+    s.looterNames[index] = name
+end
+
+function Tracker.LootCharacter(entry)
+    if entry.legacyLoot then return ns.L.LOOT_UNKNOWN_OWNER end
+    local index = entry.looter
+    if not index then return end
+    local s = ns.db.session
+    return s.looterNames and s.looterNames[index] or ns.L.LOOT_CHARACTER:format(index)
+end
+
 local function rememberLooter(s, entry, owner, canDisenchant)
     local variant = entry.key
     if variant:find("@", 1, true) then variant = Tracker.ItemKey(entry.link, entry.id) end
     if not variant then return end
     local index = looterIndex(s, owner)
+    if not s.looterNames or not s.looterNames[index] then rememberLooterName(s, owner, index) end
     if not s.gearOwners then s.gearOwners = {} end
     s.gearOwners[variant] = s.gearOwners[variant] or index
+    entry.legacyLoot = nil
     entry.looter, entry.canDisenchant = index, canDisenchant
     if variant ~= entry.key then entry.variantKey = variant end
 end
@@ -310,6 +335,57 @@ local function needsLooter(meta, link, id)
     return class == nil or class == 2 or class == 4
 end
 
+-- 0.9.7 indexed gear by suffix alone. Keep run, spot and recent-loot
+-- references intact when a row gains its bonus list or is set aside.
+local function moveLegacyRow(s, entry, dest)
+    local key = entry.key
+    local function move(t)
+        if t and t[key] ~= nil then t[dest], t[key] = t[key], nil end
+    end
+    local function moveRun(run)
+        move(run.items)
+        move(run.sold)
+    end
+    move(s.items)
+    move(s.skipDE)
+    move(s.statsTrim and s.statsTrim.zoneItems)
+    if ns.db.run then moveRun(ns.db.run) end
+    for _, run in pairs(ns.db.parkedRuns or {}) do moveRun(run) end
+    for _, row in ipairs(s.recent) do if row.key == key then row.key = dest end end
+    -- Earlier manual review candidates cannot claim a later receipt.
+    for _, review in pairs(s.lootReview or {}) do
+        for guid, candidate in pairs(review) do
+            if candidate == key then review[guid] = nil end
+        end
+    end
+    entry.key = dest
+end
+
+local function upgradeLegacyGear(s)
+    if s.looters or s.lootGuids or not next(s.items) then return end
+    local changed = {}
+    for key, entry in pairs(s.items) do
+        local exact = Tracker.ItemKey(entry.link, entry.id)
+        local bonus = exact and type(key) == "string" and exact:sub(1, #key + 1) == key .. ":"
+        local gear = entry.quality == 2 or entry.quality == 3 or entry.pendingQualityCheck
+        if type(key) == "string" and entry.key == key and (bonus or (gear and needsLooter(nil, entry.link, entry.id))) then
+            entry.legacyLoot = true
+            -- A combined row kept only its first link. Even a plain
+            -- first copy could have hidden a different bonus on the next.
+            local single = (entry.count or 0) == 1
+            if not ns.PlainStr(entry.link) or not entry.link:find("|Hitem:", 1, true)
+                or not exact or exact:find(":unknown", 1, true)
+                or (not single and (bonus or key:match(":0$"))) then
+                entry.ambiguousVariant = true
+            end
+            if bonus and not s.items[exact] then
+                changed[key] = entry.ambiguousVariant and (key .. "@legacy") or exact
+            end
+        end
+    end
+    for key, dest in pairs(changed) do moveLegacyRow(s, s.items[key], dest) end
+end
+
 local function rememberPriceData(s, entry, meta)
     if not meta then
         if entry.id then
@@ -320,6 +396,9 @@ local function rememberPriceData(s, entry, meta)
     end
     entry.pendingRevalue = nil
     if meta.saleDataReady then entry.vendorPrice = meta.sellPrice end
+    if entry.legacyLoot and meta.classID and meta.classID ~= 2 and meta.classID ~= 4 then
+        entry.legacyLoot, entry.ambiguousVariant = nil, nil
+    end
     if not entry.looter or entry.variantKey or needsLooter(meta, entry.link, entry.id) then return end
     -- If even instant metadata was missing at loot time, the item might
     -- have been gear. Don't split ordinary cloth or clams by character.
@@ -1516,6 +1595,7 @@ end
 function Tracker.ToggleVendorOverride(key, itemID)
     local s = ensureSession()
     local entry = key and s.items[key]
+    if entry and entry.ambiguousVariant then return false end
     local id = itemID or (entry and entry.id)
     if not ns.PlainNum(id) and entry and ns.PlainStr(entry.link) then
         id = tonumber(entry.link:match("item:(%d+)"))
@@ -1832,7 +1912,12 @@ function Tracker.HoldMapActivity()
         Tracker.StartSession()
     end
     if not pendingMap then
-        pendingMap = { since = ns.Now(), items = {}, rawCopper = 0, measured = s.running }
+        pendingMap = {
+            since = ns.Now(), items = {}, rawCopper = 0, measured = s.running,
+            -- A saved clock has not resumed yet. An active clock already
+            -- includes the interval before the player's first quiet pause.
+            countingRun = ns.db.run and ns.db.run.resumedAt and ns.db.run,
+        }
     end
     if not s.running and (s.startedAt or s.autoPauseReason) then
         pendingMap.missedActivity = true
@@ -1853,7 +1938,11 @@ function Tracker.ResolveMap(id, name)
     pendingMap = nil
     if not pending or not run or run.instanceID ~= id or run.corpsePaused then return end
     local s, zone = ensureSession(), "inst:" .. id
-    if s.running and s.activeZoneKey ~= zone then switchActiveZone(s, pending.since, zone, name, true) end
+    -- The regular zone handler can already have opened this spot at
+    -- map resolution, several seconds after the first loot message.
+    if s.running and (s.activeZoneKey ~= zone or (s.activeZoneSince or 0) > pending.since) then
+        switchActiveZone(s, pending.since, zone, name, true)
+    end
     -- A quiet pause must not charge time to either the run or the spot.
     -- The lockout still starts on the original visit, even when paused.
     if pending.pausedAt or pending.pausedSec then
@@ -1861,7 +1950,7 @@ function Tracker.ResolveMap(id, name)
         local elapsed = math.max(0, (pending.pausedAt or now) - pending.since - (pending.pausedSec or 0))
         if run.resumedAt == pending.since then
             run.resumedAt = now - elapsed
-        elseif run.sessionPaused and not run.hadActivity then
+        elseif run.sessionPaused and pending.countingRun ~= run then
             run.elapsed = (run.elapsed or 0) + elapsed
         end
         if s.running and s.activeZoneSince == pending.since then
@@ -1909,6 +1998,13 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed)
     local key = Tracker.LootKey(itemLink, itemID)
     if not key then return end
     local existing = s.items[key]
+    if existing and existing.legacyLoot and needsLooter(nil, itemLink, itemID) then
+        -- No trustworthy owner on the old gear. The next actual receipt
+        -- gets its own character and profession, in either bag/chat order.
+        if not existing.ambiguousVariant then existing.variantKey = key end
+        moveLegacyRow(s, existing, key .. "@legacy")
+        existing = nil
+    end
     local unitVal, src, stale, saleRate, meta, quote
     if existing and existing.forcedVendor then
         meta = ns.Prices.GetItemMeta(itemLink, itemID)
@@ -3018,7 +3114,13 @@ function Tracker.OnLogin()
             entry.canDisenchant = materials
         end
     end
+    upgradeLegacyGear(s)
     restoreLooters(s)
+    for owner, index in pairs(s.looters) do
+        if owner == ns.CharKey() or not (s.looterNames and s.looterNames[index]) then
+            rememberLooterName(s, owner, index)
+        end
+    end
     -- Rebuild event subscriptions for unresolved items, without re-pricing
     -- already valued drops using a bank alt's profession or price sources.
     recomputeItemTotal(s)

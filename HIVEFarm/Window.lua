@@ -367,6 +367,7 @@ local function buildSessionTab(parent)
         local sold = it and it.soldCount == it.count and it.count > 0
         local action = not permanent and not sold and (it and it.forcedVendor and L.TIP_ACT_VENDOR_AUTO or L.TIP_ACT_VENDOR_SESSION)
         local rule = permanent and L.TIP_ACT_VENDOR_CLEAR or (sold and L.TIP_ACT_VENDOR_FUTURE or L.TIP_ACT_VENDOR_PERM)
+        if it and it.ambiguousVariant then rule = L.TIP_RULE_UNCLEAR end
         p.lootKey:SetText(action and L.TIP_KEY_LCLICK or L.LOOT_PRICE)
         p.lootHint:SetText(action or (sold and L.LOOT_SOLD_PRICE or L.LOOT_RULE_PRICE))
         p.ruleHint:SetText(rule)
@@ -434,6 +435,8 @@ local function buildSessionTab(parent)
                 end
                 UI.TipSpacer(tip)
                 UI.TipHeader(tip, L.TIP_VALUATION, C.gold, self._tipSrc or self._badgeTxt or L.SRC_CHIP_VND, self._badgeCol or C.text3)
+                local character = ns.Tracker.LootCharacter(it)
+                if character then UI.TipRow(tip, L.LOOTED_BY, character) end
                 if (it.soldCount or 0) > 0 then
                     UI.TipRow(tip, L.MERCHANT_SOLD:format(it.soldCount), ns.FormatGold(it.soldCopper, true), C.text2, C.okText)
                 end
