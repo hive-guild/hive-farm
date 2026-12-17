@@ -18,6 +18,458 @@ return function(test, eq, boot)
         e.FireEvent("CHAT_MSG_LOOT", "You receive loot: " .. link .. ".")
     end
 
+    local clam = "|cnIQ1:|Hitem:7973::::::::60:1486::1::1:28:5255:::::|h[Big-mouth Clam]|h|r"
+    local function shell(e)
+        e.state.items[7973] = { id = 7973, name = "Big-mouth Clam", link = clam, icon = 134433, quality = 1, sellPrice = 46, classID = 15 }
+        return { itemID = 7973, stackCount = 1, hyperlink = clam, hasLoot = true, iconFileID = 134433 }
+    end
+
+    test("Zul'Farrak: one unrelated unreadable slot cannot hide a new clam, vendor loot or disenchant", function()
+        for _, fault in ipairs({ "guid", "count", "link", "equipment", "duplicate", "error", "secret" }) do
+            local e, n, b, button = setup(false)
+            e.state.bags[0].slots = 20
+            for bag = 1, 5 do
+                e.state.bags[bag] = { slots = bag == 5 and 10 or 16, bagType = bag == 5 and 1 or 0, items = {} }
+            end
+            for bag = 0, 5 do
+                for i = 1, (bag == 5 and 4 or bag == 0 and 14 or 16) do
+                    e.state.bags[bag].items[i] = { itemID = 12001, stackCount = 1, hyperlink = "item:12001", quality = 1 }
+                end
+            end
+            local odd = e.state.bags[5].items[4]
+            if fault == "guid" then odd.guid = false
+            elseif fault == "count" then odd.stackCount = 0
+            elseif fault == "link" then e.state.secretValues[odd.hyperlink] = true
+            elseif fault == "equipment" then e.state.equipment[9] = { itemID = 99999, guid = false }
+            elseif fault == "duplicate" then odd.guid, b[2].guid = "duplicate", "duplicate"
+            elseif fault == "secret" then e.state.secretValues[odd] = true
+            elseif fault == "error" then
+                local get = e.C_Container.GetContainerItemInfo
+                e.C_Container.GetContainerItemInfo = function(bag, slot)
+                    if bag == 5 and slot == 4 then error("item not ready") end
+                    return get(bag, slot)
+                end
+            end
+            b[1] = shell(e) -- identical old clam must never be the target
+            n.Tracker.StartSession()
+            b[15] = shell(e)
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(clam))
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(n.Tracker.GetFreeBagSlots(), 5)
+            eq(button:IsShown(), true, fault)
+            eq(n.BagActions.GetHudAction().item.slot, 15, fault)
+            button:Click()
+            eq(e.state.secureClicks[1].macro, "/use 0 15", fault)
+            b[16] = gear()
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            receipt(e)
+            local offer = n.BagActions.ScanMerchant()
+            eq(#offer, 1, fault)
+            eq(offer[1].slot, 16, fault)
+            e.state.enchanter = true
+            e.FireEvent("SPELLS_CHANGED")
+            eq(#n.Disenchant.GetQueue(), 1, fault)
+            eq(n.Disenchant.GetQueue()[1].slot, 16, fault)
+        end
+    end)
+
+    test("A missing identity never allows an old item to claim a receipt on recovery", function()
+        for _, kind in ipairs({ "bag", "equipped", "unknown", "duplicate" }) do
+            local e, n, b = setup(true)
+            local item = gear()
+            item.guid = false
+            if kind == "equipped" then
+                e.state.equipment[8] = item
+            else
+                b[1] = item
+                if kind == "unknown" then item.itemID = nil end
+                if kind == "duplicate" then b[2] = gear(); item.guid, b[2].guid = "dup", "dup" end
+            end
+            n.Tracker.StartSession()
+            receipt(e)
+            item.guid, item.itemID = "restored", 10002
+            b[1], b[2], e.state.equipment[8] = item, nil, nil
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 8, false)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(#n.Disenchant.GetQueue(), 0, kind)
+            eq(#n.BagActions.ScanMerchant(), 0, kind)
+            b[2] = gear()
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            receipt(e)
+            eq(#n.Disenchant.GetQueue(), 1, kind)
+            eq(n.Disenchant.GetQueue()[1].slot, 2, kind)
+        end
+    end)
+
+    test("Container and gear actions recover on unlock and late item data, with no second bag event", function()
+        for _, event in ipairs({ "ITEM_UNLOCKED", "ITEM_DATA_LOAD_RESULT", "GET_ITEM_INFO_RECEIVED", "PLAYER_REGEN_ENABLED" }) do
+            local e, n, _, button = setup(false)
+            local item = shell(e)
+            e.state.bags[5] = { slots = 10, bagType = 1, items = {} }
+            n.Tracker.StartSession()
+            item.isLocked, item.hasLoot = event == "ITEM_UNLOCKED", false
+            e.state.bags[5].items[5] = item
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(clam))
+            eq(button:IsShown(), false, event)
+            item.isLocked, item.hasLoot = false, true
+            local before = #e.state.timers
+            for _ = 1, 2 do
+                if event == "ITEM_UNLOCKED" then e.FireEvent(event, 5, 5)
+                else e.FireEvent(event, 7973, true) end
+            end
+            if event ~= "PLAYER_REGEN_ENABLED" then
+                eq(#e.state.timers - before, 1, event)
+                e.state.timers[before + 1].cb()
+            end
+            eq(button:IsShown(), true, event)
+            eq(n.BagActions.GetHudAction().item.bag, 5, event)
+            item.isLocked = true
+            button:Click()
+            eq(#e.state.secureClicks, 0, event)
+        end
+        local e, n, b = setup(true)
+        n.Tracker.StartSession()
+        b[1] = gear()
+        b[1].isLocked = true
+        receipt(e)
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        eq(#n.Disenchant.GetQueue(), 0)
+        b[1].isLocked = false
+        e.FireEvent("ITEM_UNLOCKED", 0, 1)
+        e.state.timers[#e.state.timers].cb()
+        eq(#n.Disenchant.GetQueue(), 1)
+    end)
+
+    local function zulFarrak(count)
+        local e, n, b = setup(false)
+        e.state.bags[0].slots = 40
+        local m = e.state.items[10002]
+        m.bindType, m.quality = 1, 3
+        e.state.inInstance, e.state.instanceType, e.state.instanceName, e.state.instanceID = true, "party", "Zul'Farrak", 209
+        e.FireEvent("PLAYER_ENTERING_WORLD", false, false)
+        n.Tracker.StartSession()
+        e.state.now = e.state.now + 180
+        for i = 1, count do
+            b[i] = gear()
+            b[i].isBound = true
+            receipt(e)
+        end
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        e.state.now = e.state.now + 20
+        e.state.inInstance, e.state.instanceType, e.state.resting = false, "none", true
+        e.FireEvent("PLAYER_ENTERING_WORLD", false, false)
+        eq(n.db.session.autoPauseReason, "resting")
+        eq(#n.BagActions.ScanMerchant(), count)
+        return e, n, b
+    end
+
+    test("A portal, empty loading screen and city pause preserve verified boss loot across a relog", function()
+        local e, n, b = zulFarrak(5)
+        e.FireEvent("PLAYER_LEAVING_WORLD")
+        e.state.bags[0].items = {}
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        e.FireEvent("PLAYER_LOGOUT")
+        local f, m = boot({ savedDB = n.db, skipWorld = true, locale = "enUS", now = e.state.now + 30 })
+        f.state.items[10002] = e.state.items[10002]
+        f.state.resting = true
+        f.state.bags[0] = { slots = 16, items = b }
+        local get = f.C_Container.GetContainerItemInfo
+        f.C_Container.GetContainerItemInfo = function() return nil end
+        f.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+        eq(#m.BagActions.ScanMerchant(), 0)
+        f.C_Container.GetContainerItemInfo = get
+        f.FireEvent("LOADING_SCREEN_DISABLED")
+        f.FireEvent("MERCHANT_SHOW")
+        eq(#m.BagActions.GetMerchantQueue(), 5)
+        f.HIVEFarmMerchantSellBtn:Click()
+        eq(#f.state.soldItems, 5)
+    end)
+
+    local function finishLoad(e)
+        e.state.now = e.state.now + 3
+        for i = 1, #e.state.timers do
+            local timer = e.state.timers[i]
+            if timer.delay == 1 then timer.cb() end
+        end
+    end
+
+    test("Keep verified singles through slow empty bags, zero slots, missing GUIDs and late suffix links", function()
+        for _, fault in ipairs({ "empty", "bag", "guid", "link", "count", "pending" }) do
+            local e, n, b = zulFarrak(5)
+            if fault == "pending" then n.Tracker.ResetSession(false) end
+            e.FireEvent("PLAYER_LOGOUT")
+            local f, m = boot({ savedDB = n.db, skipWorld = true, locale = "enUS", now = e.state.now + 30 })
+            f.state.items[10002] = e.state.items[10002]
+            f.state.resting = true
+            local bag, guids = { slots = 16, items = b }, {}
+            if fault == "empty" or fault == "pending" then bag.items = {} end
+            if fault == "bag" then bag.items, bag.slots = {}, 0 end
+            for i, item in ipairs(b) do
+                guids[i] = item.guid
+                if fault == "guid" then item.guid = false end
+                if fault == "link" then item.hyperlink = nil end
+                if fault == "count" then item.stackCount = 0 end
+            end
+            f.state.bags[0] = { slots = 16, items = {} }
+            f.state.bags[1] = bag
+            f.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+            finishLoad(f)
+            f.FireEvent("BAG_UPDATE_DELAYED")
+            f.FireEvent("MERCHANT_SHOW")
+            eq(#m.BagActions.GetMerchantQueue(), 0, fault)
+            for i, item in ipairs(b) do item.guid, item.hyperlink, item.stackCount = guids[i], link, 1 end
+            bag.items, bag.slots = b, 16
+            f.FireEvent("BAG_UPDATE_DELAYED")
+            eq(#m.BagActions.GetMerchantQueue(), 5, fault)
+            f.HIVEFarmMerchantSellBtn:Click()
+            eq(#f.state.soldItems, 5, fault)
+        end
+    end)
+
+    test("An old item appearing late after login cannot take a matching new drop's receipt", function()
+        for _, enchanter in ipairs({ false, true }) do
+            for _, late in ipairs({ false, true }) do
+                local e, n, b = setup(enchanter)
+                b[1] = gear()
+                n.Tracker.StartSession()
+                e.FireEvent("PLAYER_LOGOUT")
+                local f, m, inv = setup(enchanter, n.db)
+                if late then finishLoad(f) end
+                inv[1] = b[1]
+                f.FireEvent("BAG_UPDATE_DELAYED")
+                if not late then finishLoad(f) end
+                receipt(f)
+                local scan = enchanter and m.Disenchant.GetQueue or m.BagActions.ScanMerchant
+                eq(#scan(), 0)
+                inv[2] = gear()
+                f.FireEvent("BAG_UPDATE_DELAYED")
+                eq(#scan(), 1)
+                eq(scan()[1].slot, 2)
+            end
+        end
+    end)
+
+    test("The last receipt before a portal or logout survives, a bought back drop stays out of the next batch", function()
+        for _, event in ipairs({ "PLAYER_LOGOUT", "PLAYER_LEAVING_WORLD" }) do
+            local e, n, b = setup(false)
+            n.Tracker.StartSession()
+            b[1] = gear()
+            receipt(e)
+            e.FireEvent(event)
+            if event == "PLAYER_LEAVING_WORLD" then e.FireEvent("PLAYER_LOGOUT") end
+            local f, m, bag = setup(false, n.db, nil, b)
+            f.FireEvent("MERCHANT_SHOW")
+            eq(#m.BagActions.GetMerchantQueue(), 1)
+            local original = bag[1]
+            f.HIVEFarmMerchantSellBtn:Click()
+            eq(#f.state.soldItems, 1)
+            bag[2] = original
+            f.FireEvent("BAG_UPDATE_DELAYED")
+            eq(#m.BagActions.GetMerchantQueue(), 0)
+            eq(f.HIVEFarmMerchantReview, nil)
+        end
+    end)
+
+    test("A new clam with transiently missing data is matched on unlock in either event order", function()
+        for _, fault in ipairs({ "guid", "link", "count", "expired", "bank" }) do
+            for _, chatFirst in ipairs({ true, false }) do
+                local e, n, b, btn = setup(false)
+                b[1] = shell(e)
+                n.Tracker.StartSession()
+                b[2] = shell(e)
+                if fault == "count" then b[2].stackCount = 0
+                elseif fault == "link" then b[2].hyperlink = nil
+                else b[2].guid = false end
+                if chatFirst then e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(clam)) end
+                e.FireEvent("BAG_UPDATE_DELAYED")
+                if not chatFirst then e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(clam)) end
+                eq(btn:IsShown(), false, fault)
+                if fault == "expired" then e.state.now = e.state.now + 4 end
+                if fault == "bank" then e.FireEvent("BANKFRAME_OPENED"); e.FireEvent("BANKFRAME_CLOSED") end
+                b[2].stackCount, b[2].hyperlink = 1, clam
+                if b[2].guid == false then b[2].guid = "New-clam" end
+                e.FireEvent("ITEM_UNLOCKED", 0, 2)
+                e.state.timers[#e.state.timers].cb()
+                eq(btn:IsShown(), fault ~= "expired" and fault ~= "bank", fault)
+                if btn:IsShown() then eq(n.BagActions.GetHudAction().item.slot, 2) end
+            end
+        end
+    end)
+
+    local function recover(count, change, enchanter)
+        local e, n, b = zulFarrak(count)
+        n.db.session.lootGuids[n.CharKey()] = {}
+        n.db.session.lootReview = nil -- existing run saved before the review feature
+        if change then change(e, n, b) end
+        local f, m = boot({ savedDB = n.db, skipWorld = true, locale = "enUS", enchanter = enchanter, now = e.state.now + 5 })
+        f.Auctionator = e.Auctionator
+        f.state.items[10002] = e.state.items[10002]
+        f.state.bags[0] = { slots = 40, items = b }
+        f.state.resting = true
+        f.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+        f.MerchantFrame:Show()
+        f.FireEvent("MERCHANT_SHOW")
+        eq(#m.BagActions.GetMerchantQueue(), 0)
+        eq(m.BagActions.SellBatch(), 0, "ordinary sale never infers permissions from counts")
+        return f, m, b, f.HIVEFarmMerchantSellBtn
+    end
+
+    test("Unmatched soulbound drops require individual selection, then a separate 12-stack merchant click", function()
+        local e, n, b, button = recover(38)
+        eq(button.label:GetText(), n.L.MERCHANT_REVIEW)
+        eq(button.value:GetText(), "38 to check")
+        button:Click()
+        local p = e.HIVEFarmMerchantReview
+        eq(p:IsShown(), true)
+        eq(p.apply._disabled, true)
+        p.apply:Click()
+        eq(next(p.picks), nil)
+        p.rows[1]:Click()
+        p.rows[1].toggle:Click()
+        eq(next(p.picks), nil)
+        for i = 1, 8 do p.rows[i]:Click() end
+        p.next:Click()
+        for i = 1, 5 do p.rows[i].toggle:Click() end
+        p.prev:Click()
+        eq(p.apply.label:GetText(), "Add to sale (13)")
+        p.apply:Click()
+        eq(p:IsShown(), false)
+        eq(#e.state.soldItems, 0)
+        eq(button.count:GetText(), "12/13")
+        eq(n.LootIdentity.Owns(b[1].guid, n.Tracker.ItemKey(link, 10002), 1), false)
+        button:Click()
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        eq(#e.state.soldItems, 12)
+        eq(button.count:GetText(), "1×")
+        button:Click()
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        eq(#e.state.soldItems, 13)
+        eq(button.value:GetText(), "25 to check")
+        for _, it in ipairs(e.state.soldItems) do assert(it.slot <= 13) end
+        button:Click()
+        p.rows[1]:Click()
+        p.apply:Click()
+        e.FireEvent("MERCHANT_CLOSED")
+        e.FireEvent("MERCHANT_SHOW")
+        eq(#n.BagActions.GetMerchantQueue(), 0, "cannot carry consent to another visit")
+        eq(#n.Disenchant.GetQueue(), 0)
+    end)
+
+    test("Review cannot bypass protection, a new price, character ownership or an item replacement", function()
+        for _, fault in ipairs({ "changed", "enchanted", "quest", "epic", "unbound", "set", "alt", "extra", "de", "removed", "skipped" }) do
+            local e, n, b, btn = recover(1, function(env, ns, bag)
+                if fault == "enchanted" then bag[1].hyperlink = old end
+                if fault == "quest" then bag[1].questInfo = { isQuestItem = true } end
+                if fault == "epic" then env.state.items[10002].quality = 4 end
+                if fault == "unbound" then bag[1].isBound = false end
+                if fault == "set" then bag[1].inSet = true end
+                if fault == "alt" then ns.db.runHistory[1].owner = "Other" end
+                if fault == "extra" then bag[2] = gear(); bag[2].isBound = true end
+                if fault == "skipped" then ns.Disenchant.SkipItem(ns.Tracker.ItemKey(link, 10002)) end
+            end, fault == "de")
+            btn:Click()
+            if fault == "changed" or fault == "removed" then
+                local p = e.HIVEFarmMerchantReview
+                p.rows[1]:Click()
+                p.apply:Click()
+                eq(#n.BagActions.GetMerchantQueue(), 1)
+                if fault == "changed" then b[1] = gear(); b[1].isBound = true
+                else n.Tracker.RemoveItem(n.Tracker.ItemKey(link, 10002)) end
+                btn:Click()
+            else
+                eq(e.HIVEFarmMerchantReview, nil, fault)
+            end
+            eq(#e.state.soldItems, 0, fault)
+        end
+    end)
+
+    test("A new enchant or saved equipment set between press and click protects the identical GUID", function()
+        for _, enchanter in ipairs({ true, false }) do
+            for _, mode in ipairs({ "enchant", "outfit", "set-error" }) do
+                local e, n, b, btn = setup(enchanter)
+                n.Tracker.StartSession()
+                b[1] = gear()
+                receipt(e)
+                e.FireEvent("BAG_UPDATE_DELAYED")
+                if not enchanter then
+                    e.FireEvent("MERCHANT_SHOW")
+                    btn = e.HIVEFarmMerchantSellBtn
+                    eq(#n.BagActions.GetMerchantQueue(), 1)
+                else eq(#n.Disenchant.GetQueue(), 1) end
+                btn._scripts.OnMouseDown(btn, "LeftButton")
+                if mode == "enchant" then b[1].hyperlink = old
+                elseif mode == "outfit" then b[1].inSet = true
+                else e.C_Container.GetContainerItemEquipmentSetInfo = function() error("unknown") end end
+                btn:Click()
+                eq(#e.state.secureClicks, 0)
+                eq(#e.state.soldItems, 0)
+                eq(#n.Disenchant.Scan(), 0)
+                eq(#n.BagActions.ScanMerchant(), 0)
+            end
+        end
+    end)
+
+    test("Changed review rows and temporary price or outfit protection revoke the selection for good", function()
+        for _, mode in ipairs({ "open", "applied", "price", "override" }) do
+            local e, n, b, btn = recover(2)
+            btn:Click()
+            local p = e.HIVEFarmMerchantReview
+            p.rows[1]:Click()
+            if mode ~= "open" then p.apply:Click(); eq(#n.BagActions.GetMerchantQueue(), 1) end
+            if mode == "price" or mode == "override" then
+                if mode == "override" then n.Tracker.ToggleVendorOverride(n.Tracker.ItemKey(link, 10002), 10002) end
+                e.state.enchanter = true
+                e.FireEvent("SPELLS_CHANGED")
+            else b[1].inSet = true end
+            if mode == "open" then p.apply:Click() else btn:Click() end
+            eq(p:IsShown(), false)
+            eq(#e.state.soldItems, 0)
+            eq(#n.BagActions.ScanMerchant(), 0)
+            b[1].inSet, e.state.enchanter = false, false
+            e.FireEvent("SPELLS_CHANGED")
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(#n.BagActions.GetMerchantQueue(), 0, mode)
+            eq(btn._review, true)
+            btn:Click()
+            eq(next(p.picks), nil)
+        end
+    end)
+
+    test("An older save never offers the surplus copy after a sale or a worn item after reload", function()
+        for _, mode in ipairs({ "surplus", "worn", "legacy" }) do
+            local e, n, b = zulFarrak(1)
+            if mode == "surplus" then
+                b[2] = gear(); b[2].isBound = true
+                n.db.session.lootReview = nil
+            elseif mode == "worn" then
+                e.state.equipment[8], b[1] = b[1], nil
+                e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 8, true)
+                b[1], e.state.equipment[8] = e.state.equipment[8], nil
+                e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 8, false)
+                e.FireEvent("BAG_UPDATE_DELAYED")
+            else
+                n.db.session.lootGuids, n.db.session.lootReview = nil, nil
+            end
+            local f, m = boot({ savedDB = n.db, skipWorld = true, locale = "enUS", now = e.state.now + 3 })
+            f.state.items[10002] = e.state.items[10002]
+            f.state.bags[0] = { slots = 16, items = b }
+            f.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+            finishLoad(f)
+            f.FireEvent("MERCHANT_SHOW")
+            local btn = f.HIVEFarmMerchantSellBtn
+            if mode == "surplus" then
+                eq(#m.BagActions.GetMerchantQueue(), 1)
+                btn:Click()
+                f.FireEvent("BAG_UPDATE_DELAYED")
+                eq(#f.state.soldItems, 1)
+                eq(f.state.soldItems[1].slot, 1)
+            end
+            eq(#m.BagActions.GetMerchantQueue(), 0)
+            eq(btn._review, mode == "legacy", mode)
+        end
+    end)
+
     test("Session loot follows its own GUID after sorting, before/after bag events, across reload but never across characters", function()
         for _, enchanter in ipairs({ true, false }) do
             local e, n, bag = setup(enchanter)

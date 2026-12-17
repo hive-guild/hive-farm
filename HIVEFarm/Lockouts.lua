@@ -13,6 +13,7 @@ local RESET_MSG = "RESET"
 local slotTimerGen = 0
 local scheduledForTime = nil
 local reconcileGen = 0
+local latestTransfer, lootingItem
 
 local function escapeGlobalPattern(globalStr)
     if not ns.PlainStr(globalStr) or globalStr == "" then return nil end
@@ -132,6 +133,8 @@ local function checkSlotTransition(list, t)
         ns.db.lockoutWasCapped = false
         slotTimerGen = slotTimerGen + 1
         scheduledForTime = nil
+        -- Aging out a local row never contradicts a refusal from the server.
+        if ns.db.entryDeniedUntil then return false end
         local L = ns.L or {}
         if L.MSG_SLOT_FREED then
             ns.Print(L.MSG_SLOT_FREED:format(count, CAP))
@@ -155,7 +158,7 @@ function Lockouts.Prune(now)
     local t = now or ns.Now()
     local list = pruneList(t)
     local denied = ns.db.entryDeniedUntil
-    if denied and (not ns.PlainNum(denied) or denied <= t or denied > t + WINDOW or #list >= CAP) then
+    if denied and (not ns.PlainNum(denied) or denied <= t or denied > t + WINDOW) then
         ns.db.entryDeniedUntil = nil
     end
     if ns.db.lockoutWasCapped or #list >= CAP then
@@ -197,7 +200,7 @@ function Lockouts.RecordSlot(name, instanceID, stamp)
     if now - t >= WINDOW then return end
     local owner, charName = ns.CharKey()
     local cls = ns.PlayerClass()
-    list[#list + 1] = {
+    local entry = {
         time = t,
         name = ns.PlainStr(name) and name or "Instance",
         instanceID = ns.PlainNum(instanceID) and instanceID or 0,
@@ -205,15 +208,24 @@ function Lockouts.RecordSlot(name, instanceID, stamp)
         owner = owner,
         class = cls,
     }
+    list[#list + 1] = entry
     table.sort(list, function(a, b) return a.time < b.time end)
     ns.db.lockouts = list
     checkSlotTransition(list, math.max(now, t))
     ns.Emit("LOCKOUTS_CHANGED")
+    return entry
 end
 
 local function markCurrentDirty()
     local cur = getActive()
-    if not cur or not cur.inside then return end
+    if not cur or not cur.inside or cur.refused then return end
+    latestTransfer = nil
+    -- A loading screen alone is not proof of admission. Only activity in
+    -- a new copy, never a return to a previous run, retires the refusal.
+    if cur.awaitActivity then
+        if cur.awaitActivity == ns.db.entryDeniedUntil then ns.db.entryDeniedUntil = nil end
+        cur.awaitActivity = nil
+    end
     cur.dirty = true
     if not cur.counted then
         cur.counted = true
@@ -260,9 +272,9 @@ function Lockouts.ReconcileZone()
     return false
 end
 
-local function scheduleZoneReconcile()
+local function scheduleZoneReconcile(portal)
     if not (C_Timer and type(C_Timer.After) == "function") then return end
-    if not isFarmInstance() and not getActive() then return end
+    if not portal and not isFarmInstance() and not getActive() then return end
     reconcileGen = reconcileGen + 1
     local gen = reconcileGen
     C_Timer.After(1.0, function()
@@ -341,6 +353,7 @@ function Lockouts.OnZoneCheck()
 
         if isSameUnreset then
             local wasOutside = not cur.inside
+            if wasOutside then latestTransfer = nil end
             cur.inside = true
             cur.exitedAt = nil
             cur.loggedOutAt = nil
@@ -350,7 +363,7 @@ function Lockouts.OnZoneCheck()
             cur.wasOfflineReset = false
             cur.wasDeadExit = false
             cur.name = name
-            if not cur.counted then
+            if not cur.counted and not cur.awaitActivity and not cur.refused then
                 cur.counted = true
                 Lockouts.RecordSlot(name, instID, cur.enteredAt)
             end
@@ -365,7 +378,8 @@ function Lockouts.OnZoneCheck()
                 name = name,
                 enteredAt = now,
                 dirty = false,
-                counted = true,
+                counted = not ns.db.entryDeniedUntil,
+                awaitActivity = ns.db.entryDeniedUntil,
                 inside = true,
                 exitedAt = nil,
                 loggedOutAt = nil,
@@ -375,16 +389,19 @@ function Lockouts.OnZoneCheck()
                 wasOfflineReset = false,
                 wasDeadExit = false,
             })
-            -- A fresh entry counts immediately, including a quick exit without a pull.
-            -- Actual farm activity still governs the timer and personal bests.
-            ns.db.entryDeniedUntil = nil
-            Lockouts.RecordSlot(name, instID, now)
+            -- After a refusal a transfer can immediately bounce us outside.
+            -- Count normal starts immediately, even without a pull.
+            latestTransfer = nil
+            if not ns.db.entryDeniedUntil then
+                local row = Lockouts.RecordSlot(name, instID, now)
+                latestTransfer = { current = getActive(), row = row }
+            end
             ns.Emit("INSTANCE_ENTERED", instID, name, now)
         end
     else
         if cur and cur.inside then
             local prior = previousEntry(cur.instanceID)
-            if prior then prior.dirty = cur.dirty end
+            if prior and cur.counted then prior.dirty = cur.dirty end
             cur.inside = false
             local dead = isDeadOrGhost()
             local offlineGap = (ns.PlainNum(cur.loggedOutAt) and now >= cur.loggedOutAt) and (now - cur.loggedOutAt) or 0
@@ -395,15 +412,19 @@ function Lockouts.OnZoneCheck()
             cur.wasReload = false
             cur.wasLogout = false
             cur.wasDeadExit = dead
+            if cur.refused or cur.awaitActivity then setActive(nil) end
             ns.Emit("INSTANCE_EXITED", cur.instanceID, cur.name, cur.dirty, now, dead)
         end
     end
     ns.Emit("LOCKOUTS_CHANGED")
 end
 
-function Lockouts.OnActivity()
+function Lockouts.OnActivity(source)
     -- Loot or combat may be the first event after a portal transition.
     Lockouts.ReconcileZone()
+    local cur = getActive()
+    if cur and (cur.refused or (cur.awaitActivity and source == "ready")) then return end
+    if source == "loot" and lootingItem then return end
     markCurrentDirty()
     ns.Tracker.MarkRunActivity()
 end
@@ -436,6 +457,7 @@ end
 
 local function applyResetSuccess(now)
     if ns.db then
+        latestTransfer = nil
         setLastResetAt(now)
         local cur = getActive()
         if cur then markReset(cur.instanceID) end
@@ -528,23 +550,36 @@ local function handleDenial(msg)
     -- Some builds send the transfer refusal only as a localized system line.
     -- No substitutions are needed in this error. Keep unrelated dungeons'
     -- difficulty/level/raid lock messages out of the hourly counter.
+    local lower = msg:lower()
     if msg ~= ERR_TOO_MANY_INSTANCES and msg ~= _G.TRANSFER_ABORT_TOO_MANY_INSTANCES
-        and not msg:find("too many instances", 1, true)
-        and not msg:find("zu viele Instanzen", 1, true) then return false end
+        and not lower:find("too many instances", 1, true)
+        and not lower:find("zu viele instanzen", 1, true) then return false end
     local now = ns.Now()
     if lastDenial == now then return true end -- chat and UI error can report the same refusal
     lastDenial = now
-    local list = Lockouts.Prune(now)
-    if #list < CAP then
-        -- The server supplies no timestamp for the unobserved visits. Do not
-        -- invent one. Revert to an estimate when a known entry ages out, a
-        -- fresh entry succeeds, or a full hour has elapsed without new data.
-        ns.db.entryDeniedUntil = math.min(now + WINDOW, (list[1] and list[1].time or now) + WINDOW)
-        ns.Print(ns.L.TIP_LOCKOUT_SERVER)
-    else
-        local _, _, _, nextIn = Lockouts.GetSlots(now)
-        ns.Print(ns.L.MSG_TOO_MANY_INSTANCES:format(ns.FormatDuration(nextIn)))
+    -- One rolling hour is the maximum lifetime of this observation, NOT a
+    -- new hour-long penalty. The server provides no exact release time.
+    ns.db.entryDeniedUntil = now + WINDOW
+    local cur = getActive()
+    -- The refusal can arrive on either side of the return loading screen.
+    -- Undo only this exact, still unconfirmed transfer. Neither a re-entry
+    -- nor a previous visit to the same map owns this row.
+    if cur and not cur.dirty and latestTransfer and latestTransfer.current == cur
+        and now >= cur.enteredAt and now - cur.enteredAt <= 10 then
+        for i = #ns.db.lockouts, 1, -1 do
+            if ns.db.lockouts[i] == latestTransfer.row then
+                table.remove(ns.db.lockouts, i)
+                break
+            end
+        end
+        cur.counted, cur.refused = false, true
+        if not cur.inside then setActive(nil) end
+    elseif cur and cur.inside and cur.awaitActivity then
+        cur.refused = true
     end
+    latestTransfer = nil
+    Lockouts.Prune(now)
+    ns.Print(ns.L.TIP_LOCKOUT_SERVER)
     ns.Emit("LOCKOUTS_CHANGED")
     return true
 end
@@ -709,6 +744,7 @@ function Lockouts.ClearAll()
     ns.db.lockoutWasCapped = false
     ns.db.lockouts = {}
     ns.db.entryDeniedUntil, lastDenial = nil, nil
+    latestTransfer = nil
     ns.db.activeInstances = {}
     ns.db.lastResetAtByChar = {}
     ns.Emit("LOCKOUTS_CHANGED")
@@ -718,19 +754,28 @@ ns.On("LOGIN", function()
     if C_ChatInfo and type(C_ChatInfo.RegisterAddonMessagePrefix) == "function" then
         pcall(C_ChatInfo.RegisterAddonMessagePrefix, ADDON_PREFIX)
     end
-    ns.RegisterEvent("PLAYER_ENTERING_WORLD", function()
+    ns.RegisterEvent("PLAYER_ENTERING_WORLD", function(_, initial, reload)
+        lootingItem = nil
         Lockouts.OnZoneCheck()
-        scheduleZoneReconcile()
+        scheduleZoneReconcile(not ns.IsSecret(initial) and not ns.IsSecret(reload) and initial == false and reload == false)
     end)
+    ns.RegisterEvent("LOADING_SCREEN_DISABLED", function() Lockouts.ReconcileZone() end)
     ns.RegisterEvent("ZONE_CHANGED_NEW_AREA", function() Lockouts.OnZoneCheck() end)
     ns.RegisterEvent("ZONE_CHANGED", function() Lockouts.ReconcileZone() end)
     ns.RegisterEvent("ZONE_CHANGED_INDOORS", function() Lockouts.ReconcileZone() end)
     ns.RegisterEvent("PLAYER_REGEN_DISABLED", function() Lockouts.OnActivity() end)
-    ns.RegisterEvent("LOOT_READY", function() Lockouts.OnActivity() end)
-    ns.RegisterEvent("LOOT_OPENED", function() Lockouts.OnActivity() end)
+    ns.RegisterEvent("LOOT_READY", function() Lockouts.OnActivity("ready") end)
+    ns.RegisterEvent("LOOT_OPENED", function(_, _, fromItem)
+        lootingItem = ns.IsSecret(fromItem) or fromItem == true
+        if not lootingItem then Lockouts.OnActivity() end
+    end)
+    ns.RegisterEvent("LOOT_CLOSED", function() lootingItem = nil end)
     ns.RegisterEvent("ENCOUNTER_END", function() Lockouts.OnActivity() end)
     ns.RegisterEvent("CHAT_MSG_SYSTEM", function(_, msg) Lockouts.OnSystemMessage(msg) end)
-    ns.RegisterEvent("UI_ERROR_MESSAGE", function(_, _, msg) handleDenial(msg) end)
+    local function onError(_, _, msg) handleDenial(msg) end
+    ns.RegisterEvent("UI_ERROR_MESSAGE", onError)
+    ns.RegisterEvent("UI_ERROR_POPUP", onError)
+    ns.RegisterEvent("UI_INFO_MESSAGE", onError)
     ns.RegisterEvent("CHAT_MSG_ADDON", function(_, prefix, msg, channel, sender)
         Lockouts.OnAddonMessage(prefix, msg, channel, sender)
     end)

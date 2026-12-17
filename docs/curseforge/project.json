@@ -1,0 +1,20 @@
+{
+  "title": "HIVE Farm – Gold per Hour, Loot & Instance Lockout Tracker",
+  "summary": "Track gold per hour (GPH) in WoW Forever. Compare dungeon runs, beat your best time and see which drops to keep.",
+  "author": "flyleaf_",
+  "slug": "hive-farm",
+  "version": "1.0.0",
+  "categories": [
+    "Auction & Economy",
+    "Bags & Inventory",
+    "Boss Encounters",
+    "Enchanting",
+    "Miscellaneous"
+  ],
+  "source": "https://github.com/hive-guild/hive-farm",
+  "previous": {
+    "version": "0.9.7",
+    "date": "2026-12-17",
+    "summary": "The dungeon farming HUD for WoW Forever: honest gold per hour (GPH), loot tracker, 5/h instance lockouts, run timer, 1-click reset and disenchant. Works with TSM, Auctionator, NaowhForever, Goldwright, auxForever or vendor prices alone."
+  }
+}

@@ -180,7 +180,7 @@ function DE.Scan(refresh)
                     local record = sessEntry and ID.Record(guid, key, 1)
                     if record and allowed > used and not skips[key] and info.stackCount == 1
                         and not ns.Prices.IsVendorOverride(info.itemID) and isEquippableGear(link, info.itemID)
-                        and not info.hasLoot and not ID.QuestProtected(bag, slot) then
+                        and not info.hasLoot and not ID.QuestProtected(bag, slot) and not ID.GearProtected(bag, slot, link) then
                         local meta, deVal, altVal = quote(link, info.itemID, info.isBound, record, refresh)
                         if meta then
                             local gain = deVal - altVal
@@ -824,7 +824,7 @@ function DE.CreateSecureButton(name, width, height)
         if self._mode == "open" then return ns.BagActions.CanOpen(item, info) end
         if not queue[1] or queue[1].guid ~= item.guid or ns.Prices.IsVendorOverride(item.id) then return false end
         if not DE.IsEnchanter() or not isEquippableGear(item.link, item.id) then return false end
-        if info.hasLoot or ID.QuestProtected(item.bag, item.slot) then return false end
+        if info.hasLoot or ID.QuestProtected(item.bag, item.slot) or ID.GearProtected(item.bag, item.slot, info.hyperlink) then return false end
         local _, de, alt = quote(item.link, item.id, info.isBound, ID.Origin(item), true)
         return de == item.deValue and alt == item.altValue
     end

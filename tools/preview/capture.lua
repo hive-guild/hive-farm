@@ -538,7 +538,7 @@ end
 
 -- Rich env: realistic Forever farm rates (Maraudon ~75g/h, Zul'Farrak ~70g/h, Winterspring ~35g/h),
 -- 3 finished instance runs (PBs, lockouts), world farming, 4th run active, enchanter DE queue, low bags
-local function instanceEnv(locale)
+local function instanceEnv(locale, freeSlots)
     local de = locale == "deDE"
     local env, ns = boot({ locale = locale, now = 1700000000, money = 2500000, enchanter = true })
     setupItems(env, ns)
@@ -704,7 +704,7 @@ local function instanceEnv(locale)
     loot(env, 10003)
     loot(env, 10002)
     loot(env, 14047, 4)
-    setBags(env, 4, { 15234, 10003, 10002 })
+    setBags(env, freeSlots or 4, { 15234, 10003, 10002 })
     env.FireEvent("BAG_UPDATE_DELAYED")
     env.state.now = env.state.now + 315
     env.FireEvent("LOOT_OPENED")
@@ -829,7 +829,8 @@ end
 -- Leave a fifth, shorter run with an unusually valuable drop. All four
 -- shots below share one clock, item history, sample and five-slot window.
 local function recapSet(locale)
-    local e, n = instanceEnv(locale)
+    -- Keep the low-bag warning out of the run comparison on the cover.
+    local e, n = instanceEnv(locale, 12)
     e.state.now = e.state.now + 65
     money(e, 1, 15, 0)
     leaveAndReset(e, n, "Tanaris", "Zul'Farrak")
@@ -845,7 +846,11 @@ local function recapSet(locale)
     e.state.now = e.state.now + 15
     finishDropToast(e)
     local _, count = n.Lockouts.GetSlots()
-    assert(count == 5 and n.RunReview.Latest(), "recap expects a full lockout window and a measured run")
+    local run = n.RunReview.Latest()
+    assert(count == 5 and run, "recap expects a full lockout window and a measured run")
+    -- These numbers also appear on the gallery cover and in its alt text.
+    assert(run.duration == 430 and n.FormatGold(run.copper, true) == "30g 53s")
+    assert(n.FormatGold(n.RunReview.Typical(run.key).typical, true) == "23g 41s")
     for _, mode in ipairs({ "compact", "micro" }) do
         n.HUD.SetMode(mode)
         snapshot(e, "hud-" .. mode .. "-recap-" .. locale, HUD_FOCUS)
@@ -945,6 +950,19 @@ local function deniedSet(locale)
     snapshot(e, "hud-micro-denied-" .. locale, HUD_FOCUS)
     n.Window.Show("session")
     snapshot(e, "window-session-denied-" .. locale, WIN_FOCUS)
+    e.HIVEFarmWindow:Hide()
+    n.Lockouts.ClearAll()
+    for _, age in ipairs({ 3598, 2622, 1832, 730, 60 }) do
+        n.Lockouts.RecordSlot("Zul'Farrak", 209, e.state.now - age)
+    end
+    n.HUD.SetMode("compact")
+    refreshAll(n)
+    snapshot(e, "hud-compact-capped-" .. locale, HUD_FOCUS)
+    n.HUD.SetMode("micro")
+    snapshot(e, "hud-micro-capped-" .. locale, HUD_FOCUS)
+    e.state.now = e.state.now + 3
+    assert(n.Lockouts.CheckSlotFreed(e.state.now))
+    snapshot(e, "toast-instance-estimate-" .. locale, { "HIVEFarmDropToast" }, { margin = 28 })
 end
 
 local function toastSet(locale)
@@ -995,6 +1013,65 @@ local function merchantSet(locale)
     button:Click()
     assert(#e.state.soldItems == 14 and e.state.bags[0].items[15])
     snapshot(e, "merchant-done-" .. locale, { "HIVEFarmMerchantSellBtn" }, { margin = 12 })
+
+    -- Matching BoP drops from a restored run where only the loot list survived.
+    e.FireEvent("MERCHANT_CLOSED")
+    e.state.bags[0].items = {}
+    n.Tracker.ResetSession(true)
+    enterInstance(e, 209, "Zul'Farrak")
+    e.state.now = e.state.now + 180
+    for pos, id in ipairs({ 10003, 10002, 15234, 10003, 10002, 10003, 15234, 10002, 10003 }) do
+        e.state.items[id].bindType = 1
+        e.state.bags[0].items[pos] = { itemID = id, stackCount = 1, hyperlink = link(e, id), isBound = true }
+        loot(e, id)
+    end
+    e.FireEvent("BAG_UPDATE_DELAYED")
+    leaveAndReset(e, n, "Tanaris", "Zul'Farrak")
+    n.db.session.lootGuids[n.CharKey()] = {}
+    n.db.session.lootReview = nil
+    n.LootIdentity.Start(n.db.session)
+    e.FireEvent("MERCHANT_SHOW")
+    assert(button._review, "missing manual gear review")
+    button:Click()
+    local review = e.HIVEFarmMerchantReview
+    local focus = { "HIVEFarmMerchantSellBtn", "HIVEFarmMerchantReview" }
+    assert(review and review:IsShown() and review.apply._disabled)
+    snapshot(e, "merchant-review-empty-" .. locale, focus, { margin = 12 })
+    review.rows[1]:Click()
+    review.rows[3]:Click()
+    review.rows[4]:Click()
+    snapshot(e, "merchant-review-select-" .. locale, focus, { margin = 12 })
+    review.next:Click()
+    snapshot(e, "merchant-review-last-" .. locale, focus, { margin = 12 })
+    review.apply:Click()
+    assert(button.count:GetText() == "3×" and #e.state.soldItems == 14)
+    snapshot(e, "merchant-review-offer-" .. locale, { "HIVEFarmMerchantSellBtn" }, { margin = 12 })
+    button:Click()
+    e.FireEvent("BAG_UPDATE_DELAYED")
+    assert(#e.state.soldItems == 17)
+    button:Click()
+    assert(review:IsShown() and #review.items == 6)
+    snapshot(e, "merchant-review-rest-" .. locale, focus, { margin = 12 })
+    e.FireEvent("MERCHANT_CLOSED")
+    e.state.bags[0].items = {}
+    n.Tracker.ResetSession(true)
+    enterInstance(e, 209, "Zul'Farrak")
+    e.state.now = e.state.now + 180
+    for pos = 1, 16 do
+        local id = pos % 2 == 0 and 10003 or 10002
+        e.state.bags[0].items[pos] = { itemID = id, stackCount = 1, hyperlink = link(e, id), isBound = true }
+        loot(e, id)
+    end
+    e.FireEvent("BAG_UPDATE_DELAYED")
+    leaveAndReset(e, n, "Tanaris", "Zul'Farrak")
+    n.db.session.lootGuids[n.CharKey()] = {}
+    n.db.session.lootReview = nil
+    n.LootIdentity.Start(n.db.session)
+    e.FireEvent("MERCHANT_SHOW")
+    button:Click()
+    assert(review:IsShown() and #review.items == 16)
+    for i = 1, 8 do review.rows[i]:Click() end
+    snapshot(e, "merchant-review-full-" .. locale, focus, { margin = 12 })
 end
 
 -- Gold goal active (accent progress) + low bags with gray junk -> HUD bag action
@@ -1023,6 +1100,8 @@ local function openSet(locale, mode)
     e.state.bags[3].items[1] = { itemID = 7973, stackCount = 3, hyperlink = link(e, 7973), hasLoot = true, iconFileID = 134433 }
     e.FireEvent("BAG_UPDATE_DELAYED")
     refreshAll(n)
+    local action = n.BagActions.GetHudAction()
+    assert(action and action.kind == "open" and action.item.id == 7973)
     snapshot(e, "hud-" .. mode .. "-f-open-" .. locale, HUD_FOCUS)
 end
 

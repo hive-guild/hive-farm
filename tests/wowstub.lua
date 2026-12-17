@@ -502,6 +502,15 @@ function M.CreateEnv(opts)
             local b = state.bags[bag]
             return b and b.items and b.items[slot] or nil
         end,
+        GetContainerItemID = function(bag, slot)
+            local b = state.bags[bag]
+            local it = b and b.items and b.items[slot]
+            return it and it.itemID
+        end,
+        GetContainerItemEquipmentSetInfo = function(bag, slot)
+            local it = state.bags[bag].items[slot]
+            return (it and it.inSet == true) or false, ""
+        end,
         GetContainerItemQuestInfo = function(bag, slot)
             local b = state.bags[bag]
             local item = b and b.items and b.items[slot]
@@ -566,6 +575,13 @@ function M.CreateEnv(opts)
         return rec
     end
 
+    local function bagLocation(bag, slot)
+        return {
+            bag = bag, slot = slot,
+            IsBagAndSlot = function(self) return self.bag ~= nil end,
+            GetBagAndSlot = function(self) return self.bag, self.slot end,
+        }
+    end
     env.ItemLocation = {
         CreateEmpty = function()
             return {
@@ -573,7 +589,7 @@ function M.CreateEnv(opts)
                 SetEquipmentSlot = function(self, slot) self.bag, self.slot = nil, slot end,
             }
         end,
-        CreateFromBagAndSlot = function(_, bag, slot) return { bag = bag, slot = slot } end,
+        CreateFromBagAndSlot = function(_, bag, slot) return bagLocation(bag, slot) end,
         CreateFromEquipmentSlot = function(_, slot) return { slot = slot } end,
     }
     local function locate(location)
@@ -591,12 +607,13 @@ function M.CreateEnv(opts)
     end
     env.C_Item = {
         DoesItemExist = function(location) return locate(location) ~= nil end,
+        GetItemID = function(location) return locate(location).itemID end,
         GetItemGUID = function(location) return itemGuid(locate(location)) end,
         GetStackCount = function(location) return locate(location).stackCount or 1 end,
         GetItemLocation = function(guid)
             for bag, data in pairs(state.bags) do
                 for slot, it in pairs(data.items or {}) do
-                    if itemGuid(it) == guid then return { bag = bag, slot = slot } end
+                    if itemGuid(it) == guid then return bagLocation(bag, slot) end
                 end
             end
             for slot, it in pairs(state.equipment) do

@@ -1,217 +1,260 @@
 <!doctype html>
-<html lang="en">
+<html lang="de">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>HIVE Farm — CurseForge &amp; WoWUp Dual Preview</title>
+<title>HIVE Farm 1.0.0 · Lokaler Entwurf</title>
 <style>
-  body { margin: 0; padding: 24px; background: #090a0d; color: #c8ced8; font-family: "Lato", system-ui, -apple-system, "Segoe UI", sans-serif; font-size: 16px; line-height: 1.45; }
-  *, *::before, *::after { box-sizing: border-box; }
-  .preview-wrap { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px; }
-  .view-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; flex-wrap: wrap; }
-  .view-bar-left { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-  .view-badge { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: #aeb6c4; }
-  .view-note { font-size: 12px; color: #7e8796; }
-  .theme-switch { display: inline-flex; background: #151922; border: 1px solid #2b3240; border-radius: 6px; padding: 2px; gap: 2px; }
-  .theme-switch button { border: 0; background: transparent; color: #9aa3b2; font: inherit; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 4px; cursor: pointer; }
-  .theme-switch button.on { background: #2a3344; color: #eef1f6; }
-
-  /* --- CurseForge Dark Shell --- */
-  .cf-mock { background: #0d0d0d; color: #b8b8b8; border: 1px solid #262626; border-radius: 10px; padding: 24px; }
-  .cf-head { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
-  .cf-head img { width: 92px; height: 92px; border-radius: 8px; flex: none; }
-  .cf-head-main { flex: 1 1 320px; min-width: 0; }
-  .cf-title { color: #f2f2f2; font-size: 25px; line-height: 1.2; font-weight: 700; margin: 0 0 4px; }
-  .cf-by { font-size: 14px; color: #8c8c8c; margin-bottom: 8px; }
-  .cf-by b { color: #f16436; font-weight: 600; }
-  .cf-summary { font-size: 14px; color: #bdbdbd; margin: 0 0 10px; max-width: 760px; }
-  .cf-meta { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; color: #8c8c8c; }
-  .cf-meta span b { color: #d9d9d9; font-weight: 600; }
-  .cf-install { flex: none; align-self: center; background: #f16436; color: #fff; font-weight: 700; font-size: 14px; padding: 10px 24px; border-radius: 6px; }
-  .cf-tabs { display: flex; gap: 26px; border-bottom: 1px solid #2a2a2a; margin: 20px 0 18px; font-size: 14px; overflow-x: auto; }
-  .cf-tabs span { padding: 0 0 10px; color: #8c8c8c; white-space: nowrap; }
-  .cf-tabs span.on { color: #f2f2f2; border-bottom: 2px solid #f16436; }
-  .cf-body { display: flex; gap: 28px; flex-wrap: wrap; align-items: flex-start; }
-  .project-description { flex: 1 1 560px; min-width: 0; max-width: 836px; color: #999999; font-size: 16px; line-height: 23.2px; overflow-wrap: break-word; }
-  .project-description h2 { color: #e5e5e5; font-size: 22px; line-height: 31.9px; font-weight: 400; margin: 0 0 24px; }
-  .project-description h3 { color: #e5e5e5; font-size: 16px; line-height: 23.2px; font-weight: 400; margin: 0 0 24px; }
-  .project-description p { margin: 0 0 16px; }
-  .project-description hr { margin: 0 0 12px; }
-  .project-description img { max-width: 100%; height: auto; }
-  .project-description strong { color: #f2f2f2; }
-  .project-description a { color: #f16436; text-decoration: none; }
-  .project-description code { color: #d0d0d0; background: #262626; font-size: 14px; font-weight: 700; padding: 2px 4px; border: 1px solid #4d4d4d; border-radius: 3px; }
-  .cf-side { flex: 1 1 220px; max-width: 280px; font-size: 13px; }
-  .cf-side h4 { color: #e5e5e5; font-size: 15px; font-weight: 600; margin: 0 0 10px; }
-  .cf-side dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0 0 18px; }
-  .cf-side dt { color: #8c8c8c; }
-  .cf-side dd { margin: 0; color: #d9d9d9; }
-  .cf-cats { display: flex; flex-wrap: wrap; gap: 6px; }
-  .cf-cats span { background: #262626; border: 1px solid #3a3a3a; color: #cfcfcf; border-radius: 4px; padding: 3px 9px; }
-
-  /* --- CurseForge Light Mode --- */
-  .cf-mock.light { background: #ffffff; color: #3d3d3d; border-color: #dcdcdc; }
-  .cf-mock.light .cf-title { color: #1a1a1a; }
-  .cf-mock.light .cf-by, .cf-mock.light .cf-meta, .cf-mock.light .cf-side dt { color: #666666; }
-  .cf-mock.light .cf-summary { color: #3d3d3d; }
-  .cf-mock.light .cf-meta span b, .cf-mock.light .cf-side dd, .cf-mock.light .cf-side h4 { color: #1f1f1f; }
-  .cf-mock.light .cf-tabs { border-bottom-color: #e2e2e2; }
-  .cf-mock.light .cf-tabs span { color: #666666; }
-  .cf-mock.light .cf-tabs span.on { color: #1a1a1a; }
-  .cf-mock.light .project-description { color: #333333; }
-  .cf-mock.light .project-description h2, .cf-mock.light .project-description h3 { color: #1a1a1a; }
-  .cf-mock.light .project-description strong { color: #111111; }
-  .cf-mock.light .project-description a { color: #d94e1f; }
-  .cf-mock.light .project-description code { color: #222222; background: #f0f0f0; border-color: #cccccc; }
-  .cf-mock.light .cf-cats span { background: #f3f3f3; border-color: #d8d8d8; color: #333333; }
-
-  /* --- WoWUp Stripped-Style Modal Simulation --- */
-  .wowup-modal { max-width: 760px; margin: 0 auto; width: 100%; background: #363636; color: #e6e6e6; border: 1px solid #4a4a4a; border-radius: 6px; padding: 20px 24px 16px; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45); font-family: "Roboto", system-ui, -apple-system, sans-serif; }
-  .wowup-head { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
-  .wowup-head img { width: 48px; height: 48px; border-radius: 4px; flex: none; }
-  .wowup-title { font-size: 18px; font-weight: 500; color: #f5f5f5; margin: 0; }
-  .wowup-sub { font-size: 12px; color: #b8b8b8; margin-top: 2px; }
-  .wowup-tabs { display: flex; border-bottom: 1px solid #525252; margin-bottom: 16px; font-size: 13px; }
-  .wowup-tabs span { flex: 1; text-align: center; padding: 8px 0; color: #b5b5b5; }
-  .wowup-tabs span.on { color: #fff; border-bottom: 2px solid #7c6df0; font-weight: 500; }
-  .wowup-desc { font-size: 14px; line-height: 1.55; color: #e0e0e0; overflow-wrap: break-word; }
-  .wowup-desc img { display: block; max-width: 100%; height: auto; margin: 0 0 14px; }
-  .wowup-desc h2 { font-size: 18px; font-weight: 600; color: #ffffff; margin: 18px 0 8px; }
-  .wowup-desc h3 { font-size: 15px; font-weight: 600; color: #ffffff; margin: 14px 0 4px; }
-  .wowup-desc p { margin: 0 0 10px; color: #dcdcdc; }
-  .wowup-desc a { color: #9fa8ff; text-decoration: none; }
-  .wowup-desc hr { border: 0; border-top: 1px solid #585858; margin: 16px 0 12px; }
-  .wowup-desc code { font-family: ui-monospace, monospace; background: #262626; padding: 1px 5px; border-radius: 3px; font-size: 13px; }
-  .wowup-desc table { border-collapse: collapse; margin: 10px 0; border: 1px solid #aaa; }
-  .wowup-desc td, .wowup-desc th { border: 1px solid #aaa; padding: 8px 10px; }
-  .wowup-foot { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; padding-top: 12px; border-top: 1px solid #4b4b4b; }
-  .wowup-btn { font-size: 13px; padding: 7px 14px; border-radius: 4px; border: 1px solid #666; color: #e5e5e5; background: transparent; }
-  .wowup-btn.primary { background: #6b63d9; border-color: #6b63d9; color: #fff; font-weight: 500; }
-
-  @media (max-width: 860px) { .cf-side { max-width: none; } }
-  @media (max-width: 520px) { body { padding: 10px; } .cf-mock, .wowup-modal { padding: 14px; } }
+:root{color-scheme:light dark}
+*{box-sizing:border-box}
+body{margin:0;color:var(--foreground,CanvasText);font:14px/1.5 var(--font-sans,system-ui)}
+main{max-width:1184px;margin:auto}
+button{color:inherit;background:transparent;border:0;cursor:pointer;font:inherit;font-weight:600;padding:0}
+button:disabled{cursor:default}
+button:focus-visible,a:focus-visible{outline:2px solid var(--ring,#668eff);outline-offset:3px}
+a{color:var(--link,#f77c53);text-decoration:none}
+a:hover{text-decoration:underline}
+img{max-width:100%;height:auto;display:block}
+[hidden]{display:none!important}
+nav,.tabs,.bar,.by,.tags,.foot,.top,.pager,.selectors{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+nav{margin:0 0 12px}
+nav button,.selectors button,.pager button,#theme{border-radius:8px;padding:7px 10px;font-size:13px;border:1px solid var(--border,#71717a)}
+nav button[aria-pressed=true]{color:var(--background,Canvas);background:var(--foreground,CanvasText);border-color:transparent}
+nav button:last-child{margin-left:auto}
+.top,.foot{justify-content:space-between;font-size:12px;color:var(--muted-foreground,GrayText)}
+.top{margin:0 0 8px}
+.foot{margin-top:9px}
+.shell,.result,.wow,.post{--bg:#0d0d0d;--ink:#f4f4f4;--text:#bfbfbf;--sub:#aaa;--dim:#242424;--rule:#343434;--link:#ff865d;--action:#f16436;background:var(--bg);color:var(--text);border-radius:var(--radius,12px);padding:16px;overflow-wrap:anywhere;font-family:Lato,Arial,sans-serif}
+.light .shell,.light .result{--bg:#fff;--ink:#171717;--text:#373737;--sub:#606060;--dim:#f2f2f2;--rule:#dedede;--link:#bd4017;box-shadow:inset 0 0 0 1px var(--rule)}
+h1,h2,h3,p,dl,figure{margin:0}
+h1,h2,h3,strong{color:var(--ink)}
+h1{font-size:clamp(20px,2.4vw,27px);line-height:1.2}
+h2{font-size:19px;line-height:1.3}
+h3{font-size:16px;line-height:1.35}
+.path{color:var(--sub);font-size:13px;margin:0 0 18px}
+.project{display:grid;grid-template-columns:84px minmax(0,1fr) auto;gap:4px 16px;align-items:center}
+.logo{grid-row:1/3;align-self:start;border-radius:10px;width:100%;aspect-ratio:1}
+.by{color:var(--sub);font-size:14px;margin-top:3px;gap:5px}
+.by b{color:var(--link)}
+.summary{line-height:1.42;font-size:15px;max-width:710px;grid-column:2}
+.install{grid-column:3;grid-row:1/3;background:var(--action);color:#110f0d;font-size:14px;padding:10px 24px;border-radius:5px}
+.tabs{gap:25px;border-bottom:1px solid var(--rule);margin:22px 0 18px}
+.tabs button{padding:0 0 10px;border-bottom:2px solid transparent;color:var(--sub);font-size:15px}
+.tabs button[aria-pressed=true]{border-color:var(--action);color:var(--ink)}
+.tabs button:hover{color:var(--ink)}
+.flex{display:grid;grid-template-columns:minmax(0,836px) minmax(216px,1fr);gap:30px}
+.desc{min-width:0;font-size:16px;line-height:1.48}
+.desc p{margin-bottom:16px}
+.desc p:last-child{margin:0}
+.desc hr{margin:22px 0 14px}
+aside{font-size:14px}
+aside dl{display:grid;grid-template-columns:auto 1fr;gap:5px 16px;margin:12px 0 20px}
+dt{color:var(--sub)}dd{margin:0;color:var(--ink)}
+.tags{margin:10px 0 16px;gap:6px}
+.tags span,.version{background:var(--dim);border-radius:4px;padding:3px 8px;font-size:13px}
+.bar{justify-content:space-between;margin-bottom:12px}
+.pager button,.selectors button{border-color:var(--rule);font-size:14px;padding:5px 12px}
+.pager button:hover,.selectors button[aria-pressed=true]{background:var(--dim);color:var(--ink)}
+.gallery{max-width:1024px;margin:0 auto}
+figure img{border-radius:6px;width:100%}
+figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
+.thumbs{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+.thumbs button{border-radius:5px;border:2px solid transparent;overflow:hidden;padding:2px}
+.thumbs button[aria-pressed=true]{border-color:var(--action)}
+.thumbs img{width:100%;aspect-ratio:1.85;object-fit:contain}
+.file{max-width:836px;font-size:15px}
+.file h3{margin:18px 0 8px}
+.file ul{margin:8px 0 15px;padding-left:18px}
+.file li{margin:7px 0}
+.file code{font-size:14px;background:var(--dim);padding:1px 5px}
+.result{display:grid;grid-template-columns:72px minmax(0,1fr);gap:15px;margin-top:6px}
+.result img{border-radius:8px}
+.result p{margin:5px 0 8px;font-size:15px}
+.kicker{margin:12px 0 6px;font-size:13px;font-weight:600}
+.wow{max-width:760px;margin:auto;--bg:#363636;--rule:#5b5b5b;--link:#c9c4ff;--action:#a9a0ff;--text:#e3e3e3;--sub:#c0c0c0;font-family:Roboto,system-ui,sans-serif}
+.wow .desc{font-size:14px;line-height:1.55}
+.wow .desc img{margin:0 auto}
+.wow .desc hr{border:0;border-top:1px solid var(--rule)}
+.wow .project{grid-template-columns:56px 1fr}
+.post{max-width:720px;margin:auto;--bg:#202126;--ink:#f1f1f4;--text:#dbdee4;--rule:#48494e;--link:#80c7ff;font:15px/1.5 system-ui}
+.post p{margin:10px 0}
+.post img{margin-top:12px;border-radius:7px}
+.post a{word-break:break-word}
+@media(min-width:950px){.shell{padding:24px}}
+@media(max-width:930px){.flex{display:block}aside{border-top:1px solid var(--rule);margin-top:18px;padding-top:16px}aside dl{grid-template-columns:auto 1fr auto 1fr;margin:8px 0 14px}}
+@media(max-width:620px){.project{grid-template-columns:54px 1fr;gap:8px 12px}.logo{grid-row:1;align-self:center}.install{grid-row:3;grid-column:1/3;padding:7px 10px}.summary{grid-column:1/3}.tabs{gap:16px;margin:15px 0}.tabs button{font-size:14px}.result{grid-template-columns:44px 1fr;gap:10px}.result h2{font-size:17px}.path{margin:0 0 12px}.desc{font-size:15px}.thumbs{grid-template-columns:repeat(3,1fr);gap:5px}aside dl{grid-template-columns:auto 1fr}nav{gap:5px}nav button{flex:1 1 36%;padding:5px}nav button:last-child{margin-left:0}.bar h2{font-size:17px}.gallery .bar{gap:6px}#theme{padding:4px 8px}}
 </style>
 </head>
 <body>
-<div class="preview-wrap">
-  <section>
-    <div class="view-bar">
-      <div class="view-bar-left">
-        <span class="view-badge">Local draft · 1.0.0-rc.1 · CurseForge (836 px)</span>
-        <span class="view-note">Exact HTML from docs/curseforge/description-draft.md</span>
-      </div>
-      <div class="theme-switch" role="group" aria-label="CurseForge theme">
-        <button type="button" id="cf-dark" class="on" onclick="setCfTheme(false)">Dark</button>
-        <button type="button" id="cf-light" onclick="setCfTheme(true)">Light</button>
-      </div>
-    </div>
-    <div class="cf-mock" id="cf-shell">
-      <div class="cf-head">
-        <img src="art/avatar.png" alt="HIVE Farm avatar">
-        <div class="cf-head-main">
-          <h1 class="cf-title">HIVE Farm – Gold per Hour, Loot &amp; Instance Lockout Tracker</h1>
-          <div class="cf-by">By <b>flyleaf_</b></div>
-          <p class="cf-summary">Track gold per hour (GPH) and loot while farming dungeons in WoW Forever. Compare your last run with a typical one, follow the 5/h instance limit, and see what to sell or disenchant. Run timer, reset button and vendor prices included.</p>
-          <div class="cf-meta"><span>Updated <b>Dec 2026</b></span><span>Game Version <b>1.60.1</b></span></div>
-        </div>
-        <div class="cf-install">Install</div>
-      </div>
-
-      <div class="cf-tabs"><span class="on">Description</span><span>Files</span><span>Images</span><span>Relations</span></div>
-
-      <div class="cf-body">
-        <main class="project-description">
-<!-- GENERATED FROM docs/curseforge/description-draft.md BY tools/curseforge/sync_vorschau.py -->
-<p style="font-size:17px;line-height:1.55"><strong>Is Stratholme worth another run?</strong> One Righteous Orb can make a whole hour look good. HIVE Farm shows your last run next to what that dungeon usually pays.</p>
-
-<p>In <strong>WoW Forever</strong>, pick a layout and click <strong>Start</strong> when you begin farming. After three complete runs of the same dungeon, click the gear and open <strong>Stats</strong> to compare them. You can also type <code>/hf stats</code>.</p>
-
-<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/showcase-overview-en.png" alt="HIVE Farm on a Stratholme run. The last run brought in an estimated 30g 53s, compared with a typical 23g 41s." style="width:100%;display:block;border-radius:8px"/></a></p>
-
-<div style="display:flex;flex-wrap:wrap;gap:12px">
-<p style="flex:1 1 260px;background-color:#12161c;border:1px solid #222936;border-radius:8px;font-size:14px;line-height:1.55;color:#c3cad6"><span style="display:block;border:14px solid #12161c;border-radius:7px"><strong style="font-size:16px;line-height:1.8;color:#eef1f6">How much did I make?</strong><br/>Track gold per hour in dungeons or out in the world. See coins and vendor loot separately from auction and disenchant estimates (*). Include repairs and supplies if you like. A typical run is the median of your last three to five measured runs there.</span></p>
-<p style="flex:1 1 260px;background-color:#12161c;border:1px solid #222936;border-radius:8px;font-size:14px;line-height:1.55;color:#c3cad6"><span style="display:block;border:14px solid #12161c;border-radius:7px"><strong style="font-size:16px;line-height:1.8;color:#eef1f6">Can I go back in?</strong><br/>Time your run, check your personal best and reset outside. The HUD estimates the five-instance hourly limit from your visits. If WoW blocks entry sooner, it shows the lockout even if the remaining wait is unknown.</span></p>
+<main id="draft">
+<div class="top"><span>Lokaler Entwurf für 1.0.0 · unveröffentlicht</span><button id="theme" aria-pressed="false">Helle Ansicht</button></div>
+<nav aria-label="Vorschau">
+<button data-view="project" aria-pressed="true">CurseForge</button>
+<button data-view="search" aria-pressed="false">Suchtreffer</button>
+<button data-view="wowup" aria-pressed="false">WoWUp</button>
+<button data-view="post" aria-pressed="false">Ankündigung</button>
+</nav>
+<section id="project" class="shell" lang="en">
+<div class="path">World of Warcraft &nbsp; / &nbsp; Addons &nbsp; / &nbsp; HIVE Farm</div>
+<header class="project">
+<img class="logo" alt="HIVE Farm" src="art/avatar.png">
+<div><h1>HIVE Farm – Gold per Hour, Loot &amp; Instance Lockout Tracker</h1><div class="by">By <b>flyleaf_</b></div></div>
+<p class="summary">Track gold per hour (GPH) in WoW Forever. Compare dungeon runs, beat your best time and see which drops to keep.</p>
+<button class="install" disabled title="Offline preview">Install</button>
+</header>
+<div class="tabs" aria-label="Project">
+<button data-tab="description" aria-pressed="true">Description</button>
+<button data-tab="gallery" aria-pressed="false">Gallery (6)</button>
+<button data-tab="files" aria-pressed="false">Files</button>
 </div>
+<div class="flex" id="description">
+<div class="desc">
+<p style="font-size:17px;line-height:1.55"><strong>One Righteous Orb can make a whole hour look good.</strong> HIVE Farm 1.0 shows how that lucky run compares with what you usually earn in Stratholme.</p>
 
-<p><strong>At the merchant</strong>, hover over the sell button to review the next batch. Each click sells up to 12 stacks of grey items and eligible farm loot. Grey items already in your bags count too. Enchanters can disenchant drops straight from the HUD.</p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/farm-1-0-en.png" alt="HIVE Farm 1.0. A Stratholme run took 7 minutes and 10 seconds. Estimated loot value was 30g 53s compared with a typical 23g 41s." style="width:100%;display:block;border-radius:8px"/></a></p>
 
-<p>Under <strong>Prices</strong>, set one minimum profit for auctions and disenchanting. New installs start at 5%. With the auction cut enabled, Farm compares what you keep after the fee.</p>
+<p><strong>Pick your next spot.</strong> Hit <strong>Start</strong> to track gold per hour. Open <strong>Stats</strong> from the gear icon to compare dungeons and open-world farms. Your typical run is the median of your last three to five full runs in that dungeon.</p>
 
-<p>Click the arrows next to the gear to switch between the compact tile and the micro bar. The gear opens the menu. The shortcuts are <code>/hf swap</code> and <code>/hf</code>. Your session survives reloads and character changes.</p>
+<p><strong>Beat your best time.</strong> Watch your pace and see when you’re close to five instances an hour. Reset outside with one click. Use the arrows by the gear to switch between the compact tile and the micro bar.</p>
 
-<hr style="border:1px solid #2b3240"/>
+<p><strong>Keep the valuable drops.</strong> See coins and vendor loot separately from auction and disenchant estimates (*). Set one profit margin for both under <strong>Prices</strong>. Enchanters can disenchant gear from the HUD.</p>
 
-<p style="font-size:14px;line-height:1.6">English and German. Built for <strong>World of Warcraft: Forever 1.60.1</strong>. Vendor prices work on their own. For auction prices, choose TSM, Auctionator, NaowhForever, Goldwright, Auctioneer or auxForever.</p>
+<p>At a merchant, hover over <strong>Sell vendor loot</strong> to review up to 12 stacks per click. This includes grey items already in your bags. Use <strong>Sell next batch</strong> for the rest.</p>
 
-<p style="font-size:14px;line-height:1.6">For class resources and procs, see <a href="https://www.curseforge.com/wow/addons/hive-combat" target="_blank">HIVE Combat</a>.</p>
-        </main>
-        <aside class="cf-side">
-          <h4>About Project</h4>
-          <dl>
-            <dt>Created</dt><dd>Dec 2026</dd>
-            <dt>Project ID</dt><dd>1863739</dd>
-            <dt>License</dt><dd>MIT</dd>
-          </dl>
-          <h4>Categories</h4>
-          <div class="cf-cats"><span>Auction &amp; Economy</span><span>Bags &amp; Inventory</span><span>Boss Encounters</span><span>Enchanting</span><span>Miscellaneous</span></div>
-        </aside>
-      </div>
-    </div>
-  </section>
+<hr style="border:1px solid #494949"/>
 
-  <section>
-    <div class="view-bar">
-      <div class="view-bar-left">
-        <span class="view-badge">WoWUp Preview Simulation</span>
-        <span class="view-note">Same HTML with all inline style="..." attributes stripped + WoWUp CSS</span>
-      </div>
-    </div>
-    <div class="wowup-modal">
-      <div class="wowup-head">
-        <img src="art/avatar.png" alt="HIVE Farm avatar">
-        <div>
-          <div class="wowup-title">HIVE Farm – Gold per Hour, Loot &amp; Instance Lockout Tracker</div>
-          <div class="wowup-sub">By flyleaf_ &middot; HIVE Farm 1.0.0-rc.1 &middot; WoW Forever 1.60.1</div>
-        </div>
-      </div>
-      <div class="wowup-tabs"><span class="on">Description</span><span>Changelog</span><span>Previews</span></div>
-      <div class="wowup-desc">
-<p><strong>Is Stratholme worth another run?</strong> One Righteous Orb can make a whole hour look good. HIVE Farm shows your last run next to what that dungeon usually pays.</p>
+<p style="font-size:14px;line-height:1.55"><strong>WoW Forever 1.60.1</strong> · English and German. Vendor prices work on their own. Optional price sources include TradeSkillMaster (TSM), Auctionator, NaowhForever, Goldwright, Auctioneer and auxForever.</p>
 
-<p>In <strong>WoW Forever</strong>, pick a layout and click <strong>Start</strong> when you begin farming. After three complete runs of the same dungeon, click the gear and open <strong>Stats</strong> to compare them. You can also type <code>/hf stats</code>.</p>
-
-<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/showcase-overview-en.png" alt="HIVE Farm on a Stratholme run. The last run brought in an estimated 30g 53s, compared with a typical 23g 41s."/></a></p>
-
-<div>
-<p><span><strong>How much did I make?</strong><br/>Track gold per hour in dungeons or out in the world. See coins and vendor loot separately from auction and disenchant estimates (*). Include repairs and supplies if you like. A typical run is the median of your last three to five measured runs there.</span></p>
-<p><span><strong>Can I go back in?</strong><br/>Time your run, check your personal best and reset outside. The HUD estimates the five-instance hourly limit from your visits. If WoW blocks entry sooner, it shows the lockout even if the remaining wait is unknown.</span></p>
+<p style="font-size:14px;line-height:1.55">For class resources and procs, see <a href="https://www.curseforge.com/wow/addons/hive-combat" target="_blank">HIVE Combat</a>.</p>
 </div>
+<aside>
+<h3>About Project</h3>
+<dl><dt>Project ID</dt><dd>1863739</dd><dt>Game Version</dt><dd>1.60.1</dd><dt>Release</dt><dd>1.0.0</dd><dt>License</dt><dd>MIT</dd></dl>
+<h3>Categories</h3>
+<div class="tags"><span>Auction &amp; Economy</span><span>Bags &amp; Inventory</span><span>Boss Encounters</span><span>Enchanting</span><span>Miscellaneous</span></div>
+<a href="https://github.com/hive-guild/hive-farm" target="_blank" rel="noopener">Source</a>
+</aside>
+</div>
+<div id="gallery" class="gallery" hidden>
+<div class="bar"><h2 id="caption"></h2><div class="pager"><button id="prev" aria-label="Previous image">‹</button><span id="position"></span><button id="next" aria-label="Next image">›</button></div></div>
+<figure aria-live="polite"><img id="big" alt=""><figcaption id="detail"></figcaption></figure>
+<div class="thumbs"><button><img src="art/farm-1-0-en.png" alt="Worth another run?" data-detail="A Righteous Orb brings this Stratholme run to an estimated 30g 53s. A typical run in this example is worth 23g 41s."></button>
+<button><img src="art/gallery-timer-en.png" alt="Beat your best time" data-detail="Your run timer, personal best and hourly instance count on the compact HUD. Example layout over a screenshot of Zul&#x27;Farrak."></button>
+<button><img src="art/showcase-overview-en.png" alt="Compare your farming spots" data-detail="See gold per hour for dungeons and open-world zones. Green shows coins and vendor loot. Gold marks estimated auction and disenchant values."></button>
+<button><img src="art/gallery-session-en.png" alt="Keep the orb. Sell the junk." data-detail="In this merchant example, two clicks sell 14 stacks of junk. The Righteous Orb stays in your bag for the auction house."></button>
+<button><img src="art/gallery-prices-hud-en.png" alt="What you keep after fees" data-detail="A Righteous Orb listed for 22g would pay 20g 90s after the 5% auction cut. Choose a price source and one profit margin for auctions and disenchanting."></button>
+<button><img src="art/gallery-hud-en.png" alt="Switch layouts in one click" data-detail="Click the arrows by the gear to switch between the compact tile and the micro bar. Choose which details to show or hide the background entirely."></button></div>
+</div>
+<div id="files" class="file" hidden>
+<div class="bar"><h2>HIVE Farm 1.0.0</h2><span class="version">WoW Forever 1.60.1</span></div>
+<div class="selectors"><button data-lang="en" aria-pressed="true">English</button> <button data-lang="de" aria-pressed="false">Deutsch</button></div>
+<div id="lang-en" lang="en"><ul><li><strong>Compare dungeon runs.</strong> Check your time and loot as you leave. Open <strong>Stats</strong> from the gear to see a typical run for each dungeon, based on the median of your last three to five complete runs. Hover for the range and the share from coins and vendor loot.</li><li><strong>Watch the hourly limit.</strong> Each new instance counts from entry. At 4/5 the HUD says <strong>Near the limit</strong>. Timers show when a recorded visit expires. If WoW turns you away, <strong>Entry denied</strong> stays visible even when the local countdown ends. A reset doesn’t free a slot.</li><li><strong>Choose one profit margin.</strong> Under <strong>Prices</strong>, set the minimum gain for auctions and disenchanting. New installs start at 5%. Updates keep your previous disenchant margin. With the 5% auction cut enabled, Farm deducts it from both item and material prices before comparing them.</li><li><strong>Check the next sale.</strong> Hover over <strong>Sell vendor loot</strong> before each click. Sell up to 12 stacks at a time, including eligible loot in the reagent bag. Grey items you already had count too. Farm checks prices and items again when you click. If an older session lost track of a soulbound drop, <strong>Review soulbound gear</strong> lets you pick individual pieces. Check each one carefully. Older gear can look identical.</li><li><strong>Keep track of your drops.</strong> Farm follows individual items through loading screens and rechecks containers such as clams when WoW unlocks them. Mixed stacks stay out of the sale. Dropping junk requires confirmation.</li><li><strong>Try the new HUD.</strong> Click the arrows by the gear to switch layouts. Look for sharper text, new portraits for The Barrow Deeps and Hyjal Summit, and clearer totals for estimated loot, costs and pending prices. Shift-click a recent run to share it.</li></ul>
+<p>Use <strong>New</strong> to clear the session or <strong>Reset</strong> to reset a dungeon. <code>/hf new</code> and <code>/hf reset</code> now lead to the confirmation or button. Restart WoW once after updating from 0.9.x to load the new fonts and textures. Your settings and history carry over.</p></div>
+<div id="lang-de" lang="de" hidden><ul><li><strong>Runs vergleichen.</strong> Beim Verlassen siehst du Zeit und Beute. Unter <strong>Zahnrad → Statistik</strong> steht der typische Ertrag pro Instanz. Dafür zählt der Median deiner letzten drei bis fünf vollständigen Runs. Der Tooltip zeigt die Spanne und den sicheren Anteil.</li><li><strong>Stundenlimit im Blick.</strong> Eine neue Instanz zählt ab dem Eintritt. Bei 4/5 steht <strong>Fast am Limit</strong>. Der Countdown zeigt, wann ein gezählter Besuch abläuft. Hat WoW dich abgewiesen, bleibt <strong>Eintritt abgelehnt</strong> auch nach dem Countdown stehen. Ein Reset gibt keinen Platz zurück.</li><li><strong>Eine Marge für AH und Entzaubern.</strong> Unter <strong>Preise</strong> gilt ein gemeinsamer Mindestgewinn. Neuinstallationen starten mit 5 %. Beim Update bleibt deine bisherige Entzauber-Marge erhalten. Ist die AH-Gebühr aktiv, zieht Farm vor dem Vergleich 5 % vom Auktionspreis und vom geschätzten Materialwert ab.</li><li><strong>Beim Händler nachsehen.</strong> Fahr vor jedem Klick über <strong>Händlerloot verkaufen</strong>. Pro Klick gehen bis zu zwölf Stapel raus, auch passende Beute aus dem Reagenzienbeutel. Grauer Plunder aus dem Altbestand zählt mit. Farm prüft Preise und Gegenstände beim Klick erneut. Fehlt bei einer älteren Session die Zuordnung, kannst du über <strong>Gebundene Beute prüfen</strong> einzelne Stücke auswählen. Schau genau hin. Alte Ausrüstung kann genauso aussehen.</li><li><strong>Beute wiederfinden.</strong> Farm merkt sich einzelne Drops über Ladebildschirme hinweg. Bei Muscheln und anderen Behältern prüft es nach dem Entsperren erneut, ob du sie öffnen kannst. Gemischte Stapel bleiben in der Tasche. Plunder löschen musst du bestätigen.</li><li><strong>HUD ausprobieren.</strong> Die Pfeile neben dem Zahnrad wechseln die Ansicht. Schrift und Logo sind schärfer, Barrow Deeps und Hyjal haben eigene Porträts. Schätzungen, Kosten und offene Preise sind leichter zu erkennen. Mit Umschalt-Klick auf einen Run teilst du das Ergebnis.</li></ul>
+<p>Mit <strong>Neu</strong> leerst du die Session, mit <strong>Reset</strong> setzt du die Instanz zurück. <code>/hf new</code> und <code>/hf reset</code> führen zur Rückfrage oder zum Knopf. Starte WoW nach dem Update von 0.9.x einmal neu, damit die neuen Schriften und Texturen geladen werden. Einstellungen und Verlauf bleiben erhalten.</p></div>
+</div>
+</section>
+<section id="search" hidden>
+<div class="kicker">Mit dem neuen Kurztext · 112 Zeichen</div>
+<div class="result" lang="en"><img alt="" src="art/avatar.png"><div><h2>HIVE Farm – Gold per Hour, Loot &amp; Instance Lockout Tracker</h2><div class="by">By <b>flyleaf_</b></div><p>Track gold per hour (GPH) in WoW Forever. Compare dungeon runs, beat your best time and see which drops to keep.</p><span class="version">1.60.1 · Auction &amp; Economy</span></div></div>
+<div class="kicker">Bisher · 0.9.7 · 236 Zeichen</div>
+<div class="result" lang="en"><img alt="" src="art/avatar.png"><div><h2>HIVE Farm – Gold per Hour, Loot &amp; Instance Lockout Tracker</h2><div class="by">By <b>flyleaf_</b></div><p>The dungeon farming HUD for WoW Forever: honest gold per hour (GPH), loot tracker, 5/h instance lockouts, run timer, 1-click reset and disenchant. Works with TSM, Auctionator, NaowhForever, Goldwright, auxForever or vendor prices alone.</p><span class="version">1.60.1 · Auction &amp; Economy</span></div></div>
+</section>
+<section id="wowup" class="wow" lang="en" hidden>
+<header class="project">
+<img class="logo" alt="" src="art/avatar.png">
+<div><h2>HIVE Farm – Gold per Hour, Loot &amp; Instance Lockout Tracker</h2><div class="by">By flyleaf_ · 1.0.0 · WoW Forever 1.60.1</div></div>
+</header>
+<div class="tabs"><button data-wow="wowdesc" aria-pressed="true">Description</button><button data-wow="wowlog" aria-pressed="false">Changelog</button></div>
+<div id="wowdesc" class="desc">
+<p><strong>One Righteous Orb can make a whole hour look good.</strong> HIVE Farm 1.0 shows how that lucky run compares with what you usually earn in Stratholme.</p>
 
-<p><strong>At the merchant</strong>, hover over the sell button to review the next batch. Each click sells up to 12 stacks of grey items and eligible farm loot. Grey items already in your bags count too. Enchanters can disenchant drops straight from the HUD.</p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/farm-1-0-en.png" alt="HIVE Farm 1.0. A Stratholme run took 7 minutes and 10 seconds. Estimated loot value was 30g 53s compared with a typical 23g 41s."/></a></p>
 
-<p>Under <strong>Prices</strong>, set one minimum profit for auctions and disenchanting. New installs start at 5%. With the auction cut enabled, Farm compares what you keep after the fee.</p>
+<p><strong>Pick your next spot.</strong> Hit <strong>Start</strong> to track gold per hour. Open <strong>Stats</strong> from the gear icon to compare dungeons and open-world farms. Your typical run is the median of your last three to five full runs in that dungeon.</p>
 
-<p>Click the arrows next to the gear to switch between the compact tile and the micro bar. The gear opens the menu. The shortcuts are <code>/hf swap</code> and <code>/hf</code>. Your session survives reloads and character changes.</p>
+<p><strong>Beat your best time.</strong> Watch your pace and see when you’re close to five instances an hour. Reset outside with one click. Use the arrows by the gear to switch between the compact tile and the micro bar.</p>
+
+<p><strong>Keep the valuable drops.</strong> See coins and vendor loot separately from auction and disenchant estimates (*). Set one profit margin for both under <strong>Prices</strong>. Enchanters can disenchant gear from the HUD.</p>
+
+<p>At a merchant, hover over <strong>Sell vendor loot</strong> to review up to 12 stacks per click. This includes grey items already in your bags. Use <strong>Sell next batch</strong> for the rest.</p>
 
 <hr/>
 
-<p>English and German. Built for <strong>World of Warcraft: Forever 1.60.1</strong>. Vendor prices work on their own. For auction prices, choose TSM, Auctionator, NaowhForever, Goldwright, Auctioneer or auxForever.</p>
+<p><strong>WoW Forever 1.60.1</strong> · English and German. Vendor prices work on their own. Optional price sources include TradeSkillMaster (TSM), Auctionator, NaowhForever, Goldwright, Auctioneer and auxForever.</p>
 
 <p>For class resources and procs, see <a href="https://www.curseforge.com/wow/addons/hive-combat" target="_blank">HIVE Combat</a>.</p>
-      </div>
-      <div class="wowup-foot">
-        <span class="wowup-btn">View on Curse</span>
-        <span class="wowup-btn primary">Install</span>
-      </div>
-    </div>
-  </section>
 </div>
+<div id="wowlog" class="file" hidden><h3>English</h3><div lang="en"><ul><li><strong>Compare dungeon runs.</strong> Check your time and loot as you leave. Open <strong>Stats</strong> from the gear to see a typical run for each dungeon, based on the median of your last three to five complete runs. Hover for the range and the share from coins and vendor loot.</li><li><strong>Watch the hourly limit.</strong> Each new instance counts from entry. At 4/5 the HUD says <strong>Near the limit</strong>. Timers show when a recorded visit expires. If WoW turns you away, <strong>Entry denied</strong> stays visible even when the local countdown ends. A reset doesn’t free a slot.</li><li><strong>Choose one profit margin.</strong> Under <strong>Prices</strong>, set the minimum gain for auctions and disenchanting. New installs start at 5%. Updates keep your previous disenchant margin. With the 5% auction cut enabled, Farm deducts it from both item and material prices before comparing them.</li><li><strong>Check the next sale.</strong> Hover over <strong>Sell vendor loot</strong> before each click. Sell up to 12 stacks at a time, including eligible loot in the reagent bag. Grey items you already had count too. Farm checks prices and items again when you click. If an older session lost track of a soulbound drop, <strong>Review soulbound gear</strong> lets you pick individual pieces. Check each one carefully. Older gear can look identical.</li><li><strong>Keep track of your drops.</strong> Farm follows individual items through loading screens and rechecks containers such as clams when WoW unlocks them. Mixed stacks stay out of the sale. Dropping junk requires confirmation.</li><li><strong>Try the new HUD.</strong> Click the arrows by the gear to switch layouts. Look for sharper text, new portraits for The Barrow Deeps and Hyjal Summit, and clearer totals for estimated loot, costs and pending prices. Shift-click a recent run to share it.</li></ul>
+<p>Use <strong>New</strong> to clear the session or <strong>Reset</strong> to reset a dungeon. <code>/hf new</code> and <code>/hf reset</code> now lead to the confirmation or button. Restart WoW once after updating from 0.9.x to load the new fonts and textures. Your settings and history carry over.</p></div>
+<h3>Deutsch</h3><div lang="de"><ul><li><strong>Runs vergleichen.</strong> Beim Verlassen siehst du Zeit und Beute. Unter <strong>Zahnrad → Statistik</strong> steht der typische Ertrag pro Instanz. Dafür zählt der Median deiner letzten drei bis fünf vollständigen Runs. Der Tooltip zeigt die Spanne und den sicheren Anteil.</li><li><strong>Stundenlimit im Blick.</strong> Eine neue Instanz zählt ab dem Eintritt. Bei 4/5 steht <strong>Fast am Limit</strong>. Der Countdown zeigt, wann ein gezählter Besuch abläuft. Hat WoW dich abgewiesen, bleibt <strong>Eintritt abgelehnt</strong> auch nach dem Countdown stehen. Ein Reset gibt keinen Platz zurück.</li><li><strong>Eine Marge für AH und Entzaubern.</strong> Unter <strong>Preise</strong> gilt ein gemeinsamer Mindestgewinn. Neuinstallationen starten mit 5 %. Beim Update bleibt deine bisherige Entzauber-Marge erhalten. Ist die AH-Gebühr aktiv, zieht Farm vor dem Vergleich 5 % vom Auktionspreis und vom geschätzten Materialwert ab.</li><li><strong>Beim Händler nachsehen.</strong> Fahr vor jedem Klick über <strong>Händlerloot verkaufen</strong>. Pro Klick gehen bis zu zwölf Stapel raus, auch passende Beute aus dem Reagenzienbeutel. Grauer Plunder aus dem Altbestand zählt mit. Farm prüft Preise und Gegenstände beim Klick erneut. Fehlt bei einer älteren Session die Zuordnung, kannst du über <strong>Gebundene Beute prüfen</strong> einzelne Stücke auswählen. Schau genau hin. Alte Ausrüstung kann genauso aussehen.</li><li><strong>Beute wiederfinden.</strong> Farm merkt sich einzelne Drops über Ladebildschirme hinweg. Bei Muscheln und anderen Behältern prüft es nach dem Entsperren erneut, ob du sie öffnen kannst. Gemischte Stapel bleiben in der Tasche. Plunder löschen musst du bestätigen.</li><li><strong>HUD ausprobieren.</strong> Die Pfeile neben dem Zahnrad wechseln die Ansicht. Schrift und Logo sind schärfer, Barrow Deeps und Hyjal haben eigene Porträts. Schätzungen, Kosten und offene Preise sind leichter zu erkennen. Mit Umschalt-Klick auf einen Run teilst du das Ergebnis.</li></ul>
+<p>Mit <strong>Neu</strong> leerst du die Session, mit <strong>Reset</strong> setzt du die Instanz zurück. <code>/hf new</code> und <code>/hf reset</code> führen zur Rückfrage oder zum Knopf. Starte WoW nach dem Update von 0.9.x einmal neu, damit die neuen Schriften und Texturen geladen werden. Einstellungen und Verlauf bleiben erhalten.</p></div></div>
+</section>
+<section id="post" class="post" hidden>
+<div class="bar"><div class="selectors"><button data-post="de" aria-pressed="true">Deutsch</button> <button data-post="en" aria-pressed="false">English</button></div><small>Erst nach Veröffentlichung</small></div>
+<div id="post-en" lang="en" hidden><h2>HIVE Farm 1.0 is here</h2><p>Seven minutes in Stratholme and a Righteous Orb in your bags. A lucky run or a good spot to farm?</p>
+<p>HIVE Farm shows your time and loot value as you leave. After three full runs, click the gear and open Stats to see what you usually earn there.</p>
+<p>At the merchant, hover over Sell vendor loot to check the next batch. Set one minimum profit for auctions and disenchanting under Prices.</p>
+<p>For WoW Forever 1.60.1 in English and German. Restart WoW once after updating from 0.9.x.</p><a href="https://www.curseforge.com/wow/addons/hive-farm" target="_blank" rel="noopener">https://www.curseforge.com/wow/addons/hive-farm</a><img src="art/farm-1-0-en.png" alt="HIVE Farm 1.0 · Stratholme"></div>
+<div id="post-de" lang="de"><h2>HIVE Farm 1.0 ist da</h2><p>Sieben Minuten durch Stratholme, eine Rechtschaffene Kugel im Gepäck. War das ein guter Run oder läuft es dort immer so?</p>
+<p>HIVE Farm zeigt dir beim Rausgehen Zeit und Beutewert. Unter Zahnrad → Statistik siehst du ab drei vollständigen Runs, was die Instanz dir meistens bringt.</p>
+<p>Beim Händler zeigt dir ein Blick auf den Verkaufsknopf, was als Nächstes rausgeht. Für Auktionen und Entzaubern legst du jetzt eine gemeinsame Marge fest.</p>
+<p>Für WoW Forever 1.60.1 auf Deutsch und Englisch. Nach dem Update von 0.9.x bitte WoW einmal neu starten.</p><a href="https://www.curseforge.com/wow/addons/hive-farm" target="_blank" rel="noopener">https://www.curseforge.com/wow/addons/hive-farm</a><img src="art/farm-1-0-de.png" alt="HIVE Farm 1.0 · Stratholme"></div>
+</section>
+<div class="foot" id="note">Lokaler Nachbau mit Beispieldaten. Die Inhalte sind vorbereitet, das Seitenlayout kann live abweichen.</div>
+</main>
 <script>
-function setCfTheme(light) {
-  document.getElementById("cf-shell").classList.toggle("light", light);
-  document.getElementById("cf-dark").classList.toggle("on", !light);
-  document.getElementById("cf-light").classList.toggle("on", light);
+const byId=id=>document.getElementById(id);
+function choose(key,value,show) {
+  document.querySelectorAll('[data-'+key+']').forEach(button=>{
+    const active=button.dataset[key]===value;
+    button.setAttribute('aria-pressed',String(active));
+    byId((key==='post'||key==='lang'?key+'-':'')+button.dataset[key]).hidden=!active;
+  });
+  if(show) show(value);
 }
+const notes={
+  project:byId('note').textContent,
+  search:'Gleicher Titel und Avatar. Der bisherige Text stammt vom 17.12.2026. Die Vorschau zeigt keinen Suchrang.',
+  wowup:'WoWUp-Simulation ohne Inline-Stile. Die tatsächliche Darstellung hängt vom Client ab.',
+  post:'Vorlage für einen Community-Post mit geschätzten Beispielwerten. Es wurde nichts versendet.'
+};
+function switchView(view) {
+  choose('view',view);
+  byId('theme').hidden=view==='wowup'||view==='post';
+  byId('note').textContent=notes[view];
+}
+for(const key of ['view','tab','wow','lang','post']) {
+  document.querySelectorAll('[data-'+key+']').forEach(b=>b.onclick=()=>key==='view'?switchView(b.dataset[key]):choose(key,b.dataset[key]));
+}
+byId('theme').onclick=function(){
+  const light=byId('draft').classList.toggle('light');
+  this.setAttribute('aria-pressed',String(light));
+  this.textContent=light?'Dunkle Ansicht':'Helle Ansicht';
+};
+const images=Array.from(document.querySelectorAll('.thumbs button'));
+let index=0;
+function selectImage(i){
+  index=(i+images.length)%images.length;
+  const thumb=images[index].querySelector('img');
+  byId('big').src=thumb.src;
+  byId('big').alt=thumb.alt;
+  byId('caption').textContent=thumb.alt;
+  byId('detail').textContent=thumb.dataset.detail;
+  byId('position').textContent=(index+1)+' / '+images.length;
+  images.forEach((b,j)=>b.setAttribute('aria-pressed',String(j===index)));
+}
+images.forEach((b,i)=>b.onclick=()=>selectImage(i));
+byId('prev').onclick=()=>selectImage(index-1);
+byId('next').onclick=()=>selectImage(index+1);
+document.addEventListener('keydown',e=>{
+  if(byId('project').hidden||byId('gallery').hidden) return;
+  if(e.key==='ArrowRight')selectImage(index+1);
+  if(e.key==='ArrowLeft')selectImage(index-1);
+});
+document.querySelectorAll('.desc a[href$="/gallery"]').forEach(el=>el.onclick=e=>{
+  e.preventDefault();switchView('project');choose('tab','gallery');selectImage(0);
+});
+selectImage(0);
 </script>
-</body>
-</html>
+</body></html>

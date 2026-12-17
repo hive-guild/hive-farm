@@ -1,15 +1,30 @@
 # Changelog
 
-## 1.0.0-rc.1 (local test build)
+<!-- 1.0.0 is a local release draft until approved. The version in HIVEFarm.toc identifies the installed build. -->
 
-- **Is the next run worth it?** Review time and loot as you leave a dungeon. In Stats, compare your result with the median of your last three to five complete runs there. Hover for the range and the portion valued in coins and vendor loot.
-- **Instance starts.** A new instance counts on entry, even before the first pull. At 4/5 the HUD says **Near the limit**. If WoW refuses entry sooner than expected, the HUD shows the lockout even if the wait is unknown. A reset never clears an hourly entry.
-- **One minimum profit.** Open **Prices** to set the margin for auctions and disenchanting. New installs start at **5%**. Updates keep your previous disenchant margin. With the auction cut enabled, Farm deducts 5% from both auction and material estimates before comparing them. Hover over a percentage for an example.
-- **Merchant sales.** Review up to 12 stacks per click, including eligible loot from the reagent bag. Check the next batch and see how many stacks were sold or kept. Farm checks current prices before selling. Grey items already in your bags still count. Older gear and mixed stacks stay protected.
-- **Bag actions.** Farm checks individual drops again when you click. Sorting your bags, equipping gear or losing a price quote can cancel an offer. Dropping junk requires confirmation.
-- **Session totals.** Separate vendor loot and coins from estimated earnings. See losses and pending prices, including drops that finish loading after the run. Timers resume separately for each character.
-- **Quick tour.** Try the arrows next to the gear to switch between the compact tile and micro bar. Both previews show the Stratholme icon next to the timer. **Show HUD** applies your choice. The gear opens the menu. You can also use `/hf swap` and `/hf`.
-- **HUD and menus.** Sharper logo and Inter text, larger instance icons, new portraits for The Barrow Deeps and Hyjal Summit and fewer updates while the window is open. Click **Stats** to compare runs or use `/hf stats`. Shift-click a recent run to share it. `/hf new` and `/hf reset` now lead to the relevant confirmation or button.
+## 1.0.0
+
+### English
+
+- **Compare dungeon runs.** Check your time and loot as you leave. Open **Stats** from the gear to see a typical run for each dungeon, based on the median of your last three to five complete runs. Hover for the range and the share from coins and vendor loot.
+- **Watch the hourly limit.** Each new instance counts from entry. At 4/5 the HUD says **Near the limit**. Timers show when a recorded visit expires. If WoW turns you away, **Entry denied** stays visible even when the local countdown ends. A reset doesn’t free a slot.
+- **Choose one profit margin.** Under **Prices**, set the minimum gain for auctions and disenchanting. New installs start at 5%. Updates keep your previous disenchant margin. With the 5% auction cut enabled, Farm deducts it from both item and material prices before comparing them.
+- **Check the next sale.** Hover over **Sell vendor loot** before each click. Sell up to 12 stacks at a time, including eligible loot in the reagent bag. Grey items you already had count too. Farm checks prices and items again when you click. If an older session lost track of a soulbound drop, **Review soulbound gear** lets you pick individual pieces. Check each one carefully. Older gear can look identical.
+- **Keep track of your drops.** Farm follows individual items through loading screens and rechecks containers such as clams when WoW unlocks them. Mixed stacks stay out of the sale. Dropping junk requires confirmation.
+- **Try the new HUD.** Click the arrows by the gear to switch layouts. Look for sharper text, new portraits for The Barrow Deeps and Hyjal Summit, and clearer totals for estimated loot, costs and pending prices. Shift-click a recent run to share it.
+
+Use **New** to clear the session or **Reset** to reset a dungeon. `/hf new` and `/hf reset` now lead to the confirmation or button. Restart WoW once after updating from 0.9.x to load the new fonts and textures. Your settings and history carry over.
+
+### Deutsch
+
+- **Runs vergleichen.** Beim Verlassen siehst du Zeit und Beute. Unter **Zahnrad → Statistik** steht der typische Ertrag pro Instanz. Dafür zählt der Median deiner letzten drei bis fünf vollständigen Runs. Der Tooltip zeigt die Spanne und den sicheren Anteil.
+- **Stundenlimit im Blick.** Eine neue Instanz zählt ab dem Eintritt. Bei 4/5 steht **Fast am Limit**. Der Countdown zeigt, wann ein gezählter Besuch abläuft. Hat WoW dich abgewiesen, bleibt **Eintritt abgelehnt** auch nach dem Countdown stehen. Ein Reset gibt keinen Platz zurück.
+- **Eine Marge für AH und Entzaubern.** Unter **Preise** gilt ein gemeinsamer Mindestgewinn. Neuinstallationen starten mit 5 %. Beim Update bleibt deine bisherige Entzauber-Marge erhalten. Ist die AH-Gebühr aktiv, zieht Farm vor dem Vergleich 5 % vom Auktionspreis und vom geschätzten Materialwert ab.
+- **Beim Händler nachsehen.** Fahr vor jedem Klick über **Händlerloot verkaufen**. Pro Klick gehen bis zu zwölf Stapel raus, auch passende Beute aus dem Reagenzienbeutel. Grauer Plunder aus dem Altbestand zählt mit. Farm prüft Preise und Gegenstände beim Klick erneut. Fehlt bei einer älteren Session die Zuordnung, kannst du über **Gebundene Beute prüfen** einzelne Stücke auswählen. Schau genau hin. Alte Ausrüstung kann genauso aussehen.
+- **Beute wiederfinden.** Farm merkt sich einzelne Drops über Ladebildschirme hinweg. Bei Muscheln und anderen Behältern prüft es nach dem Entsperren erneut, ob du sie öffnen kannst. Gemischte Stapel bleiben in der Tasche. Plunder löschen musst du bestätigen.
+- **HUD ausprobieren.** Die Pfeile neben dem Zahnrad wechseln die Ansicht. Schrift und Logo sind schärfer, Barrow Deeps und Hyjal haben eigene Porträts. Schätzungen, Kosten und offene Preise sind leichter zu erkennen. Mit Umschalt-Klick auf einen Run teilst du das Ergebnis.
+
+Mit **Neu** leerst du die Session, mit **Reset** setzt du die Instanz zurück. `/hf new` und `/hf reset` führen zur Rückfrage oder zum Knopf. Starte WoW nach dem Update von 0.9.x einmal neu, damit die neuen Schriften und Texturen geladen werden. Einstellungen und Verlauf bleiben erhalten.
 
 ## 0.9.7
 

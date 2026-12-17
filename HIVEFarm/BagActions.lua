@@ -38,6 +38,7 @@ local merchantBatchValue = 0
 local lastMerchantSessionCtx = nil
 local soldThisVisit, awaitingSale = 0, nil
 local unlockQueued = false
+local forReview, selected, reviewPanel = {}, {}
 
 local cheapestJunk = nil
 local scannedLowBags = false
@@ -202,7 +203,7 @@ function BA.PrunePendingVendor()
     for guid, entry in pairs(pv) do
         if type(entry) ~= "table" or not entry.key or entry.guid ~= guid then
             pv[guid] = nil -- Legacy slot/count entries have no proof of ownership.
-        elseif not ID.SameStack(guid, entry.stackCount) then
+        elseif not ID.SameStack(guid, entry.stackCount) and not (ID.Loading(guid) and entry.stackCount == 1) then
             pv[guid] = nil
         end
     end
@@ -230,16 +231,45 @@ local function holdForValue(link, id, meta, bound, record, entry)
         end
     end
     if gear and meta.quality >= 2 and ns.Disenchant.IsEnchanter() then
-        if q.deStatus or (not q.deValue and record.hadDE) then return "unknown" end
-        if ns.Prices.MeetsMinProfit(q.deValue, meta.sellPrice) then return "better" end
+        local value, status = q.deValue, q.deStatus
+        if bound and ns.Prices.IsVendorOverride(id) then
+            -- A rule for proven loot cannot bypass price checks in manual review.
+            local estimate, _, state = ns.Prices.GetDisenchantValue(link, id, meta)
+            value, status = estimate, state
+            if value then record.hadDE = true end
+        end
+        if status or (not value and record.hadDE) then return "unknown" end
+        if ns.Prices.MeetsMinProfit(value, meta.sellPrice) then return "better" end
     end
 end
 
 local waitingItems = {}
-local function checkSlot(bag, slot, info, session, saved, used)
+
+-- A manual review is only for a matching pickup-bound boss drop in a run
+-- played on this character. Never offer an enchanted item or a saved outfit.
+local function matchesRun(entry, key)
+    if not entry or not entry.zoneCounts or not ns.PlainNum(entry.lastAt)
+        or not ns.PlainNum(ns.db.session.startedAt) or entry.lastAt < ns.db.session.startedAt then return false end
+    local owner, active = ns.CharKey(), ns.db.run
+    if active and active.owner == owner and active.items and active.items[key] then return true end
+    for _, run in ipairs(ns.db.runHistory) do
+        if run.owner == owner and run.key and entry.zoneCounts["inst:" .. run.key] and ns.PlainNum(run.at) and ns.PlainNum(run.duration)
+            and entry.lastAt <= run.at and entry.lastAt >= run.at - run.duration then return true end
+    end
+    return false
+end
+
+local function reviewable(info, meta, entry, key, guid)
+    return merchantOpen and meta.bindType == 1 and info.isBound == true and info.stackCount == 1
+        and (meta.classID == 2 or meta.classID == 4) and (meta.quality == 2 or meta.quality == 3)
+        and ID.CanReview(guid, key, info.itemID) and matchesRun(entry, key)
+end
+
+local function checkSlot(bag, slot, info, session, saved, used, copies)
     local link, id = info.hyperlink, info.itemID
     local key = itemKey(link, id)
     local entry = session.items and session.items[key]
+    if entry then copies[key] = (copies[key] or 0) + info.stackCount end
     -- Only grey items are relevant if this character has no matching receipt.
     if not entry and not saved and ns.PlainNum(info.quality) and info.quality > 0 then return end
     local guid = ID.GUID(bag, slot)
@@ -256,22 +286,25 @@ local function checkSlot(bag, slot, info, session, saved, used)
     local count = stackOf(info)
     local owned = entry and ID.Record(guid, key, count)
     if pending and (pending.key ~= key or pending.guid ~= guid or pending.id ~= id
-        or pending.stackCount ~= count or not ID.EquipmentReady()) then pending = nil end
-    if not gray and not owned and not pending then return nil, "unmatched" end
+        or pending.stackCount ~= count or not ID.EquipmentReady(id)) then pending = nil end
+    local manualReview = not gray and not owned and not pending
+    if manualReview and not reviewable(info, meta, entry, key, guid) then return nil, "unmatched" end
     if meta.sellPrice <= 0 or meta.quality >= 4 or meta.bindType == 4 or meta.classID == 12
         or (meta.bindType == 2 and info.isBound) or info.hasLoot or info.hasNoValue or ID.QuestProtected(bag, slot) then
         return nil, "protected"
     end
     local bound = meta.bindType == 1 or info.isBound == true
+    local gear = meta.classID == 2 or meta.classID == 4
+    if gear and ID.GearProtected(bag, slot, link, manualReview) then return nil, "protected" end
     if not gray then
         if session.skipDE and session.skipDE[key] then return nil, "protected" end
-        if owned and (entry.pendingQualityCheck or count > (entry.count or 0) - (used[key] or 0)) then
+        if (owned or manualReview) and (entry.pendingQualityCheck or count > (entry.count or 0) - (used[key] or 0)) then
             return nil, "waiting"
         end
         local manual = ns.Prices.IsVendorOverride(id)
-        if not manual then
+        if not manual or manualReview then
             if pending and pending.manual then return nil, "protected" end
-            local reason = holdForValue(link, id, meta, bound, pending or owned, owned and entry)
+            local reason = holdForValue(link, id, meta, bound, pending or owned or entry, owned and entry)
             if reason then return nil, reason end
         end
         if owned then used[key] = (used[key] or 0) + count end
@@ -281,14 +314,15 @@ local function checkSlot(bag, slot, info, session, saved, used)
         name = meta.name or ("Item #" .. tostring(id)), quality = meta.quality, icon = meta.icon or 134400,
         stackCount = count, unitPrice = meta.sellPrice, totalValue = meta.sellPrice * count,
         isGray = gray, isBoP = bound, fromSession = owned and true or false, fromPending = pending ~= nil,
+        manualReview = manualReview or nil, gear = gear,
     }
 end
 
 local held = {}
 function BA.ScanMerchant()
-    local cands, used = {}, {}
+    local cands, used, copies, possible = {}, {}, {}, {}
     local totalVal, batchVal = 0, 0
-    held, waitingItems = {}, {}
+    held, waitingItems, forReview = {}, {}, {}
     local session = ns.db and ns.db.session
     local saved = getPendingVendor(false)
     if saved and not next(saved) then saved = nil end
@@ -299,8 +333,10 @@ function BA.ScanMerchant()
                 for slot = 1, slots do
                     local got, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
                     if got and ID.Readable(info) then
-                        local candidate, reason = checkSlot(bag, slot, info, session, saved, used)
-                        if candidate then
+                        local candidate, reason = checkSlot(bag, slot, info, session, saved, used, copies)
+                        if candidate and candidate.manualReview then
+                            possible[#possible + 1] = candidate
+                        elseif candidate then
                             cands[#cands + 1] = candidate
                             totalVal = totalVal + candidate.totalValue
                         elseif reason then
@@ -315,6 +351,23 @@ function BA.ScanMerchant()
             end
         end
     end
+
+    -- Check quantities after seeing every bag. Never guess which identical
+    -- copy is the player's own if there are more than were looted.
+    local validPicks = {}
+    for _, c in ipairs(possible) do
+        local pick = selected[c.guid]
+        if copies[c.key] > session.items[c.key].count then
+            held.unmatched = (held.unmatched or 0) + 1
+        elseif pick and pick.session == session and pick.key == c.key and pick.link == c.link and pick.price == c.totalValue then
+            validPicks[c.guid] = pick
+            cands[#cands + 1] = c
+            totalVal = totalVal + c.totalValue
+        else
+            forReview[#forReview + 1] = c
+        end
+    end
+    selected = validPicks
 
     if #cands > 1 then
         table.sort(cands, function(a, b)
@@ -398,15 +451,19 @@ function BA.ShowMerchantTooltip(owner)
     end
     tip:SetOwner(owner, UI.TipAnchor(owner))
     tip:ClearLines()
-    UI.TipHeader(tip, L.MERCHANT_SELL_BTN, C.gold, rightTag, rightCol, chatIcon, false)
+    UI.TipHeader(tip, owner._review and L.MERCHANT_REVIEW or L.MERCHANT_SELL_BTN, C.gold, rightTag, rightCol, chatIcon, false)
     if inCombat() then
         tip:AddLine(L.MERCHANT_SELL_TIP_COMBAT, C.amber[1], C.amber[2], C.amber[3], true)
     elseif awaitingSale then
         tip:AddLine(L.MERCHANT_PENDING, C.text2[1], C.text2[2], C.text2[3], true)
+    elseif owner._review then
+        tip:AddLine(L.MERCHANT_REVIEW_NOTE, C.amber[1], C.amber[2], C.amber[3], true)
+        tip:AddLine(L.MERCHANT_REVIEW_HINT, C.text2[1], C.text2[2], C.text2[3], true)
     elseif merchantBatchCount > 0 then
-        local rareBoPCount = 0
+        local rareBoPCount, chosen = 0, 0
         for i = 1, merchantBatchCount do
             local c = merchantQueue[i]
+            if c.manualReview then chosen = chosen + 1 end
             local qr, qg, qb = UI.QualityTextColor(c.quality)
             local qty = (c.stackCount and c.stackCount > 1) and (" " .. c.stackCount .. "×") or ""
             local bopTag = (c.isBoP and (c.quality or 0) >= 2) and " |cff9ca6b8(BoP)|r" or ""
@@ -416,6 +473,7 @@ function BA.ShowMerchantTooltip(owner)
             local itemLeft = UI.TipIcon(c.icon or 134400, true) .. (c.name or "Item") .. qty .. bopTag
             UI.TipRow(tip, itemLeft, ns.FormatGold(c.totalValue, true), { qr, qg, qb }, UI.MoneyColor(c.totalValue, false))
         end
+        if chosen > 0 then UI.TipRow(tip, L.MERCHANT_CHOSEN, tostring(chosen), C.amber, C.text) end
         if rareBoPCount > 0 then
             UI.TipSpacer(tip)
             local warn = (rareBoPCount == 1) and L.MERCHANT_SELL_TIP_BOP_ONE
@@ -451,6 +509,7 @@ function BA.ShowMerchantTooltip(owner)
         UI.TipRow(tip, L.MERCHANT_COMPLETED, tostring(soldThisVisit), C.text2, C.okText)
     end
     if not awaitingSale then
+        if #forReview > 0 then UI.TipRow(tip, L.MERCHANT_REVIEW, tostring(#forReview), C.text2, C.amber) end
         for i = 1, #holdLabels do
             local row = holdLabels[i]
             if held[row[1]] then UI.TipRow(tip, L[row[2]], tostring(held[row[1]]), C.text2, C.text) end
@@ -504,6 +563,158 @@ local function paintMerchantBtn(btn, hover)
     end
 end
 
+-- Built only when a player asks to inspect unmatched pickup-bound loot.
+-- The switches grant no rights outside this merchant visit. Applying a list
+-- only changes the preview. Selling still requires the regular hardware click.
+local function reviewUnchanged(panel)
+    if panel.session ~= ns.db.session or #panel.items ~= #forReview then return false end
+    for i, old in ipairs(panel.items) do
+        local current = forReview[i]
+        if old.guid ~= current.guid or old.link ~= current.link or old.totalValue ~= current.totalValue
+            or old.bag ~= current.bag or old.slot ~= current.slot then return false end
+    end
+    return true
+end
+
+local function showReview()
+    if inCombat() or not merchantOpen or ID.Blocked(true) or awaitingSale or ID.CursorBusy() then return end
+    BA.ScanMerchant()
+    if merchantBatchCount > 0 or #forReview == 0 then BA.RefreshMerchantButton(); return end
+    if not reviewPanel then
+        local UI, C, L = ns.UI, ns.UI.COLOR, ns.L
+        local p = CreateFrame("Frame", "HIVEFarmMerchantReview", merchantBtn)
+        reviewPanel = p
+        p:Hide()
+        p:SetFrameStrata("DIALOG")
+        p:SetSize(338, 396)
+        p:SetPoint("TOPLEFT", merchantBtn, "BOTTOMLEFT", 0, -4)
+        p:SetClampedToScreen(true)
+        p:EnableMouse(true)
+        UI.Slab(p, C.night, 1, C.edge2)
+        UI.AddSheen(p, 26)
+        local title = UI.Text(p, 15, C.text, "strong")
+        title:SetPoint("TOPLEFT", p, "TOPLEFT", 14, -12)
+        title:SetText(L.MERCHANT_PICKED_VALUE)
+        local close = UI.IconButton(p, 24, "close", C.text2, C.white, function() p:Hide() end, true)
+        close:SetPoint("TOPRIGHT", p, "TOPRIGHT", -8, -8)
+        local total = UI.Text(p, 14, C.gold, "num")
+        total:SetPoint("RIGHT", close, "LEFT", -10, 0)
+        local note = UI.Text(p, 12, C.text2, "body")
+        note:SetPoint("TOPLEFT", p, "TOPLEFT", 14, -37)
+        note:SetWidth(310)
+        note:SetJustifyH("LEFT")
+        note:SetWordWrap(true)
+        note:SetText(L.MERCHANT_REVIEW_NOTE)
+        local perPage = 8
+        local label = UI.Text(p, 12, C.text2, "num")
+        label:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 49, 18)
+        label:SetWidth(46)
+        label:SetJustifyH("CENTER")
+        local function page(delta)
+            if _G.GameTooltip then _G.GameTooltip:Hide() end
+            p.page = math.max(1, math.min(math.ceil(#p.items / perPage), p.page + delta))
+            p:Refresh()
+        end
+        p.prev = UI.IconButton(p, 26, "chevron-up", C.text2, C.white, function() page(-1) end)
+        p.next = UI.IconButton(p, 26, "chevron-down", C.text2, C.white, function() page(1) end)
+        p.prev:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 14, 12)
+        p.next:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 104, 12)
+        p:EnableMouseWheel(true)
+        p:SetScript("OnMouseWheel", function(_, delta) page(delta > 0 and -1 or 1) end)
+        p.apply = UI.Button(p, 176, 28, "", "emerald", function()
+            if not p:IsShown() or inCombat() or not merchantOpen or ID.Blocked(true) or ID.CursorBusy() then return end
+            BA.ScanMerchant()
+            if merchantBatchCount > 0 or not reviewUnchanged(p) then p:Hide(); BA.RefreshMerchantButton(); return end
+            for guid, c in pairs(p.picks) do
+                selected[guid] = { key = c.key, link = c.link, price = c.totalValue, session = p.session }
+            end
+            p:Hide()
+            BA.RefreshMerchantButton()
+        end)
+        p.apply:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -14, 11)
+        p.rows = {}
+        for i = 1, perPage do
+            local row = CreateFrame("Button", nil, p)
+            p.rows[i] = row
+            row:SetSize(314, 35)
+            row:SetPoint("TOPLEFT", p, "TOPLEFT", 12, -79 - (i - 1) * 37)
+            row.bg = row:CreateTexture(nil, "BACKGROUND")
+            row.bg:SetAllPoints(row)
+            row.icon = UI.ItemIcon(row, 20)
+            row.icon:SetPoint("LEFT", row, "LEFT", 5, 0)
+            row.name = UI.Text(row, 12, C.text, "strong")
+            row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
+            row.name:SetSize(163, 32)
+            row.name:SetWordWrap(true)
+            row.name:SetJustifyH("LEFT")
+            row.price = UI.Text(row, 12, C.gold, "num")
+            row.price:SetPoint("RIGHT", row, "RIGHT", -49, 0)
+            local function checked() return row.item and p.picks[row.item.guid] ~= nil end
+            local function choose(on)
+                local c = row.item
+                if not c or not p:IsShown() or inCombat() then return end
+                if not ID.Live(c) then p:Hide(); BA.RefreshMerchantButton(); return end
+                p.picks[c.guid] = on and c or nil
+                p:Refresh()
+            end
+            row.toggle = UI.Switch(row, checked, choose)
+            row.toggle:SetPoint("RIGHT", row, "RIGHT", -5, 0)
+            row:SetScript("OnClick", function() choose(not checked()) end)
+            row:SetScript("OnEnter", function()
+                local tip, c = _G.GameTooltip, row.item
+                if not c or not tip or not ID.Live(c) then return end
+                tip:SetOwner(row, UI.TipAnchor(row))
+                tip:ClearLines()
+                if tip.SetBagItem then tip:SetBagItem(c.bag, c.slot) else tip:SetHyperlink(c.link) end
+                tip:Show()
+            end)
+            row:SetScript("OnLeave", function()
+                if _G.GameTooltip and _G.GameTooltip:IsOwned(row) then _G.GameTooltip:Hide() end
+            end)
+        end
+        function p:Refresh()
+            local pages = math.ceil(#self.items / perPage)
+            label:SetText(("%d / %d"):format(self.page, pages))
+            self.prev:SetSoftDisabled(self.page == 1)
+            self.next:SetSoftDisabled(self.page >= pages)
+            local count, value = 0, 0
+            for _, c in pairs(self.picks) do count, value = count + 1, value + c.totalValue end
+            total:SetText(ns.FormatGold(value, true))
+            self.apply:SetSoftDisabled(count == 0)
+            self.apply.label:SetText(L.MERCHANT_ADD:format(count))
+            -- Balance pages so nine drops become five and four, keeping the
+            -- controls fixed under the mouse when paging through a long list.
+            local start = math.ceil((self.page - 1) * #self.items / pages)
+            local last = math.ceil(self.page * #self.items / pages)
+            self:SetHeight(132 + math.ceil(#self.items / pages) * 37)
+            for i, row in ipairs(self.rows) do
+                local c = start + i <= last and self.items[start + i] or nil
+                row.item = c
+                if c then
+                    ns.Media.SetTex(row.icon, c.icon)
+                    row.name:SetText(c.name)
+                    row.name:SetTextColor(UI.QualityTextColor(c.quality))
+                    row.price:SetText(ns.FormatGold(c.totalValue, true))
+                    UI.SetColor(row.bg, self.picks[c.guid] and C.okBg or C.stone, 0.85)
+                    row.toggle:Sync()
+                end
+                row:SetShown(c ~= nil)
+            end
+        end
+        p:SetScript("OnHide", function()
+            p.items, p.picks, p.session = nil, nil, nil
+            for _, row in ipairs(p.rows) do
+                row.item = nil
+                if _G.GameTooltip and _G.GameTooltip:IsOwned(row) then _G.GameTooltip:Hide() end
+            end
+        end)
+        table.insert(UISpecialFrames, "HIVEFarmMerchantReview")
+    end
+    if _G.GameTooltip then _G.GameTooltip:Hide() end
+    reviewPanel.items, reviewPanel.picks, reviewPanel.page, reviewPanel.session = forReview, {}, 1, ns.db.session
+    reviewPanel:Refresh()
+    reviewPanel:Show()
+end
 local function ensureMerchantButton()
     if merchantBtn then return merchantBtn end
     local mf = _G.MerchantFrame
@@ -624,14 +835,21 @@ local function ensureMerchantButton()
     end)
     btn:SetScript("OnMouseDown", function(self)
         self._pressedOffer, self._pressedCount = self._offer, self._offerCount
+        self._pressedReview = self._review
     end)
     btn:SetScript("OnClick", function(self)
         local offer, count = self._pressedOffer, self._pressedCount
         self._pressedOffer, self._pressedCount = nil, nil
-        if not self._disabled then BA.SellBatch(offer, count) end
+        local changed = self._pressedReview ~= nil and self._pressedReview ~= self._review
+        self._pressedReview = nil
+        if changed or self._disabled then return end
+        if reviewPanel and reviewPanel:IsShown() then reviewPanel:Hide(); return end
+        if self._review then showReview() else BA.SellBatch(offer, count) end
     end)
     btn:HookScript("OnHide", function(self)
         self._offer, self._offerCount, self._pressedOffer, self._pressedCount = nil, nil, nil, nil
+        self._pressedReview, selected = nil, {}
+        if reviewPanel then reviewPanel:Hide() end
         if _G.GameTooltip and _G.GameTooltip:IsOwned(self) then _G.GameTooltip:Hide() end
     end)
 
@@ -653,6 +871,7 @@ local function settleSales(finished, unlocked)
     if not awaitingSale then return end
     for guid, item in pairs(awaitingSale) do
         if ID.Consumed(item, item.stackCount) then
+            ID.Sold(guid)
             soldThisVisit = soldThisVisit + 1
             awaitingSale[guid] = nil
         elseif finished or (unlocked and ID.Live(item)) or ID.GUID(item.bag, item.slot) ~= guid then
@@ -674,9 +893,19 @@ function BA.RefreshMerchantButton()
     if not btn then return false end
     local L = ns.L
     btn._offer, btn._offerCount = merchantQueue, batchCount
+    btn._review = batchCount == 0 and not awaitingSale and #forReview > 0
+    if reviewPanel and reviewPanel:IsShown() and (not btn._review or inCombat() or not reviewUnchanged(reviewPanel)) then
+        reviewPanel:Hide()
+    end
     if _G.GameTooltip and _G.GameTooltip:IsOwned(btn) then BA.ShowMerchantTooltip(btn) end
     local hasSess = hasSessionContext()
     lastMerchantSessionCtx = hasSess
+    if btn._review then
+        btn:SetEmpty(L.MERCHANT_REVIEW, L.MERCHANT_UNCERTAIN:format(#forReview), false)
+        btn:SetSoftDisabled(inCombat(), true)
+        btn:Show()
+        return false
+    end
     if batchCount <= 0 or awaitingSale then
         local kept = (held.better or 0) + (held.unknown or 0) + (held.protected or 0) + (held.unmatched or 0)
         local label = L.MERCHANT_SELL_BTN
@@ -711,6 +940,7 @@ function BA.RefreshMerchantButton()
 end
 
 function BA.SellBatch(pressedOffer, pressedCount)
+    if reviewPanel and reviewPanel:IsShown() then return 0, 0 end
     if inCombat() or not merchantOpen or awaitingSale then return 0, 0 end
     if not C_Container or type(C_Container.UseContainerItem) ~= "function" then
         return 0, 0
@@ -737,8 +967,11 @@ function BA.SellBatch(pressedOffer, pressedCount)
         if not merchantOpen or inCombat() or ID.Blocked(true) or ID.CursorBusy() then break end
         local info = ID.Live(c)
         if not info or info.hasLoot or info.hasNoValue or ID.QuestProtected(c.bag, c.slot) then break end
+        if c.manualReview and info.isBound ~= true then break end
+        if c.gear and (info.hyperlink ~= c.link or ID.GearProtected(c.bag, c.slot, info.hyperlink, c.manualReview)) then break end
         local ok = pcall(C_Container.UseContainerItem, c.bag, c.slot)
         if ok and ID.Consumed(c, c.stackCount) then
+            ID.Sold(c.guid)
             sold = sold + 1
             soldValue = soldValue + c.totalValue
         elseif ok then
@@ -933,9 +1166,8 @@ function BA.ScanOpenables()
 
     local skips = getSkipOpenMap() or {}
     local usedPerKey = {}
-    local maxBag = tonumber(NUM_BAG_SLOTS) or 4
 
-    for bag = 0, maxBag do
+    for bag = 0, ID.LastBag do
         local okN, numSlots = pcall(C_Container.GetContainerNumSlots, bag)
         if okN and ns.PlainNum(numSlots) and numSlots > 0 then
             for slot = 1, numSlots do
@@ -1161,35 +1393,49 @@ ns.On("LOGIN_DATA", function()
             BA.RefreshMerchantButton()
         end
     end)
-    ns.RegisterEvent("ITEM_UNLOCKED", function()
-        if not merchantOpen or unlockQueued then return end
+    -- Lock and item-cache events can settle *after* the last delayed bag
+    -- event. Coalesce bursts, and never retry a click from a callback.
+    local function refreshActions()
+        ID.Refresh()
+        ns.Disenchant.Scan()
+        BA.ScanHudActions()
+    end
+    local function queueRefresh()
+        if unlockQueued or (not merchantOpen and not hasSessionContext()) then return end
         unlockQueued = true
         C_Timer.After(0, function()
             unlockQueued = false
             if merchantOpen then
                 settleSales(false, true)
                 BA.RefreshMerchantButton()
+            elseif hasSessionContext() then
+                refreshActions()
             end
         end)
-    end)
-    local function merchantItemData(_, id, success)
-        if merchantOpen and ns.PlainNum(id) and waitingItems[id] and ns.Plain(success) and success then
+    end
+    ns.RegisterEvent("ITEM_UNLOCKED", queueRefresh)
+    local function itemData(_, id, success)
+        if not ns.PlainNum(id) or not ns.Plain(success) or not success then return end
+        if merchantOpen and waitingItems[id] then
             waitingItems[id] = nil
             BA.RefreshMerchantButton()
+        elseif not merchantOpen and ns.db.session and ns.db.session.items[itemKey(nil, id)] then
+            queueRefresh()
         end
     end
-    ns.RegisterEvent("ITEM_DATA_LOAD_RESULT", merchantItemData)
-    ns.RegisterEvent("GET_ITEM_INFO_RECEIVED", merchantItemData)
+    ns.RegisterEvent("ITEM_DATA_LOAD_RESULT", itemData)
+    ns.RegisterEvent("GET_ITEM_INFO_RECEIVED", itemData)
     ns.RegisterEvent("MERCHANT_SHOW", function()
         ns.Disenchant.Scan()
         merchantOpen = true
+        selected = {}
         soldThisVisit, awaitingSale = 0, nil
         BA.PrunePendingVendor()
         BA.RefreshMerchantButton()
     end)
     ns.RegisterEvent("MERCHANT_CLOSED", function()
         merchantOpen = false
-        soldThisVisit, awaitingSale = 0, nil
+        soldThisVisit, awaitingSale, selected = 0, nil, {}
         if merchantBtn then merchantBtn:Hide() end
     end)
     ns.RegisterEvent("UI_ERROR_MESSAGE", function(_, errType, errMsg)
@@ -1211,6 +1457,7 @@ ns.On("LOGIN_DATA", function()
         if merchantOpen then BA.RefreshMerchantButton() end
     end)
     ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
-        if merchantOpen then BA.RefreshMerchantButton() end
+        if merchantOpen then BA.RefreshMerchantButton()
+        elseif hasSessionContext() then refreshActions() end
     end)
 end)

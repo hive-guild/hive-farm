@@ -1555,6 +1555,7 @@ test("instance run timer pause, slim 2-row micro bar and safe Blizzard icon SetT
     envD.state.instanceID = 209
     envD.state.instanceName = "Zul'Farrak"
     envD.FireEvent("ZONE_CHANGED_NEW_AREA")
+    envD.state.bags[0] = { slots = 16, bagType = 0, items = {} }
     nsD.Tracker.StartSession()
     local vestLink = "|cff0070dd|Hitem:9476::::::::60:::::::|h[Opferkettenweste]|h|r"
     envD.state.items[9476] = { id = 9476, name = "Opferkettenweste", link = vestLink, quality = 3, icon = 132624, sellPrice = 10000, bindType = 2, classID = 4 }
@@ -1673,8 +1674,8 @@ test("Forever 5/h cap-pacing tooltip and account-wide slot-freed notification", 
     eq(env.HIVEFarmDropToast.val:GetText(), "4/5", "toast shows 4/5")
     local sawChat = false
     for i = 1, #env.state.chat do
-        if env.state.chat[i]:find("Ein Eintrag ist abgelaufen", 1, true)
-            and env.state.chat[i]:find("(4/5 belegt)", 1, true) then
+        if env.state.chat[i]:find("Geschätzt 4/5 Instanzen", 1, true)
+            and env.state.chat[i]:find("WoW kann den Eintritt noch sperren", 1, true) then
             sawChat = true
         end
     end

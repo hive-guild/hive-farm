@@ -1616,7 +1616,7 @@ function Tracker.OnChatLoot(msg)
     local link, id, qty, isPushed = Tracker.ParseSelfLoot(msg)
     if not link or not qty or qty <= 0 then return end
     if isPushed and isNonFarmUIActive() then return end
-    if not isPushed then ns.Lockouts.OnActivity() end
+    if not isPushed then ns.Lockouts.OnActivity("loot") end
     if s.running then
         Tracker.AddLootedItem(link, id, qty)
         return
@@ -1638,7 +1638,7 @@ function Tracker.OnChatMoney(msg)
     local copper = Tracker.ParseLootMoney(msg)
     if copper > 0 then
         if not s.running and canAutoResumeOnLoot(s) then Tracker.StartSession() end
-        ns.Lockouts.OnActivity()
+        ns.Lockouts.OnActivity("loot")
         if not s.running then return end
         s.rawCopper = s.rawCopper + copper
         local zk, zName, zInst = currentFarmZone()

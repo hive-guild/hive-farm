@@ -2640,10 +2640,10 @@ ns.On("LOCKOUT_SLOT_FREED", function(count, cap)
     local L = ns.L or {}
     HUD.ShowNoticeToast({
         kicker = L.LOCKOUTS_LABEL or "Instances",
-        title = L.NOTICE_SLOT_FREED or "One entry expired",
+        title = L.NOTICE_SLOT_FREED or "Estimated count",
         rightText = ("%d/%d"):format(count or 0, cap or CAP),
-        accentColor = C.ok,
-        titleColor = C.okText,
+        accentColor = C.amber,
+        titleColor = C.gold,
         icon = ns.Media and ns.Media.ICON or nil,
     })
 end)

@@ -1,20 +1,38 @@
 [
   {
-    "file": "showcase-overview-en.png",
-    "title": "Is Stratholme worth another run?",
-    "description": "A Righteous Orb put the last run above the usual 23g 41s. Compare the last run with the median of your last three to five runs. An asterisk marks estimates.",
+    "file": "farm-1-0-en.png",
+    "title": "Worth another run?",
+    "description": "A Righteous Orb brings this Stratholme run to an estimated 30g 53s. A typical run in this example is worth 23g 41s.",
     "featured": true
   },
   {
+    "file": "gallery-timer-en.png",
+    "title": "Beat your best time",
+    "description": "Your run timer, personal best and hourly instance count on the compact HUD. Example layout over a screenshot of Zul'Farrak.",
+    "featured": false
+  },
+  {
+    "file": "showcase-overview-en.png",
+    "title": "Compare your farming spots",
+    "description": "See gold per hour for dungeons and open-world zones. Green shows coins and vendor loot. Gold marks estimated auction and disenchant values.",
+    "featured": false
+  },
+  {
     "file": "gallery-session-en.png",
-    "title": "Keep it or sell it?",
-    "description": "Check each drop, time your runs and see when you are near the hourly instance limit. The merchant button shows how many stacks it can sell now and how many it kept.",
+    "title": "Keep the orb. Sell the junk.",
+    "description": "In this merchant example, two clicks sell 14 stacks of junk. The Righteous Orb stays in your bag for the auction house.",
     "featured": false
   },
   {
     "file": "gallery-prices-hud-en.png",
-    "title": "Price sources, costs and HUD settings",
-    "description": "Choose a price source and one minimum profit for auctions and disenchanting. Include the auction cut, repairs or supplies in your estimates. Hide the parts of the HUD you don't use.",
+    "title": "What you keep after fees",
+    "description": "A Righteous Orb listed for 22g would pay 20g 90s after the 5% auction cut. Choose a price source and one profit margin for auctions and disenchanting.",
+    "featured": false
+  },
+  {
+    "file": "gallery-hud-en.png",
+    "title": "Switch layouts in one click",
+    "description": "Click the arrows by the gear to switch between the compact tile and the micro bar. Choose which details to show or hide the background entirely.",
     "featured": false
   }
 ]

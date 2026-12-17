@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Build a self-contained, local bundle of the listing copy and artwork."""
+from pathlib import Path
+import re
+import sys
+import zipfile
+
+from PIL import Image
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import sync_vorschau as preview  # noqa: E402
+
+
+def main():
+    directory = preview.DOCS
+    project = preview.load_json("project.json")
+    target = project["version"]
+    if re.fullmatch(r"\d+\.\d+\.\d+", target) is None:
+        raise SystemExit("Check the draft version.")
+    series = target.rsplit(".", 1)[0]
+    gallery, posts = preview.load_json("gallery.json"), preview.load_json("launch.json")
+    document = preview.render()
+    if document != Path(preview.OUT).read_text(encoding="utf-8"):
+        raise SystemExit("Run sync_vorschau.py first.")
+    files = {f: (directory / f).read_bytes() for f in (
+        "vorschau.html", "description-draft.md", "gallery.json", "project.json", "launch.json"
+    )}
+    images = {"avatar.png", *(item["file"] for item in gallery), *(item["image"] for item in posts.values())}
+    for name in sorted(images):
+        path = preview.image_path(name)
+        with Image.open(directory / path) as picture:
+            picture.verify()
+        with Image.open(directory / path) as picture:
+            if picture.format != "PNG" or picture.getexif() or picture.text:
+                raise SystemExit("Check artwork and embedded metadata: " + name)
+            if name != "avatar.png" and (picture.width < 1200 or picture.height < 630):
+                raise SystemExit("Check image dimensions: " + name)
+        files[path] = (directory / path).read_bytes()
+    for source in re.findall(r'<img\b[^>]*\bsrc="([^"]+)"', document):
+        if source not in files:
+            raise SystemExit("Preview image missing from draft: " + source)
+    url = "https://www.curseforge.com/wow/addons/" + project["slug"]
+    for lang, post in posts.items():
+        message = f'**{post["title"]}**\n\n{post["text"]}\n\n{url}\n'
+        files[f"Ankündigung-{lang}.md"] = message.encode()
+    files[f"Changelog-{target}.md"] = (preview.release_notes(target) + "\n").encode()
+    listing = (directory / "LISTING.md").read_text(encoding="utf-8")
+    if project["summary"] not in listing or project["title"] not in listing:
+        raise SystemExit("Update the project fields in LISTING.md.")
+    launch = listing[listing.index("## Aufmerksamkeit"):listing.index("## Lokal bauen")]
+    files["Veröffentlichungsplan.md"] = launch.replace(
+        "[Suchbegriffe und Filter](../FARM-1.0.md#suchvergleich-nach-freigabe)",
+        "Suchbegriffe und Filter (WoW Forever 1.60.1, gleiche Sprache und Sortierung nach Relevanz)"
+    ).encode()
+    files["LIESMICH.txt"] = f"""HIVE Farm {series} · Lokaler Entwurf für CurseForge
+
+Entpacke den ganzen Ordner und öffne vorschau.html. Die Bilder liegen in art/.
+Die Vorschau enthält Beispieldaten. Installieren ist hier deaktiviert.
+Dieses Archiv ist für die Seitenvorschau bestimmt. Es enthält kein Addon.
+
+Erst nach dem Spieltest und Christians Freigabe veröffentlichen.
+Für die Galerie gilt die Reihenfolge in gallery.json. Das erste Bild ist das Titelbild.
+Die deutsche Grafik und die beiden Ankündigungen sind für die Community gedacht.
+In project.json steht unter previous der bisherige Kurztext zum Vergleich.
+
+Vor der Aktualisierung der Beschreibung die öffentliche Adresse des neuen Titelbilds
+prüfen und den lokalen Bildpfad in description-draft.md ersetzen. Bestehende Bilder
+bis zur erfolgreichen Umstellung behalten. Die Datei für {target} separat erstellen.
+Vor einer freigegebenen Ankündigung die sichtbare Version auf CurseForge prüfen.
+
+Projekt {url}
+""".encode()
+    out = Path(preview.ROOT) / "dist"
+    out.mkdir(exist_ok=True)
+    name = f"HIVEFarm-CurseForge-{series}"
+    archive = out / (name + ".zip")
+    with zipfile.ZipFile(archive, "w", compression=zipfile.ZIP_DEFLATED) as z:
+        for path, data in sorted(files.items()):
+            z.writestr(f"{name}/{path}", data)
+    with zipfile.ZipFile(archive) as z:
+        if z.testzip() or len(z.namelist()) != len(files) or any(
+            z.read(f"{name}/{path}") != data for path, data in files.items()
+        ):
+            raise SystemExit("Draft verification failed.")
+    print(f"{archive.name}: {len(files)} files including {len(images)} images verified.")
+
+
+if __name__ == "__main__":
+    main()

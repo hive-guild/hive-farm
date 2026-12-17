@@ -306,7 +306,7 @@ def truncate(font, text, width):
 # ---------------------------------------------------------------------------
 _tex_cache = {}
 
-# FileDataIDs checked against the installed 1.60.1 client. 236424 includes an actual trailing space.
+# FileDataIDs checked against the installed 1.60.1 client. Cache names are trimmed.
 FILE_ID_TO_ICON = {
     132400: "inv_axe_09",
     132493: "inv_belt_04",
@@ -337,7 +337,7 @@ FILE_ID_TO_ICON = {
     236409: "achievement_boss_edwinvancleef",
     236410: "achievement_boss_emperordagranthaurissan",
     236413: "achievement_boss_hakkar",
-    236424: "achievement_boss_mekgineer_thermaplugg ",
+    236424: "achievement_boss_mekgineer_thermaplugg",
     236425: "achievement_boss_mutanus_the_devourer",
     236428: "achievement_boss_ossiriantheunscarred",
     236432: "achievement_boss_princesstheradras",
@@ -381,6 +381,8 @@ def load_texture(path):
 
 def placeholder_icon(file_id, size):
     """Neutral item-icon stand-in: muted hued bevel square (deterministic per fileID)."""
+    if os.environ.get("HIVEFARM_STRICT_ICONS") == "1":
+        raise ValueError(f"Original icon missing: {file_id}")
     w, h = max(1, size[0]), max(1, size[1])
     hsh = int(hashlib.md5(str(file_id).encode()).hexdigest()[:6], 16)
     hue = (hsh % 360) / 360.0
@@ -587,6 +589,8 @@ def render_texture(cv, scene, n, mip):
     if d.get("texture"):
         img = load_texture(d["texture"])
         if img is None:
+            if os.environ.get("HIVEFARM_STRICT_ICONS") == "1":
+                raise ValueError(f"Original texture missing: {d['texture']}")
             if d["texture"].replace("\\", "/").lower().startswith("interface/icons/"):
                 layer = placeholder_icon(d["texture"], (w, h))
                 layer = tint(layer, (vc[0], vc[1], vc[2], vc[3] * alpha))

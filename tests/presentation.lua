@@ -392,8 +392,12 @@ return function(test, eq, boot)
         local f, m = boot({ locale = "enUS", savedDB = n.db, now = now + 4 })
         eq(select(5, m.Lockouts.GetSlots()), true)
         f.state.now = now + 192
+        eq(select(5, m.Lockouts.GetSlots()), true, "one local expiry cannot undo a server denial")
+        eq(select(2, m.Lockouts.GetSlots()), 5)
+        eq(#m.Lockouts.GetSlots(), 3)
+        f.state.now = now + 3600
         eq(select(5, m.Lockouts.GetSlots()), false)
-        eq(select(2, m.Lockouts.GetSlots()), 3)
+        eq(select(2, m.Lockouts.GetSlots()), 0)
     end)
 
     test("A German portal refusal without a global string or known prior entries does not invent an hour", function()
@@ -408,10 +412,104 @@ return function(test, eq, boot)
         eq(free, 0)
         eq(denied, true)
         eq(nextIn, nil)
-        eq(n.Lockouts.StartText(count, nextIn), "Gesperrt · Zeit offen")
+        eq(n.Lockouts.StartText(count, nextIn), "Eintritt abgelehnt")
         visit(e, 209, "Zul'Farrak")
+        eq(select(5, n.Lockouts.GetSlots()), true)
+        e.FireEvent("PLAYER_REGEN_DISABLED")
         eq(select(5, n.Lockouts.GetSlots()), false)
         eq(select(2, n.Lockouts.GetSlots()), 1)
+    end)
+
+    test("A refusal at 5/5 outlives local timers, a reset, a bounced transfer and a city return", function()
+        for _, event in ipairs({ "UI_ERROR_MESSAGE", "UI_ERROR_POPUP", "UI_INFO_MESSAGE", "CHAT_MSG_SYSTEM" }) do
+            local e, n = boot({ locale = "enUS" })
+            local now = e.state.now
+            local function blocked()
+                if event == "CHAT_MSG_SYSTEM" then e.FireEvent(event, "You have entered too many instances recently.")
+                else e.FireEvent(event, 1, e.ERR_TOO_MANY_INSTANCES) end
+            end
+            local signals = 0
+            n.On("LOCKOUT_SLOT_FREED", function() signals = signals + 1 end)
+            for _, age in ipairs({ 3599, 3597, 2200, 1400, 600 }) do n.Lockouts.RecordSlot("Stratholme", 329, now - age) end
+            local expiry = e.state.timers[1]
+            blocked()
+            local _, count, _, nextIn, denied = n.Lockouts.GetSlots()
+            eq(count, 5, event)
+            eq(denied, true)
+            eq(nextIn, nil)
+            eq(n.Lockouts.CanReset(), false)
+            e.state.now = now + 2
+            expiry.cb()
+            eq(signals, 0)
+            eq(select(5, n.Lockouts.GetSlots()), true)
+            eq(#n.Lockouts.GetSlots(), 4)
+            e.FireEvent("CHAT_MSG_SYSTEM", "Stratholme has been reset.")
+            visit(e, 209, "Zul'Farrak")
+            e.FireEvent("LOADING_SCREEN_DISABLED")
+            eq(#n.Lockouts.GetSlots(), 4)
+            e.state.now = now + 4
+            blocked()
+            visit(e)
+            e.state.resting = true
+            e.FireEvent("PLAYER_ENTERING_WORLD", false, false)
+            eq(n.Lockouts.CanReset(), false)
+            eq(select(5, n.Lockouts.GetSlots()), true)
+            eq(#n.Lockouts.GetSlots(), 3)
+            eq(signals, 0)
+            eq(#n.db.runHistory, 0)
+            e.state.resting = false
+            e.state.now = now + 70
+            visit(e, 209, "Zul'Farrak")
+            e.FireEvent("LOOT_READY")
+            e.FireEvent("LOOT_OPENED")
+            eq(select(5, n.Lockouts.GetSlots()), false)
+            eq(#n.Lockouts.GetSlots(), 4, "a real fresh copy is counted once")
+            eq(n.db.lockouts[4].time, now + 70, "confirmed slot uses the portal timestamp")
+        end
+    end)
+
+    test("A late portal refusal cancels only the bounced transfer and a bag container cannot clear it", function()
+        for _, when in ipairs({ "inside", "outside", "reentry", "active" }) do
+            local e, n = boot({ locale = "enUS" })
+            local signals = 0
+            n.On("LOCKOUT_SLOT_FREED", function() signals = signals + 1 end)
+            for i = 1, 4 do n.Lockouts.RecordSlot("Stratholme", 329, e.state.now - i * 120) end
+            visit(e, 209, "Zul'Farrak")
+            eq(#n.Lockouts.GetSlots(), 5)
+            if when == "outside" then visit(e)
+            elseif when == "reentry" then visit(e); visit(e, 209, "Zul'Farrak")
+            elseif when == "active" then e.FireEvent("PLAYER_REGEN_DISABLED") end
+            e.state.now = e.state.now + 3
+            e.FireEvent("UI_ERROR_MESSAGE", 1, e.ERR_TOO_MANY_INSTANCES)
+            visit(e)
+            local real = when == "reentry" or when == "active"
+            eq(#n.Lockouts.GetSlots(), real and 5 or 4, when)
+            eq(signals, 0)
+            eq(select(5, n.Lockouts.GetSlots()), true)
+            e.state.now = e.state.now + 30
+            visit(e, 209, "Zul'Farrak")
+            e.FireEvent("LOOT_READY", true)
+            e.FireEvent("LOOT_OPENED", true, true)
+            e.FireEvent("CHAT_MSG_MONEY", "You loot 2 Gold.")
+            e.FireEvent("LOOT_CLOSED")
+            eq(select(5, n.Lockouts.GetSlots()), true, when)
+            e.FireEvent("PLAYER_REGEN_DISABLED")
+            eq(select(5, n.Lockouts.GetSlots()), real, when)
+            eq(#n.Lockouts.GetSlots(), 5)
+        end
+    end)
+
+    test("A delayed first portal while idle is captured after loading, without double counting", function()
+        for _, useTimer in ipairs({ false, true }) do
+            local e, n = boot()
+            e.FireEvent("PLAYER_ENTERING_WORLD", false, false)
+            e.state.inInstance, e.state.instanceType, e.state.instanceID, e.state.instanceName = true, "party", 209, "Zul'Farrak"
+            if useTimer then e.state.timers[#e.state.timers].cb() else e.FireEvent("LOADING_SCREEN_DISABLED") end
+            eq(#n.Lockouts.GetSlots(), 1)
+            e.FireEvent("LOADING_SCREEN_DISABLED")
+            e.FireEvent("ZONE_CHANGED_NEW_AREA")
+            eq(#n.Lockouts.GetSlots(), 1)
+        end
     end)
 
     test("An immediate entry counts once, real resets do not erase slots, and the next possible start uses the rolling hour", function()

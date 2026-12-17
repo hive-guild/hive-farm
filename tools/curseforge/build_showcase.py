@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
 """Compose the CurseForge showcase and gallery PNGs from offline UI preview renders.
 
-Expects @2x renders + .work/json from ./tools/preview/run.sh <preview_dir> enUS
+Expects @2x renders + .work/json from ./tools/preview/run.sh <preview_dir>
 (run with HIVEFARM_ICON_CACHE populated so all Blizzard icons are 1:1 originals).
 
-Outputs under docs/curseforge/art/:
-  - showcase-overview-en.png   (1440x832, Featured: last vs. typical dungeon run)
-  - gallery-session-en.png     (1440x832: session, merchant, drop alert and frameless HUD)
-  - gallery-prices-hud-en.png  (1440x620: Prices tab + HUD settings tab side by side)
+Outputs the gallery from gallery.json and the German announcement image.
+The cover uses the Forever client's Stratholme journal texture (FileDataID 608177,
+saved as zone-608177.png in HIVEFARM_ICON_CACHE). Both languages are required.
 
 usage:
-  python3 -I tools/curseforge/build_showcase.py /tmp/hivefarm-preview
+  HIVEFARM_ICON_CACHE=/path/to/cache python3 -I tools/curseforge/build_showcase.py /tmp/hivefarm-preview
 """
 import json
 import os
 import sys
+from pathlib import Path
 
 sys.dont_write_bytecode = True
 
@@ -23,6 +23,7 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 ART_DIR = os.path.join(ROOT, "docs", "curseforge", "art")
+SOURCES = Path(ART_DIR).parent / "sources"
 FONT_DIR = os.path.join(ROOT, "HIVEFarm", "Media", "Fonts")
 FONT_BOLD = os.path.join(FONT_DIR, "Inter-SemiBold.ttf")
 
@@ -66,6 +67,15 @@ def crop_exact(preview_dir, name, frame_ids=None, pad_px=0):
         min(im.size[0], max(xs1) + pad_px),
         min(im.size[1], max(ys1) + pad_px),
     )
+    if name.startswith("window-"):
+        # Use the real top edge of the footer so the crop follows UI changes.
+        # Release branding and the version line belong outside the gallery.
+        footers = [n.parent for n in scene.order if n.visible and n.kind == "FontString"
+                   and n.d.get("text", "").startswith("HIVE Farm ") and "WoW Forever" in n.d["text"]]
+        if len(footers) != 1:
+            raise ValueError(f"Check the window footer in {name}")
+        bottom = cv.px(scene.rect(footers[0]))[1]
+        box = (*box[:3], bottom)
     return im.crop(box)
 
 
@@ -140,7 +150,8 @@ MUTED = "#b8c2d0"
 
 def label(draw, x, y, text, size, color=WHITE, *, anchor="ls", regular=False):
     path = os.path.join(FONT_DIR, "Inter-Regular.ttf") if regular else FONT_BOLD
-    draw.text((x, y), text, font=ImageFont.truetype(path, size), fill=color, anchor=anchor)
+    font = ImageFont.truetype(path, size)
+    draw.text((x, y), text, font=font, fill=color, anchor=anchor)
 
 
 def save_canvas(canvas, filename):
@@ -153,6 +164,66 @@ def save_canvas(canvas, filename):
     print(f"wrote {os.path.relpath(out, ROOT)} ({w}x{h})")
 
 
+def fade_scene(scene, width, left, right, opacity, *, shade_title=False):
+    """Keep the original scene visible where it won't compete with the copy."""
+    w, h = 1200, 630
+    canvas = Image.new("RGBA", (w, h), "#0b0d11")
+    scene = scene.convert("RGB").resize((width, h), Image.Resampling.LANCZOS)
+    x = np.arange(width, dtype=np.float32) + (w - width)
+    a = np.clip((x - left) / (right - left), 0, 1)
+    mix = opacity * a * a * (3 - 2 * a)
+    if shade_title:
+        # Keep the entire scene, including the floor underneath the HUD.
+        y = np.arange(h, dtype=np.float32)[:, None]
+        mix = (.11 + mix) * (.60 + .40 * np.minimum(y / 205, 1))
+    mask = Image.fromarray(np.rint(255 * mix).astype(np.uint8).reshape(-1, width)).resize(scene.size)
+    canvas.paste(scene, (w - width, 0), mask)
+    return canvas
+
+
+def wordmark(canvas, x, y):
+    brand = Path(ROOT) / "HIVEFarm/Media/Brand"
+    horse = Image.open(brand / "icon-frameless.tga").convert("RGBA")
+    mark = Image.open(brand / "wordmark.tga").convert("RGBA")
+    canvas.alpha_composite(horse.resize((62, 62), Image.Resampling.LANCZOS), (x - 4, y - 45))
+    canvas.alpha_composite(mark.crop(mark.getbbox()).resize((123, 29), Image.Resampling.LANCZOS),
+                           (x + 71, y - 29))
+    draw = ImageDraw.Draw(canvas)
+    label(draw, x + 207, y, "FARM", 32, MUTED)
+    label(draw, x + 313, y, "1.0", 32, GOLD)
+
+
+def build_cover(preview_dir, locale, journal):
+    de = locale == "deDE"
+    hud = crop_exact(preview_dir, "hud-compact-recap-" + locale)
+    # Only the top-left portion of the journal atlas contains artwork.
+    canvas = fade_scene(journal.crop((6, 8, 389, 420)), 696, 504, 807, .90)
+    draw = ImageDraw.Draw(canvas)
+    wordmark(canvas, 55, 96)
+    label(draw, 52, 231, "Noch ein Run?" if de else "Worth another run?", 64)
+    label(draw, 55, 285, "Stratholme in 7:10", 32, MUTED, regular=True)
+    label(draw, 55, 384, "Letzter Run" if de else "Last run", 26, MUTED)
+    label(draw, 53, 453, "30g 53s*", 56, GOLD)
+    draw.line((349, 364, 349, 454), fill="#515966", width=2)
+    label(draw, 390, 384, "Typischer Run" if de else "Typical run", 26, MUTED)
+    label(draw, 388, 453, "23g 41s*", 56)
+    note = "* Beispiel mit geschätzten Preisen" if de else "* Example with estimated prices"
+    label(draw, 55, 572, note, 21, MUTED, regular=True)
+    width = 448
+    top = (canvas.height - round(hud.height * width / hud.width)) // 2
+    paste_panel(canvas, hud, 704, top, width)
+    save_canvas(canvas, "farm-1-0-de.png" if de else "farm-1-0-en.png")
+
+
+def build_timer(preview_dir):
+    scene = Image.open(SOURCES / "zul-farrak.png")
+    canvas = fade_scene(scene, 1200, 0, 938, .87, shade_title=True)
+    label(ImageDraw.Draw(canvas), 112, 80, "Beat your best time", 49)
+    hud = crop_exact(preview_dir, "hud-compact-c-instance-enUS")
+    paste_panel(canvas, hud, 114, 118, 454)
+    save_canvas(canvas, "gallery-timer-en.png")
+
+
 def build_overview(preview_dir):
     # All panels and figures belong to the same simulated Stratholme run.
     compact = crop_exact(preview_dir, "hud-compact-recap-enUS")
@@ -161,62 +232,83 @@ def build_overview(preview_dir):
     canvas = make_backdrop(1440, 832)
     draw = ImageDraw.Draw(canvas)
 
-    label(draw, 46, 80, "Worth another run?", 58)
-    label(draw, 49, 122, "Stratholme in 7:10   ·   83g/h this session", 24, MUTED, regular=True)
+    label(draw, 46, 80, "Compare your farming spots", 51)
+    label(draw, 49, 122, "Stratholme after a Righteous Orb drop", 24, MUTED, regular=True)
     label(draw, 860, 62, "Last run", 24, MUTED)
     label(draw, 858, 121, "30g 53s*", 50, GOLD)
     draw.line((1116, 42, 1116, 123), fill="#44505b", width=2)
     label(draw, 1160, 62, "Typical run", 24, MUTED)
     label(draw, 1158, 121, "23g 41s*", 50)
     top = 158
-    right_h = paste_panel(canvas, stats, 522, top, 870)
-    left_h = paste_panel(canvas, compact, 48, top, 429)
-    micro_y = top + right_h - round(micro.height * 429 / micro.width)
+    right_h = paste_panel(canvas, stats, 490, top, 902)
+    left_h = paste_panel(canvas, compact, 48, top, 402)
+    micro_y = top + right_h - round(micro.height * 402 / micro.width)
     label(draw, 48, micro_y - 15, "Micro bar", 19, MUTED)
     if micro_y - top - left_h < 45:
         raise ValueError("Check the micro bar caption after resizing the HUD")
-    paste_panel(canvas, micro, 48, micro_y, 429)
+    paste_panel(canvas, micro, 48, micro_y, 402)
     save_canvas(canvas, "showcase-overview-en.png")
 
 
 def build_session_and_helpers(preview_dir):
-    session = crop_exact(preview_dir, "window-session-enUS")
-    toast = crop_exact(preview_dir, "toast-bigdrop-enUS")
+    session = crop_exact(preview_dir, "window-session-recap-enUS")
     merchant = [crop_exact(preview_dir, f"merchant-{state}-enUS", ["HIVEFarmMerchantSellBtn"])
-                for state in ("sell", "done")]
-    frameless = crop_exact(preview_dir, "hud-compact-d2-frameless-instance-enUS", pad_px=40)
-    canvas = make_backdrop(1440, 832, variant=1)
+                for state in ("sell", "more", "done")]
+    canvas = make_backdrop(1440, 808, variant=1)
     draw = ImageDraw.Draw(canvas)
 
-    label(draw, 46, 80, "Keep it or sell it?", 54)
-    label(draw, 49, 120, "Compare vendor, auction and disenchant values before you sell.", 24, MUTED, regular=True)
-    top, x, width = 151, 1000, 392
-    bottom = top + paste_panel(canvas, session, 48, top, 904)
-    y = top + paste_panel(canvas, toast, x, top, width)
-    label(draw, x, y + 40, "At the merchant", 21, MUTED)
-    y += 55
-    for button in merchant:
-        y += paste_panel(canvas, button, x, y, width) + 8
-    frame_y = bottom - round(frameless.height * width / frameless.width)
-    if frame_y - y < 20:
-        raise ValueError("Check spacing above frameless HUD")
-    paste_panel(canvas, frameless, x, frame_y, width)
+    label(draw, 46, 77, "Keep the orb. Sell the junk.", 54)
+    label(draw, 49, 119, "Vendor, auction or disenchant", 24, MUTED, regular=True)
+    paste_panel(canvas, session, 48, 151, 882)
+    x, width = 971, 421
+    label(draw, x, 204, "At the merchant", 32)
+    label(draw, x, 246, "Example with 14 stacks of junk", 24, MUTED, regular=True)
+    for y, button, text in zip((297, 441, 585), merchant,
+                               ("Sell 12 stacks", "Sell the last two", "Keep the Righteous Orb")):
+        paste_panel(canvas, button, x, y, width)
+        label(draw, x, y + 82, text, 23)
+    label(draw, x, 747, "Hover to review before selling.", 21, MUTED, regular=True)
     save_canvas(canvas, "gallery-session-en.png")
 
 
 def build_prices_and_hud(preview_dir):
-    canvas = make_backdrop(1440, 620, variant=2)
+    canvas = make_backdrop(1440, 808, variant=2)
     draw = ImageDraw.Draw(canvas)
-    for x, name, title in ((40, "prices", "Choose your prices and costs"),
-                           (738, "hud", "Choose what stays on screen")):
-        label(draw, x, 72, title, 32)
-        paste_panel(canvas, crop_exact(preview_dir, f"window-{name}-enUS"), x, 105, 662)
+    label(draw, 46, 77, "What you keep after fees", 54)
+    label(draw, 49, 119, "One profit margin for auctions and disenchanting.", 24, MUTED, regular=True)
+    paste_panel(canvas, crop_exact(preview_dir, "window-prices-enUS"), 48, 151, 882)
+    x = 978
+    orb = render.load_texture("Interface/Icons/inv_misc_gem_pearl_03")
+    if orb is None:
+        raise ValueError("Missing Righteous Orb icon in HIVEFARM_ICON_CACHE")
+    canvas.alpha_composite(orb.resize((52, 52), Image.Resampling.LANCZOS), (x, 184))
+    label(draw, x + 70, 223, "Righteous Orb", 34)
+    for y, term, value, color in ((340, "Auction price", "22g", WHITE),
+                                  (493, "5% auction cut", "1g 10s", WHITE),
+                                  (646, "Estimated payout", "20g 90s", GOLD)):
+        label(draw, x, y, term, 24, MUTED)
+        label(draw, x - 2, y + 60, value, 48, color)
     save_canvas(canvas, "gallery-prices-hud-en.png")
+
+    canvas = make_backdrop(1440, 778)
+    draw = ImageDraw.Draw(canvas)
+    label(draw, 46, 77, "Switch layouts in one click", 54)
+    label(draw, 49, 119, "Click the arrows by the gear to switch layouts.", 24, MUTED, regular=True)
+    paste_panel(canvas, crop_exact(preview_dir, "tour-enUS"), 48, 153, 484)
+    paste_panel(canvas, crop_exact(preview_dir, "window-hud-enUS"), 557, 153, 835)
+    save_canvas(canvas, "gallery-hud-en.png")
 
 
 def main():
     if len(sys.argv) != 2:
         raise SystemExit("usage: build_showcase.py <preview_dir>")
+    cache = os.getenv("HIVEFARM_ICON_CACHE")
+    if not cache or not (Path(cache) / "zone-608177.png").is_file():
+        raise SystemExit("HIVEFARM_ICON_CACHE needs the Stratholme journal texture (zone-608177.png)")
+    journal = Image.open(Path(cache) / "zone-608177.png")
+    for locale in ("enUS", "deDE"):
+        build_cover(sys.argv[1], locale, journal)
+    build_timer(sys.argv[1])
     build_overview(sys.argv[1])
     build_session_and_helpers(sys.argv[1])
     build_prices_and_hud(sys.argv[1])
