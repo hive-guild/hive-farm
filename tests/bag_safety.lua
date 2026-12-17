@@ -488,6 +488,148 @@ return function(test, eq, boot)
         return e, n, b
     end
 
+    test("0.9.7 keeps BoP values through an auction scan on a different character", function()
+        local key, zone, at, owner = "item:10002:-19", "inst:209", 1700000000, "Farm-ForeverEU"
+        for _, when in ipairs({ "parked", "unknown", "both" }) do
+            for _, enchanter in ipairs({ true, false }) do
+                -- The 0.9.7 session format predates lootGuids, run.owner and
+                -- per-looter estimates. The saved source was ATR-DE or VND.
+                local value = enchanter and 47500 or 8000
+                local row = { count = 1, id = 10002, key = key, lastAt = at, link = link,
+                    name = "Boots", quality = 2, source = enchanter and "ATR-DE" or "VND",
+                    totalValue = value, unitValue = value, zoneKey = zone, zoneCounts = { [zone] = 1 } }
+                local db = { schema = 3, session = {
+                    running = true, startedAt = at, elapsed = 150, itemCopper = value, items = { [key] = row },
+                    recent = { { key = key, link = link, qty = 1, at = at } },
+                } }
+                if when ~= "unknown" then
+                    db.run = { char = "Farm", key = "209", name = "Zul'Farrak", instanceID = 209,
+                        loggedOutAt = at + 150, elapsed = 150, hadActivity = true, items = { [key] = 1 } }
+                    db.activeInstances = { [owner] = { instanceID = 209, name = "Zul'Farrak", inside = true,
+                        dirty = true, counted = true, enteredAt = at, loggedOutAt = at + 150 } }
+                end
+                local a, x, ab = loginWithBoots(not enchanter, "Bank", db)
+                eq(x.Tracker.GetStats().gross, value, when)
+                eq(x.Prices.Evaluate(link, 10002), 55500 - value)
+                if when == "both" then
+                    for _, t in ipairs(a.state.timers) do if t.delay == 1 then t.cb() end end
+                    ab[1] = gear()
+                    ab[1].isBound = true
+                    receipt(a)
+                    a.FireEvent("BAG_UPDATE_DELAYED")
+                    a.FireEvent("AUCTION_HOUSE_CLOSED")
+                    eq(x.Tracker.GetStats().gross, 55500)
+                    eq(#x.Tracker.GetSortedItems(), 2)
+                end
+                a.FireEvent("PLAYER_LOGOUT")
+                local _, y = loginWithBoots(enchanter, "Farm", x.db)
+                if when ~= "unknown" then eq(y.Tracker.GetRunHistory()[1].copper, value, when) end
+                eq(#y.BagActions.ScanMerchant(), 0)
+                eq(#y.Disenchant.GetQueue(), 0)
+            end
+        end
+    end)
+
+    test("A cold item cache retries a price refresh and a one-session vendor click", function()
+        for _, when in ipairs({ "refresh", "vendor", "legacy", "reload", "unforce" }) do
+            local e, n, b = loginWithBoots(true, "Farm")
+            n.Tracker.StartSession()
+            b[1] = gear()
+            b[1].isBound = true
+            receipt(e)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            local key = n.Tracker.ItemKey(link)
+            eq(n.Tracker.GetStats().gross, 47500)
+            e.FireEvent("PLAYER_LOGOUT")
+            local a, x = loginWithBoots(false, "Bank", n.db)
+            local meta = a.state.items[10002]
+            local row = x.db.session.items[key]
+            if when == "legacy" then row.vendorPrice = nil end
+            a.state.items[10002] = nil
+            a.Auctionator.API.v1.GetDisenchantPriceByItemLink = function() return 80000 end
+            a.FireEvent("AUCTION_HOUSE_CLOSED")
+            eq(x.Tracker.GetStats().gross, 47500)
+            if when == "reload" then
+                a.FireEvent("PLAYER_LOGOUT")
+                a, x = setup(false, x.db, "Bank")
+                a.Auctionator.API.v1.GetDisenchantPriceByItemLink = function() return 80000 end
+            elseif when ~= "refresh" then
+                x.Tracker.ToggleForceVendorItem(key)
+                assert(x.Tracker.GetStats().gross > 0, "a missing vendor price is not zero gold")
+                if when == "unforce" then x.Tracker.ToggleForceVendorItem(key) end
+            end
+            meta.sellPrice = 20000
+            a.state.items[10002] = meta
+            a.FireEvent("ITEM_DATA_LOAD_RESULT", 10002, false)
+            a.FireEvent("GET_ITEM_INFO_RECEIVED", 10002, true)
+            local value = (when == "vendor" or when == "legacy") and 20000 or 76000
+            eq(x.Tracker.GetStats().gross, value, when)
+            eq(x.db.session.recent[1].totalValue, value)
+            eq(row.pendingRevalue, nil)
+            eq(#x.BagActions.ScanMerchant(), 0)
+        end
+    end)
+
+    test("A queued sale keeps its exact rule when the other character loots the same variant after New", function()
+        local e, n, b = loginWithBoots(true, "Bank")
+        n.Tracker.StartSession()
+        b[1] = gear()
+        b[1].isBound = true
+        receipt(e)
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        local key = n.Tracker.ItemKey(link)
+        eq(n.Tracker.ToggleVendorOverride(key, 10002), true)
+        n.Tracker.ResetSession(true)
+        assert(n.db.pendingVendor[n.CharKey()][b[1].guid].manual)
+        e.FireEvent("PLAYER_LOGOUT")
+        local a, x, ab = loginWithBoots(true, "Farm", n.db)
+        for _, t in ipairs(a.state.timers) do if t.delay == 1 then t.cb() end end
+        ab[1] = gear()
+        ab[1].isBound = true
+        receipt(a)
+        a.FireEvent("BAG_UPDATE_DELAYED")
+        a.FireEvent("PLAYER_LOGOUT")
+        local f, y = loginWithBoots(true, "Bank", x.db, b)
+        for _, t in ipairs(f.state.timers) do if t.delay == 1 then t.cb() end end
+        f.FireEvent("MERCHANT_SHOW")
+        local queue = y.BagActions.ScanMerchant()
+        eq(#queue, 1)
+        eq(queue[1].guid, b[1].guid)
+        eq(queue[1].fromSession, false)
+        eq(y.Prices.IsVendorOverride(10002, "item:10002:-20"), false)
+        eq(y.Tracker.ToggleVendorOverride(key, 10002), false)
+        eq(#y.BagActions.ScanMerchant(), 0)
+    end)
+
+    test("Uncached stackable drops stay in one row across characters", function()
+        for _, mode in ipairs({ "late", "instant", "rare" }) do
+            local e, n, b = setup(false, nil, "Farm")
+            local cloth = "|cffffffff|Hitem:4338::::::::60:::::::::|h[Mageweave Cloth]|h|r"
+            local meta = { id = 4338, name = "Mageweave Cloth", link = cloth, quality = 1, icon = 132892,
+                sellPrice = 250, bindType = 0, classID = 7 }
+            if mode == "rare" then meta.quality = 3 end
+            n.Tracker.StartSession()
+            if mode ~= "late" then
+                e.C_Item.GetItemInfoInstant = function() return 4338, "Trade Goods", "", "", 132892, 7, 0 end
+            end
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF_MULTIPLE:format(cloth, 5))
+            eq(n.Tracker.GetStats().pendingCount, 5)
+            b[1] = { itemID = 4338, stackCount = 5, hyperlink = cloth }
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.state.items[4338] = meta
+            e.FireEvent("ITEM_DATA_LOAD_RESULT", 4338, true)
+            e.FireEvent("PLAYER_LOGOUT")
+            local a, x = setup(false, n.db, "Bank")
+            a.state.items[4338] = meta
+            a.FireEvent("CHAT_MSG_LOOT", a.LOOT_ITEM_SELF_MULTIPLE:format(cloth, 3))
+            local items = x.Tracker.GetSortedItems()
+            eq(#items, 1)
+            eq(items[1].count, 8)
+            eq(items[1].looter, nil)
+            eq(items[1].key, x.Tracker.ItemKey(cloth))
+        end
+    end)
+
     test("A bank alt cannot lend or remove Enchanting on the farmer's drops", function()
         for _, mode in ipairs({ "new", "upgrade", "bagsFirst" }) do
             for _, farmer in ipairs({ true, false }) do
@@ -2336,6 +2478,84 @@ return function(test, eq, boot)
         end
     end)
 
+    test("A pause while the map is missing keeps the early loot and excludes the paused seconds", function()
+        for _, when in ipairs({ "resume", "paused", "combat" }) do
+            local e, n, b = setup(false)
+            n.Tracker.StartSession()
+            e.state.inInstance, e.state.instanceType, e.state.instanceID, e.state.instanceName = true, "party", 0, ""
+            e.FireEvent("ZONE_CHANGED_NEW_AREA")
+            b[1] = gear()
+            receipt(e)
+            e.FireEvent("CHAT_MSG_MONEY", "You loot 1 Gold.")
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            local first = e.state.now
+            e.state.now = first + 3
+            e.state.combat = when == "combat"
+            n.Tracker.PauseSession()
+            e.state.now = e.state.now + 30
+            if when ~= "paused" then n.Tracker.StartSession() end
+            e.state.now = e.state.now + 5
+            e.state.instanceID, e.state.instanceName = 209, "Zul'Farrak"
+            e.FireEvent("ZONE_CHANGED_NEW_AREA")
+            local run = n.Tracker.GetRunState()
+            eq(run.copper, 18000, when)
+            eq(run.elapsed, when == "paused" and 3 or 8, when)
+            eq(n.Lockouts.GetCurrentInstance().enteredAt, first)
+            eq(n.db.session.items[n.Tracker.ItemKey(link)].zoneCounts["inst:209"], 1)
+            if when == "paused" then n.Tracker.StartSession() end
+            e.state.now = e.state.now + 60
+            e.state.combat = false
+            e.state.inInstance, e.state.instanceType = false, "none"
+            e.FireEvent("ZONE_CHANGED_NEW_AREA")
+            local r = n.Tracker.GetRunHistory()[1]
+            eq(r.copper, 18000)
+            eq(r.duration, when == "paused" and 63 or 68)
+            eq(n.db.session.zoneElapsed["inst:209"], r.duration, when)
+            eq(r.measured, when ~= "combat")
+            eq(r.isNewPB, when ~= "combat")
+        end
+    end)
+
+    test("An early dungeon pull ends the reset alt's city pause before the map has loaded", function()
+        for _, when in ipairs({ "gold", "combat", "loot", "afk", "pause" }) do
+            local owner, alt = "Player-1-A5001", "Player-1-A5002"
+            local e, n = boot({ playerGUID = owner, now = 1700000000, locale = "enUS" })
+            e.state.inGroup = true
+            n.Tracker.StartSession()
+            e.state.inInstance, e.state.instanceType, e.state.instanceID, e.state.instanceName = true, "party", 209, "Zul'Farrak"
+            e.FireEvent("ZONE_CHANGED_NEW_AREA")
+            e.FireEvent("CHAT_MSG_MONEY", "You loot 2 Gold.")
+            e.state.now = e.state.now + 150
+            e.FireEvent("PLAYER_LOGOUT")
+            local a, x = boot({ playerGUID = alt, now = e.state.now + 30, savedDB = n.db, locale = "enUS", skipWorld = true })
+            a.state.resting, a.state.inGroup, a.state.isLeader = true, true, true
+            a.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+            eq(x.db.session.autoPauseReason, "resting")
+            a.FireEvent("CHAT_MSG_SYSTEM", a.INSTANCE_RESET_SUCCESS:format("Zul'Farrak"))
+            eq(x.db.activeInstances[owner].resetOffline, true)
+            if when == "pause" then x.Tracker.PauseSession() end
+            a.FireEvent("PLAYER_LOGOUT")
+            local f, m = boot({ playerGUID = owner, now = a.state.now + 29, savedDB = x.db, locale = "enUS", skipWorld = true })
+            f.state.inInstance, f.state.instanceType, f.state.instanceID, f.state.instanceName = true, "party", 0, ""
+            f.state.afk = when == "afk"
+            f.state.items[10002] = { id = 10002, name = "Boots", link = link, quality = 2, icon = 132535,
+                sellPrice = 8000, bindType = 2, classID = 4 }
+            f.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+            if when == "gold" then f.FireEvent("CHAT_MSG_MONEY", "You loot 1 Gold.")
+            elseif when == "loot" then receipt(f)
+            else f.FireEvent("PLAYER_REGEN_DISABLED") end
+            f.state.now = f.state.now + 3
+            f.state.instanceID, f.state.instanceName = 209, "Zul'Farrak"
+            for _, t in ipairs(f.state.tickers) do t.cb() end
+            local timed = when ~= "afk" and when ~= "pause"
+            local r = m.Tracker.GetRunState()
+            eq(r.elapsed, timed and 3 or 0, when)
+            eq(r.measured, timed, when)
+            eq(r.copper, when == "gold" and 10000 or when == "loot" and 8000 or 0, when)
+            eq(m.Tracker.GetRunHistory()[1].copper, 20000)
+        end
+    end)
+
     test("Early loot waits for the real map without extending the bag match window or losing combat", function()
         for _, mode in ipairs({ "combat", "loot", "bagsFirst", "expired", "refused", "new", "outside", "pause" }) do
             local e, n, b = setup(false)
@@ -2372,7 +2592,7 @@ return function(test, eq, boot)
                 e.FireEvent("BAG_UPDATE_DELAYED")
                 eq(#n.BagActions.ScanMerchant(), 0, "delayed map never refreshes old evidence")
             end
-            local assigned = mode == "loot" or mode == "bagsFirst" or mode == "expired"
+            local assigned = mode == "loot" or mode == "bagsFirst" or mode == "expired" or mode == "pause"
             eq(n.Tracker.GetRunState().copper, assigned and 18000 or 0, mode)
             eq(n.db.session.zoneRaw["inst:209"], assigned and 10000 or nil, mode)
             if mode == "loot" or mode == "bagsFirst" then
@@ -3183,6 +3403,41 @@ return function(test, eq, boot)
             eq(n.BagActions.SellBatch(), sell and 1 or 0, mode)
             if sell then eq(e.state.soldItems[1].slot, 2) end
             assert(b[1])
+        end
+    end)
+
+    test("Unconfirmed rolls do not claim identical fresh world drops after a reset", function()
+        for _, when in ipairs({ "other", "same", "fast", "confirmed", "both" }) do
+            local e, n, b = startRoll()
+            e.state.inInstance, e.state.instanceType = false, "none"
+            e.FireEvent("ZONE_CHANGED_NEW_AREA")
+            e.FireEvent("CHAT_MSG_SYSTEM", e.INSTANCE_RESET_SUCCESS:format("Zul'Farrak"))
+            e.state.now = e.state.now + 10
+            e.state.inInstance, e.state.instanceType = true, "party"
+            if when == "other" then e.state.instanceID, e.state.instanceName = 349, "Maraudon" end
+            e.FireEvent("ZONE_CHANGED_NEW_AREA")
+            e.FireEvent("PLAYER_REGEN_DISABLED")
+            if when ~= "fast" then e.FireEvent("LOOT_OPENED", true, false) end
+            if when == "confirmed" then e.FireEvent("LOOT_ITEM_ROLL_WON", link, 1, 1, 99, false) end
+            b[2] = gear()
+            b[2].isBound = true
+            receipt(e)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.FireEvent("LOOT_CLOSED")
+            if when == "both" then
+                b[3] = gear()
+                b[3].isBound = true
+                e.FireEvent("LOOT_ITEM_ROLL_WON", link, 1, 1, 99, false)
+                receipt(e)
+                e.FireEvent("BAG_UPDATE_DELAYED")
+            else
+                e.FireEvent("CANCEL_LOOT_ROLL", 45)
+            end
+            eq(n.Tracker.GetRunState().copper, when == "confirmed" and 0 or 8000, when)
+            local previous = (when == "confirmed" or when == "both") and 8000 or 0
+            eq(n.Tracker.GetRunHistory()[1].copper, previous, when)
+            eq(n.db.lifetime.zones["inst:209"].samples[1].copper, previous)
+            eq(n.Tracker.GetStats().itemCopper, when == "both" and 16000 or 8000, when)
         end
     end)
 

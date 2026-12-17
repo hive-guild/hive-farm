@@ -237,7 +237,7 @@ local function holdForValue(link, id, meta, bound, record, entry, refreshedQuote
     end
     if gear and meta.quality >= 2 and ns.Disenchant.IsEnchanter() then
         local value, status = q.deValue, q.deStatus
-        if bound and ns.Prices.IsVendorOverride(id, itemKey(link, id)) then
+        if bound and ns.Prices.IsVendorOverride(id, ns.Tracker.ItemKey(link, id)) then
             -- A rule for proven loot cannot bypass price checks in manual review.
             local estimate, _, state = ns.Prices.GetDisenchantValue(link, id, meta, refreshedQuotes)
             value, status = estimate, state
@@ -330,7 +330,8 @@ local function checkSlot(bag, slot, info, session, saved, used, copies, refreshe
         if (owned or manualReview) and (entry.pendingQualityCheck or count > ID.LootedCount(entry) - (used[key] or 0)) then
             return nil, "waiting"
         end
-        local manual = ns.Prices.IsVendorOverride(id, key)
+        -- The previous session stored the canonical variant on this exact GUID.
+        local manual = ns.Prices.IsVendorOverride(id, pending and pending.key or key)
         if not manual or manualReview then
             if pending and pending.manual then return nil, "protected" end
             local reason = holdForValue(link, id, meta, bound, pending or owned or entry, owned and entry, refreshedQuotes)

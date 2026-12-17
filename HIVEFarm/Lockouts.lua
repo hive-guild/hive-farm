@@ -374,17 +374,17 @@ end
 
 -- Avoid walking the party every second for the HUD. A click and a reset
 -- confirmation always read the live roster, including offline members.
-local checkedOwner, otherGroup
+local otherGroup = {}
 local function loggedOutFarmer(now, displayOnly)
     local owner = ns.CharKey()
     for other, cur in pairs(ns.db.activeInstances) do
         if cur.inside and offlineVisit(other, cur, owner, now) and now - cur.loggedOutAt < WINDOW then
             local row = previousEntry(cur.instanceID, other)
             if row and row.time == cur.enteredAt and now - stamp(row) < WINDOW then
-                if not displayOnly or checkedOwner ~= other then
-                    checkedOwner, otherGroup = other, inResetGroup(other) == false
+                if not displayOnly or otherGroup[other] == nil then
+                    otherGroup[other] = inResetGroup(other) == false
                 end
-                if not otherGroup then return other end
+                if not otherGroup[other] then return other end
             end
         end
     end
@@ -423,7 +423,7 @@ local function altAtRisk(count, displayOnly)
 end
 
 local function warnBeforeReset(event)
-    checkedOwner = nil
+    for owner in pairs(otherGroup) do otherGroup[owner] = nil end
     if warnedAlt or isFarmInstance() ~= false or not isInAnyGroup() then return end
     local _, count, _, _, denied = Lockouts.GetSlots()
     if not altAtRisk(count) then return end

@@ -1,6 +1,6 @@
 # HIVE Farm 1.0 auf CurseForge
 
-**Lokaler Entwurf vom 17.12.2026.** Vor der Veröffentlichung steht der Spieltest mit `1.0.0-rc.5` an. Auf CurseForge ist [0.9.7](https://www.curseforge.com/wow/addons/hive-farm/files/10357462) die aktuelle Datei. Die Seite, das Paket für 1.0 und alle Beiträge warten auf Freigabe.
+**Lokaler Entwurf vom 17.12.2026.** Vor der Veröffentlichung steht der Spieltest mit `1.0.0-rc.6` an. Auf CurseForge ist [0.9.7](https://www.curseforge.com/wow/addons/hive-farm/files/10357462) die aktuelle Datei. Die Seite, das Paket für 1.0 und alle Beiträge warten auf Freigabe.
 
 [Seite, Galerie, Suchtreffer, WowUp und Ankündigung ansehen](vorschau.html) · [Spieltest und Marktvergleich](../FARM-1.0.md)
 

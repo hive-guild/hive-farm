@@ -1,6 +1,6 @@
 # HIVE Farm 1.0 · Produktcheck und Spieltest
 
-Stand 17.12.2026 · WoW Forever 1.60.1 · Lokaler Kandidat `1.0.0-rc.5`
+Stand 18.12.2026 · WoW Forever 1.60.1 · Lokaler Kandidat `1.0.0-rc.6`
 
 ## Wann lohnt sich noch ein Run?
 
@@ -37,7 +37,7 @@ Die Quellen belegen den Kontext der Beispiele. Bei den Videos wurden öffentlich
 ### Was bewusst klein bleibt
 
 - Die Session ist die Hauptansicht. Preisquellen, selten geänderte Optionen und der Spotvergleich laden erst beim Öffnen. Keine zusätzliche Startseite, keine weitere permanente HUD-Zeile und kein separater Konfigurationsassistent.
-- Für Bestzeiten muss die Run-Uhr auch während der Kämpfe und beim Plündern mitlaufen. Spielst du während einer Pause weiter, bleibt der Durchgang als unvollständig im Verlauf. Im Zustand **Bereit** misst die Run-Uhr auch ohne gestartete Goldmessung.
+- Für Bestzeiten muss die Run-Uhr auch während der Kämpfe und beim Plündern mitlaufen. Pausierst du im Kampf oder spielst in der Pause weiter, zählt der Durchgang weder als Bestzeit noch für den typischen Ertrag. Bei einer ruhigen Pause bleiben bisherige Zeit und Beute erhalten. Im Zustand **Bereit** misst die Run-Uhr auch ohne gestartete Goldmessung.
 - Der Median lässt einen seltenen Glückstreffer weniger ins Gewicht fallen. Der 20er-Verlauf und bestehende Bestzeiten bleiben unabhängig. Nach einem Update wächst die Stichprobe mit neu gemessenen Runs. Alte oder unvollständige Runs zählen dafür nicht als Nullergebnisse.
 - Ein Preis-Addon genügt. Die erste verfügbare Quelle gewinnt gemäß eingestellter Reihenfolge. Die Anzeige trennt Händlerwert und geschätzten Erlös. Einen tatsächlichen AH-Verkauf kann HIVE Farm daraus nicht ableiten.
 - Eine eigene Auktionsdatenbank, ein Kontobuch, Killzähler, Weltkartenrouten und weitere feste Schalter würden Bedienung und Pflege verteuern. Diese Aufgaben decken andere Addons bereits ab. Beim nächsten Test zuerst die Lesbarkeit und die zwei Abläufe am Portal und Händler bewerten.
@@ -99,7 +99,7 @@ Im [Autoren-Dashboard](https://blog.curseforge.com/new-author-dashboard/) eindeu
 
 Im [lokalen Test](../tests/measure.lua) fielen zehn verschiedene Gegenstände auf einmal. Ein Verzauberer hatte 84 Taschenplätze, davon waren 64 belegt. Der Test zählt jeden Aufruf von `GetContainerItemInfo` für einen einzelnen Platz, einschließlich der kurzen Nachprüfungen. Alle drei Stände erkannten dieselben zehn Gegenstände und schlugen dieselben drei Stücke zum Entzaubern vor.
 
-| Reihenfolge beim Plündern | 0.9.7 | 1.0 vor der letzten Optimierung | 1.0 RC 5 |
+| Reihenfolge beim Plündern | 0.9.7 | 1.0 vor der letzten Optimierung | 1.0 RC 6 |
 | --- | ---: | ---: | ---: |
 | Beutemeldungen zuerst | 2.184 | 252 | 84 |
 | Taschenänderung zuerst | 2.016 | 252 | 87 |
@@ -108,7 +108,7 @@ Für die [Projektseite](curseforge/description-draft.md) zählt die kleinere der
 
 Der zweite Messlauf verwendet das deutsche Addon mit Tour und danach 80 verschiedenen Beuteeinträgen. Nach drei Aufwärmtakten folgen 600 Takte im Leerlauf und je 120 Takte im aktiven HUD und mit geöffneten Reitern. Die automatische Speicherbereinigung pausiert während jeder Messung. Die KiB-Werte zeigen den neu angelegten Lua-Speicher pro Sekundentakt inklusive simulierter UI-Aufrufe. Daraus lassen sich weder der dauerhaft belegte Arbeitsspeicher noch die Bildrate in WoW ableiten.
 
-| Beobachtung | 0.9.7 | 1.0 vor der letzten Optimierung | 1.0 RC 5 |
+| Beobachtung | 0.9.7 | 1.0 vor der letzten Optimierung | 1.0 RC 6 |
 | --- | ---: | ---: | ---: |
 | Erzeugte Frames nach Login mit Tour | 102 | 87 | 87 |
 | Erzeugte Frames nach erstem Öffnen der Session | 308 | 149 | 149 |
@@ -135,11 +135,13 @@ Beim Sortieren können acht und sechs frisch erfasste Einheiten einen gemeinsame
 - Das Addon unterscheidet den angezeigten Farmwert von der Entscheidung beim Händler. Eine Verkaufsrate unter 3 % kann die Anzeige vorsichtiger machen. Beim Verkaufen und Entzaubern zählt trotzdem der volle verfügbare AH-Erlös nach Gebühren.
 - In der Beuteliste verwendet **Linksklick** für diese Session den Händlerpreis. Der goldene Rahmen markiert die manuelle Bewertung. Ein weiterer Klick stellt die automatische Bewertung wieder her. **Shift-Klick** setzt oder entfernt die dauerhafte Verkaufsregel. Diese Regel hat Vorrang vor dem Preisvergleich und gilt bei Zufallsboni nur für die gewählte Variante. Unter der Liste stehen die jeweils verfügbaren Aktionen.
 - Fehlt der AH-Kurs, kannst du weißen Beifang und handelbare weiße oder grüne Ausrüstung ohne früheren Kurs für einen Händlerbesuch einzeln auswählen. Das gilt auch ohne Preis-Addon. Nichts ist vorausgewählt. Bei ausgewählter Ausrüstung weist der Knopf auf **Verkaufen ohne AH-Preis** hin. Lohnt sich das Entzaubern gegenüber dem Händler, bleibt ein grünes Teil ohne AH-Kurs geschützt, bis der Vergleich mit dem Auktionswert möglich ist. Handwerkswaren und Rezepte bleiben ohne verlässlichen Preis geschützt.
-- Für eindeutig erfasste Verkäufe der laufenden Session bleibt der Händlererlös auch nach dem nächsten AH-Besuch stehen. Bei Teilverkäufen werden die übrigen Exemplare weiter bewertet. Der Rückblick auf abgeschlossene Runs bleibt eine Momentaufnahme. Ein später gewonnener Instanzwurf ergänzt den ursprünglichen Run, auch wenn schon die nächste Runde läuft. Die Zuordnung gilt für die von WoW gemeldete Würfeldauer und drei Sekunden Nachlauf. Meldet WoW den Abschluss früher, beginnen diese drei Sekunden schon dann. Der Gewinn korrigiert die Messung, ohne einen weiteren Run zu erzeugen. Für ältere Ausrüstung ohne eindeutigen Nachweis wird der damalige Schätzwert nicht rückwirkend ersetzt.
+- Für eindeutig erfasste Verkäufe der laufenden Session bleibt der Händlererlös auch nach dem nächsten AH-Besuch stehen. Bei Teilverkäufen werden die übrigen Exemplare weiter bewertet. Der Rückblick auf abgeschlossene Runs bleibt eine Momentaufnahme. Ein später gewonnener Instanzwurf ergänzt den ursprünglichen Run. Fällt im nächsten Kampf ein identischer Gegenstand, braucht HIVE Farm die Gewinnmeldung von WoW, um ihn noch dem alten Wurf zuzuordnen. Die Zuordnung gilt für die von WoW gemeldete Würfeldauer und drei Sekunden Nachlauf. Meldet WoW den Abschluss früher, beginnen diese drei Sekunden schon dann. Der Gewinn korrigiert die Messung, ohne einen weiteren Run zu erzeugen. Für ältere Ausrüstung ohne eindeutigen Nachweis wird der damalige Schätzwert nicht rückwirkend ersetzt.
 - Die Mindestqualität gilt für die Statistik. Für frische Muscheln und Verkäufe bleibt der Beleg erhalten. Während der automatischen Stadtpause zählen Münzen und Gegenstände aus per HUD geöffneten Sessionbehältern, Materialien aus bestätigtem Entzaubern und noch offene Instanzwürfe zum ursprünglichen Farmspot. Die Uhr bleibt stehen. Eigene Reparaturkosten zählen in der Stadtpause weiter. Öffnest du erst nach dem Ausgang einen Behälter, bleibt sein früherer Wert im abgeschlossenen Run erhalten. In der Session ersetzt der Inhalt den Behälter. Bei manueller Pause und AFK sind Öffnen und Entzaubern ausgeblendet. Ein vorher begonnener Zauber kann noch abschließen.
 - Öffnest du direkt aus der Tasche, meldet WoW nur, dass die Beute aus einem Gegenstand stammt. Bei laufender Session zählen Münzen und Gegenstände dann zum Gesamtwert. Sie bleiben beim Löschen eines einzelnen Farmspots erhalten. Für die Zuordnung zum ursprünglichen Dungeon und das Ersetzen des Behälterwerts nutze **Öffnen** im HUD.
 
-Hast du auf zwei Charakteren dasselbe Ausrüstungsteil erbeutet, führt HIVE Farm beide Stücke getrennt. Für die Schätzung zählt, ob der jeweilige Charakter entzaubern kann. Eine feste Verkaufsregel gilt weiterhin für die genaue Variante auf beiden Charakteren.
+Hast du auf zwei Charakteren dieselbe grüne oder blaue Ausrüstung erbeutet, führt HIVE Farm die Stücke nach Charakter getrennt. Für die Schätzung zählt, ob der jeweilige Charakter entzaubern kann. Eine feste Verkaufsregel gilt weiterhin für die genaue Variante auf beiden Charakteren. Sie bleibt auch nach **Neu** für schon vorgemerkte Stücke erhalten. Fehlen noch Gegenstandsdaten, holt HIVE Farm die Preisprüfung nach, sobald WoW die Daten liefert.
+
+Bei laufenden Sessions aus 0.9.7 hilft der gespeicherte Run, die Beute dem Farmchar zuzuordnen. Bleibt die Herkunft offen, orientiert sich die neue Schätzung an der bisherigen Preisquelle für das Stück. Das allein gibt keine Ausrüstung zum Verkauf oder zum Entzaubern frei.
 
 Beim Charakterwechsel trennt HIVE Farm die Taschen anhand der von WoW gelieferten Spielerkennung. Enthält eine alte Session nur einen mehrdeutigen Namensschlüssel, ist für die Übernahme eines gebundenen Einzelstücks die exakt passende Gegenstandskennung nötig. Weitere plausible Treffer aus den früheren Runs erscheinen allenfalls einzeln zur Prüfung. Nichts ist vorausgewählt. Ein zu großer Bestand gleicher Stücke, ein anderer Satz Ausrüstung, eine Verzauberung oder ein Preisrisiko können die Auswahl verhindern.
 

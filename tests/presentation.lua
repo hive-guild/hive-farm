@@ -545,10 +545,16 @@ return function(test, eq, boot)
     test("A complete roster excludes an unrelated group from the alt reset warning", function()
         local e, n = boot({ playerGUID = "Player-1-A5001", now = 1700000000 })
         e.state.inGroup = true
-        for i = 1, 3 do n.Lockouts.RecordSlot("Maraudon", 349, e.state.now - 120 * i) end
+        for i = 1, 2 do n.Lockouts.RecordSlot("Maraudon", 349, e.state.now - 120 * i) end
         visit(e, 209, "Zul'Farrak")
         e.FireEvent("PLAYER_REGEN_DISABLED")
         e.FireEvent("PLAYER_LOGOUT")
+        local f, y = boot({ playerGUID = "Player-1-A5003", savedDB = n.db, now = e.state.now + 12 })
+        f.state.inGroup = true
+        visit(f, 349, "Maraudon")
+        f.FireEvent("PLAYER_REGEN_DISABLED")
+        f.FireEvent("PLAYER_LOGOUT")
+        eq(#y.Lockouts.GetSlots(), 4)
         local a, x = boot({ playerGUID = "Player-1-A5002", savedDB = n.db, now = e.state.now + 30, skipWorld = true })
         a.state.inGroup, a.state.isLeader = true, true
         local reads = 0
@@ -613,8 +619,25 @@ return function(test, eq, boot)
         end
     end)
 
+    test("Best time flash retires after expiry without further server time reads at idle", function()
+        local e, n = boot()
+        for _, duration in ipairs({ 120, 90 }) do
+            n.Tracker.StartRun(209, "Zul'Farrak", e.state.now)
+            n.Tracker.MarkRunActivity()
+            e.state.now = e.state.now + duration
+            n.Tracker.FinishRun(e.state.now)
+        end
+        eq(n.Tracker.HasPBFlash(), true)
+        e.state.now = e.state.now + 13
+        for _, t in ipairs(e.state.tickers) do t.cb() end
+        local reads = 0
+        e.GetServerTime = function() reads = reads + 1; return e.state.now end
+        for _ = 1, 60 do for _, t in ipairs(e.state.tickers) do t.cb() end end
+        eq(reads, 0)
+    end)
+
     test("Activity on a stopped clock cannot set, replace or flash a personal best", function()
-        for _, mode in ipairs({ "first", "combat", "quiet", "loading" }) do
+        for _, mode in ipairs({ "first", "combat", "quiet", "loading", "inPull" }) do
             local e, n = boot()
             n.Tracker.StartSession()
             if mode ~= "first" then
@@ -626,12 +649,18 @@ return function(test, eq, boot)
             visit(e, 209, "Zul'Farrak")
             e.FireEvent("PLAYER_REGEN_DISABLED")
             e.state.now = e.state.now + 22
+            e.state.combat = mode == "inPull"
             n.Tracker.PauseSession()
             if mode == "loading" then visit(e, 0) end
-            if mode ~= "quiet" then e.FireEvent("PLAYER_REGEN_DISABLED") end
+            if mode ~= "quiet" and mode ~= "inPull" then e.FireEvent("PLAYER_REGEN_DISABLED") end
             if mode == "loading" then visit(e, 209, "Zul'Farrak") end
             e.state.now = e.state.now + 300
             n.Tracker.StartSession()
+            if mode == "inPull" then
+                e.state.combat = false
+                e.FireEvent("PLAYER_REGEN_ENABLED")
+                e.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 1 Gold.")
+            end
             e.state.now = e.state.now + 22
             if mode ~= "quiet" then
                 eq(n.Tracker.GetRunState().delta, nil)

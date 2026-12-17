@@ -112,9 +112,11 @@ end
 function Tracker.LootKey(link, id)
     local key = Tracker.ItemKey(link, id)
     local s = ns.db and ns.db.session
-    local first = s and s.gearOwners and s.gearOwners[key]
+    local first = s and s.looters and s.gearOwners and s.gearOwners[key]
     if first then
-        local owner = looterIndex(s, ns.CharKey())
+        -- A bag scan can precede chat. Predict the same index that
+        -- rememberLooter will allocate on the first actual receipt.
+        local owner = s.looters[ns.CharKey()] or (s.looterCount or 0) + 1
         if owner ~= first then return key .. "@" .. owner end
     end
     return key
@@ -135,9 +137,29 @@ end
 -- auction price meant they could disenchant it. Use existing evidence
 -- only for valuation. No new bag permissions are created here.
 local function restoreLooters(s)
-    if s.looters or not s.lootGuids then return end
+    if s.looters then return end
+    s.looters = {} -- This one-time migration also covers sessions containing only materials.
     local owners = {}
-    for who, records in pairs(s.lootGuids) do
+    if not s.lootGuids then
+        -- A pre-1.0 run can identify its gear only when the saved visit
+        -- agrees and every copy came from that run. This grants no sale.
+        local function fromRun(run)
+            local who = run and run.owner
+            local visit = who and ns.db.activeInstances[who]
+            if not visit or not run.loggedOutAt or run.loggedOutAt ~= visit.loggedOutAt
+                or run.instanceID ~= visit.instanceID then return end
+            for key, count in pairs(run.items or {}) do
+                local entry = s.items[key]
+                if entry and count == entry.count and entry.canDisenchant ~= nil then
+                    if owners[key] == nil then owners[key] = who
+                    elseif owners[key] ~= who then owners[key] = false end
+                end
+            end
+        end
+        fromRun(ns.db.run)
+        for _, run in pairs(ns.db.parkedRuns or {}) do fromRun(run) end
+    end
+    for who, records in pairs(s.lootGuids or {}) do
         if type(records) == "table" then
             for _, record in pairs(records) do
                 local key = type(record) == "table" and record.key
@@ -282,6 +304,33 @@ local function getItemClassID(link, itemID)
     return nil
 end
 
+local function needsLooter(meta, link, id)
+    if meta and meta.quality ~= 2 and meta.quality ~= 3 then return false end
+    local class = meta and meta.classID or getItemClassID(link, id)
+    return class == nil or class == 2 or class == 4
+end
+
+local function rememberPriceData(s, entry, meta)
+    if not meta then
+        if entry.id then
+            entry.pendingRevalue = true
+            pendingItemLoads[entry.id] = true
+        end
+        return
+    end
+    entry.pendingRevalue = nil
+    if meta.saleDataReady then entry.vendorPrice = meta.sellPrice end
+    if not entry.looter or entry.variantKey or needsLooter(meta, entry.link, entry.id) then return end
+    -- If even instant metadata was missing at loot time, the item might
+    -- have been gear. Don't split ordinary cloth or clams by character.
+    -- Never invalidate a second row that already has its own receipts.
+    for i = 1, s.looterCount or 0 do
+        if s.items[entry.key .. "@" .. i] then return end
+    end
+    if s.gearOwners then s.gearOwners[entry.key] = nil end
+    entry.looter, entry.canDisenchant = nil, nil
+end
+
 local function addConsumableSlot(snap, info)
     if not info or not ns.LootIdentity.Readable(info) or info.hasLoot then return end
     local link = ns.PlainStr(info.hyperlink) and info.hyperlink or nil
@@ -357,6 +406,7 @@ local function newSession(startRunning, now)
         goalAlerted = false,
         goalAlertedGold = 0,
         items = {},
+        looters = {},
         recent = {},
         zoneRaw = {},
         zoneNames = {},
@@ -728,6 +778,11 @@ function Tracker.StartSession()
     local s = ensureSession()
     local now = ns.Now()
     local changed = false
+    if pendingMap and pendingMap.pausedAt then
+        local paused = math.max(0, now - pendingMap.pausedAt)
+        pendingMap.pausedSec = (pendingMap.pausedSec or 0) + paused
+        pendingMap.pausedAt = nil
+    end
     if not s.running then
         if not s.startedAt then
             s.startedAt = now
@@ -752,9 +807,17 @@ end
 
 function Tracker.PauseSession(autoReason)
     local s = ensureSession()
-    pendingMap = nil
     local now = ns.Now()
     local wasRunning = s.running and true or false
+    local timer = pendingMap or ns.db.run
+    if timer and not timer.corpsePaused and not timer.loggedOutAt and (wasRunning or not autoReason) then
+        if pendingMap then timer.pausedAt = timer.pausedAt or now end
+        -- Pausing during a pull need not produce another combat start.
+        local engaged = InCombatLockdown and InCombatLockdown()
+        if ns.Plain(engaged) and engaged == true then
+            timer.missedActivity, timer.measured, timer.hadActivity = true, false, true
+        end
+    end
     if wasRunning or not autoReason then ns.LootIdentity.Pause(autoReason == "resting") end
     if autoReason == nil then
         s.autoPauseReason = nil
@@ -1419,12 +1482,13 @@ function Tracker.ForceVendorItem(key)
     local entry = key and s.items[key]
     if not entry then return end
     local meta = ns.Prices.GetItemMeta(entry.link, entry.id)
-    local vendor = (meta and meta.sellPrice) or 0
+    rememberPriceData(s, entry, meta)
     entry.forcedVendor = true
-    entry.unitValue = vendor
-    entry.totalValue = vendor * (entry.count or 1)
-    entry.source = "VND"
-    entry.stale = false
+    if entry.vendorPrice ~= nil then
+        entry.unitValue = entry.vendorPrice
+        entry.totalValue = entry.unitValue * (entry.count or 1)
+        entry.source, entry.stale = "VND", false
+    end
     for i = 1, #s.recent do
         if s.recent[i].key == key then
             updateRecentPrice(s.recent[i], entry)
@@ -1469,7 +1533,7 @@ function Tracker.RemoveItem(key, filtered)
         ns.LootIdentity.Filter(s, key)
         entry.filteredCount = (entry.filteredCount or 0) + entry.count
         entry.count, entry.totalValue, entry.zoneCounts = 0, 0, {}
-        entry.pendingQualityCheck, entry.pendingDropAlertQty = nil, nil
+        entry.pendingQualityCheck, entry.pendingDropAlertQty, entry.pendingRevalue = nil, nil, nil
     else
         ns.LootIdentity.Revoke(s, key)
         s.items[key] = nil
@@ -1688,7 +1752,7 @@ function Tracker.RevalueAllItems(pendingOnly, itemID)
     local changed = not pendingOnly
     local scan = not pendingOnly and {} or nil
     for key, entry in pairs(s.items) do
-        local waiting = entry.pendingQualityCheck or entry.pendingDropAlertQty
+        local waiting = entry.pendingQualityCheck or entry.pendingDropAlertQty or entry.pendingRevalue
         if (entry.count or 0) > (entry.soldCount or 0) and (not pendingOnly or (waiting and (not itemID or entry.id == itemID))) then
             local unitVal, src, stale, saleRate, meta, quote
             if looter and entry.looter == looter then entry.canDisenchant = ns.Disenchant.IsEnchanter() end
@@ -1700,6 +1764,7 @@ function Tracker.RevalueAllItems(pendingOnly, itemID)
                 unitVal, src, _, stale, saleRate, meta, quote =
                     ns.Prices.Evaluate(entry.link, entry.id, false, scan, entry.canDisenchant)
             end
+            rememberPriceData(s, entry, meta)
             if meta then
                 changed = true
                 if entry.pendingQualityCheck and meta.quality < minQ then
@@ -1723,8 +1788,6 @@ function Tracker.RevalueAllItems(pendingOnly, itemID)
                         end
                     end
                 end
-            elseif waiting and entry.id then
-                pendingItemLoads[entry.id] = true
             end
         end
     end
@@ -1762,10 +1825,19 @@ end
 -- Until the map settles it belongs only to the session, never the old run.
 function Tracker.HoldMapActivity()
     local s = ensureSession()
+    -- The reset alt may have parked the shared session in town. WoW can
+    -- already confirm a dungeon pull before the map number is available.
+    if s.autoPauseReason == "resting" and isInFarmInstance() == true
+        and not isPlayerResting() and not isPlayerAFK() then
+        Tracker.StartSession()
+    end
     if not pendingMap then
         pendingMap = { since = ns.Now(), items = {}, rawCopper = 0, measured = s.running }
     end
-    if not s.running and (s.startedAt or s.autoPauseReason) then pendingMap.missedActivity = true end
+    if not s.running and (s.startedAt or s.autoPauseReason) then
+        pendingMap.missedActivity = true
+        pendingMap.pausedAt = pendingMap.pausedAt or pendingMap.since
+    end
 end
 
 function Tracker.PendingMapStart()
@@ -1782,9 +1854,27 @@ function Tracker.ResolveMap(id, name)
     if not pending or not run or run.instanceID ~= id or run.corpsePaused then return end
     local s, zone = ensureSession(), "inst:" .. id
     if s.running and s.activeZoneKey ~= zone then switchActiveZone(s, pending.since, zone, name, true) end
+    -- A quiet pause must not charge time to either the run or the spot.
+    -- The lockout still starts on the original visit, even when paused.
+    if pending.pausedAt or pending.pausedSec then
+        local now = ns.Now()
+        local elapsed = math.max(0, (pending.pausedAt or now) - pending.since - (pending.pausedSec or 0))
+        if run.resumedAt == pending.since then
+            run.resumedAt = now - elapsed
+        elseif run.sessionPaused and not run.hadActivity then
+            run.elapsed = (run.elapsed or 0) + elapsed
+        end
+        if s.running and s.activeZoneSince == pending.since then
+            s.activeZoneSince = now - elapsed
+        elseif not s.running and elapsed > 0 then
+            recordZoneMeta(s, zone, name, true)
+            s.zoneElapsed[zone] = (s.zoneElapsed[zone] or 0) + elapsed
+        end
+    end
+    if not run.hadActivity and not run.continuation then run.measured = pending.measured end
     run.hadActivity = true
     if pending.missedActivity then run.missedActivity = true end
-    if not pending.measured then run.measured = false end
+    if not pending.measured or run.missedActivity then run.measured = false end
     if pending.rawCopper > 0 then
         s.zoneRaw[zone] = (s.zoneRaw[zone] or 0) + pending.rawCopper
         run.rawCopper = (run.rawCopper or 0) + pending.rawCopper
@@ -1857,11 +1947,12 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed)
             zoneCounts = {},
             pendingQualityCheck = (meta == nil) and true or nil,
         }
-        if not meta or ((meta.quality == 2 or meta.quality == 3) and (meta.classID == 2 or meta.classID == 4)) then
+        if needsLooter(meta, itemLink, itemID) then
             rememberLooter(s, entry, ns.CharKey(), ns.Disenchant.IsEnchanter())
         end
         s.items[key] = entry
     end
+    rememberPriceData(s, entry, meta)
     -- A quest reward can arrive via PUSHED anywhere. Keep the session
     -- value, but it proves neither a dungeon visit nor permission to sell.
     local serial = followup and followup.run or (activeRun and runSerial(s, activeRun))
@@ -2139,7 +2230,15 @@ local function lootSource(s, link, id, qty)
     local container = openLoot and liveContainer(s, ns.Now())
     local roll, token
     if next(rolls) and not ns.LootIdentity.Blocked(true) then
-        roll, token = matchingRoll(s, Tracker.LootKey(link, id), qty, false, container or ns.Lockouts.IsItemLoot())
+        local itemLoot = ns.Lockouts.IsItemLoot()
+        roll, token = matchingRoll(s, Tracker.LootKey(link, id), qty, false, container or itemLoot)
+        -- A fresh pull can drop the same thing as an outstanding roll.
+        -- Before the next pull the chat line alone is still unambiguous.
+        local run = ns.db.run
+        if roll and not roll.won and (itemLoot == false or (run and run.hadActivity))
+            and (not run or run.lootSerial ~= roll.run) then
+            roll, token = nil, nil
+        end
     end
     if not (roll and roll.won) and not ns.LootIdentity.Blocked()
         and ns.Disenchant.CaptureMaterial(s, link, id, qty) then return nil, true end
@@ -2573,7 +2672,10 @@ function Tracker.FinishRun(now, forceIfActivity)
 end
 
 function Tracker.HasPBFlash(now)
-    return pbFlashUntil > 0 and (now or ns.Now()) < pbFlashUntil
+    if pbFlashUntil == 0 then return false end
+    if (now or ns.Now()) < pbFlashUntil then return true end
+    pbFlashUntil = 0
+    return false
 end
 
 function Tracker.GetLiveRunClock(now)
@@ -2901,18 +3003,26 @@ function Tracker.OnLogin()
     restoreCharacterRun(s)
     -- Older sessions recorded the selected source but not separate evidence
     -- for a disenchant quote. Preserve it before a new price scan can run.
+    local retryPrices = false
     for _, entry in pairs(s.items) do
-        if ns.PlainStr(entry.source) and entry.source:sub(-3) == "-DE" then
+        if entry.pendingRevalue then retryPrices = true end
+        local materials = ns.PlainStr(entry.source) and entry.source:sub(-3) == "-DE"
+        if materials then
             entry.hadDE = true
         elseif entry.stale or (entry.source and entry.source ~= "VND") then
             entry.hadQuote = true
+        end
+        -- 0.9.7 had no receipt ledger. An unknown owner must not borrow
+        -- the bank alt's profession during the first auction scan.
+        if entry.canDisenchant == nil and (entry.pendingQualityCheck or entry.quality == 2 or entry.quality == 3) then
+            entry.canDisenchant = materials
         end
     end
     restoreLooters(s)
     -- Rebuild event subscriptions for unresolved items, without re-pricing
     -- already valued drops using a bank alt's profession or price sources.
     recomputeItemTotal(s)
-    if s.pendingCount > 0 then
+    if s.pendingCount > 0 or retryPrices then
         for _, entry in pairs(s.items) do entry.pendingDropAlertQty = nil end
         Tracker.RevalueAllItems(true)
     else
