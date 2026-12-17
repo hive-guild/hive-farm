@@ -30,6 +30,28 @@ local function boot(opts)
     return env, ns
 end
 
+test("A login refusal arriving before the farmer can enter the world already blocks a reset in town", function()
+    for _, event in ipairs({ "UI_ERROR_MESSAGE", "UI_ERROR_POPUP", "CHAT_MSG_SYSTEM", "UI_INFO_MESSAGE" }) do
+        local env, ns = stub.LoadAddon(addonDir, { locale = "deDE", playerGUID = "Player-1-D00D" })
+        env.FireEvent("ADDON_LOADED", "HIVEFarm")
+        local msg = "Ihr habt in letzter Zeit zu viele Instanzen betreten."
+        if event == "CHAT_MSG_SYSTEM" then env.FireEvent(event, msg)
+        else env.FireEvent(event, 1, msg) end
+        local _, count, _, nextIn, denied = ns.Lockouts.GetSlots()
+        eq(denied, true, event)
+        eq(count, 5)
+        eq(nextIn, nil)
+        env.FireEvent("PLAYER_LOGIN")
+        env.state.resting = true
+        env.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+        eq(ns.Lockouts.CanReset(), false, event)
+        eq(#ns.Lockouts.GetSlots(), 0)
+        eq(select(5, ns.Lockouts.GetSlots()), true)
+        ns.HandleSlash("status")
+        assert(env.state.chat[#env.state.chat]:find(ns.VERSION, 1, true))
+    end
+end)
+
 -- 1. Load-time silence, clean defaults & schema 1->2 migration
 test("load-time silence, defaults and schema 1->2 migration", function()
     local env, ns = stub.LoadAddon(addonDir)
@@ -394,6 +416,7 @@ test("Smart 1-Click Disenchant safety, combat lockdown and post-cast accounting"
                     if l == lootAH then return 120000 end -- 12g AH > 2g DE -> must NOT DE!
                     return 9000
                 end,
+                IsAuctionDataExactByItemLink = function(_, l) return l == lootGreen end,
                 GetDisenchantPriceByItemLink = function(_, l)
                     if l == swapGear then return 80000 end  -- swap gear -> MUST BE IGNORED
                     if l == lootGreen then return 25000 end -- 2.5g DE vs 0.9g AH -> +1.6g gain
@@ -4241,7 +4264,7 @@ test("Unreset instance keeps Reset visible after >60m exit, portal drift reconci
     assert(cBox and mBox, "compact & micro HUD boxes located")
     eq(cBox.lockBlock:IsShown(), false, "lockBlock hidden initially in open world with 0 lockouts")
 
-    -- Scenario A: Enter Zul'Farrak, loot/fight -> stay >60m so hourly lockout slot expires while inside -> walk out
+    -- Scenario A: a long visit stays counted until one hour after the exit.
     ns.Tracker.StartSession()
     env.state.inInstance = true
     env.state.instanceType = "party"
@@ -4254,21 +4277,22 @@ test("Unreset instance keeps Reset visible after >60m exit, portal drift reconci
     eq(cBox.lockBlock:IsShown(), true, "lockBlock shown inside Zul'Farrak")
     eq(cBox.resetBtn._disabled, true, "Reset button disabled while inside instance")
 
-    -- 68 minutes pass while still inside Zul'Farrak -> hourly lockout prunes back to 0/5
+    -- 68 minutes pass while still inside Zul'Farrak.
     env.state.now = env.state.now + 4127
     ns.Lockouts.Prune()
-    eq(select(2, ns.Lockouts.GetSlots()), 0, "hourly lockout expired after 68m inside")
+    eq(select(2, ns.Lockouts.GetSlots()), 1, "the current visit cannot expire under the player")
     ns.HUD.Refresh()
     eq(cBox.lockBlock:IsShown(), true, "lockBlock stays shown while still inside")
 
-    -- Walk outside Zul'Farrak -> 0/5 lockouts, run finished, yet unreset instance MUST keep Reset visible & enabled!
+    -- Leaving the instance starts the full local window and enables Reset.
     env.state.inInstance = false
     env.state.instanceType = "none"
     env.state.zoneName = "Tanaris"
     env.FireEvent("PLAYER_ENTERING_WORLD")
     env.FireEvent("ZONE_CHANGED_NEW_AREA")
     eq(ns.Lockouts.HasUnresetInstance(), true, "HasUnresetInstance is true immediately after stepping out")
-    eq(cBox.lockBlock:IsShown(), true, "Compact HUD keeps lockBlock visible outside unreset dungeon even at 0/5")
+    eq(cBox.lockBlock:IsShown(), true, "Compact HUD keeps lockBlock visible outside unreset dungeon")
+    eq(select(4, ns.Lockouts.GetSlots()), 3600)
     eq(cBox.resetBtn:IsShown(), true, "Compact HUD Reset button visible outside unreset dungeon")
     eq(cBox.resetBtn._disabled, false, "Compact HUD Reset button enabled outside unreset dungeon")
     eq(ns.Lockouts.CanReset(false), true, "CanReset returns true outside")
@@ -4280,12 +4304,15 @@ test("Unreset instance keeps Reset visible after >60m exit, portal drift reconci
     eq(mBox.resetBtn._disabled, false, "Micro Bar Reset button enabled outside unreset dungeon")
     ns.HUD.SetMode("compact")
 
-    -- Clicking Reset -> INSTANCE_RESET_SUCCESS clears activeInstance -> lockBlock collapses cleanly in auto mode
+    -- Reset invalidates the copy but never its visit.
     cBox.resetBtn:Click("LeftButton")
     eq(env.state.resetCalls, 1, "ResetInstances called on click")
     env.FireEvent("CHAT_MSG_SYSTEM", env.INSTANCE_RESET_SUCCESS:format("Zul'Farrak"))
     eq(ns.Lockouts.HasUnresetInstance(), false, "HasUnresetInstance clears after INSTANCE_RESET_SUCCESS")
-    eq(cBox.lockBlock:IsShown(), false, "lockBlock collapses cleanly once unreset instance is reset and 0/5")
+    eq(cBox.lockBlock:IsShown(), true)
+    env.state.now = env.state.now + 3600
+    ns.HUD.Refresh()
+    eq(cBox.lockBlock:IsShown(), false, "lockBlock collapses after the hour measured from exit")
 
     -- Scenario B: Delayed portal flip (PLAYER_ENTERING_WORLD fires while IsInInstance() is still true, then flips)
     env.state.now = env.state.now + 30

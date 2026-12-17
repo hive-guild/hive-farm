@@ -29,6 +29,18 @@ function Review.Record(zone, at, copper, confirmed)
     cache[list] = nil
 end
 
+-- A roll can finish after the portal. Amend its original sample in place
+-- without adding another run or moving it ahead of a more recent trip.
+function Review.Amend(zone, run)
+    for _, row in ipairs(zone.samples or {}) do
+        if row.at == run.at then
+            row.copper, row.confirmed = run.copper, run.confirmed
+            cache[zone.samples] = nil
+            return
+        end
+    end
+end
+
 -- Only sort on demand in the stats window or a tooltip, never on a HUD tick.
 function Review.Typical(key)
     local lt = ns.db and ns.db.lifetime

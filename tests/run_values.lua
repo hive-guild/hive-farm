@@ -241,7 +241,7 @@ return function(test, eq, boot)
         e.state.now = e.state.now + 3800
         e.FireEvent("ZONE_CHANGED_NEW_AREA")
         e.FireEvent("PLAYER_REGEN_DISABLED")
-        eq(select(2, n.Lockouts.GetSlots()), 0)
+        eq(select(2, n.Lockouts.GetSlots()), 1, "an occupied copy stays on the list after an hour")
         n.pendingReload = true
         e.FireEvent("PLAYER_LOGOUT")
         local f, m = boot({ savedDB = n.db, now = e.state.now + 23, skipWorld = true })
@@ -250,12 +250,16 @@ return function(test, eq, boot)
         f.state.instanceID, f.state.instanceName = 349, "Maraudon"
         f.FireEvent("PLAYER_ENTERING_WORLD")
         f.FireEvent("PLAYER_REGEN_DISABLED")
-        eq(select(2, m.Lockouts.GetSlots()), 0)
+        eq(select(2, m.Lockouts.GetSlots()), 1, "reload must retain the same visit")
         eq(m.Tracker.GetRunState().elapsed, 3800)
         eq(m.Tracker.GetRunState().copper, 100000)
         eq(#m.Tracker.GetRunHistory(), 0)
         zone(f, false)
         eq(m.Tracker.GetRunHistory()[1].duration, 3800)
+        f.state.now = f.state.now + 3599
+        eq(select(4, m.Lockouts.GetSlots()), 1)
+        f.state.now = f.state.now + 1
+        eq(select(2, m.Lockouts.GetSlots()), 0)
     end)
 
     test("A parked character still owns live loot until New, including removals and fresh prices", function()

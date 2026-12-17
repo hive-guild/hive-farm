@@ -284,6 +284,7 @@ return function(test, eq, boot)
             e.FireEvent("BAG_UPDATE_DELAYED")
             e.FireEvent("MERCHANT_SHOW")
             local function expect(badge, action, rule)
+                eq(p.lootCount:GetText(), L.LOOT_ENTRY)
                 eq(r.src:GetText(), badge)
                 eq(p.lootHint:GetText(), action)
                 eq(p.ruleHint:GetText(), rule)
@@ -418,6 +419,146 @@ return function(test, eq, boot)
             e.SlashCmdList.HIVEFARM("status")
             assert(e.state.chat[#e.state.chat]:find(expected[5], 1, true))
         end
+    end)
+
+    test("Upgrade only timestamps an existing visit with the exact logged exit or matched run, never an old deleted copy", function()
+        local at, name, key = 1700004000, "Shared", "Shared-ForeverEU"
+        local savedVisit = { instanceID = 209, enteredAt = at - 3710, exitedAt = at - 3200,
+            counted = true, dirty = true, inside = false }
+        local function row(age, unknown)
+            return { time = at - age, name = "Zul'Farrak", instanceID = 209, char = name, owner = not unknown and key or nil }
+        end
+        local db = {
+            activeInstances = { [key] = savedVisit },
+            lockouts = { row(4300), row(4200), row(4000), row(3800), row(3710, true), row(3000) },
+            runHistory = {
+                { instanceID = 209, owner = key, at = at - 3500, duration = 800 },
+                { instanceID = 209, owner = "Shared-Other", at = at - 3300, duration = 900 },
+                { instanceID = 349, owner = key, at = at - 3200, duration = 800 },
+                { instanceID = 209, owner = key, at = at - 3200, duration = 599 },
+                { instanceID = 209, owner = key, at = at - 1200, duration = 330 },
+            },
+        }
+        local e, n = boot({ playerGUID = "Player-1-D00D", charName = name, now = at, savedDB = db })
+        local list, count, _, expiry = n.Lockouts.GetSlots()
+        eq(count, 3)
+        eq(expiry, 100)
+        eq(list[1].time, at - 4300)
+        eq(list[2].time, at - 3710)
+        eq(list[2].owner, n.CharKey())
+        eq(list[3].time, at - 3000)
+        n.Lockouts.ClearAll()
+        e.FireEvent("PLAYER_LOGOUT")
+        local _, m = boot({ playerGUID = "Player-1-D00D", charName = name, now = at + 1, savedDB = db })
+        eq(#m.Lockouts.GetSlots(), 0)
+    end)
+
+    test("An older inside logout with a blank realm can resume its own timer and visit without copying its bags", function()
+        local start, owner = 1700000000, "Shared-"
+        local e, n = boot({ charName = "Shared", realm = "", now = start })
+        visit(e, 209, "Zul'Farrak")
+        n.Tracker.StartSession()
+        e.FireEvent("PLAYER_REGEN_DISABLED")
+        e.state.now = start + 310
+        e.C_UI.Reload()
+        e.FireEvent("PLAYER_LOGOUT")
+        n.db.lockouts[1].lastAt = nil
+        n.db.session.lootGuids[owner].unknown = { key = "item:10002:0", count = 1 }
+        local f, m = boot({ charName = "Shared", realm = "", playerGUID = "Player-1-CBAD", now = start + 345,
+            savedDB = n.db, skipWorld = true })
+        f.state.inInstance, f.state.instanceType, f.state.instanceID, f.state.instanceName = true, "party", 209, "Zul'Farrak"
+        f.FireEvent("PLAYER_ENTERING_WORLD", false, true)
+        eq(#m.Lockouts.GetSlots(), 1)
+        eq(m.db.lockouts[1].owner, m.CharKey())
+        eq(m.db.run.owner, m.CharKey())
+        eq(m.Tracker.GetRunState().elapsed, 310)
+        eq(m.db.session.lootGuids[m.CharKey()].unknown, nil)
+        f.UnitGUID = function() error("unavailable after login") end
+        f.UnitName = function() return "Other" end
+        eq(m.CharKey(), "Player-1-CBAD")
+    end)
+
+    test("Five group logouts with a reset alt keep all five visits after the first entry passes one hour", function()
+        local start, db = 1700000000
+        local main, alt = "Player-1-A5001", "Player-1-A5002"
+        -- The client can expose the same display name and an empty realm.
+        -- The two characters must still have independent bags and timers.
+        local function login(uid, after, inside)
+            local e, n = boot({ playerGUID = uid, charName = "Shared", realm = "", locale = "deDE",
+                skipWorld = true, savedDB = db, now = start + after })
+            db = n.db
+            e.state.inGroup, e.state.isLeader = true, uid == alt
+            e.state.inInstance, e.state.instanceType = inside, inside and "party" or "none"
+            e.state.instanceID, e.state.instanceName = inside and 209 or 0, inside and "Zul'Farrak" or ""
+            e.state.resting = not inside
+            e.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+            return e, n
+        end
+        for i = 1, 5 do
+            local elapsed = (i - 1) * 750
+            local e, n = login(main, elapsed, true)
+            eq(n.CharKey(), main)
+            if i == 1 then n.Tracker.StartSession() end
+            e.FireEvent("PLAYER_REGEN_DISABLED")
+            e.state.now = start + elapsed + 600
+            local rows, count = n.Lockouts.GetSlots()
+            eq(count, i)
+            eq(select(2, n.Lockouts.TimeLeft(rows[i], e.state.now)), true)
+            e.FireEvent("PLAYER_LOGOUT")
+            local a, x = login(alt, elapsed + 30 + 600, false)
+            eq(x.CharKey(), alt)
+            eq(select(2, x.Lockouts.GetSlots()), i)
+            eq(db.run, nil)
+            assert(db.parkedRuns[main])
+            local warnings = 0
+            a.FireEvent("GROUP_ROSTER_UPDATE")
+            for _, msg in ipairs(a.state.chat) do
+                if msg:find(x.L.MSG_ALT_RESET_RISK, 1, true) then warnings = warnings + 1 end
+            end
+            eq(warnings, i == 5 and 1 or 0)
+            if i == 5 then
+                eq(select(4, x.Lockouts.GetSlots()), 570, "use last logout, not entry")
+                eq(x.Lockouts.TriggerReset(), false)
+                eq(a.state.resetCalls, 0)
+            end
+            -- A manual reset through WoW can bypass the Farm button.
+            a.FireEvent("CHAT_MSG_SYSTEM", a.INSTANCE_RESET_SUCCESS:format("Zul'Farrak"))
+            eq(db.activeInstances[main].resetOffline, true)
+            eq(#x.Lockouts.GetSlots(), i)
+            a.FireEvent("PLAYER_LOGOUT")
+        end
+        local e, n = login(main, 3750, false)
+        eq(#n.Tracker.GetRunHistory(), 5)
+        eq(select(2, n.Lockouts.GetSlots()), 5, "a return to town doesn't burn or free a slot")
+        eq(select(4, n.Lockouts.GetSlots()), 450)
+        e.state.now = start + 4199
+        eq(select(2, n.Lockouts.GetSlots()), 5)
+        e.state.now = start + 4200
+        eq(select(2, n.Lockouts.GetSlots()), 4)
+    end)
+
+    test("Walking back in, a reload and the exit clock only affect the original copy", function()
+        local e, n = boot({ locale = "enUS", now = 1700000000 })
+        visit(e, 209, "Zul'Farrak")
+        e.FireEvent("PLAYER_REGEN_DISABLED")
+        e.state.now = e.state.now + 600
+        visit(e)
+        e.state.now = e.state.now + 180
+        eq(select(4, n.Lockouts.GetSlots()), 3420)
+        visit(e, 209, "Zul'Farrak")
+        e.C_UI.Reload()
+        e.FireEvent("PLAYER_LOGOUT")
+        local f, m = boot({ locale = "enUS", now = e.state.now + 35, skipWorld = true, savedDB = n.db })
+        f.state.inInstance, f.state.instanceType, f.state.instanceID = true, "party", 209
+        f.state.instanceName = "Zul'Farrak"
+        f.FireEvent("PLAYER_ENTERING_WORLD", false, true)
+        eq(#m.Lockouts.GetSlots(), 1)
+        f.state.now = f.state.now + 120
+        visit(f)
+        f.state.now = f.state.now + 60
+        f.FireEvent("CHAT_MSG_SYSTEM", f.INSTANCE_RESET_SUCCESS:format("Zul'Farrak"))
+        eq(select(4, m.Lockouts.GetSlots()), 3540)
+        eq(m.db.lockouts[1].time, 1700000000, "entry still identifies the original visit")
     end)
 
     test("Zul'Farrak: a server refusal at a locally estimated 4/5 wins on all surfaces and survives reload", function()
@@ -624,7 +765,7 @@ return function(test, eq, boot)
         e.UnitIsDeadOrGhost = function() return false end
         visit(e, 349, "Maraudon")
         e.FireEvent("LOOT_READY")
-        eq(select(2, n.Lockouts.GetSlots()), 0)
+        eq(select(2, n.Lockouts.GetSlots()), 1, "the current copy survives a corpse run")
     end)
 
     test("Headers select the matching pixel grid and keep Inter legible when swapping styles", function()

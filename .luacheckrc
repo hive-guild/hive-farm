@@ -17,7 +17,7 @@ files["HIVEFarm"] = {
         "GetInventoryItemID", "GetLootRollItemLink",
         "C_Spell", "C_SpellBook", "IsPlayerSpell", "GetSpellInfo",
         "IsInInstance", "GetInstanceInfo", "ResetInstances", "GetRealZoneText", "GetZoneText",
-        "GetMoney", "InCombatLockdown", "UnitAffectingCombat", "UnitIsDeadOrGhost", "UnitIsAFK", "IsResting", "UnitName", "UnitClass", "GetRealmName",
+        "GetMoney", "InCombatLockdown", "UnitAffectingCombat", "UnitIsDeadOrGhost", "UnitIsAFK", "IsResting", "UnitName", "UnitGUID", "UnitClass", "GetRealmName",
         "CanMerchantRepair", "GetRepairAllCost", "CursorHasItem", "DeleteCursorItem",
         "IsInGroup", "IsInRaid", "GetNumGroupMembers", "UnitIsGroupLeader", "IsShiftKeyDown",
         "GetLocale", "GetPhysicalScreenSize", "GetCursorPosition", "GetItemInfo", "GetItemInfoInstant",

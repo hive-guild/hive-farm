@@ -21,7 +21,11 @@ local cachedEnchanter = nil
 local cachedSpellName = nil
 local cachedSpellIcon = nil
 local deferredOverlays = {}
-local pendingCast = nil
+local pendingCast, completedCast
+
+local function tracking(s)
+    return s.running or s.autoPauseReason == "resting"
+end
 
 function DE.RefreshSpellCache()
     local known = false
@@ -193,6 +197,8 @@ function DE.Scan(refresh)
                                 name = meta.name,
                                 icon = meta.icon or 134400,
                                 quality = meta.quality,
+                                itemLevel = meta.itemLevel,
+                                classID = meta.classID,
                                 deValue = deVal,
                                 altValue = altVal,
                                 gain = gain,
@@ -849,7 +855,10 @@ function DE.CreateSecureButton(name, width, height)
             self._onLeftClick(self)
         else
             local s = ns.db.session
-            pendingCast = { item = self._target, at = ns.Now(), session = s, running = s.running, origin = ID.Origin(self._target) }
+            completedCast = nil
+            pendingCast = tracking(s) and {
+                item = self._target, expires = ns.Now() + 6, session = s, origin = ID.Origin(self._target),
+            } or nil
         end
     end)
     btn:SetScript("PostClick", function(self, mouseBtn)
@@ -924,25 +933,61 @@ function DE.ShowSkipTooltip(owner)
     tip:Show()
 end
 
+-- A cast produces one material stack. Chat, the bag change and the spell
+-- result can arrive in any order. Keep the receipt on the verified target
+-- until *both* success and consumption are known, even while resting.
+local function currentCast(s)
+    local cast = pendingCast or completedCast
+    if cast and cast.session == s and cast.origin and tracking(s) and ns.Now() <= cast.expires then return cast end
+end
+
+function DE.AwaitingMaterial(s, key)
+    local cast = currentCast(s)
+    if not cast then return false end
+    return not key or ns.Prices.IsDisenchantMaterial(cast.item, tonumber(key:match("^item:(%d+)")))
+end
+
+local function recordMaterial(cast)
+    if not cast.link or cast ~= completedCast then return end
+    completedCast = nil
+    ns.Tracker.AddLootedItem(cast.link, cast.id, cast.qty, {
+        session = cast.session, zone = cast.origin.zone, run = cast.origin.run,
+    })
+end
+
+function DE.CaptureMaterial(s, link, id, qty)
+    local cast = currentCast(s)
+    if not cast or cast.link or not ns.Prices.IsDisenchantMaterial(cast.item, id) then return end
+    cast.link, cast.id, cast.qty = link, id, qty
+    recordMaterial(cast)
+    return true
+end
+
 local function finishCast()
     local cast = pendingCast
     if not cast then return end
-    local s = ns.db.session
-    if s ~= cast.session or ns.Now() - cast.at > 6 then
+    if not currentCast(ns.db.session) then
         pendingCast = nil
     elseif cast.success and ID.Consumed(cast.item, 1) then
-        pendingCast = nil
-        if s.running and cast.running then ns.Tracker.DecrementItem(cast.item.key, 1, cast.origin) end
+        pendingCast, completedCast = nil, cast
+        cast.expires = ns.Now() + 3
+        ns.Tracker.DecrementItem(cast.item.key, 1, cast.origin)
+        recordMaterial(cast)
     end
 end
 
 ns.On("BAG_CONTEXT_CHANGED", function() ns.Emit("DISENCHANT_UPDATED") end)
 ns.On("PRICES_UPDATED", function() DE.Scan() end)
-ns.On("SESSION_ITEMS_CHANGED", function() DE.Scan() end)
+ns.On("SESSION_ITEMS_CHANGED", function()
+    if pendingCast and pendingCast.session ~= ns.db.session then pendingCast = nil end
+    if completedCast and completedCast.session ~= ns.db.session then completedCast = nil end
+    DE.Scan()
+end)
 ns.On("LOGIN_DATA", function()
     DE.RefreshSpellCache()
     -- A quote can arrive after the loot message without a price callback.
     -- Refresh only matched equipment, not every item in the bags.
+    ns.RegisterEvent("PLAYER_LEAVING_WORLD", function() pendingCast, completedCast = nil, nil end)
     ns.RegisterEvent("PLAYER_ENTERING_WORLD", function() DE.Scan(true) end)
     ns.RegisterEvent("BAG_UPDATE_DELAYED", function() finishCast(); DE.Scan(true) end)
     ns.RegisterEvent("SPELLS_CHANGED", function()

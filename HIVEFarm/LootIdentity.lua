@@ -8,6 +8,8 @@ ns.LootIdentity = ID
 ID.LastBag = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS
 
 local session, approved, ready, equipmentReady, leavingWorld, restoring, settling
+local matchQueued, transferReady, legacyOwner
+local incompleteAt, retryBatch
 local review = {}
 local location
 local known, fresh, receipts, bags = {}, {}, {}, {}
@@ -63,9 +65,9 @@ function ID.GearProtected(bag, slot, link, requireDetails)
     return not ok or ns.IsSecret(inSet) or inSet ~= false
 end
 
-function ID.Blocked(selling)
+function ID.Blocked(allowMerchant)
     for context in pairs(contexts) do
-        if not selling or context ~= "MERCHANT_SHOW" then return true end
+        if not allowMerchant or context ~= "MERCHANT_SHOW" then return true end
     end
     return false
 end
@@ -100,6 +102,12 @@ end
 function ID.LootedCount(entry)
     if not entry then return 0 end
     return (entry.count or 0) + (entry.filteredCount or 0) - (entry.soldCount or 0)
+end
+
+-- A reviewed piece may predate the session. Its sale can only reduce the
+-- remaining allowance for ambiguous copies, never the proven loot or GPH.
+function ID.ReviewLimit(entry)
+    return ID.LootedCount(entry) - (entry.reviewedSales or 0)
 end
 
 function ID.Filter(s, key)
@@ -179,7 +187,10 @@ end
 -- They never grant ownership, not even after a selection at the merchant.
 function ID.CanReview(guid, key, id)
     local row = ready and ID.EquipmentReady(id) and session == ns.db.session and bags[guid]
-    return row and review[guid] == key and row.key == key and row.count == 1 and not approved[guid]
+    if not row or row.key ~= key or row.count ~= 1 or approved[guid] then return end
+    local candidate = review[guid]
+    if type(candidate) == "table" and candidate.key == key then return true, candidate.run end
+    return candidate == key
 end
 
 -- Removing a row revokes permission for every copy of that item in this session.
@@ -194,7 +205,7 @@ function ID.Revoke(s, key)
     receipts[key] = nil
     for _, entries in pairs(s.lootReview or {}) do
         for guid, candidate in pairs(entries) do
-            if candidate == key then entries[guid] = nil end
+            if candidate == key or (type(candidate) == "table" and candidate.key == key) then entries[guid] = nil end
         end
     end
     for guid, record in pairs(fresh) do
@@ -293,15 +304,18 @@ end
 
 -- Read the whole snapshot before admitting anything. In particular a duplicate
 -- or unreadable copy can occur *after* a perfectly readable one in another bag.
+-- nil denotes a temporarily incomplete bag. false denotes an unsafe read.
 local function snapshot(current, gaps)
     for bag = 0, ID.LastBag do
         local slots = C_Container.GetContainerNumSlots(bag)
-        if not ns.PlainNum(slots) or (bag == 0 and slots <= 0) then return false end
+        if not ns.PlainNum(slots) or slots < 0 then return false end
+        if bag == 0 and slots == 0 then return nil end
         if slots == 0 and C_Container.ContainerIDToInventoryID and GetInventoryItemID then
             local slot = C_Container.ContainerIDToInventoryID(bag)
             if ns.PlainNum(slot) then
                 local equipped = GetInventoryItemID("player", slot)
-                if ns.IsSecret(equipped) or (equipped and equipped ~= 0) then return false end
+                if ns.IsSecret(equipped) then return false end
+                if equipped and equipped ~= 0 then return nil end
             end
         end
         local empty = 0
@@ -312,7 +326,10 @@ local function snapshot(current, gaps)
                 local id = readable and info.itemID
                 if not ns.PlainNum(id) or id <= 0 then
                     id = C_Container.GetContainerItemID(bag, slot)
-                    if not ns.PlainNum(id) or id <= 0 then return false end
+                    if not ns.PlainNum(id) or id <= 0 then
+                        if readable and not ns.IsSecret(id) and not ns.IsSecret(info.itemID) then return nil end
+                        return false
+                    end
                 end
                 local guid = ID.GUID(bag, slot)
                 if not guid or current[guid] or not readable or not ns.PlainNum(info.stackCount)
@@ -324,6 +341,7 @@ local function snapshot(current, gaps)
                 else
                     local row = bags[guid] or {}
                     row.id, row.nextKey, row.nextCount = id, ns.Tracker.ItemKey(info.hyperlink, id), info.stackCount
+                    if legacyOwner then row.bound = not ns.IsSecret(info.isBound) and info.isBound == true end
                     current[guid] = row
                 end
             else
@@ -334,19 +352,99 @@ local function snapshot(current, gaps)
         -- their contents. An incomplete read must never retire persisted GUIDs.
         if slots > 0 then
             local free = C_Container.GetContainerNumFreeSlots(bag)
-            if not ns.PlainNum(free) or free ~= empty then return false end
+            if not ns.PlainNum(free) then return false end
+            if free ~= empty then return nil end
         end
     end
     return true
 end
 
+local function awaited(key, rollOnly)
+    local receipt = receipts[key]
+    return (receipt and (not rollOnly or receipt.roll)) or ns.Tracker.AwaitingLoot(session, key, rollOnly)
+end
+
+-- Preserve only an outstanding dungeon roll across a merchant visit or
+-- portal. An ordinary receipt, a purchase or a withdrawal cannot follow.
+local function keepRollMatches()
+    if not session or not approved or ID.Blocked(true) or ID.CursorBusy() then
+        fresh, receipts = {}, {}
+        return
+    end
+    local now = GetTime()
+    for key, row in pairs(receipts) do
+        if not row.roll or now - row.at > MATCH_SECONDS then receipts[key] = nil end
+    end
+    for guid, row in pairs(fresh) do
+        if now - row.at > MATCH_SECONDS or not awaited(row.key, true) then fresh[guid] = nil end
+    end
+end
+
+-- Some builds keyed both characters by a name and a blank realm. Adopt
+-- an ambiguous ledger only when this bag contains the exact soulbound
+-- item it recorded. Never transfer authority to another copy by item ID.
+local function recoverLedger(current, gaps)
+    if not legacyOwner or not next(current) or next(gaps) or next(uncertain) or not equipmentReady
+        or ID.Blocked(true) or ID.CursorBusy() then return end
+    local source = session.lootGuids[legacyOwner]
+    local identified = source == approved
+    if not identified then
+        for guid, row in pairs(current) do
+            local record = source[guid]
+            if record and row.bound and record.key == row.nextKey and row.nextCount == 1
+                and record.count == 1 and session.items[record.key] then
+                approved[guid], source[guid] = record, nil
+                identified = true
+            end
+        end
+    end
+    if not identified then return end
+
+    -- The early RC could save an empty review list after losing receipts.
+    -- Its dungeon rows can justify asking about matching single pieces
+    -- once, never a normal sale or a disenchant. Check live binding, sets,
+    -- enhancements, quantity and price again at the merchant.
+    local limit = session.upgradeReview[legacyOwner]
+    local evidence = {}
+    for _, row in ipairs(session.recent) do
+        if row.run and row.run > 0 and row.run <= limit and row.zone and row.zone:match("^inst:%d+$")
+            and row.at and row.at >= session.startedAt and (row.qty or 1) > (row.soldCount or 0) then
+            local entry = session.items[row.key]
+            if entry and entry.zoneCounts and entry.zoneCounts[row.zone] and ID.ReviewLimit(entry) > 0 then
+                evidence[row.key] = row.run
+            end
+        end
+    end
+    for guid, row in pairs(current) do
+        local key = row.nextKey
+        if not approved[guid] and row.bound and row.nextCount == 1 and evidence[key] then
+            -- A normal named ledger still needs the character's own run.
+            -- Only a recovered collision needs the archived receipt itself.
+            review[guid] = source == approved and key or { key = key, run = evidence[key] }
+        end
+    end
+    session.upgradeReview[legacyOwner] = nil
+    if not next(session.upgradeReview) then session.upgradeReview = nil end
+    legacyOwner = nil
+end
+
+local function canResumeSnapshot(now)
+    return incompleteAt and now - incompleteAt <= MATCH_SECONDS and session.running
+        and not ID.Blocked() and not ID.CursorBusy()
+end
+
 local function observe()
     local current, decreased, gaps = {}, {}, {}
     for id in pairs(wornGaps) do gaps[id] = true end
-    if not snapshot(current, gaps) then return false end
+    local complete = snapshot(current, gaps)
+    if not complete then return complete end
     local now = GetTime()
-    local followup = session.autoPauseReason == "resting" and (next(receipts) or ns.Tracker.AwaitingLoot(session))
-    local admit = ready and ((session.running and not settling) or followup) and not ID.Blocked() and not ID.CursorBusy()
+    local rollOnly = settling or contexts.MERCHANT_SHOW
+    local restricted = rollOnly or not session.running
+    local admit = (ready or transferReady or canResumeSnapshot(now)) and not restoring
+        and not ID.Blocked(true) and not ID.CursorBusy()
+        and (session.running or session.autoPauseReason == "resting")
+        and (not restricted or next(receipts) or ns.Tracker.AwaitingLoot(session, nil, rollOnly))
     -- If the previous inventory was known, a locked, half-loaded drop may
     -- finish arriving on ITEM_UNLOCKED. Keep that type's last complete view
     -- for the normal receipt window. Never do this for an unknown baseline.
@@ -370,6 +468,8 @@ local function observe()
             end
         end
     end
+    local upgrade = legacyOwner ~= nil
+    if upgrade then recoverLedger(current, gaps) end
     local restoredCounts = restoring and {} or nil
     for guid, row in pairs(current) do
         local count, key = row.nextCount, row.nextKey
@@ -396,7 +496,7 @@ local function observe()
                 -- Suspend the entire stack until a receipt proves every
                 -- additional unit. An old stack can never be the base.
                 approved[guid] = nil
-                if admit then
+                if admit and (not restricted or awaited(key, rollOnly)) then
                     fresh[guid] = {
                         key = key, base = record.count, count = count - record.count, at = now,
                         filtered = record.filtered, previous = record,
@@ -415,7 +515,7 @@ local function observe()
                 record.count = count
                 if record.filtered then record.filtered = math.min(count, record.filtered) end
             end
-        elseif admit and not known[guid] then
+        elseif admit and not known[guid] and (not restricted or awaited(key, rollOnly)) then
             fresh[guid] = { key = key, count = count, at = now }
         elseif fresh[guid] then
             local waiting = fresh[guid]
@@ -425,9 +525,10 @@ local function observe()
             else
                 waiting.count = added
             end
-        elseif admit and previous and previous.key == key and count > previous.count then
+        elseif admit and previous and previous.key == key and count > previous.count
+            and (not restricted or awaited(key, rollOnly)) then
             fresh[guid] = { key = key, base = previous.count, count = count - previous.count, at = now, mixed = true }
-        elseif restoring and not known[guid] and count == 1 and session.items[key] then
+        elseif restoring and not upgrade and not review[guid] and not known[guid] and count == 1 and session.items[key] then
             review[guid] = key
         end
         known[guid] = true
@@ -442,9 +543,10 @@ local function observe()
     end
     uncertain = gaps
     if restoredCounts then
-        for guid, key in pairs(review) do
+        for guid, candidate in pairs(review) do
+            local key = type(candidate) == "table" and candidate.key or candidate
             local entry = session.items[key]
-            if not entry or (restoredCounts[key] or 0) > entry.count then review[guid] = nil end
+            if not entry or (restoredCounts[key] or 0) > ID.ReviewLimit(entry) then review[guid] = nil end
         end
     end
     -- Reordering slots preserves GUIDs. A split or merge also moves units
@@ -456,10 +558,14 @@ local function observe()
     bags = current
     for key in pairs(decreased) do receipts[key] = nil end
     for guid, entry in pairs(fresh) do
-        if not admit or not current[guid] or decreased[entry.key] or now - entry.at > MATCH_SECONDS then fresh[guid] = nil end
+        if not admit or not current[guid] or decreased[entry.key] or now - entry.at > MATCH_SECONDS
+            or (restricted and not awaited(entry.key, rollOnly)) then fresh[guid] = nil end
     end
+    local matched
     if admit then
-        for key in pairs(receipts) do reconcile(key, now) end
+        for key in pairs(receipts) do
+            if reconcile(key, now) then matched = true end
+        end
     else
         receipts = {}
     end
@@ -476,7 +582,7 @@ local function observe()
             end
         end
     end
-    return true
+    return true, matched
 end
 
 local function wornID(slot)
@@ -503,6 +609,7 @@ local function protectEquipped()
             known[guid], fresh[guid] = true, nil
             review[guid] = nil
             if approved then approved[guid] = nil end
+            if legacyOwner then session.lootGuids[legacyOwner][guid] = nil end
             if pending then pending[guid] = nil end
         end
     end
@@ -513,9 +620,20 @@ function ID.Refresh()
     if leavingWorld then return end
     if not equipmentReady or next(wornGaps) then equipmentReady = protectEquipped() end
     if not session or session ~= ns.db.session or not approved then return end
-    local ok, complete = pcall(observe)
+    local ok, complete, matched = pcall(observe)
+    if ok and complete == nil and equipmentReady and not leavingWorld and not settling and not restoring
+        and not next(uncertain) and not next(wornGaps) and session.running and not ID.Blocked() and not ID.CursorBusy()
+        and (ready or canResumeSnapshot(GetTime())) then
+        -- Keep the last complete baseline briefly, without authorizing a
+        -- single action on the partial snapshot. A retry cannot extend it.
+        incompleteAt, ready = incompleteAt or GetTime(), false
+        return
+    end
+    incompleteAt = nil
     ready = equipmentReady and ok and complete
-    if not ready then fresh, receipts = {}, {} end
+    if ready then return matched end
+    if transferReady and equipmentReady and ok then keepRollMatches()
+    else fresh, receipts, transferReady = {}, {}, nil end
 end
 
 -- A loading screen can temporarily empty an entire bag. Suspend missing
@@ -532,7 +650,7 @@ local function settleBags()
     C_Timer.After(1, function()
         if token ~= settling or leavingWorld then return end
         ID.Refresh()
-        restoring, settling = nil, nil
+        restoring, settling, transferReady, legacyOwner = nil, nil, nil, nil
         for guid, row in pairs(bags) do
             if ready and not uncertain[row.id] then returning[guid] = nil end
         end
@@ -541,12 +659,31 @@ local function settleBags()
 end
 
 function ID.Start(s, fromWorld)
+    matchQueued, transferReady, legacyOwner = nil, nil, nil
+    incompleteAt, retryBatch = nil, nil
     session, approved, ready, restoring, settling = s, nil, false, nil, nil
     known, fresh, receipts, bags = {}, {}, {}, {}
     uncertain, wornGaps, review, deferred, returning = {}, {}, {}, {}, {}
     local char = ns.CharKey()
     if s and (s.running or s.startedAt) then
         if type(s.lootGuids) ~= "table" then s.lootGuids = {} end
+        if not s.ledgerRevision then
+            s.ledgerRevision = 2
+            for who, records in pairs(s.lootGuids) do
+                if s.startedAt and s.lootSerial and type(records) == "table" and s.lootReview and s.lootReview[who] then
+                    s.upgradeReview = s.upgradeReview or {}
+                    s.upgradeReview[who] = s.lootSerial
+                end
+            end
+        end
+        if s.upgradeReview then
+            local owner = s.upgradeReview[char] and char or ns.legacyCharacter
+            if not s.upgradeReview[owner] and ns.legacyCharacter then
+                local _, name = ns.CharKey()
+                owner = name .. "-"
+            end
+            if s.upgradeReview[owner] and s.lootGuids[owner] then legacyOwner = owner end
+        end
         if type(s.lootGuids[char]) ~= "table" then s.lootGuids[char] = {} end
         approved = s.lootGuids[char]
         -- Negative evidence only. A late-loading old copy cannot claim the
@@ -558,7 +695,7 @@ function ID.Start(s, fromWorld)
         -- Migrate only the pre-fix session. A later relog must never offer a
         -- previously worn or surplus copy after a verified one was sold.
         if type(s.lootReview) ~= "table" then s.lootReview = {} end
-        restoring = s.lootReview[char] == nil and next(s.items) ~= nil
+        restoring = (legacyOwner or s.lootReview[char] == nil) and next(s.items) ~= nil
         if type(s.lootReview[char]) ~= "table" then s.lootReview[char] = {} end
         review = s.lootReview[char]
     end
@@ -567,13 +704,38 @@ function ID.Start(s, fromWorld)
     ID.Refresh()
 end
 
-function ID.OnLoot(s, key, qty, zone, run, filtered)
-    if leavingWorld or not ready or session ~= s or ID.Blocked() or uncertain[itemType(key)] then return end
+-- Most drops are matched by the next BAG_UPDATE_DELAYED. Only a receipt
+-- still outstanding after that burst merits a second look. Never retry
+-- an action, never poll, and never cross a session or inventory context.
+local function recheck(batch, last)
+    if retryBatch ~= batch then return end
+    retryBatch = nil
+    if batch ~= receipts or not next(batch) or leavingWorld or settling or session ~= ns.db.session
+        or ID.Blocked() or ID.CursorBusy() then return end
+    if ID.Refresh() then ns.Emit("SESSION_ITEMS_CHANGED") end
+    if not last and batch == receipts and next(batch) then
+        retryBatch = batch
+        C_Timer.After(0.8, function() recheck(batch, true) end)
+    end
+end
+
+function ID.Pause(automatic)
+    if not session or not approved then return end
+    if ready and next(receipts) then ID.Refresh() end
+    incompleteAt, retryBatch = nil, nil
+    if automatic then keepRollMatches() else fresh, receipts = {}, {} end
+end
+
+function ID.OnLoot(s, key, qty, zone, run, filtered, followup)
+    local roll = followup and followup.roll
+    if session ~= s or restoring or ID.Blocked(roll) or ID.CursorBusy() or uncertain[itemType(key)] then return end
+    if (leavingWorld or settling or (not ready and not canResumeSnapshot(GetTime())))
+        and not (roll and transferReady) then return end
     if not s.running and s.autoPauseReason ~= "resting" then return end
     local now = GetTime()
     local prev = receipts[key]
     if prev and now - prev.at <= MATCH_SECONDS then
-        if prev.zone ~= zone or prev.run ~= run or prev.trimmed or prev.filtered ~= filtered then
+        if prev.zone ~= zone or prev.run ~= run or prev.trimmed or prev.filtered ~= filtered or prev.roll ~= roll then
             receipts[key] = nil -- indistinguishable sources while changing zones
             return
         end
@@ -581,11 +743,29 @@ function ID.OnLoot(s, key, qty, zone, run, filtered)
     end
     local entry = s.items[key]
     receipts[key] = {
-        count = qty, at = now, zone = zone, run = run, filtered = filtered,
+        count = qty, at = now, zone = zone, run = run, filtered = filtered, roll = roll,
         hadQuote = entry and entry.hadQuote, hadDE = entry and entry.hadDE,
     }
-    -- BAG_UPDATE_DELAYED may precede CHAT_MSG_LOOT or follow it.
-    return reconcile(key, now)
+    -- If the bags arrived first, all ten lines from one chest can match
+    -- independently. Rebuild the action buttons once, on the last line or
+    -- next frame. The permissions themselves always change synchronously.
+    if not ready or not reconcile(key, now) then
+        if not leavingWorld and not settling and retryBatch ~= receipts then
+            local batch = receipts
+            retryBatch = batch
+            C_Timer.After(0.2, function() recheck(batch) end)
+        end
+        return
+    end
+    if not next(fresh) then matchQueued = nil; return true end
+    if not matchQueued then
+        matchQueued = s
+        C_Timer.After(0, function()
+            if matchQueued ~= s then return end
+            matchQueued = nil
+            if session == s and not leavingWorld then ns.Emit("SESSION_ITEMS_CHANGED") end
+        end)
+    end
 end
 
 local function context(open, active)
@@ -596,7 +776,8 @@ local function context(open, active)
     -- Take the closing snapshot while receipts are still blocked: a mail,
     -- trade or bank withdrawal may not have sent its delayed bag event yet.
     contexts[open] = true
-    fresh, receipts = {}, {}
+    incompleteAt, retryBatch = nil, nil
+    if open == "MERCHANT_SHOW" then keepRollMatches() else fresh, receipts = {}, {} end
     if not active then
         ID.Refresh()
         contexts[open] = nil
@@ -618,8 +799,10 @@ ns.On("LOGIN_DATA", function()
     end)
     ns.RegisterEvent("PLAYER_LEAVING_WORLD", function()
         if next(receipts) then ID.Refresh() end
+        transferReady = ready and equipmentReady and not restoring
         leavingWorld = true
-        fresh, receipts = {}, {}
+        incompleteAt, retryBatch = nil, nil
+        if transferReady then keepRollMatches() else fresh, receipts = {}, {} end
     end)
     ns.RegisterEvent("PLAYER_ENTERING_WORLD", function()
         local loading = leavingWorld
@@ -627,7 +810,16 @@ ns.On("LOGIN_DATA", function()
         if session ~= ns.db.session then
             ID.Start(ns.db.session, true)
         else
-            if loading and (approved or next(ns.db.pendingVendor[ns.CharKey()] or {})) then settleBags() end
+            if loading and (approved or next(ns.db.pendingVendor[ns.CharKey()] or {})) then
+                -- The bag cannot update during the loading screen. Resume
+                -- the short pairing window only for the retained roll.
+                if transferReady then
+                    local now = GetTime()
+                    for _, row in pairs(receipts) do row.at = now end
+                    for _, row in pairs(fresh) do row.at = now end
+                end
+                settleBags()
+            end
             ID.Refresh()
         end
     end)
@@ -639,6 +831,7 @@ ns.On("LOGIN_DATA", function()
     end)
     ns.RegisterEvent("BAG_UPDATE_DELAYED", ID.Refresh)
     ns.RegisterEvent("PLAYER_EQUIPMENT_CHANGED", function()
+        if incompleteAt then incompleteAt, retryBatch, fresh, receipts = nil, nil, {}, {} end
         equipmentReady = protectEquipped()
         if not equipmentReady then ready = false end
     end)

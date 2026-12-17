@@ -4,7 +4,7 @@ local ADDON_NAME, ns = ...
 
 ns.NAME = ADDON_NAME or "HIVEFarm"
 ns.TITLE = "HIVE Farm"
-ns.VERSION = "1.0.0-rc.1"
+ns.VERSION = "1.0.0-rc.2"
 ns.FOREVER_CAP = 5
 ns.LOCKOUT_WINDOW = 3600
 ns.DEFAULT_MIN_PROFIT_PCT = 5
@@ -46,12 +46,51 @@ function ns.Now()
     return 0
 end
 
-function ns.CharKey()
+-- Names (and sometimes an empty realm) can be identical on a reset alt.
+-- Pin the player GUID once at login. Never let a transient or restricted
+-- identity read in combat or at logout switch the owner of the bag ledger.
+local character, characterName
+
+local function namedCharacter()
     local name = type(UnitName) == "function" and UnitName("player") or "Player"
     local realm = type(GetRealmName) == "function" and GetRealmName() or "Forever"
     if not ns.PlainStr(name) then name = "Player" end
     if not ns.PlainStr(realm) then realm = "Forever" end
     return name .. "-" .. realm, name
+end
+
+function ns.CharKey()
+    if character then return character, characterName end
+    return namedCharacter()
+end
+
+local function bindCharacter()
+    local legacy, name = namedCharacter()
+    character, characterName = legacy, name
+    if type(UnitGUID) ~= "function" then return end
+    local ok, guid = pcall(UnitGUID, "player")
+    if not ok or not ns.PlainStr(guid) or not guid:match("^Player%-%d+%-%x+$") then return end
+    character = guid
+    ns.legacyCharacter = legacy
+    -- A missing realm is ambiguous. Keep those permissions separate and
+    -- let the bag scan recognise only exact GUIDs from the old ledger.
+    if legacy:sub(-1) == "-" or name == "Player" or name == "" then return end
+    local db, s = ns.db, ns.db.session
+    local function move(t)
+        if type(t) == "table" and t[legacy] and not t[guid] then t[guid], t[legacy] = t[legacy], nil end
+    end
+    move(db.activeInstances)
+    move(db.lastResetAtByChar)
+    move(db.parkedRuns)
+    move(db.pendingVendor)
+    if s then move(s.lootGuids); move(s.lootReview); move(s.carried); move(s.upgradeReview) end
+    local function reassign(run)
+        if run and run.owner == legacy then run.owner = guid end
+    end
+    reassign(db.run)
+    reassign(db.parkedRuns and db.parkedRuns[guid])
+    for _, row in ipairs(db.lockouts) do reassign(row) end
+    for _, row in ipairs(db.runHistory) do reassign(row) end
 end
 
 function ns.PlayerClass()
@@ -396,6 +435,7 @@ local function onEvent(_, event, ...)
         end
     elseif event == "PLAYER_LOGIN" then
         if not ns.db then ns.InitDB() end
+        bindCharacter()
         ns.loggedIn = true
         ns.pendingReload = false
         ns.pendingLogout = false
@@ -479,6 +519,7 @@ function ns.HandleSlash(raw)
         else
             stateTxt = "|cffa2acbb" .. (L.READY or "Ready") .. "|r"
         end
+        stateTxt = "|cff949dac" .. ns.VERSION .. "|r · " .. stateTxt
         local lockStr = ("%s %d/%d · %s"):format(L.LOCKOUTS_LABEL, lCount, ns.FOREVER_CAP,
             ns.Lockouts.StartText(lCount, nextIn))
         if st.hasData or st.running or st.autoPauseReason then

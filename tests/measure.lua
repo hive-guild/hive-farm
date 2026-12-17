@@ -44,3 +44,65 @@ for _, tab in ipairs({ "session", "stats", "prices" }) do
     if tab == "session" then print("session frames", #state.frames) end
     measure(tab, 120)
 end
+
+-- Also exercise a complete loot burst in both event orders. A slot read
+-- means one call to GetContainerItemInfo, not a frame-time estimate.
+-- The 64 old items, 10 new drops and resulting disenchant queue are the same
+-- for both versions. Include all short retries in the measurement.
+local function burst(bagsFirst)
+    local e, n = stub.LoadAddon(arg[1] or "HIVEFarm", { locale = "enUS", enchanter = true })
+    local st = e.state
+    e.FireEvent("ADDON_LOADED", "HIVEFarm")
+    e.FireEvent("PLAYER_LOGIN")
+    e.Auctionator = { API = { v1 = {
+        GetDisenchantPriceByItemLink = function() return 25000 end,
+        GetAuctionPriceByItemLink = function() return 3000 end,
+    } } }
+    st.bags[0] = { slots = 20, bagType = 0, items = {} }
+    for i = 1, 4 do
+        local bag = { slots = 16, bagType = 0, items = {} }
+        st.bags[i] = bag
+        for slot = 1, 16 do
+            local id = 20000 + i * 100 + slot
+            local link = ("|cffffffff|Hitem:%d::::::::60:::::::|h[Old]|h|r"):format(id)
+            st.items[id] = { id = id, name = "Old", link = link, quality = 1, sellPrice = 225, classID = 7 }
+            bag.items[slot] = { itemID = id, stackCount = 1, hyperlink = link, isBound = false }
+        end
+    end
+    st.inInstance, st.instanceType, st.instanceID, st.instanceName = true, "party", 209, "Zul'Farrak"
+    e.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+    n.Tour.Dismiss(true)
+    n.Tracker.StartSession()
+    local first = #st.timers + 1
+    local reads, get = 0, e.C_Container.GetContainerItemInfo
+    e.C_Container.GetContainerItemInfo = function(...)
+        reads = reads + 1
+        return get(...)
+    end
+    local items = st.bags[0].items
+    for i = 1, 10 do
+        local id = 30000 + i
+        local quality = i == 1 and 3 or (i <= 3 and 2 or (i <= 7 and 1 or 0))
+        local link = ("|cnIQ%d:|Hitem:%d::::::::60:::::::|h[Drop %d]|h|r"):format(quality, id, i)
+        st.items[id] = { id = id, name = "Drop " .. i, link = link, quality = quality, itemLevel = 60,
+            icon = 132535, sellPrice = i <= 3 and 8000 or 100, bindType = i == 1 and 1 or (i <= 3 and 2 or 0),
+            classID = i <= 3 and 4 or (i <= 5 and 7 or (i <= 7 and 0 or 15)) }
+        items[i] = { itemID = id, stackCount = 1, hyperlink = link, isBound = i == 1 }
+    end
+    if bagsFirst then e.FireEvent("BAG_UPDATE_DELAYED") end
+    for i = 1, 10 do e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(items[i].hyperlink)) end
+    if not bagsFirst then e.FireEvent("BAG_UPDATE_DELAYED") end
+    local i = first
+    while i <= #st.timers do
+        assert(i - first < 200, "unexpected retry loop")
+        local timer = st.timers[i]
+        if timer.delay <= 1 then timer.cb() end
+        i = i + 1
+    end
+    assert(#n.Tracker.GetSortedItems() == 10 and #n.Disenchant.GetQueue() == 3, "different loot or queue")
+    print(("10 drops, %s first: %d slot reads (%d slots, 64 old items)"):format(
+        bagsFirst and "bags" or "chat", reads, 84))
+end
+
+burst(false)
+burst(true)

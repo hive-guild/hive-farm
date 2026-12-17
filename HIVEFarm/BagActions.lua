@@ -218,18 +218,22 @@ local function holdForValue(link, id, meta, bound, record, entry)
     local live = q and q.meta
     if not live or not live.saleDataReady or live.sellPrice ~= meta.sellPrice then return "waiting" end
     ns.Prices.RememberQuotes(record, q)
+    local reviewPrice
     if not bound then
         if q.stale then return "unknown" end
         if q.saleValue > meta.sellPrice then return "better" end
         -- A current quote below the vendor threshold counts for all tradeable
         -- classes. An outage must never downgrade a prior quote into a sale.
-        if not q.hasQuote and (record.hadQuote or q.missingAuction) then
-            return "unknown"
-        end
-        if not q.hasQuote and entry and merchantOpen and meta.quality == 1
-            and (meta.classID == 0 or meta.classID == 15) then return "unlisted" end
-        if (not gear or meta.quality == 3) and not q.ahBelowMinimum then
-            return "unknown"
+        if not q.hasQuote then
+            if record.hadQuote then return "unknown" end
+            -- Missing listings need consent for this visit. A material
+            -- estimate can still rule out a green item before it is shown.
+            local common = meta.quality == 1 and (meta.classID == 0 or meta.classID == 15)
+            local green = gear and meta.quality == 2
+            if common or (green and q.missingAuction) then
+                if not entry or not merchantOpen then return "unknown" end
+                reviewPrice = true
+            elseif not gear or meta.quality == 3 then return "unknown" end
         end
     end
     if gear and meta.quality >= 2 and ns.Disenchant.IsEnchanter() then
@@ -241,8 +245,11 @@ local function holdForValue(link, id, meta, bound, record, entry)
             if value then record.hadDE = true end
         end
         if status or (not value and record.hadDE) then return "unknown" end
-        if ns.Prices.MeetsMinProfit(value, meta.sellPrice) then return "better" end
+        if ns.Prices.MeetsMinProfit(value, meta.sellPrice) then
+            return reviewPrice and "noComparison" or "better"
+        end
     end
+    if reviewPrice then return "unlisted" end
     return nil, not bound and gear and meta.quality == 2 and not q.hasQuote
 end
 
@@ -255,7 +262,8 @@ local function sameCharacter(run, owner, name, at)
     if run.char ~= name or not ns.PlainNum(run.instanceID) or run.instanceID <= 0 then return false end
     local found, prefix = nil, name .. "-"
     for who, visit in pairs(ns.db.activeInstances) do
-        if who:sub(1, #prefix) == prefix and visit.instanceID == run.instanceID
+        local named = who == owner and ns.legacyCharacter or who
+        if named:sub(1, #prefix) == prefix and visit.instanceID == run.instanceID
             and ns.PlainNum(visit.enteredAt) and visit.enteredAt <= at
             and ns.PlainNum(visit.exitedAt) and visit.exitedAt >= at then
             if found then return false end
@@ -280,9 +288,10 @@ local function matchesRun(entry, key)
 end
 
 local function reviewable(info, meta, entry, key, guid)
-    return merchantOpen and meta.bindType == 1 and info.isBound == true and info.stackCount == 1
-        and (meta.classID == 2 or meta.classID == 4) and (meta.quality == 2 or meta.quality == 3)
-        and ID.CanReview(guid, key, info.itemID) and matchesRun(entry, key)
+    if not merchantOpen or meta.bindType ~= 1 or info.isBound ~= true or info.stackCount ~= 1
+        or (meta.classID ~= 2 and meta.classID ~= 4) or (meta.quality ~= 2 and meta.quality ~= 3) then return false end
+    local candidate, recoveredRun = ID.CanReview(guid, key, info.itemID)
+    return candidate and (recoveredRun or matchesRun(entry, key))
 end
 
 local function checkSlot(bag, slot, info, session, saved, used, copies)
@@ -327,7 +336,9 @@ local function checkSlot(bag, slot, info, session, saved, used, copies)
             if pending and pending.manual then return nil, "protected" end
             local reason
             reason, unpriced = holdForValue(link, id, meta, bound, pending or owned or entry, owned and entry)
-            if reason == "unlisted" then manualReview = "price"
+            if reason == "unlisted" then
+                if gear and ID.GearProtected(bag, slot, link, true) then return nil, "protected" end
+                manualReview = "price"
             elseif reason then return nil, reason end
         end
         if owned then used[key] = (used[key] or 0) + count end
@@ -387,7 +398,7 @@ function BA.ScanMerchant()
     local validPicks = {}
     for _, c in ipairs(possible) do
         local pick = selected[c.guid]
-        if c.manualReview == "bound" and copies[c.key] > session.items[c.key].count then
+        if c.manualReview == "bound" and copies[c.key] > ID.ReviewLimit(session.items[c.key]) then
             held.unmatched = (held.unmatched or 0) + 1
         elseif pick and pick.session == session and sameOffer(pick.item, c) then
             validPicks[c.guid] = pick
@@ -457,7 +468,8 @@ local function hasSessionContext()
 end
 
 local holdLabels = {
-    { "better", "MERCHANT_BETTER" }, { "unknown", "MERCHANT_UNKNOWN" },
+    { "better", "MERCHANT_BETTER" }, { "noComparison", "MERCHANT_NO_COMPARISON" },
+    { "unknown", "MERCHANT_UNKNOWN" },
     { "protected", "MERCHANT_PROTECTED" }, { "unmatched", "MERCHANT_UNMATCHED" },
     { "waiting", "MERCHANT_WAITING" },
 }
@@ -653,13 +665,16 @@ local function showReview()
         note:SetWordWrap(true)
         p.note = note
         local perPage = 8
+        local revision = 0
         local label = UI.Text(p, 12, C.text2, "num")
         label:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 49, 18)
         label:SetWidth(46)
         label:SetJustifyH("CENTER")
         local function page(delta)
             if _G.GameTooltip then _G.GameTooltip:Hide() end
-            p.page = math.max(1, math.min(math.ceil(#p.items / perPage), p.page + delta))
+            local to = math.max(1, math.min(math.ceil(#p.items / perPage), p.page + delta))
+            if to ~= p.page then revision = revision + 1 end
+            p.page = to
             p:Refresh()
         end
         local once = UI.Text(p, 12, C.text3, "body")
@@ -700,15 +715,23 @@ local function showReview()
             row.price = UI.Text(row, 12, C.gold, "num")
             row.price:SetPoint("RIGHT", row, "RIGHT", -49, 0)
             local function checked() return row.item and p.picks[row.item.guid] ~= nil end
+            local pressed, version
+            local function remember()
+                pressed, version = row.item, revision
+            end
             local function choose(on)
                 local c = row.item
-                if not c or not p:IsShown() or inCombat() then return end
+                local moved = version and (version ~= revision or pressed ~= c)
+                pressed, version = nil, nil
+                if moved or not c or not p:IsShown() or inCombat() then return end
                 if not ID.Live(c) then p:Hide(); BA.RefreshMerchantButton(); return end
                 p.picks[c.guid] = on and c or nil
                 p:Refresh()
             end
             row.toggle = UI.Switch(row, checked, choose)
             row.toggle:SetPoint("RIGHT", row, "RIGHT", -5, 0)
+            row.toggle:SetScript("OnMouseDown", remember)
+            row:SetScript("OnMouseDown", remember)
             row:SetScript("OnClick", function() choose(not checked()) end)
             row:SetScript("OnEnter", function()
                 local tip, c = _G.GameTooltip, row.item
@@ -756,6 +779,7 @@ local function showReview()
             end
         end
         p:SetScript("OnHide", function()
+            revision = revision + 1
             p.items, p.picks, p.session = nil, nil, nil
             for _, row in ipairs(p.rows) do
                 row.item = nil
@@ -868,6 +892,7 @@ local function ensureMerchantButton()
         local st = statusText or ""
         self._hasMore = false
         self._isDone = isDone and true or false
+        self._valCol = C.gold
         self._isCombatHold = false
         self.label:SetText(lt)
         self.count:SetText("")
@@ -972,7 +997,8 @@ function BA.RefreshMerchantButton()
         return false
     end
     if batchCount <= 0 or awaitingSale then
-        local kept = (held.better or 0) + (held.unknown or 0) + (held.protected or 0) + (held.unmatched or 0)
+        local kept = (held.better or 0) + (held.noComparison or 0) + (held.unknown or 0)
+            + (held.protected or 0) + (held.unmatched or 0)
         local label = L.MERCHANT_SELL_BTN
         local status, done
         if awaitingSale or held.waiting then
@@ -1035,8 +1061,9 @@ function BA.SellBatch(pressedOffer, pressedCount)
         if c.manualReview == "bound" and info.isBound ~= true then break end
         if c.manualReview == "price" and info.isBound then break end
         if c.gear and (info.hyperlink ~= c.link or ID.GearProtected(c.bag, c.slot, info.hyperlink, c.manualReview)) then break end
+        if c.fromSession or c.manualReview == "bound" then c.entry = ns.db.session.items[c.key] end
         if c.fromSession then
-            c.origin, c.entry = ID.Origin(c), ns.db.session.items[c.key]
+            c.origin = ID.Origin(c)
             if not c.origin then break end
         end
         local ok = pcall(C_Container.UseContainerItem, c.bag, c.slot)
@@ -1429,6 +1456,8 @@ function BA.GetHudAction()
 end
 
 local function onDataChanged()
+    if pendingOpen and pendingOpen.session ~= ns.db.session then pendingOpen = nil end
+    if pendingDrop and pendingDrop.session ~= ns.db.session then pendingDrop = nil end
     BA.ScanHudActions()
     if merchantOpen then
         BA.RefreshMerchantButton()
@@ -1437,7 +1466,11 @@ end
 
 ns.On("SESSION_ITEMS_CHANGED", onDataChanged)
 ns.On("PRICES_UPDATED", onDataChanged)
-ns.On("DISENCHANT_UPDATED", onDataChanged)
+-- The HUD reads the DE queue directly. A changed queue does not change
+-- which containers can be opened or how much space is left in the bags.
+ns.On("DISENCHANT_UPDATED", function()
+    if merchantOpen then BA.RefreshMerchantButton() end
+end)
 ns.On("TRACKER_UPDATED", function()
     if not merchantOpen then return end
     if hasSessionContext() ~= lastMerchantSessionCtx then

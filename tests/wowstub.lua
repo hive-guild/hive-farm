@@ -361,6 +361,12 @@ function M.CreateEnv(opts)
         return opts.charName or "Vexmage"
     end
     env.GetRealmName = function() return opts.realm or "ForeverEU" end
+    if opts.playerGUID then
+        env.UnitGUID = function(unit)
+            if unit == "player" then return opts.playerGUID end
+            return state.partyUnits[unit] and state.partyUnits[unit].guid
+        end
+    end
     env.UnitClass = function() return "Mage", opts.class or "MAGE" end
     env.GetMoney = function() return state.money end
     env.InCombatLockdown = function() return state.combat end

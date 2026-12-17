@@ -171,7 +171,9 @@ end
 -- enchantment needs an explicit rule for this exact variant.
 local function overrideKey(id, key)
     if not key or key == "item:" .. id .. ":0" then return id end
-    if type(key) == "string" and tonumber(key:match("^item:(%d+):%-?%d+$")) == id then return key end
+    if type(key) ~= "string" then return end
+    local owner, bonus = key:match("^item:(%d+):%-?%d+(.*)$")
+    if tonumber(owner) == id and (bonus == "" or bonus:match("^:b%d[%d.]*$")) then return key end
 end
 
 function Prices.IsVendorOverride(itemID, key)
@@ -508,14 +510,75 @@ local function lookupDisenchantMats(quality, classID, ilvl)
     return tbl[#tbl][2]
 end
 
+-- Limit a pending disenchant to its actual material bracket, including
+-- the two alternative results in Auctionator's Forever data (see below).
+function Prices.IsDisenchantMaterial(item, id)
+    local mats = lookupDisenchantMats(item.quality, item.classID, item.itemLevel)
+    if not mats then return false end
+    for i = 1, #mats do
+        if id == mats[i][1] then return true end
+    end
+    if item.quality == 3 and item.itemLevel >= 56 then return id == 20725 end
+    return item.quality == 2 and item.classID == 2 and item.itemLevel >= 21 and item.itemLevel <= 30 and id == 10939
+end
+
 -- Both intact items and disenchant materials use the same source order, age
 -- checks and stop at the user's vendor fallback. Only prices are returned here.
-local function hasAuctionSource(db)
+local function hasAuctionSource(db, forMaterials)
     for _, key in ipairs(db.priority or DEFAULT_PRIORITY) do
         if key == "vendor" then break end
-        if (not db.enabled or db.enabled[key] ~= false) and Prices.IsAvailable(key) then return true end
+        if not db.enabled or db.enabled[key] ~= false then
+            if Prices.IsAvailable(key) then return true end
+            -- A loading provider is not the same as opting into vendor-only prices.
+            local gw, auxAPI = _G.GoldwrightAPI, _G.AuxForeverAPI
+            if key == "goldwright" and type(gw) == "table" and type(gw.GetPrice) == "function" then return true end
+            if key == "aux" and type(auxAPI) == "table" and
+                (type(auxAPI.GetLatestPrice) == "function" or type(auxAPI.GetUsualPrice) == "function") then return true end
+            if key == "auctionator" then
+                local v1 = auctionatorAPI()
+                if v1 and (type(v1.GetAuctionPriceByItemID) == "function" or
+                    (forMaterials and (type(v1.GetDisenchantPriceByItemLink) == "function"
+                        or type(v1.GetDisenchantPriceByItemID) == "function"))) then return true end
+            end
+        end
     end
     return false
+end
+
+-- Auctionator 360 can silently fall back to the base item even when given
+-- a complete link. Its exact-data check alone also accepts a base-only key
+-- if the suffix couldn't be resolved (for example during an item cache miss).
+local function auctionatorVariant(link, id)
+    local v1 = auctionatorAPI()
+    if not v1 or type(v1.IsAuctionDataExactByItemLink) ~= "function" then return false end
+    local ok, exact = pcall(v1.IsAuctionDataExactByItemLink, CALLER_ID, link)
+    if not ok or ns.IsSecret(exact) or exact ~= true then return false end
+    local utilities = Auctionator.Utilities
+    if type(utilities) ~= "table" or type(utilities.DBKeyFromLink) ~= "function" then return true end
+    local resolved = false
+    ok = pcall(utilities.DBKeyFromLink, link, function(keys)
+        local first = type(keys) == "table" and keys[1]
+        resolved = ns.PlainStr(first) and first:find("gr:" .. id .. ":", 1, true) == 1
+    end)
+    return ok and resolved
+end
+
+-- Only providers that can distinguish the exact random suffix may clear
+-- an action. Other estimates can still protect an expensive item.
+local function queryVariant(link, id, db)
+    for _, key in ipairs(db.priority or DEFAULT_PRIORITY) do
+        if key == "vendor" then break end
+        if not db.enabled or db.enabled[key] ~= false then
+            if key == "auctionator" and auctionatorVariant(link, id) then
+                local v, stale = queryAuctionator(link, nil, db.staleDays)
+                if v then return v, "ATR", stale end
+            elseif key == "naowh" and type(NaowhForever) == "table" and type(NaowhForever.AuctionSuffixPrice) == "function" then
+                local ok, value, at = pcall(NaowhForever.AuctionSuffixPrice, id, link)
+                local price = ok and safeNum(value)
+                if price then return price, "NF", expired(at, db.staleDays) end
+            end
+        end
+    end
 end
 
 local function queryAuction(itemLink, id, db)
@@ -703,7 +766,9 @@ end
 
 function Prices.GetDisenchantValue(itemLink, itemID, meta)
     local deVal, deSrc, status = queryDisenchant(itemLink, itemID, meta)
-    if not deVal then return nil, nil end
+    if not deVal then
+        return nil, nil, hasAuctionSource(ns.db and ns.db.prices or {}, true) and "missing" or nil
+    end
     return auctionProceeds(deVal), deSrc, status
 end
 
@@ -747,7 +812,8 @@ function Prices.GetQuote(itemLink, itemID, refresh)
         if ok then vendor = safeNum(v) or vendor end
     end
     local q = { value = vendor, saleValue = vendor, source = "VND", isAH = false, stale = false, meta = meta }
-    if (id and Prices.IsVendorOverride(id, ns.Tracker.ItemKey(itemLink or meta.link, id))) or meta.bindType == 4 or meta.quality == 0 then
+    local itemKey = id and ns.Tracker.ItemKey(itemLink or meta.link, id)
+    if (id and Prices.IsVendorOverride(id, itemKey)) or meta.bindType == 4 or meta.quality == 0 then
         cache[key] = q
         return q
     end
@@ -756,14 +822,20 @@ function Prices.GetQuote(itemLink, itemID, refresh)
     local gear = (meta.quality == 2 or meta.quality == 3) and (meta.classID == 2 or meta.classID == 4)
     local lowDemand = false
     if not bound then
-        local gross, src, stale, rate = queryAuction(itemLink, id, db)
+        local variant = gear and id and itemKey ~= "item:" .. id .. ":0"
+        local gross, src, stale, rate
+        if variant then gross, src, stale = queryVariant(itemLink or meta.link, id, db) end
+        if not gross then
+            gross, src, stale, rate = queryAuction(itemLink, id, db)
+            if variant and gross then q.missingAuction = true end
+        end
         if gross then
             local net = auctionProceeds(gross)
             local worthListing = Prices.MeetsMinProfit(net, vendor)
             lowDemand = gear and db.protectTrashBoE ~= false
                 and (stale or (ns.PlainNum(rate) and rate < 0.03))
             q.stale, q.saleRate = stale == true, rate
-            q.hasQuote = not q.stale
+            q.hasQuote = not q.stale and not q.missingAuction
             q.ahBelowMinimum = q.hasQuote and not worthListing
             -- A slow market can temper the GPH estimate. It must never
             -- discount the intact item when selling or disenchanting it.
@@ -798,7 +870,9 @@ end
 -- A low quote can become profitable after a margin change. Remember that a
 -- price existed even if the current estimate is vendor, but never reuse it.
 function Prices.RememberQuotes(record, quote)
-    if quote.hasQuote or quote.stale then record.hadQuote = true end
+    if quote.hasQuote or quote.stale or (quote.missingAuction and quote.saleValue > quote.meta.sellPrice) then
+        record.hadQuote = true
+    end
     if quote.deValue then record.hadDE = true end
 end
 

@@ -922,7 +922,7 @@ local function buildSessionTab(parent)
             local s = slots[math.max(0, #slots - CAP) + i]
             r:SetShown(#slots > 0 and i <= #slots + 1)
             if s then
-                local left = math.max(0, ns.LOCKOUT_WINDOW - (now - s.time))
+                local left, inside = ns.Lockouts.TimeLeft(s, now)
                 local pct = math.max(0, math.min(1, left / ns.LOCKOUT_WINDOW))
                 local barCol = lockCount >= CAP and C.ember or C.gold
                 UI.SetColor(r.bg, C.stone, 0.65)
@@ -937,7 +937,7 @@ local function buildSessionTab(parent)
                 end
                 r.name:SetText(s.name or "Instance")
                 r.name:SetTextColor(C.text[1], C.text[2], C.text[3], 1)
-                r.timer:SetText(ns.FormatDuration(left))
+                r.timer:SetText(inside and L.VISIT_ACTIVE or ns.FormatDuration(left))
                 r.timer:SetTextColor(C.text2[1], C.text2[2], C.text2[3], 1)
             else
                 UI.SetColor(r.bg, C.stone, 0.25)
@@ -1013,9 +1013,9 @@ local function buildSessionTab(parent)
             local lastI = math.min(#items, lootOffset + LOOT_ROWS)
             p.lootCount:SetText((L.LOOT_RANGE_FMT or "%d–%d / %d"):format(firstI, lastI, #items))
         elseif #items == 1 then
-            p.lootCount:SetText(L.LOOT_COUNT_ONE)
+            p.lootCount:SetText(L.LOOT_ENTRY)
         else
-            p.lootCount:SetText(L.LOOT_COUNT_FMT:format(#items))
+            p.lootCount:SetText(L.LOOT_ENTRIES:format(#items))
         end
 
         for i = 1, #p.lootRows do
