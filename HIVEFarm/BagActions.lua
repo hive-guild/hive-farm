@@ -52,12 +52,7 @@ local function inCombat()
     return type(InCombatLockdown) == "function" and InCombatLockdown()
 end
 
-local function itemKey(link, itemID)
-    if ns.Tracker and ns.Tracker.ItemKey then
-        return ns.Tracker.ItemKey(link, itemID)
-    end
-    return link or tostring(itemID)
-end
+local itemKey = ns.Tracker.LootKey
 
 local function byBagSlot(a, b)
     if a.bag ~= b.bag then return a.bag < b.bag end
@@ -319,7 +314,7 @@ local function checkSlot(bag, slot, info, session, saved, used, copies, refreshe
     if not guid or info.isLocked then return nil, "waiting" end
     local count = stackOf(info)
     local owned = entry and ID.Record(guid, key, count)
-    if pending and (pending.key ~= key or pending.guid ~= guid or pending.id ~= id
+    if pending and (pending.key ~= ns.Tracker.ItemKey(link, id) or pending.guid ~= guid or pending.id ~= id
         or pending.stackCount ~= count or not ID.EquipmentReady(id)) then pending = nil end
     local manualReview = not gray and not owned and not pending and "bound" or nil
     if manualReview and not reviewable(info, meta, entry, key, guid) then return nil, "unmatched" end
@@ -443,7 +438,7 @@ function BA.PersistSessionVendorLoot()
             local pv = getPendingVendor(true)
             local record = ID.Origin(c)
             pv[c.guid] = {
-                guid = c.guid, key = c.key, id = c.id, stackCount = c.stackCount,
+                guid = c.guid, key = ns.Tracker.ItemKey(c.link, c.id), id = c.id, stackCount = c.stackCount,
                 manual = ns.Prices.IsVendorOverride(c.id, c.key),
                 hadQuote = record and record.hadQuote,
                 hadDE = record and record.hadDE,

@@ -542,6 +542,118 @@ return function(test, eq, boot)
         eq(select(2, n.Lockouts.GetSlots()), 4)
     end)
 
+    test("A complete roster excludes an unrelated group from the alt reset warning", function()
+        local e, n = boot({ playerGUID = "Player-1-A5001", now = 1700000000 })
+        e.state.inGroup = true
+        for i = 1, 3 do n.Lockouts.RecordSlot("Maraudon", 349, e.state.now - 120 * i) end
+        visit(e, 209, "Zul'Farrak")
+        e.FireEvent("PLAYER_REGEN_DISABLED")
+        e.FireEvent("PLAYER_LOGOUT")
+        local a, x = boot({ playerGUID = "Player-1-A5002", savedDB = n.db, now = e.state.now + 30, skipWorld = true })
+        a.state.inGroup, a.state.isLeader = true, true
+        local reads = 0
+        a.GetNumGroupMembers = function() reads = reads + 1; return 2 end
+        a.state.partyUnits.party1 = { name = "Other", guid = "Player-1-1234" }
+        a.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+        eq(x.Lockouts.CanReset(), true)
+        for _, line in ipairs(a.state.chat) do assert(not line:find(x.L.MSG_ALT_RESET_RISK, 1, true)) end
+        local before = reads
+        for _ = 1, 60 do eq(x.Lockouts.CanReset(false, 4), true) end
+        eq(reads, before, "the HUD does not walk the roster every second")
+        a.state.partyUnits.party1.guid = nil
+        a.FireEvent("GROUP_ROSTER_UPDATE")
+        eq(x.Lockouts.CanReset(false, 4), false, "unknown party membership keeps the safety check")
+        eq(select(2, x.Lockouts.CanReset()), "alt")
+        a.state.partyUnits.party1.guid = "Player-1-1234"
+        eq(x.Lockouts.CanReset(), true, "the click always checks live")
+        a.state.partyUnits.party1.guid = "Player-1-A5001"
+        a.FireEvent("GROUP_ROSTER_UPDATE")
+        eq(x.Lockouts.CanReset(false, 4), false)
+        eq(select(2, x.Lockouts.CanReset()), "alt")
+    end)
+
+    test("Ready retries a delayed map after the one-shot timer and returns to idle after resolution", function()
+        for _, mode in ipairs({ "combat", "quiet", "unreadable", "outside" }) do
+            local e, n = boot({ skipWorld = mode == "combat" })
+            local original = e.IsInInstance
+            e.state.inInstance, e.state.instanceType, e.state.instanceID, e.state.instanceName = true, "party", 0, ""
+            if mode == "unreadable" then e.IsInInstance = function() return nil, nil end end
+            if mode == "combat" then
+                e.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+                e.FireEvent("PLAYER_REGEN_DISABLED")
+                eq(n.Tracker.PendingMapStart(), e.state.now)
+            else
+                e.FireEvent("ZONE_CHANGED_NEW_AREA")
+            end
+            e.state.now = e.state.now + 2
+            for _, t in ipairs(e.state.timers) do if t.delay == 1 then t.cb() end end
+            assert(n.Lockouts.NeedsZoneCheck())
+            for _, t in ipairs(e.state.tickers) do t.cb() end
+            eq(#n.Lockouts.GetSlots(), 0)
+            e.IsInInstance = original
+            if mode == "outside" then e.state.inInstance, e.state.instanceType = false, "none" end
+            e.state.instanceID, e.state.instanceName = 209, "Zul'Farrak"
+            for _, t in ipairs(e.state.tickers) do t.cb() end
+            eq(n.Tracker.PendingMapStart(), nil)
+            assert(not n.Lockouts.NeedsZoneCheck())
+            eq(n.db.session.running, false)
+            eq(#n.Lockouts.GetSlots(), mode == "outside" and 0 or 1)
+            if mode == "outside" then
+                local reads = 0
+                e.IsInInstance = function() reads = reads + 1; return false, "none" end
+                for _, t in ipairs(e.state.tickers) do t.cb() end
+                eq(reads, 0)
+            elseif mode == "combat" then
+                eq(n.Tracker.GetRunState().elapsed, 2)
+                e.state.now = e.state.now + 43
+                visit(e)
+                eq(n.Tracker.GetRunHistory()[1].duration, 45)
+                eq(n.db.bestRuns["209"].bestSec, 45)
+            end
+        end
+    end)
+
+    test("Activity on a stopped clock cannot set, replace or flash a personal best", function()
+        for _, mode in ipairs({ "first", "combat", "quiet", "loading" }) do
+            local e, n = boot()
+            n.Tracker.StartSession()
+            if mode ~= "first" then
+                run(e, 0, 450, 209, "Zul'Farrak")
+                e.FireEvent("CHAT_MSG_SYSTEM", "Zul'Farrak wurde zurückgesetzt.")
+                e.FireEvent("CHAT_MSG_SYSTEM", "Zul'Farrak has been reset.")
+                eq(n.db.bestRuns["209"].bestSec, 450)
+            end
+            visit(e, 209, "Zul'Farrak")
+            e.FireEvent("PLAYER_REGEN_DISABLED")
+            e.state.now = e.state.now + 22
+            n.Tracker.PauseSession()
+            if mode == "loading" then visit(e, 0) end
+            if mode ~= "quiet" then e.FireEvent("PLAYER_REGEN_DISABLED") end
+            if mode == "loading" then visit(e, 209, "Zul'Farrak") end
+            e.state.now = e.state.now + 300
+            n.Tracker.StartSession()
+            e.state.now = e.state.now + 22
+            if mode ~= "quiet" then
+                eq(n.Tracker.GetRunState().delta, nil)
+                eq(select(4, n.Tracker.GetLiveRunClock()), nil)
+            end
+            visit(e)
+            local rec = n.db.bestRuns["209"]
+            local last = n.Tracker.GetRunHistory()[1]
+            eq(last.duration, 44, mode)
+            eq(last.isNewPB, mode == "quiet", mode)
+            eq(last.measured, mode == "quiet", mode)
+            if mode == "first" then eq(rec, nil)
+            elseif mode == "quiet" then eq(rec.bestSec, 44)
+            else
+                eq(rec.bestSec, 450, mode)
+                eq(rec.count, 1, mode)
+                eq(last.delta, nil)
+                eq(n.Tracker.HasPBFlash(), false)
+            end
+        end
+    end)
+
     test("Reset alt warning follows the still-counted visit, late party roster and both HUD buttons", function()
         for _, mode in ipairs({ "late", "capped", "denied", "expired", "reload", "solo", "unrelated" }) do
             local now = 1700000000

@@ -108,12 +108,7 @@ local function getSkipMap()
     return ns.db.session.skipDE
 end
 
-local function itemKey(link, itemID)
-    if ns.Tracker and ns.Tracker.ItemKey then
-        return ns.Tracker.ItemKey(link, itemID)
-    end
-    return link or tostring(itemID)
-end
+local itemKey = ns.Tracker.LootKey
 
 local function queueSignature(q, gain)
     if #q == 0 then return "" end

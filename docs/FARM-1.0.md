@@ -1,6 +1,6 @@
 # HIVE Farm 1.0 · Produktcheck und Spieltest
 
-Stand 17.12.2026 · WoW Forever 1.60.1 · Lokaler Kandidat `1.0.0-rc.4`
+Stand 17.12.2026 · WoW Forever 1.60.1 · Lokaler Kandidat `1.0.0-rc.5`
 
 ## Wann lohnt sich noch ein Run?
 
@@ -37,6 +37,7 @@ Die Quellen belegen den Kontext der Beispiele. Bei den Videos wurden öffentlich
 ### Was bewusst klein bleibt
 
 - Die Session ist die Hauptansicht. Preisquellen, selten geänderte Optionen und der Spotvergleich laden erst beim Öffnen. Keine zusätzliche Startseite, keine weitere permanente HUD-Zeile und kein separater Konfigurationsassistent.
+- Für Bestzeiten muss die Run-Uhr auch während der Kämpfe und beim Plündern mitlaufen. Spielst du während einer Pause weiter, bleibt der Durchgang als unvollständig im Verlauf. Im Zustand **Bereit** misst die Run-Uhr auch ohne gestartete Goldmessung.
 - Der Median lässt einen seltenen Glückstreffer weniger ins Gewicht fallen. Der 20er-Verlauf und bestehende Bestzeiten bleiben unabhängig. Nach einem Update wächst die Stichprobe mit neu gemessenen Runs. Alte oder unvollständige Runs zählen dafür nicht als Nullergebnisse.
 - Ein Preis-Addon genügt. Die erste verfügbare Quelle gewinnt gemäß eingestellter Reihenfolge. Die Anzeige trennt Händlerwert und geschätzten Erlös. Einen tatsächlichen AH-Verkauf kann HIVE Farm daraus nicht ableiten.
 - Eine eigene Auktionsdatenbank, ein Kontobuch, Killzähler, Weltkartenrouten und weitere feste Schalter würden Bedienung und Pflege verteuern. Diese Aufgaben decken andere Addons bereits ab. Beim nächsten Test zuerst die Lesbarkeit und die zwei Abläufe am Portal und Händler bewerten.
@@ -47,7 +48,7 @@ Blizzard hat die Obergrenze im [Forever-Hotfix vom 20. November](https://us.foru
 
 HIVE Farm zählt die beobachteten Eintritte vorsichtshalber über alle Dungeons und Charaktere hinweg. Beim Verlassen oder Ausloggen im Dungeon beginnt für diesen Eintrag eine vorsichtige Stunde Nachlauf. Wer in einer erkannten Kopie bleibt, sieht **Im Run**. Der Tooltip und das Sessionfenster zeigen die lokalen Zeiten. Wann der Forever-Server den nächsten Eintritt erlaubt, ist nicht verlässlich bekannt. Der Ablauf des ersten Timers allein verspricht keinen Einlass. Eine gemeldete Ablehnung hat Vorrang, auch wenn sie vor dem vollständigen Login eintrifft.
 
-Steht ein Gruppencharakter noch ausgeloggt im Dungeon, warnt HIVE Farm auf dem Gruppen-Alt ab 4/5 vor einem möglichen Rückport zum Ruhesteinort. Der Hinweis erscheint einmal im Chat und beim Überfahren des Resetknopfs. Er gilt, solange der Besuch noch zählt, auch nach einer längeren Pause in der Charakterauswahl. Ein normaler Klick hält an. Umschalt-Klick und WoWs eigenes Menü bleiben bedienbar. Bei einem normalen Solo-Reset außerhalb des Dungeons gibt es diese zusätzliche Sperre bei 4/5 nicht.
+Steht ein Gruppencharakter noch ausgeloggt im Dungeon, warnt HIVE Farm auf dem Gruppen-Alt ab 4/5 vor einem möglichen Rückport zum Ruhesteinort. Der Hinweis erscheint einmal im Chat und beim Überfahren des Resetknopfs. Er gilt, solange der Besuch noch zählt, auch nach einer längeren Pause in der Charakterauswahl. Ein normaler Klick hält an. Umschalt-Klick und WoWs eigenes Menü bleiben bedienbar. Beim Solo-Reset oder mit einer vollständig erkannten anderen Gruppe entfällt dieser Hinweis bei 4/5. Solange WoW noch Gruppenmitglieder lädt, bleibt die Warnung vorsichtshalber aktiv.
 
 Ein bestätigter Reset derselben Instanz schließt die alte Kopie ab. Das gilt auch, wenn der Farmchar kurz vor dem Ausloggen schon durchs Portal gegangen ist oder der Besuch während der Pause aus dem Stundenzähler fällt. Bei einer unvollständigen Gruppenliste orientiert sich HIVE Farm am letzten passenden Gruppenbesuch. Der nächste Besuch zählt erst beim Eintritt. Eine Rückkehr direkt in die Stadt verbraucht keinen zusätzlichen Platz. Nach einer kurzen Trennung oder einem Charakterwechsel allein läuft dieselbe Runde weiter. Bei noch fehlender Karte wartet der Abgleich auf eine gültige Instanznummer. Die Nummer bezeichnet den Dungeon. Frühe Beute zählt sofort zur Session. Sobald die Karte feststeht, erhält der richtige Run seinen Anteil. Setzt ein anderer Gruppenleiter in deiner Abwesenheit zurück und HIVE Farm bekommt davon keine Bestätigung, lässt sich die neue Kopie nicht sicher erkennen.
 
@@ -98,7 +99,7 @@ Im [Autoren-Dashboard](https://blog.curseforge.com/new-author-dashboard/) eindeu
 
 Im [lokalen Test](../tests/measure.lua) fielen zehn verschiedene Gegenstände auf einmal. Ein Verzauberer hatte 84 Taschenplätze, davon waren 64 belegt. Der Test zählt jeden Aufruf von `GetContainerItemInfo` für einen einzelnen Platz, einschließlich der kurzen Nachprüfungen. Alle drei Stände erkannten dieselben zehn Gegenstände und schlugen dieselben drei Stücke zum Entzaubern vor.
 
-| Reihenfolge beim Plündern | 0.9.7 | 1.0 vor der letzten Optimierung | 1.0 RC 3 |
+| Reihenfolge beim Plündern | 0.9.7 | 1.0 vor der letzten Optimierung | 1.0 RC 5 |
 | --- | ---: | ---: | ---: |
 | Beutemeldungen zuerst | 2.184 | 252 | 84 |
 | Taschenänderung zuerst | 2.016 | 252 | 87 |
@@ -107,7 +108,7 @@ Für die [Projektseite](curseforge/description-draft.md) zählt die kleinere der
 
 Der zweite Messlauf verwendet das deutsche Addon mit Tour und danach 80 verschiedenen Beuteeinträgen. Nach drei Aufwärmtakten folgen 600 Takte im Leerlauf und je 120 Takte im aktiven HUD und mit geöffneten Reitern. Die automatische Speicherbereinigung pausiert während jeder Messung. Die KiB-Werte zeigen den neu angelegten Lua-Speicher pro Sekundentakt inklusive simulierter UI-Aufrufe. Daraus lassen sich weder der dauerhaft belegte Arbeitsspeicher noch die Bildrate in WoW ableiten.
 
-| Beobachtung | 0.9.7 | 1.0 vor der letzten Optimierung | 1.0 RC 3 |
+| Beobachtung | 0.9.7 | 1.0 vor der letzten Optimierung | 1.0 RC 5 |
 | --- | ---: | ---: | ---: |
 | Erzeugte Frames nach Login mit Tour | 102 | 87 | 87 |
 | Erzeugte Frames nach erstem Öffnen der Session | 308 | 149 | 149 |
@@ -138,6 +139,8 @@ Beim Sortieren können acht und sechs frisch erfasste Einheiten einen gemeinsame
 - Die Mindestqualität gilt für die Statistik. Für frische Muscheln und Verkäufe bleibt der Beleg erhalten. Während der automatischen Stadtpause zählen Münzen und Gegenstände aus per HUD geöffneten Sessionbehältern, Materialien aus bestätigtem Entzaubern und noch offene Instanzwürfe zum ursprünglichen Farmspot. Die Uhr bleibt stehen. Eigene Reparaturkosten zählen in der Stadtpause weiter. Öffnest du erst nach dem Ausgang einen Behälter, bleibt sein früherer Wert im abgeschlossenen Run erhalten. In der Session ersetzt der Inhalt den Behälter. Bei manueller Pause und AFK sind Öffnen und Entzaubern ausgeblendet. Ein vorher begonnener Zauber kann noch abschließen.
 - Öffnest du direkt aus der Tasche, meldet WoW nur, dass die Beute aus einem Gegenstand stammt. Bei laufender Session zählen Münzen und Gegenstände dann zum Gesamtwert. Sie bleiben beim Löschen eines einzelnen Farmspots erhalten. Für die Zuordnung zum ursprünglichen Dungeon und das Ersetzen des Behälterwerts nutze **Öffnen** im HUD.
 
+Hast du auf zwei Charakteren dasselbe Ausrüstungsteil erbeutet, führt HIVE Farm beide Stücke getrennt. Für die Schätzung zählt, ob der jeweilige Charakter entzaubern kann. Eine feste Verkaufsregel gilt weiterhin für die genaue Variante auf beiden Charakteren.
+
 Beim Charakterwechsel trennt HIVE Farm die Taschen anhand der von WoW gelieferten Spielerkennung. Enthält eine alte Session nur einen mehrdeutigen Namensschlüssel, ist für die Übernahme eines gebundenen Einzelstücks die exakt passende Gegenstandskennung nötig. Weitere plausible Treffer aus den früheren Runs erscheinen allenfalls einzeln zur Prüfung. Nichts ist vorausgewählt. Ein zu großer Bestand gleicher Stücke, ein anderer Satz Ausrüstung, eine Verzauberung oder ein Preisrisiko können die Auswahl verhindern.
 
 ### Gegenprobe mit Auctionator
@@ -154,6 +157,7 @@ Beim ersten Wechsel von 0.9.7 wegen der neuen Schriften und Texturen WoW vollst�
 
 | Priorität | Ablauf | Erwartung |
 | --- | --- | --- |
+| 1 | Mit einem Verzauberer gebundene Beute aufnehmen. Auf einem anderen Charakter ohne Verzauberung Preise aktualisieren und zurückwechseln. | Bei gleichen Kursen behält die Beute ihren Materialwert. Der andere Charakter kann das Stück weder verkaufen noch entzaubern. |
 | 1 | Beim gewohnten Gruppenreset den Farmchar in der Instanz ausloggen und auf den Alt wechseln. Schon bei 4/5 vor dem Reset stoppen. Auch nach fünf Minuten in der Charakterauswahl prüfen. | Sobald die Gruppe erkannt ist, warnen Chat und Tooltip vor dem Rückport. Der normale Klick auf den Resetknopf hält an. Zähler und Tooltip beziehen den letzten Aufenthalt ein. |
 | 1 | Mit reichlich Abstand zum Stundenlimit nach einem Run durchs Portal gehen und ausloggen. Auf dem Gruppen-Alt zurücksetzen und auf die Bestätigung von WoW achten. | Beim nächsten Eintritt beginnt ein eigener Run bei null. Der vorherige behält Zeit und Beutewert. Ohne Bestätigung den Wiedereintritt gesondert prüfen. |
 | 1 | In Zul’Farrak vier Eintritte beobachten und das Limit prüfen. Falls WoW am Portal „You have entered too many instances recently.“ meldet, HUD und **Session → Instanzen** vergleichen. Den Chatstand liefert auch `/hf status`. | Bei 4/5 **Fast am Limit** und in der Micro-Leiste **4/5**. Bei WoW-Ablehnung 5/5 und **Eintritt abgelehnt**, auch mit fünf bekannten Zeiten. Kein grünes Signal beim Ablauf einer lokalen Zeit. Reset oder Rückkehr in dieselbe Kopie allein heben den Hinweis nicht auf. Aktivität in einer erkannten neuen Instanz oder spätestens eine Stunde nach der letzten Ablehnung beendet ihn. |

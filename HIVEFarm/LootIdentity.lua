@@ -296,7 +296,7 @@ function ID.Live(item)
     if not ok or not ID.Readable(info) or info.isLocked or info.itemID ~= item.id
         or not ns.PlainNum(info.stackCount) or info.stackCount ~= item.stackCount
         or ID.GUID(item.bag, item.slot) ~= item.guid then return end
-    if ns.Tracker.ItemKey(info.hyperlink, info.itemID) == item.key then return info end
+    if ns.Tracker.LootKey(info.hyperlink, info.itemID) == item.key then return info end
 end
 
 -- A move is not a consumption. Only accept disappearance or the exact expected stack decrease.
@@ -421,7 +421,7 @@ local function snapshot(current, gaps, seq)
                     local row = bags[guid] or {}
                     local link = info.hyperlink
                     local nextKey = (row.link == link and row.id == id and row.key)
-                        or ns.Tracker.ItemKey(link, id)
+                        or ns.Tracker.LootKey(link, id)
                     if row.count and info.stackCount > row.count and approved[guid] and not receipts[nextKey] then
                         growing = growing or {}
                         growing[nextKey] = guid

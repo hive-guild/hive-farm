@@ -4,7 +4,7 @@ local ADDON_NAME, ns = ...
 
 ns.NAME = ADDON_NAME or "HIVEFarm"
 ns.TITLE = "HIVE Farm"
-ns.VERSION = "1.0.0-rc.4"
+ns.VERSION = "1.0.0-rc.5"
 ns.FOREVER_CAP = 5
 ns.LOCKOUT_WINDOW = 3600
 ns.DEFAULT_MIN_PROFIT_PCT = 5
@@ -83,7 +83,7 @@ local function bindCharacter()
     move(db.lastResetAtByChar)
     move(db.parkedRuns)
     move(db.pendingVendor)
-    if s then move(s.lootGuids); move(s.lootReview); move(s.carried); move(s.upgradeReview) end
+    if s then move(s.lootGuids); move(s.lootReview); move(s.carried); move(s.upgradeReview); move(s.looters) end
     local function reassign(run)
         if run and run.owner == legacy then run.owner = guid end
     end

@@ -480,6 +480,120 @@ return function(test, eq, boot)
         end
     end)
 
+    local function loginWithBoots(enchanter, name, db, items)
+        local e, n, b = setup(enchanter, db, name, items)
+        e.state.items[10002].bindType = 1
+        e.Auctionator.API.v1.GetDisenchantPriceByItemLink = function() return 50000 end
+        e.FireEvent("AUCTION_HOUSE_CLOSED")
+        return e, n, b
+    end
+
+    test("A bank alt cannot lend or remove Enchanting on the farmer's drops", function()
+        for _, mode in ipairs({ "new", "upgrade", "bagsFirst" }) do
+            for _, farmer in ipairs({ true, false }) do
+                local e, n, b = loginWithBoots(farmer, "Farm")
+                local wanted = farmer and 47500 or 8000
+                e.state.inInstance, e.state.instanceType, e.state.instanceID, e.state.instanceName = true, "party", 209, "Zul'Farrak"
+                e.FireEvent("ZONE_CHANGED_NEW_AREA")
+                n.Tracker.StartSession()
+                b[1] = gear()
+                b[1].isBound = true
+                receipt(e)
+                e.FireEvent("BAG_UPDATE_DELAYED")
+                e.state.now = e.state.now + 150
+                eq(n.Tracker.GetRunState().copper, wanted)
+                e.FireEvent("PLAYER_LOGOUT")
+                local s, key = n.db.session, n.Tracker.ItemKey(link)
+                if mode == "upgrade" then
+                    s.looters, s.gearOwners, s.looterCount = nil, nil, nil
+                    s.items[key].looter, s.items[key].canDisenchant = nil, nil
+                end
+                local a, x, ab = loginWithBoots(not farmer, "Bank", n.db)
+                eq(x.Tracker.GetStats().gross, wanted)
+                eq(x.Prices.Evaluate(link, 10002), 55500 - wanted, "a parked quote never leaks into local actions")
+                for _, t in ipairs(a.state.timers) do if t.delay == 1 then t.cb() end end
+                ab[1] = gear()
+                ab[1].isBound = true
+                a.state.now = a.state.now + 160
+                if mode == "bagsFirst" then a.FireEvent("BAG_UPDATE_DELAYED") end
+                receipt(a)
+                a.FireEvent("BAG_UPDATE_DELAYED")
+                a.FireEvent("AUCTION_HOUSE_CLOSED")
+                eq(x.Tracker.GetStats().gross, 55500)
+                eq(#x.Tracker.GetSortedItems(), 2)
+                eq(#x.Disenchant.GetQueue(), farmer and 0 or 1)
+                eq(#x.BagActions.ScanMerchant(), farmer and 1 or 0)
+                a.FireEvent("PLAYER_LOGOUT")
+                local _, y = loginWithBoots(farmer, "Farm", x.db, b)
+                eq(y.Tracker.GetStats().gross, 55500)
+                eq(y.Tracker.GetRunHistory()[1].copper, wanted)
+                eq(#y.Disenchant.GetQueue(), farmer and 1 or 0)
+                eq(#y.BagActions.ScanMerchant(), farmer and 0 or 1)
+            end
+        end
+    end)
+
+    test("A deferred price keeps the profession recorded before the alt swap and New", function()
+        for _, farmer in ipairs({ true, false }) do
+            for _, archive in ipairs({ true, false }) do
+                local e, n = loginWithBoots(farmer, "Farm")
+                local wanted = farmer and 47500 or 8000
+                e.state.items[10002] = nil
+                e.state.inInstance, e.state.instanceType, e.state.instanceID, e.state.instanceName = true, "party", 209, "Zul'Farrak"
+                e.FireEvent("ZONE_CHANGED_NEW_AREA")
+                n.Tracker.StartSession()
+                receipt(e)
+                e.state.now = e.state.now + 150
+                e.state.inInstance, e.state.instanceType = false, "none"
+                e.FireEvent("ZONE_CHANGED_NEW_AREA")
+                eq(n.Tracker.GetRunHistory()[1].pendingCount, 1)
+                if archive then n.Tracker.ResetSession(false) end
+                e.FireEvent("PLAYER_LOGOUT")
+                local a, x = loginWithBoots(not farmer, "Bank", n.db)
+                a.FireEvent("ITEM_DATA_LOAD_RESULT", 10002, true)
+                eq(x.Tracker.GetRunHistory()[1].copper, wanted)
+                eq(x.Tracker.GetRunHistory()[1].pendingCount, 0)
+                eq(x.Tracker.GetStats().gross, archive and 0 or wanted)
+                eq(x.Tracker.GetLifetimeStats().gross, wanted)
+                eq(x.Prices.Evaluate(link, 10002), 55500 - wanted)
+            end
+        end
+    end)
+
+    test("A shared suffix rule stays exact on the alt's row and after a queued sale crosses New", function()
+        local e, n, b = loginWithBoots(true, "Farm")
+        n.Tracker.StartSession()
+        b[1] = gear()
+        b[1].isBound = true
+        receipt(e)
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        e.FireEvent("PLAYER_LOGOUT")
+        local a, x, ab = loginWithBoots(true, "Bank", n.db)
+        for _, t in ipairs(a.state.timers) do if t.delay == 1 then t.cb() end end
+        ab[1] = gear()
+        ab[1].isBound = true
+        receipt(a)
+        a.FireEvent("BAG_UPDATE_DELAYED")
+        local key, variant = x.Tracker.LootKey(link), x.Tracker.ItemKey(link)
+        assert(key ~= variant)
+        eq(#x.Disenchant.GetQueue(), 1)
+        x.Tracker.ToggleForceVendorItem(key)
+        eq(x.Tracker.GetStats().gross, 55500)
+        eq(#x.BagActions.ScanMerchant(), 0, "a valuation is not a sale rule")
+        x.Tracker.ToggleForceVendorItem(key)
+        eq(x.Tracker.GetStats().gross, 95000)
+        assert(x.Tracker.ToggleVendorOverride(key, 10002))
+        eq(x.Prices.IsVendorOverride(10002, variant), true)
+        eq(x.Prices.IsVendorOverride(10002, "item:10002:-20"), false)
+        eq(x.Tracker.GetStats().gross, 16000)
+        eq(#x.BagActions.ScanMerchant(), 1)
+        x.Tracker.ResetSession(false)
+        eq(x.db.pendingVendor[x.CharKey()][ab[1].guid].key, variant)
+        eq(#x.BagActions.ScanMerchant(), 1)
+        eq(x.Tracker.ToggleVendorOverride(variant, 10002), false)
+        eq(#x.BagActions.ScanMerchant(), 0)
+    end)
+
     test("Session loot follows its own GUID after sorting, before/after bag events, across reload but never across characters", function()
         for _, enchanter in ipairs({ true, false }) do
             local e, n, bag = setup(enchanter)
@@ -2840,6 +2954,82 @@ return function(test, eq, boot)
         e.FireEvent("START_LOOT_ROLL", 45, rollTime or 60000, handle)
         return e, n, b, n.Tracker.ItemKey(link, 10002)
     end
+
+    test("Consuming an early drop removes only that unit from the unresolved map", function()
+        local e, n, b = setup(false)
+        local meta = e.state.items[10002]
+        meta.classID, meta.quality, meta.bindType = 15, 0, 0
+        e.state.bags[0].slots = 2
+        n.Tracker.StartSession()
+        e.state.inInstance, e.state.instanceType, e.state.instanceID, e.state.instanceName = true, "party", 0, ""
+        e.FireEvent("ZONE_CHANGED_NEW_AREA")
+        for i = 1, 2 do b[i] = gear(); receipt(e) end
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        local btn = n.HUD.GetJunkButton()
+        eq(btn:IsShown(), true)
+        btn:Click()
+        eq(btn.label:GetText(), n.L.JUNK_CONFIRM)
+        btn:Click()
+        eq(#e.state.deletedItems, 1)
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        e.state.now = e.state.now + 2
+        e.state.instanceID, e.state.instanceName = 209, "Zul'Farrak"
+        e.FireEvent("PLAYER_ENTERING_WORLD", false, false)
+        eq(n.Tracker.PendingMapStart(), nil)
+        local entry = n.Tracker.GetSortedItems()[1]
+        eq(entry.count, 1)
+        eq(n.Tracker.GetRunState().copper, 8000)
+        eq(entry.zoneCounts["inst:209"], 1)
+    end)
+
+    test("Only matching roll wins take precedence over a container, including stacks in town", function()
+        for _, mode in ipairs({ "single", "stack", "chat", "unknown", "wrong", "pushed", "missing", "other", "expired", "hud" }) do
+            local e, n, b = setup(false)
+            n.db.hud.dropAlert = false
+            e.state.inInstance, e.state.instanceType, e.state.instanceID, e.state.instanceName = true, "party", 209, "Zul'Farrak"
+            local meta = e.state.items[10002]
+            local qty = mode == "single" and 1 or 2
+            if qty == 2 then meta.classID, meta.quality = 7, 1 end
+            meta.bindType = 1
+            e.FireEvent("ZONE_CHANGED_NEW_AREA")
+            n.Tracker.StartSession()
+            e.FireEvent("PLAYER_REGEN_DISABLED")
+            e.state.now = e.state.now + 180
+            e.GetLootRollItemLink = function() return link end
+            if mode ~= "unknown" then
+                e.GetLootRollItemInfo = function() return 132535, "Cloth", qty end
+            end
+            e.FireEvent("START_LOOT_ROLL", 42, 60000, 12)
+            e.state.inInstance, e.state.instanceType, e.state.resting = false, "none", true
+            e.FireEvent("ZONE_CHANGED_NEW_AREA")
+            if mode ~= "chat" then e.FireEvent("LOOT_OPENED", true, true) end
+            if mode == "hud" then
+                assert(n.Tracker.ContainerOpened({ session = n.db.session, at = e.state.now, origin = { zone = "inst:349" } }))
+            elseif mode == "expired" then e.state.now = e.state.now + 64 end
+            if mode ~= "missing" and mode ~= "chat" then
+                e.FireEvent("LOOT_ITEM_ROLL_WON", mode == "other" and clam or link, mode == "wrong" and 1 or qty, 1, 99, false)
+            end
+            eq(n.Tracker.GetStats().itemCopper, 0, "a win alone is not loot")
+            b[1] = gear()
+            b[1].stackCount, b[1].isBound = qty, true
+            local msg = qty == 1 and e.LOOT_ITEM_SELF:format(link) or e.LOOT_ITEM_SELF_MULTIPLE:format(link, qty)
+            e.FireEvent("CHAT_MSG_LOOT", mode == "pushed" and e.LOOT_ITEM_PUSHED_SELF:format(link) or msg)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            local tracked = mode == "single" or mode == "stack" or mode == "unknown" or mode == "chat" or mode == "hud"
+            local value = tracked and qty * 8000 or 0
+            eq(n.Tracker.GetStats().itemCopper, value, mode)
+            eq(n.Tracker.GetRunHistory()[1].copper, value, mode)
+            eq(n.db.session.running, false)
+            if tracked then
+                local row = n.Tracker.GetSortedItems()[1]
+                eq(row.zoneCounts["inst:209"], qty)
+                eq(row.zoneCounts["inst:349"], nil)
+                e.FireEvent("LOOT_CLOSED")
+                e.FireEvent("LOOT_ITEM_ROLL_WON", link, qty, 1, 99, false)
+                eq(n.Tracker.GetStats().itemCopper, value, mode)
+            end
+        end
+    end)
 
     test("A winning roll follows the corpse-paused run without adding outside loot or ghost time", function()
         local e, n, b = startRoll()

@@ -7,7 +7,7 @@ ns.Prices = Prices
 
 local CALLER_ID = "HIVEFarm"
 local DEFAULT_PRIORITY = { "tsm", "auctionator", "naowh", "goldwright", "auctioneer", "aux", "vendor" }
-local cache = {}
+local cache, otherProfession = {}, {}
 local priceRevision = 0
 local atrRegistered = false
 local naowhHooked = false
@@ -71,6 +71,7 @@ end
 
 function Prices.InvalidateCache()
     for k in pairs(cache) do cache[k] = nil end
+    for k in pairs(otherProfession) do otherProfession[k] = nil end
     priceRevision = priceRevision + 1
 end
 
@@ -190,6 +191,12 @@ local function overrideKey(id, key)
     if tonumber(owner) == id and (bonus == "" or bonus:match("^:b%d[%d.]*$")) then return key end
 end
 
+local function ruleVariant(key)
+    local s = ns.db and ns.db.session
+    local entry = key and s and s.items and s.items[key]
+    return entry and entry.variantKey or key
+end
+
 function Prices.IsVendorOverride(itemID, key)
     local overrides = ns.db and ns.db.prices and ns.db.prices.vendorOverrides
     if type(overrides) ~= "table" or not next(overrides) then
@@ -197,6 +204,7 @@ function Prices.IsVendorOverride(itemID, key)
     end
     local id = ns.PlainNum(itemID) and math.floor(itemID) or nil
     if not id or id <= 0 then return false end
+    key = ruleVariant(key)
     if overrides[id] ~= true and (not key or overrides[key] ~= true) then
         return false
     end
@@ -210,7 +218,7 @@ function Prices.ToggleVendorOverride(itemID, key)
     if type(ns.db.prices.vendorOverrides) ~= "table" then
         ns.db.prices.vendorOverrides = {}
     end
-    local rule = overrideKey(id, key)
+    local rule = overrideKey(id, ruleVariant(key))
     if not rule then return false end
     local on = ns.db.prices.vendorOverrides[rule] ~= true
     ns.db.prices.vendorOverrides[rule] = on and true or nil
@@ -839,12 +847,16 @@ end
 
 -- Keep the price for selling the item intact separate from a better material
 -- estimate. The tracker, merchant and disenchant button share this decision.
-function Prices.GetQuote(itemLink, itemID, refresh, scan)
+function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant)
     local key = itemLink or (itemID and tostring(itemID))
     if not key then return end
-    if not refresh and cache[key] then return cache[key] end
+    -- Pricing a parked character's loot must never supply a quote to
+    -- the current character's merchant or secure disenchant button.
+    local quotes = cache
+    if canDisenchant ~= nil and canDisenchant ~= ns.Disenchant.IsEnchanter() then quotes = otherProfession end
+    if not refresh and quotes[key] then return quotes[key] end
     -- A cached or saved estimate is never sufficient for a hardware action.
-    cache[key] = nil
+    quotes[key] = nil
     local db = ns.db and ns.db.prices or {}
     local id = resolveItemID(itemLink, itemID)
     local meta = getItemInfoSafe(itemLink, id)
@@ -858,7 +870,7 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan)
     end
     local q = { value = vendor, saleValue = vendor, source = "VND", isAH = false, stale = false, meta = meta }
     if meta.bindType == 4 or meta.quality == 0 then
-        cache[key] = q
+        quotes[key] = q
         return q
     end
 
@@ -869,7 +881,7 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan)
     local hasOverrides = type(overrides) == "table" and next(overrides) ~= nil
     local itemKey = (id and (equipment or hasOverrides)) and ns.Tracker.ItemKey(itemLink or meta.link, id) or nil
     if id and hasOverrides and Prices.IsVendorOverride(id, itemKey) then
-        cache[key] = q
+        quotes[key] = q
         return q
     end
     local lowDemand = false
@@ -899,20 +911,21 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan)
     -- For ordinary tradeable gear the tracker counts the intact item. The
     -- advisor shows the extra gain separately until materials actually drop.
     -- BoP and low-demand gear keep their configurable material valuations.
-    if gear and ns.Disenchant and ns.Disenchant.IsEnchanter() then
+    if gear and canDisenchant == nil and ns.Disenchant then canDisenchant = ns.Disenchant.IsEnchanter() end
+    if gear and canDisenchant then
         local de, src, status = Prices.GetDisenchantValue(itemLink, id, meta, scan)
         q.deValue, q.deStatus = de, status
         if (lowDemand or (bound and db.bopUseDisenchant)) and status ~= "stale" and Prices.MeetsMinProfit(de, vendor) then
             q.value, q.source, q.isAH = de, src, false
         end
     end
-    cache[key] = q
+    quotes[key] = q
     return q
 end
 
 -- Returns: unitValue (copper), sourceShort, isAH, stale, saleRate, meta, quote
-function Prices.Evaluate(itemLink, itemID, refresh, scan)
-    local q = Prices.GetQuote(itemLink, itemID, refresh, scan)
+function Prices.Evaluate(itemLink, itemID, refresh, scan, canDisenchant)
+    local q = Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant)
     if not q then return 0, "VND", false, false, nil, nil end
     return q.value, q.source, q.isAH, q.stale, q.saleRate, q.meta, q
 end

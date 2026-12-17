@@ -14,6 +14,7 @@ local slotTimerGen = 0
 local scheduledForTime = nil
 local reconcileGen = 0
 local latestTransfer, lootingItem, currentVisit, warnedAlt
+local awaitingZone
 
 local function escapeGlobalPattern(globalStr)
     if not ns.PlainStr(globalStr) or globalStr == "" then return nil end
@@ -286,18 +287,27 @@ end
 
 -- Zero-allocation drift check: reconciles live IsInInstance() if a portal transition or /reload
 -- settled slightly after PLAYER_ENTERING_WORLD without firing ZONE_CHANGED_NEW_AREA.
+function Lockouts.NeedsZoneCheck()
+    return awaitingZone or ns.Tracker.waitingForMap
+end
+
+local function waitForZone()
+    awaitingZone = true
+    return false, true
+end
+
 function Lockouts.ReconcileZone(inFarm)
     if not ns.db then return false end
     if inFarm == nil then inFarm = isFarmInstance() end
-    if inFarm == nil then return false, true end
+    if inFarm == nil then return waitForZone() end
     local cur = getActive()
     local trackedInside = (cur ~= nil and cur.inside == true)
     local instID
     if inFarm then
         instID = getInstanceMeta()
-        if not instID or instID <= 0 then return false, true end
+        if not instID or instID <= 0 then return waitForZone() end
     end
-    if ns.Tracker.waitingForMap or ns.Tracker.pendingMap or inFarm ~= trackedInside
+    if Lockouts.NeedsZoneCheck() or inFarm ~= trackedInside
         or (inFarm and cur.instanceID ~= instID) then
         Lockouts.OnZoneCheck()
         return true
@@ -346,20 +356,6 @@ local function offlineVisit(other, cur, owner, now)
         and ns.PlainNum(cur.loggedOutAt) and now >= cur.loggedOutAt
 end
 
--- Only a farmer still inside a counted visit risks a return to the bind
--- location. A reset confirmation has a different lifetime (see below).
-local function loggedOutFarmer(now)
-    local owner = ns.CharKey()
-    for other, cur in pairs(ns.db.activeInstances) do
-        if cur.inside and offlineVisit(other, cur, owner, now) and now - cur.loggedOutAt < WINDOW then
-            local row = previousEntry(cur.instanceID, other)
-            if row and row.time == cur.enteredAt and now - stamp(row) < WINDOW then
-                return other
-            end
-        end
-    end
-end
-
 -- Offline party units can be temporarily unreadable. A complete roster
 -- can rule out a different group, a partial roster cannot.
 local function inResetGroup(owner)
@@ -374,6 +370,24 @@ local function inResetGroup(owner)
         elseif guid == owner then return true end
     end
     if complete then return false end
+end
+
+-- Avoid walking the party every second for the HUD. A click and a reset
+-- confirmation always read the live roster, including offline members.
+local checkedOwner, otherGroup
+local function loggedOutFarmer(now, displayOnly)
+    local owner = ns.CharKey()
+    for other, cur in pairs(ns.db.activeInstances) do
+        if cur.inside and offlineVisit(other, cur, owner, now) and now - cur.loggedOutAt < WINDOW then
+            local row = previousEntry(cur.instanceID, other)
+            if row and row.time == cur.enteredAt and now - stamp(row) < WINDOW then
+                if not displayOnly or checkedOwner ~= other then
+                    checkedOwner, otherGroup = other, inResetGroup(other) == false
+                end
+                if not otherGroup then return other end
+            end
+        end
+    end
 end
 
 local function markOfflineReset(id, now)
@@ -404,11 +418,12 @@ local function markOfflineReset(id, now)
     end
 end
 
-local function altAtRisk(count)
-    return count >= CAP - 1 and isInAnyGroup() and loggedOutFarmer(ns.Now()) ~= nil
+local function altAtRisk(count, displayOnly)
+    return count >= CAP - 1 and isInAnyGroup() and loggedOutFarmer(ns.Now(), displayOnly) ~= nil
 end
 
 local function warnBeforeReset(event)
+    checkedOwner = nil
     if warnedAlt or isFarmInstance() ~= false or not isInAnyGroup() then return end
     local _, count, _, _, denied = Lockouts.GetSlots()
     if not altAtRisk(count) then return end
@@ -422,20 +437,21 @@ function Lockouts.OnZoneCheck()
     local now = ns.Now()
     Lockouts.Prune(now)
     local inFarm = isFarmInstance()
-    if inFarm == nil then return end
-    local pending = ns.Tracker.pendingMap
-    local started = inFarm and pending and pending.since or now
+    if inFarm == nil then return waitForZone() end
+    local pending = ns.Tracker.PendingMapStart()
+    local started = inFarm and pending or now
     local wasWaiting = ns.Tracker.waitingForMap
     if wasWaiting then
         ns.Tracker.ReconcileLoginRun(started)
-        if ns.Tracker.waitingForMap then return end
+        if ns.Tracker.waitingForMap then return waitForZone() end
     end
     local cur = getActive()
     local resetAt = getLastResetAt()
 
     if inFarm then
         local instID, name = getInstanceMeta()
-        if not instID or instID <= 0 then return end -- loading screen, await a stable map
+        if not instID or instID <= 0 then return waitForZone() end
+        awaitingZone = nil
         if not cur or cur.instanceID ~= instID then
             local prior = previousEntry(instID)
             if prior then
@@ -505,7 +521,8 @@ function Lockouts.OnZoneCheck()
             ns.Tracker.ResolveMap(instID, name)
         end
     else
-        ns.Tracker.pendingMap = nil
+        awaitingZone = nil
+        ns.Tracker.ClearPendingMap()
         if cur and cur.inside then
             local prior = previousEntry(cur.instanceID)
             if prior and cur.counted then prior.dirty = cur.dirty end
@@ -677,7 +694,7 @@ local function handleDenial(msg)
     local now = ns.Now()
     if lastDenial == now then return true end -- chat and UI error can report the same refusal
     lastDenial = now
-    ns.Tracker.pendingMap = nil
+    ns.Tracker.ClearPendingMap()
     -- One rolling hour is the maximum lifetime of this observation, NOT a
     -- new hour-long penalty. The server provides no exact release time.
     ns.db.entryDeniedUntil = now + WINDOW
@@ -771,7 +788,7 @@ function Lockouts.CanReset(allowCapOverride, knownCount, knownNextIn)
     end
     if not allowCapOverride then
         if count >= CAP then return false, "capped", nextIn end
-        if altAtRisk(count) then return false, "alt", nextIn end
+        if altAtRisk(count, knownCount ~= nil) then return false, "alt", nextIn end
     end
     return true, "ok", nextIn
 end

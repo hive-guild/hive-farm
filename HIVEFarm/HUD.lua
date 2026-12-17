@@ -2752,6 +2752,7 @@ local function build()
             local hasPB = (ns.Tracker and ns.Tracker.HasPBFlash and ns.Tracker.HasPBFlash()) or false
             local hasConfirm = (confirmResetUntil > 0)
             if not (running or hasRun or hasLocks or hasPB or hasConfirm) then
+                if ns.Lockouts.NeedsZoneCheck() then ns.Lockouts.ReconcileZone() end
                 return
             end
             local now = ns.Now()
