@@ -325,8 +325,8 @@ def build_session_and_helpers(preview_dir):
                    "Left-click", "Use vendor price for this session", "Shift-click", "Always offer this item for sale",
                    "The Hand of Antu'sul", "Zum'rah's Vexing Cane", "Sang'thraze the Deflector",
                    "Gahz'rilla Fang", "Gahz'rilla Scale Armor", "Bad Mojo Mask", "Whetted Claymore", "Crochet Cloak")
-    require_labels(preview_dir, "merchant-sell-enUS", "12/14", "+16g 19s")
-    require_labels(preview_dir, "merchant-more-enUS", "2×", "+1g 57s")
+    require_labels(preview_dir, "merchant-sell-enUS", "12/14", "+12g 31s")
+    require_labels(preview_dir, "merchant-more-enUS", "2×", "+5g 45s")
     require_labels(preview_dir, "merchant-done-enUS", "14 sold", "1 kept")
     session = crop_exact(preview_dir, panel)
     merchant = [crop_exact(preview_dir, f"merchant-{state}-enUS", ["HIVEFarmMerchantSellBtn"])

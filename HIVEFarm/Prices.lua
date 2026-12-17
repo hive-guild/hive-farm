@@ -542,7 +542,7 @@ end
 
 -- Both intact items and disenchant materials use the same source order, age
 -- checks and stop at the user's vendor fallback. Only prices are returned here.
-local function hasAuctionSource(db, forMaterials)
+local function hasMaterialSource(db)
     for _, key in ipairs(db.priority or DEFAULT_PRIORITY) do
         if key == "vendor" then break end
         if not db.enabled or db.enabled[key] ~= false then
@@ -554,9 +554,9 @@ local function hasAuctionSource(db, forMaterials)
                 (type(auxAPI.GetLatestPrice) == "function" or type(auxAPI.GetUsualPrice) == "function") then return true end
             if key == "auctionator" then
                 local v1 = auctionatorAPI()
-                if v1 and (type(v1.GetAuctionPriceByItemID) == "function" or
-                    (forMaterials and (type(v1.GetDisenchantPriceByItemLink) == "function"
-                        or type(v1.GetDisenchantPriceByItemID) == "function"))) then return true end
+                if v1 and (type(v1.GetAuctionPriceByItemID) == "function"
+                    or type(v1.GetDisenchantPriceByItemLink) == "function"
+                    or type(v1.GetDisenchantPriceByItemID) == "function") then return true end
             end
         end
     end
@@ -812,7 +812,7 @@ end
 function Prices.GetDisenchantValue(itemLink, itemID, meta, scan)
     local deVal, deSrc, status = queryDisenchant(itemLink, itemID, meta, scan)
     if not deVal then
-        return nil, nil, hasAuctionSource(ns.db and ns.db.prices or {}, true) and "missing" or nil
+        return nil, nil, hasMaterialSource(ns.db and ns.db.prices or {}) and "missing" or nil
     end
     return auctionProceeds(deVal), deSrc, status
 end
@@ -863,17 +863,18 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan)
     end
 
     local bound = meta.bindType == 1
-    local gear = (meta.quality == 2 or meta.quality == 3) and (meta.classID == 2 or meta.classID == 4)
+    local equipment = meta.classID == 2 or meta.classID == 4
+    local gear = (meta.quality == 2 or meta.quality == 3) and equipment
     local overrides = db.vendorOverrides
     local hasOverrides = type(overrides) == "table" and next(overrides) ~= nil
-    local itemKey = (id and (gear or hasOverrides)) and ns.Tracker.ItemKey(itemLink or meta.link, id) or nil
+    local itemKey = (id and (equipment or hasOverrides)) and ns.Tracker.ItemKey(itemLink or meta.link, id) or nil
     if id and hasOverrides and Prices.IsVendorOverride(id, itemKey) then
         cache[key] = q
         return q
     end
     local lowDemand = false
     if not bound then
-        local variant = gear and id and itemKey ~= "item:" .. id .. ":0"
+        local variant = equipment and id and itemKey ~= "item:" .. id .. ":0"
         local gross, src, stale, rate
         if variant then gross, src, stale = queryVariant(itemLink or meta.link, id, db) end
         if not gross then
@@ -892,8 +893,6 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan)
             -- discount the intact item when selling or disenchanting it.
             if worthListing then q.saleValue = net end
             if worthListing and not lowDemand then q.value, q.source, q.isAH = net, src, true end
-        elseif gear then
-            q.missingAuction = meta.quality == 3 or hasAuctionSource(db)
         end
     end
 

@@ -1201,10 +1201,9 @@ local function merchantValueSet(locale)
     e.MerchantFrame:Show()
     e.FireEvent("MERCHANT_SHOW")
     local btn = e.HIVEFarmMerchantSellBtn
-    assert(btn.label:GetText() == n.L.MERCHANT_NO_AH)
-    snapshot(e, "merchant-unpriced-" .. locale, { "HIVEFarmMerchantSellBtn" }, { margin = 12 })
-    -- With a price addon but no listing, only the grey weapon is in the
-    -- first batch. The green sword is a separate choice for this visit.
+    -- With or without a price addon only the grey weapon goes straight
+    -- into the first batch. The sword requires an individual choice.
+    assert(#n.BagActions.GetMerchantQueue() == 1 and n.BagActions.GetMerchantQueue()[1].id == 4018)
     e.FireEvent("MERCHANT_CLOSED")
     n.db.prices.priority = { "auctionator", "vendor" }
     e.Auctionator.API.v1.GetAuctionPriceByItemLink = function() return nil end
@@ -1219,6 +1218,8 @@ local function merchantValueSet(locale)
     for _, i in ipairs({ 1, 3, 4 }) do panel.rows[i]:Click() end
     snapshot(e, "merchant-review-price-" .. locale, { "HIVEFarmMerchantSellBtn", "HIVEFarmMerchantReview" }, { margin = 12 })
     panel.apply:Click()
+    assert(btn.label:GetText() == n.L.MERCHANT_NO_AH)
+    snapshot(e, "merchant-unpriced-" .. locale, { "HIVEFarmMerchantSellBtn" }, { margin = 12 })
     btn:Click()
     e.FireEvent("MERCHANT_CLOSED")
     n.Window.Show("session")

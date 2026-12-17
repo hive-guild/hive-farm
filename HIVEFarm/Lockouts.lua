@@ -23,12 +23,16 @@ local function escapeGlobalPattern(globalStr)
     return "^" .. p .. "$"
 end
 
+-- Nothing readable during a transfer is not evidence of an exit.
 local function isFarmInstance()
-    if type(IsInInstance) ~= "function" then return false end
+    if type(IsInInstance) ~= "function" then return end
     local ok, inInst, instType = pcall(IsInInstance)
-    if not ok or not inInst then return false end
+    if not ok or not ns.Plain(inInst) or type(inInst) ~= "boolean" then return end
+    if not inInst then return false end
+    if not ns.PlainStr(instType) or instType == "" then return end
     return instType == "party" or instType == "raid"
 end
+Lockouts.InFarmInstance = isFarmInstance
 
 local function getInstanceMeta()
     if type(GetInstanceInfo) ~= "function" then return nil, nil, nil end
@@ -282,12 +286,13 @@ end
 
 -- Zero-allocation drift check: reconciles live IsInInstance() if a portal transition or /reload
 -- settled slightly after PLAYER_ENTERING_WORLD without firing ZONE_CHANGED_NEW_AREA.
-function Lockouts.ReconcileZone()
+function Lockouts.ReconcileZone(inFarm)
     if not ns.db then return false end
-    local inFarm = isFarmInstance()
+    if inFarm == nil then inFarm = isFarmInstance() end
+    if inFarm == nil then return false end
     local cur = getActive()
     local trackedInside = (cur ~= nil and cur.inside == true)
-    if inFarm ~= trackedInside then
+    if ns.Tracker.waitingForMap or inFarm ~= trackedInside then
         Lockouts.OnZoneCheck()
         return true
     end
@@ -303,7 +308,7 @@ end
 
 local function scheduleZoneReconcile(portal)
     if not (C_Timer and type(C_Timer.After) == "function") then return end
-    if not portal and not isFarmInstance() and not getActive() then return end
+    if not portal and isFarmInstance() == false and not getActive() then return end
     reconcileGen = reconcileGen + 1
     local gen = reconcileGen
     C_Timer.After(1.0, function()
@@ -314,14 +319,6 @@ end
 
 local function isInAnyGroup()
     return type(IsInGroup) == "function" and IsInGroup() and true or false
-end
-
-local function isNonLeaderInGroup()
-    if not isInAnyGroup() then return false end
-    if type(UnitIsGroupLeader) == "function" then
-        return not UnitIsGroupLeader("player")
-    end
-    return false
 end
 
 -- Keep other still-open dungeons identifiable when alternating between maps.
@@ -346,8 +343,8 @@ end
 
 -- A successful reset on another character is visible through the shared
 -- saved variables, even though the farmer missed the group message offline.
--- Only a recent logout inside this dungeon is eligible. A switch on its
--- own does not create an extra visit or extend a completed visit.
+-- Match the original, still-counted visit, even after a long pause on
+-- character selection. Switching characters is not evidence of a reset.
 local function loggedOutFarmer(now, id)
     local owner = ns.CharKey()
     local latest, target
@@ -355,9 +352,12 @@ local function loggedOutFarmer(now, id)
         if other ~= owner and cur.inside and cur.wasInGroup and not cur.wasReload
             and not cur.resetOffline and cur.counted and not cur.refused
             and (not id or cur.instanceID == id) and ns.PlainNum(cur.loggedOutAt)
-            and now >= cur.loggedOutAt and now - cur.loggedOutAt <= 180
+            and now >= cur.loggedOutAt and now - cur.loggedOutAt < WINDOW
             and (not target or cur.loggedOutAt > target.loggedOutAt) then
-            latest, target = other, cur
+            local row = previousEntry(cur.instanceID, other)
+            if row and row.time == cur.enteredAt and now - stamp(row) < WINDOW then
+                latest, target = other, cur
+            end
         end
     end
     return latest, target
@@ -372,21 +372,33 @@ local function markOfflineReset(id, now)
     if row and row.time == target.enteredAt then row.reset = true end
 end
 
-local function warnBeforeReset()
-    if warnedAlt or isFarmInstance() or not loggedOutFarmer(ns.Now()) then return end
+local function altAtRisk(count)
+    return count >= CAP - 1 and isInAnyGroup() and loggedOutFarmer(ns.Now()) ~= nil
+end
+
+local function warnBeforeReset(event)
+    if warnedAlt or isFarmInstance() ~= false or not isInAnyGroup() then return end
     local _, count = Lockouts.GetSlots()
-    if count < CAP then return end
+    if not altAtRisk(count) then return end
     warnedAlt = true
-    ns.Print(ns.L.MSG_ALT_RESET_RISK)
+    ns.Print(("%d/%d · %s"):format(count, CAP, ns.L.MSG_ALT_RESET_RISK))
+    if event == "GROUP_ROSTER_UPDATE" then ns.Emit("LOCKOUTS_CHANGED") end
 end
 
 function Lockouts.OnZoneCheck()
     local now = ns.Now()
     Lockouts.Prune(now)
+    local inFarm = isFarmInstance()
+    if inFarm == nil then return end
+    local wasWaiting = ns.Tracker.waitingForMap
+    if wasWaiting then
+        ns.Tracker.ReconcileLoginRun(now)
+        if ns.Tracker.waitingForMap then return end
+    end
     local cur = getActive()
     local resetAt = getLastResetAt()
 
-    if isFarmInstance() then
+    if inFarm then
         local instID, name = getInstanceMeta()
         if not instID or instID <= 0 then return end -- loading screen, await a stable map
         if not cur or cur.instanceID ~= instID then
@@ -399,22 +411,12 @@ function Lockouts.OnZoneCheck()
                 resetAt = 0
             end
         end
-        -- Same unreset instance for THIS character (/reload, solo DC, or walking back in after corpse-run/vendor).
-        -- Detect group logout-resets both when spawning back inside the freshly reset instance AND when
-        -- teleported outside and walking back in (explicit /reload is always excluded via wasReload).
-        local offlineGap = (cur and ns.PlainNum(cur.loggedOutAt) and now >= cur.loggedOutAt)
-            and (now - cur.loggedOutAt) or 0
-        local gapMin = (cur and cur.wasLogout) and 3 or 8
-        local inGrp = isInAnyGroup() or (cur and cur.wasInGroup == true)
-        local insideLogoutReset = cur and cur.inside and cur.dirty and (not cur.wasReload)
-            and inGrp and (offlineGap >= gapMin)
-        local outsideLogoutReset = cur and (not cur.inside) and cur.dirty and (not cur.wasDeadExit)
-            and cur.wasOfflineReset and (isNonLeaderInGroup() or (cur.wasInGroup == true))
-        local likelyLogoutReset = insideLogoutReset or outsideLogoutReset
+        -- Group membership and time offline cannot distinguish a reset
+        -- from a disconnect. Only a confirmed reset retires the copy.
         local isSameUnreset = cur and cur.instanceID == instID
             and ns.PlainNum(cur.enteredAt) and cur.enteredAt >= resetAt
             and (cur.inside or now - (cur.exitedAt or cur.enteredAt) < WINDOW)
-            and not cur.resetOffline and not likelyLogoutReset
+            and not cur.resetOffline
 
         if isSameUnreset then
             local wasOutside = not cur.inside
@@ -423,10 +425,7 @@ function Lockouts.OnZoneCheck()
             cur.exitedAt = nil
             cur.loggedOutAt = nil
             cur.wasReload = false
-            cur.wasLogout = false
             cur.wasInGroup = false
-            cur.wasOfflineReset = false
-            cur.wasDeadExit = false
             cur.name = name
             if not cur.awaitActivity and not cur.refused then
                 currentVisit = cur.counted and previousEntry(instID) or nil
@@ -454,10 +453,7 @@ function Lockouts.OnZoneCheck()
                 exitedAt = nil,
                 loggedOutAt = nil,
                 wasReload = false,
-                wasLogout = false,
                 wasInGroup = false,
-                wasOfflineReset = false,
-                wasDeadExit = false,
             })
             -- After a refusal a transfer can immediately bounce us outside.
             -- Count normal starts immediately, even without a pull.
@@ -476,17 +472,16 @@ function Lockouts.OnZoneCheck()
             closeVisit(cur.loggedOutAt or now)
             cur.inside = false
             local dead = isDeadOrGhost()
-            local offlineGap = (ns.PlainNum(cur.loggedOutAt) and now >= cur.loggedOutAt) and (now - cur.loggedOutAt) or 0
-            local gapMin = cur.wasLogout and 3 or 8
-            cur.wasOfflineReset = (not dead) and (not cur.wasReload) and (offlineGap >= gapMin)
             cur.exitedAt = ns.PlainNum(cur.loggedOutAt) and cur.loggedOutAt or now
             cur.loggedOutAt = nil
             cur.wasReload = false
-            cur.wasLogout = false
-            cur.wasDeadExit = dead
             if cur.refused or cur.awaitActivity or cur.resetOffline then setActive(nil) end
             ns.Emit("INSTANCE_EXITED", cur.instanceID, cur.name, cur.dirty, now, dead)
         end
+    end
+    if wasWaiting then
+        ns.Tracker.CheckIdleAutoPause()
+        warnBeforeReset()
     end
     ns.Emit("LOCKOUTS_CHANGED")
 end
@@ -598,7 +593,7 @@ function Lockouts.OnAddonMessage(prefix, msg, channel, sender)
     if not ns.PlainStr(prefix) or prefix ~= ADDON_PREFIX then return end
     if not ns.PlainStr(msg) then return end
     if not ns.PlainStr(channel) or (channel ~= "PARTY" and channel ~= "RAID") then return end
-    if not ns.PlainStr(sender) or isFarmInstance() then return end
+    if not ns.PlainStr(sender) or isFarmInstance() ~= false then return end
 
     local idStr, sentName = msg:match("^RESET:(%d+):(.*)$")
     if not idStr then return end
@@ -609,6 +604,7 @@ function Lockouts.OnAddonMessage(prefix, msg, channel, sender)
         sentID = resolveInstanceID(sentName, nil)
     end
     markReset(sentID)
+    markOfflineReset(sentID, ns.Now())
     local cur = getActive()
     if cur then
         local idMatch = (sentID > 0 and cur.instanceID == sentID)
@@ -708,7 +704,7 @@ function Lockouts.OnSystemMessage(msg)
     end
 end
 
--- Returns: canReset (bool), reason ("ok"|"combat"|"inside"|"leader"|"capped"), nextFreeIn
+-- Shift can override a local warning, never combat, leadership or location.
 function Lockouts.CanReset(allowCapOverride, knownCount, knownNextIn)
     if type(InCombatLockdown) == "function" and InCombatLockdown() then
         return false, "combat", nil
@@ -725,8 +721,9 @@ function Lockouts.CanReset(allowCapOverride, knownCount, knownNextIn)
         local _
         _, count, _, nextIn = Lockouts.GetSlots()
     end
-    if count >= CAP and not allowCapOverride then
-        return false, "capped", nextIn
+    if not allowCapOverride then
+        if count >= CAP then return false, "capped", nextIn end
+        if altAtRisk(count) then return false, "alt", nextIn end
     end
     return true, "ok", nextIn
 end
@@ -749,6 +746,9 @@ function Lockouts.ShowLockoutTooltip(owner)
         local c = count >= CAP and C.emberRim or (count == CAP - 1 and C.amber or C.okText)
         tip:AddLine(Lockouts.StartText(count, nextIn), c[1], c[2], c[3])
     end
+    if altAtRisk(count) and isFarmInstance() == false then
+        tip:AddLine(L.MSG_ALT_RESET_RISK, C.amber[1], C.amber[2], C.amber[3], true)
+    end
     for i = 1, #list do
         local e = list[i]
         local leftSec, inside = Lockouts.TimeLeft(e, now)
@@ -770,8 +770,8 @@ function Lockouts.ResetTooltip(owner)
     local UI = ns.UI
     local C = UI and UI.COLOR
     if not tip or not owner or not L or not C then return end
-    local ok, reason, nextIn = Lockouts.CanReset(false)
-    local _, count = Lockouts.GetSlots()
+    local _, count, _, nextIn = Lockouts.GetSlots()
+    local ok, reason = Lockouts.CanReset(false, count, nextIn)
     local title = L.TIP_RESET_TITLE or L.RESET_BTN
     local titleCol = C.gold
     local body = L.TIP_RESET_OK
@@ -784,8 +784,11 @@ function Lockouts.ResetTooltip(owner)
             body = L.TIP_RESET_INSIDE
         elseif reason == "leader" then
             body = L.TIP_RESET_LEADER
+        elseif reason == "alt" then
+            title, titleCol = L.START_LAST, C.amber
+            body, bodyCol = L.MSG_ALT_RESET_RISK, C.amber
         elseif reason == "capped" then
-            title = L.LOCKOUTS_FULL
+            title = nextIn and L.LOCKOUTS_FULL or L.START_DENIED
             titleCol = C.emberRim
             body = nextIn and L.TIP_RESET_CAPPED:format(ns.FormatDuration(nextIn)) or L.TIP_LOCKOUT_SERVER
         end
@@ -795,7 +798,10 @@ function Lockouts.ResetTooltip(owner)
     tip:ClearLines()
     UI.TipHeader(tip, title, titleCol, ("%d/%d"):format(count, CAP), cntCol)
     tip:AddLine(body, bodyCol[1], bodyCol[2], bodyCol[3], true)
-    if not ok and reason == "capped" then
+    if reason == "capped" and altAtRisk(count) then
+        tip:AddLine(L.MSG_ALT_RESET_RISK, C.amber[1], C.amber[2], C.amber[3], true)
+    end
+    if reason == "capped" or reason == "alt" then
         UI.TipSpacer(tip)
         UI.TipHint(tip, L.TIP_SHIFT_FORCE_KEY or "Shift-click", L.TIP_SHIFT_FORCE_ACT or "Try anyway")
     end
@@ -814,6 +820,8 @@ function Lockouts.TriggerReset(allowCapOverride)
             ns.Print(L.MSG_RESET_BLOCKED_INSIDE)
         elseif reason == "leader" then
             ns.Print(L.MSG_RESET_BLOCKED_LEADER)
+        elseif reason == "alt" or (reason == "capped" and altAtRisk(CAP)) then
+            ns.Print(L.MSG_ALT_RESET_RISK .. " " .. L.MSG_RESET_OVERRIDE)
         elseif reason == "capped" then
             ns.Print(nextIn and L.MSG_RESET_BLOCKED_CAPPED:format(ns.FormatDuration(nextIn)) or L.TIP_LOCKOUT_SERVER)
         end
@@ -924,7 +932,6 @@ ns.On("LOGIN", function()
             cur.loggedOutAt = ns.Now()
             closeVisit(cur.loggedOutAt)
             cur.wasReload = ns.pendingReload and true or false
-            cur.wasLogout = (not cur.wasReload) and (ns.pendingLogout and true or false)
             cur.wasInGroup = isInAnyGroup()
         end
     end)

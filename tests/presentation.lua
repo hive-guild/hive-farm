@@ -515,7 +515,12 @@ return function(test, eq, boot)
             for _, msg in ipairs(a.state.chat) do
                 if msg:find(x.L.MSG_ALT_RESET_RISK, 1, true) then warnings = warnings + 1 end
             end
-            eq(warnings, i == 5 and 1 or 0)
+            eq(warnings, i >= 4 and 1 or 0)
+            eq(x.Lockouts.CanReset(), i < 4)
+            if i == 4 then
+                eq(x.Lockouts.TriggerReset(), false)
+                eq(a.state.resetCalls, 0)
+            end
             if i == 5 then
                 eq(select(4, x.Lockouts.GetSlots()), 570, "use last logout, not entry")
                 eq(x.Lockouts.TriggerReset(), false)
@@ -535,6 +540,175 @@ return function(test, eq, boot)
         eq(select(2, n.Lockouts.GetSlots()), 5)
         e.state.now = start + 4200
         eq(select(2, n.Lockouts.GetSlots()), 4)
+    end)
+
+    test("Reset alt warning follows the still-counted visit, late party roster and both HUD buttons", function()
+        for _, mode in ipairs({ "late", "capped", "denied", "expired", "reload", "solo", "unrelated" }) do
+            local now = 1700000000
+            local e, n = boot({ charName = "Farmer", now = now })
+            e.state.inGroup = mode ~= "solo"
+            for i = 1, mode == "capped" and 4 or 3 do
+                n.Lockouts.RecordSlot("Maraudon", 349, now - 60 * i)
+            end
+            visit(e, 209, "Zul'Farrak")
+            e.FireEvent("PLAYER_REGEN_DISABLED")
+            e.state.now = now + 240
+            if mode == "reload" then e.C_UI.Reload() end
+            e.FireEvent("PLAYER_LOGOUT")
+            local gap = mode == "expired" and 3600 or (mode == "late" and 720 or 301)
+            local a, x = boot({ charName = "Alt", locale = "enUS", now = e.state.now + gap, savedDB = n.db, skipWorld = true })
+            a.state.isLeader = true
+            if mode == "denied" then a.FireEvent("UI_ERROR_MESSAGE", 1, a.ERR_TOO_MANY_INSTANCES) end
+            a.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+            x.HUD.SetShown(true)
+            x.Window.Show("session")
+            local function warnings()
+                local count = 0
+                for _, msg in ipairs(a.state.chat) do
+                    if msg:find(x.L.MSG_ALT_RESET_RISK, 1, true) then count = count + 1 end
+                end
+                return count
+            end
+            eq(warnings(), 0, "avoid warning a solo alt")
+            a.state.inGroup = mode ~= "unrelated"
+            a.FireEvent("GROUP_ROSTER_UPDATE")
+            a.FireEvent("GROUP_ROSTER_UPDATE")
+            local risk = mode == "late" or mode == "capped" or mode == "denied"
+            eq(warnings(), risk and 1 or 0, mode)
+            eq(x.Lockouts.CanReset(), not risk, mode)
+            if risk then
+                local hud, session = find(a, "lockMeta"), find(a, "slotRows")
+                x.Lockouts.ShowLockoutTooltip(hud)
+                assert(table.concat(a.GameTooltip.lines):find(x.L.MSG_ALT_RESET_RISK, 1, true))
+                local function check(button)
+                    eq(button._disabled, true, mode)
+                    button._scripts.OnEnter(button)
+                    local text = table.concat(a.GameTooltip.lines)
+                    assert(text:find(x.L.MSG_ALT_RESET_RISK, 1, true))
+                    assert(text:find(x.L.TIP_SHIFT_FORCE_KEY, 1, true))
+                    assert(not text:find(x.L.TIP_RESET_OK, 1, true))
+                    if mode == "late" then assert(text:find("4/5", 1, true) and not text:find("5/5", 1, true)) end
+                    if mode == "denied" then assert(text:find(x.L.TIP_LOCKOUT_SERVER, 1, true)) end
+                    button:Click()
+                    eq(a.state.resetCalls, 0)
+                    assert(a.state.chat[#a.state.chat]:find(x.L.MSG_ALT_RESET_RISK, 1, true))
+                end
+                check(hud.resetBtn)
+                check(session.resetBtn)
+                x.HUD.SetMode("micro")
+                local micro = find(a, "runFs")
+                check(micro.resetBtn)
+                a.state.shiftDown, a.state.combat = true, true
+                micro.resetBtn:Click()
+                a.state.combat, a.state.isLeader = false, false
+                micro.resetBtn:Click()
+                eq(a.state.resetCalls, 0, "shift never bypasses combat or leadership")
+                a.state.isLeader = true
+                micro.resetBtn:Click()
+                eq(a.state.resetCalls, 1, "a deliberate override is possible")
+                local parked = x.db.activeInstances[n.CharKey()]
+                a.FireEvent("CHAT_MSG_SYSTEM", a.INSTANCE_RESET_SUCCESS:format("Maraudon"))
+                eq(parked.resetOffline, nil, "a different dungeon cannot retire this one")
+                a.FireEvent("CHAT_MSG_SYSTEM", a.INSTANCE_RESET_SUCCESS:format("Zul'Farrak"))
+                eq(parked.resetOffline, true)
+                x.Lockouts.ResetTooltip(micro.resetBtn)
+                assert(not table.concat(a.GameTooltip.lines):find(x.L.MSG_ALT_RESET_RISK, 1, true))
+            end
+        end
+    end)
+
+    test("A group relog or disconnect never proves a reset, even when the map arrives late", function()
+        for _, event in ipairs({ "relog", "disconnect", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED", "LOADING_SCREEN_DISABLED", "timer", "outside" }) do
+            local e, n = boot({ locale = "enUS" })
+            e.state.inGroup = true
+            n.Tracker.StartSession()
+            visit(e, 209, "Zul'Farrak")
+            e.FireEvent("CHAT_MSG_MONEY", "You loot 1 Gold.")
+            e.state.now = e.state.now + 210
+            local late = event ~= "relog" and event ~= "disconnect" and event ~= "outside"
+            if late then e.C_UI.Reload() elseif event == "relog" then e.FireEvent("PLAYER_CAMPING") end
+            e.FireEvent("PLAYER_LOGOUT")
+            local f, m = boot({ savedDB = n.db, now = e.state.now + 15, skipWorld = true, locale = "enUS" })
+            f.state.inGroup = true
+            if event ~= "outside" then
+                f.state.inInstance, f.state.instanceType = true, "party"
+                f.state.instanceID, f.state.instanceName = late and 0 or 209, late and "" or "Zul'Farrak"
+            end
+            f.FireEvent("PLAYER_ENTERING_WORLD", not late, late)
+            if late then
+                eq(m.db.run.instanceID, 209)
+                eq(m.db.run.resumedAt, nil)
+                eq(#m.Tracker.GetRunHistory(), 0)
+                f.state.instanceID, f.state.instanceName = 209, "Zul'Farrak"
+                if event == "timer" then
+                    for _, timer in ipairs(f.state.timers) do if timer.delay == 1 then timer.cb() end end
+                else f.FireEvent(event) end
+            end
+            if event == "outside" then
+                visit(f, 209, "Zul'Farrak")
+                assert(m.db.run.continuation)
+            else
+                eq(#m.Tracker.GetBestRuns(), 0, event)
+                eq(m.Tracker.GetRunState().elapsed, 210, event)
+                eq(m.Tracker.GetRunState().copper, 10000, event)
+            end
+            eq(#m.Lockouts.GetSlots(), 1, event)
+            f.FireEvent("PLAYER_REGEN_DISABLED")
+            f.state.now = f.state.now + 170
+            visit(f)
+            eq(#m.Tracker.GetRunHistory(), 1, event)
+            eq(m.Tracker.GetRunHistory()[1].duration, event == "outside" and 210 or 380, event)
+            eq(m.Tracker.GetRunHistory()[1].instanceID, 209, event)
+        end
+    end)
+
+    test("An unreadable location cannot close a saved or running visit before the map is ready", function()
+        for _, when in ipairs({ "error", "secret", "nil", "outside", "other", "active" }) do
+            local e, n = boot({ locale = "enUS" })
+            n.Tracker.StartSession()
+            e.state.inInstance, e.state.instanceType, e.state.instanceID, e.state.instanceName = true, "party", 209, "Zul'Farrak"
+            e.FireEvent("ZONE_CHANGED_NEW_AREA")
+            e.FireEvent("CHAT_MSG_MONEY", "You loot 2 Gold.")
+            e.state.now = e.state.now + 180
+            if when ~= "active" then
+                e.FireEvent("PLAYER_LOGOUT")
+                e, n = boot({ savedDB = n.db, now = e.state.now + 12, skipWorld = true, locale = "enUS" })
+            end
+            e.state.inInstance, e.state.instanceType, e.state.instanceID = true, "party", 0
+            local get = e.IsInInstance
+            if when == "error" or when == "active" then e.IsInInstance = function() error("loading") end
+            elseif when == "secret" then e.state.secretValues["party"] = true
+            elseif when == "nil" then e.IsInInstance = function() return nil, nil end end
+            e.FireEvent("PLAYER_ENTERING_WORLD", false, when ~= "active")
+            e.FireEvent("LOADING_SCREEN_DISABLED")
+            eq(#n.Tracker.GetRunHistory(), 0, when)
+            eq(n.db.run.instanceID, 209, when)
+            eq(n.Lockouts.GetCurrentInstance().instanceID, 209, when)
+            e.IsInInstance, e.state.secretValues["party"] = get, nil
+            if when == "outside" then
+                e.state.inInstance, e.state.instanceType, e.state.resting = false, "none", true
+            else
+                e.state.instanceID = when == "other" and 349 or 209
+                e.state.instanceName = when == "other" and "Maraudon" or "Zul'Farrak"
+            end
+            e.FireEvent("LOADING_SCREEN_DISABLED")
+            if when == "outside" or when == "other" then
+                eq(n.Tracker.GetRunHistory()[1].duration, 180, when)
+                eq(n.Tracker.GetRunHistory()[1].copper, 20000, when)
+                if when == "outside" then
+                    eq(n.db.run, nil)
+                    eq(n.db.session.autoPauseReason, "resting")
+                else
+                    eq(n.db.run.instanceID, 349)
+                    eq(n.Tracker.GetRunState().copper, 0)
+                end
+            else
+                eq(n.Tracker.GetRunState().copper, 20000, when)
+                eq(n.Tracker.GetRunState().paused, false, when)
+                eq(#n.Tracker.GetRunHistory(), 0, when)
+            end
+            eq(#n.Lockouts.GetSlots(), when == "other" and 2 or 1, when)
+        end
     end)
 
     test("Walking back in, a reload and the exit clock only affect the original copy", function()
@@ -895,6 +1069,26 @@ return function(test, eq, boot)
                 eq(stats.rows[1].gph:GetText(), n.FormatGPH(zones[1][mode]) .. n.L.GPH_UNIT_SHORT)
             end
         end
+    end)
+
+    test("Stable ticks share the location check, never the subsequent reset click", function()
+        local e, n = boot()
+        local reads, get = 0, e.IsInInstance
+        e.IsInInstance = function() reads = reads + 1; return get() end
+        local function tick()
+            reads = 0
+            e.state.now = e.state.now + 1
+            for _, timer in ipairs(e.state.tickers) do timer.cb() end
+            return reads
+        end
+        eq(tick(), 0, "no location checks while idle")
+        n.Tracker.StartSession()
+        eq(tick(), 1)
+        e.state.inInstance, e.state.instanceType = true, "party"
+        eq(n.Lockouts.TriggerReset(true), false)
+        eq(e.state.resetCalls, 0)
+        visit(e, 209, "Zul'Farrak")
+        eq(tick(), 1)
     end)
 
     test("Active 1s ticks update HUD, Session, Stats, Prices and Minimap live without calling heavy snapshots", function()

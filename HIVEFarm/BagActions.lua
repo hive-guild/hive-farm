@@ -66,9 +66,9 @@ end
 
 local function sortMerchantCands(a, b)
     if a.isGray ~= b.isGray then return a.isGray end
-    if a.totalValue ~= b.totalValue then return a.totalValue > b.totalValue end
-    if a.bag ~= b.bag then return a.bag < b.bag end
-    return a.slot < b.slot
+    -- Later batches push the earliest sales out of the 12 buyback slots.
+    if a.totalValue ~= b.totalValue then return a.totalValue < b.totalValue end
+    return byBagSlot(a, b)
 end
 
 local function getSkipOpenMap()
@@ -235,11 +235,9 @@ local function holdForValue(link, id, meta, bound, record, entry, refreshedQuote
             -- Missing listings need consent for this visit. A material
             -- estimate can still rule out a green item before it is shown.
             local common = meta.quality == 1 and (meta.classID == 0 or meta.classID == 15)
-            local green = gear and meta.quality == 2
-            if common or (green and q.missingAuction) then
-                if not entry or not merchantOpen then return "unknown" end
-                reviewPrice = true
-            elseif not gear or meta.quality == 3 then return "unknown" end
+            local equipment = gear and (meta.quality == 1 or meta.quality == 2)
+            if not (common or equipment) or not entry or not merchantOpen then return "unknown" end
+            reviewPrice = true
         end
     end
     if gear and meta.quality >= 2 and ns.Disenchant.IsEnchanter() then
@@ -256,7 +254,6 @@ local function holdForValue(link, id, meta, bound, record, entry, refreshedQuote
         end
     end
     if reviewPrice then return "unlisted" end
-    return nil, not bound and gear and meta.quality == 2 and not q.hasQuote
 end
 
 local waitingItems = {}
@@ -325,7 +322,6 @@ local function checkSlot(bag, slot, info, session, saved, used, copies, refreshe
     if pending and (pending.key ~= key or pending.guid ~= guid or pending.id ~= id
         or pending.stackCount ~= count or not ID.EquipmentReady(id)) then pending = nil end
     local manualReview = not gray and not owned and not pending and "bound" or nil
-    local unpriced
     if manualReview and not reviewable(info, meta, entry, key, guid) then return nil, "unmatched" end
     if meta.sellPrice <= 0 or meta.quality >= 4 or meta.bindType == 4 or meta.classID == 12
         or (meta.bindType == 2 and info.isBound) or info.hasLoot or info.hasNoValue or ID.QuestProtected(bag, slot) then
@@ -342,8 +338,7 @@ local function checkSlot(bag, slot, info, session, saved, used, copies, refreshe
         local manual = ns.Prices.IsVendorOverride(id, key)
         if not manual or manualReview then
             if pending and pending.manual then return nil, "protected" end
-            local reason
-            reason, unpriced = holdForValue(link, id, meta, bound, pending or owned or entry, owned and entry, refreshedQuotes)
+            local reason = holdForValue(link, id, meta, bound, pending or owned or entry, owned and entry, refreshedQuotes)
             if reason == "unlisted" then
                 if gear and ID.GearProtected(bag, slot, link, true) then return nil, "protected" end
                 manualReview = "price"
@@ -356,7 +351,7 @@ local function checkSlot(bag, slot, info, session, saved, used, copies, refreshe
         name = meta.name or ("Item #" .. tostring(id)), quality = meta.quality, icon = meta.icon or 134400,
         stackCount = count, unitPrice = meta.sellPrice, totalValue = meta.sellPrice * count,
         isGray = gray, isBoP = bound, fromSession = owned and true or false, fromPending = pending ~= nil,
-        manualReview = manualReview, unpriced = unpriced, gear = gear,
+        manualReview = manualReview, gear = gear,
     }
 end
 
@@ -365,7 +360,7 @@ local function sameOffer(a, b)
     return a and b and a.guid == b.guid and a.link == b.link and a.key == b.key
         and a.totalValue == b.totalValue and a.stackCount == b.stackCount
         and a.bag == b.bag and a.slot == b.slot and a.manualReview == b.manualReview
-        and a.unpriced == b.unpriced and a.isBoP == b.isBoP
+        and a.isBoP == b.isBoP
 end
 
 function BA.ScanMerchant()
@@ -491,7 +486,8 @@ end
 
 local function hasUnpricedGear()
     for i = 1, merchantBatchCount do
-        if merchantQueue[i].unpriced then return true end
+        local item = merchantQueue[i]
+        if item.gear and item.manualReview == "price" then return true end
     end
 end
 
@@ -955,9 +951,20 @@ local function ensureMerchantButton()
     return btn
 end
 
--- UseContainerItem has no success result. Some clients update synchronously,
--- others briefly lock the slot. Neither a lock nor an empty offer is a sale.
-local function settleSales(finished, unlocked)
+-- An unrelated bag event can precede the server's first response. Only
+-- an observed lock and release on this exact stack signal a failed sale.
+local function saleRejected(item)
+    local guid = ID.GUID(item.bag, item.slot)
+    if not guid then return false end -- an unreadable slot is not a rejection
+    if guid ~= item.guid then return true end
+    local ok, info = pcall(C_Container.GetContainerItemInfo, item.bag, item.slot)
+    if not ok or not ID.Readable(info) then return false end
+    if info.itemID ~= item.id or info.stackCount ~= item.stackCount then return true end
+    if info.isLocked then item.sawLock = true
+    elseif item.sawLock then return true end
+end
+
+local function settleSales(finished)
     if not awaitingSale then return end
     local changed
     for guid, item in pairs(awaitingSale) do
@@ -966,7 +973,7 @@ local function settleSales(finished, unlocked)
             changed = ns.Tracker.ConfirmSale(item) or changed
             if not saleClosed then soldThisVisit = soldThisVisit + 1 end
             awaitingSale[guid] = nil
-        elseif finished or (unlocked and ID.Live(item)) or ID.GUID(item.bag, item.slot) ~= guid then
+        elseif finished or saleRejected(item) then
             awaitingSale[guid] = nil
         end
     end
@@ -1479,6 +1486,7 @@ function BA.GetHudAction()
         end
     end
 
+    if not ns.Tracker.CanProcessLoot() then return nil end
     -- Priority 2: 1-Click Disenchant (Enchanter with profitable session gear)
     if allowDE and ns.Disenchant and ns.Disenchant.GetQueue then
         local deQ, deGain = ns.Disenchant.GetQueue()
@@ -1545,14 +1553,15 @@ ns.On("LOGIN_DATA", function()
         BA.ScanHudActions()
     end)
     ns.RegisterEvent("LOOT_OPENED", function(_, _, fromItem)
-        if pendingOpen and ns.Plain(fromItem) and fromItem == true and ns.Tracker.ContainerOpened(pendingOpen) then
+        if pendingOpen and not pendingOpen.opened and ns.Plain(fromItem) and fromItem == true
+            and ns.Tracker.ContainerOpened(pendingOpen) then
             pendingOpen.opened = true
             pendingOpen.success = true
             pendingOpen = finishConsumption(pendingOpen, 1)
         end
     end)
     ns.RegisterEvent("BAG_UPDATE_DELAYED", function()
-        if awaitingSale then settleSales(false, true) end
+        if awaitingSale then settleSales(false) end
         if pendingOpen then pendingOpen = finishConsumption(pendingOpen, 1) end
         if pendingDrop then pendingDrop = finishConsumption(pendingDrop, pendingDrop.item.stackCount) end
         BA.PrunePendingVendor()
@@ -1580,10 +1589,15 @@ ns.On("LOGIN_DATA", function()
         unlockQueued = true
         C_Timer.After(0, function()
             unlockQueued = false
-            if awaitingSale then settleSales(false, true) end
+            if awaitingSale then settleSales(false) end
             onBagReady()
         end)
     end
+    ns.RegisterEvent("ITEM_LOCKED", function(_, bag, slot)
+        if not awaitingSale or not ns.PlainNum(bag) or not ns.PlainNum(slot) then return end
+        local item = awaitingSale[ID.GUID(bag, slot)]
+        if item and item.bag == bag and item.slot == slot then item.sawLock = true end
+    end)
     ns.RegisterEvent("ITEM_UNLOCKED", queueRefresh)
     local function itemData(_, id, success)
         if not ns.PlainNum(id) or not ns.Plain(success) or not success then return end

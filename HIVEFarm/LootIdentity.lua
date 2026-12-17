@@ -9,7 +9,7 @@ ID.LastBag = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS
 
 local session, approved, ready, equipmentReady, leavingWorld, restoring, settling
 local matchQueued, transferReady, legacyOwner
-local incompleteAt, retryBatch
+local incompleteAt, retryBatch, stableBags
 local snapshotDepth, snapshotSeq, snapshotFresh, snapshotComplete = 0, 0, false, false
 local review = {}
 local location
@@ -321,7 +321,8 @@ local function mergedParts(previous, receipt, count)
         if n == 0 then return end
         parts = { { count = n, zone = previous.zone, run = previous.run, trimmed = previous.trimmed } }
     end
-    if not receipt.filtered then
+    -- A new receipt has a boolean filter, an existing stack a unit count.
+    if not receipt.filtered or receipt.filtered == 0 then
         local last = parts[#parts]
         if last and last.zone == receipt.zone and last.run == receipt.run and last.trimmed == receipt.trimmed then
             last.count = last.count + count
@@ -368,6 +369,7 @@ end
 -- or unreadable copy can occur *after* a perfectly readable one in another bag.
 -- nil denotes a temporarily incomplete bag. false denotes an unsafe read.
 local function snapshot(current, gaps, seq)
+    local growing
     for bag = 0, ID.LastBag do
         local slots = C_Container.GetContainerNumSlots(bag)
         if not ns.PlainNum(slots) or slots < 0 then return false end
@@ -405,6 +407,10 @@ local function snapshot(current, gaps, seq)
                     local link = info.hyperlink
                     local nextKey = (row.link == link and row.id == id and row.key)
                         or ns.Tracker.ItemKey(link, id)
+                    if row.count and info.stackCount > row.count and approved[guid] and not receipts[nextKey] then
+                        growing = growing or {}
+                        growing[nextKey] = guid
+                    end
                     row.guid, row.id = guid, id
                     row.nextKey, row.nextCount = nextKey, info.stackCount
                     row.nextBag, row.nextSlot, row.nextLink = bag, slot, link
@@ -424,7 +430,52 @@ local function snapshot(current, gaps, seq)
             if free ~= empty then return nil end
         end
     end
-    return true
+    return true, growing
+end
+
+-- Sorting can fill a partial stack from several smaller ones. Only move
+-- existing receipts between the same GUIDs. A new copy, old stock, two
+-- growing targets or a change in the total leaves the increase unproven.
+local function combineStacks(current, key, target)
+    local dest = current[target]
+    if not dest or dest.key ~= key or not ID.Readable(dest.nextInfo) or dest.nextInfo.hasLoot then return end
+    for _, row in pairs(fresh) do if row.key == key then return end end
+    for guid, row in pairs(current) do
+        if row.nextKey == key and (not bags[guid] or row.key ~= key or not ID.Readable(row.nextInfo)
+            or row.nextInfo.hasLoot or (guid ~= target and row.nextCount > row.count)) then return end
+    end
+    local needed = dest.nextCount - dest.count
+    for guid, row in pairs(bags) do
+        if row.key == key then
+            local record = ID.Record(guid, key, row.count)
+            if not record or returning[guid] or (current[guid] and row.nextKey ~= key)
+                or (record.filtered or 0) > 0 then return end
+            if guid ~= target then
+                local moved = row.count - (current[guid] and row.nextCount or 0)
+                if moved > 0 and record.parts then return end
+                needed = needed - moved
+            end
+        end
+    end
+    if needed ~= 0 then return end
+    local meta = ns.Prices.GetItemMeta(dest.nextLink, dest.id)
+    if not meta or not meta.saleDataReady or meta.classID == 2 or meta.classID == 4 then return end
+
+    -- Keep the original runs and any evidence of better prices. The
+    -- normal pass below shortens or removes the contributing stacks.
+    local record = approved[target]
+    for guid, row in pairs(bags) do
+        if row.key == key and guid ~= target then
+            local moved = row.count - (current[guid] and row.nextCount or 0)
+            if moved > 0 then
+                local donor = approved[guid]
+                record.parts = mergedParts(record, donor, moved)
+                record.count = record.count + moved
+                record.hadQuote = record.hadQuote or donor.hadQuote
+                record.hadDE = record.hadDE or donor.hadDE
+            end
+        end
+    end
 end
 
 local function awaited(key, rollOnly)
@@ -502,17 +553,26 @@ local function canResumeSnapshot(now)
 end
 
 local function observe()
+    local wasStable = stableBags
+    stableBags = nil
     local current, decreased, gaps = {}, {}, {}
     for id in pairs(wornGaps) do gaps[id] = true end
     snapshotSeq = snapshotSeq + 1
-    local complete = snapshot(current, gaps, snapshotSeq)
+    local complete, growing = snapshot(current, gaps, snapshotSeq)
     if not complete then return complete end
     local now = GetTime()
     local rollOnly = settling or contexts.MERCHANT_SHOW
     local restricted = rollOnly or not session.running
+    local blocked, busy = ID.Blocked(true), ID.CursorBusy()
+    local clear = equipmentReady and not restoring and not rollOnly and not incompleteAt
+        and not next(gaps) and not next(uncertain) and not next(deferred) and not blocked and not busy
+    if growing and clear and wasStable and ready then
+        for key, target in pairs(growing) do combineStacks(current, key, target) end
+    end
     local admit = (ready or transferReady or canResumeSnapshot(now)) and not restoring
-        and not ID.Blocked(true) and not ID.CursorBusy()
-        and (session.running or session.autoPauseReason == "resting")
+        and not blocked and not busy
+        -- During a manual pause both sources below are closed except
+        -- for the materials from a verified cast started before pausing.
         and (not restricted or next(receipts) or ns.Tracker.AwaitingLoot(session, nil, rollOnly))
     -- If the previous inventory was known, a locked, half-loaded drop may
     -- finish arriving on ITEM_UNLOCKED. Keep that type's last complete view
@@ -623,8 +683,8 @@ local function observe()
             if not entry or (restoredCounts[key] or 0) > ID.ReviewLimit(entry) then review[guid] = nil end
         end
     end
-    -- Reordering slots preserves GUIDs. A split or merge also moves units
-    -- out of a stack of this type, so the new units cannot be trusted.
+    -- Moving units out of a stack can never prove a new drop. A pure
+    -- consolidation has already kept its existing receipts above.
     -- Scan the previous bag contents only, never every past drop of a long farm.
     for guid, previous in pairs(bags) do
         if not current[guid] then decreased[previous.key] = true end
@@ -643,7 +703,7 @@ local function observe()
     else
         receipts = {}
     end
-    if not ID.CursorBusy() then
+    if not busy then
         for guid, record in pairs(approved) do
             local keep = gaps[itemType(record.key)] and (record.count == 1 or ID.Loading(guid))
             if not current[guid] and not keep and not ID.SameStack(guid, record.count) then
@@ -656,6 +716,7 @@ local function observe()
             end
         end
     end
+    stableBags = clear
     return true, matched
 end
 
@@ -740,7 +801,7 @@ local function settleBags()
 end
 
 function ID.Start(s, fromWorld)
-    matchQueued, transferReady, legacyOwner = nil, nil, nil
+    matchQueued, transferReady, legacyOwner, stableBags = nil, nil, nil, nil
     incompleteAt, retryBatch, snapshotFresh, snapshotComplete = nil, nil, false, false
     session, approved, ready, restoring, settling = s, nil, false, nil, nil
     known, fresh, receipts, bags = {}, {}, {}, {}
@@ -812,7 +873,7 @@ function ID.OnLoot(s, key, qty, zone, run, filtered, followup)
     if session ~= s or restoring or ID.Blocked(roll) or ID.CursorBusy() or uncertain[itemType(key)] then return end
     if (leavingWorld or settling or (not ready and not canResumeSnapshot(GetTime())))
         and not (roll and transferReady) then return end
-    if not s.running and s.autoPauseReason ~= "resting" then return end
+    if not s.running and s.autoPauseReason ~= "resting" and not (followup and followup.disenchant) then return end
     local now = GetTime()
     local prev = receipts[key]
     if prev and now - prev.at <= MATCH_SECONDS then

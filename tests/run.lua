@@ -577,8 +577,7 @@ test("5/h Forever lockouts, rolling window and reset guards", function()
     envB.FireEvent("PLAYER_REGEN_DISABLED")
     eq(select(2, nsB.Lockouts.GetSlots()), 2, "CharB entering same instance without reset burns slot 2")
 
-    -- Non-leader in group: normal vendor/mail walk-out without reset MUST NOT burn a false lockout slot,
-    -- while an offline group logout-reset (offline >= 10s while leader resets) cleanly counts the new slot!
+    -- A vendor trip needs no new slot. A confirmed reset does.
     envB.state.inGroup = true
     envB.state.isLeader = false
     envB.state.now = envB.state.now + 120
@@ -592,7 +591,7 @@ test("5/h Forever lockouts, rolling window and reset guards", function()
     envB.FireEvent("PLAYER_REGEN_DISABLED")
     eq(select(2, nsB.Lockouts.GetSlots()), 2, "non-leader vendor trip burns no false lockout slot")
 
-    -- Group logout-reset while offline >= 10s -> leader resets while non-leader is logged out -> counts slot 3 on re-entry
+    -- The group leader confirms a reset after the offline player returns outside.
     envB.state.now = envB.state.now + 180
     envB.FireEvent("PLAYER_LOGOUT")
     local savedGroupDB = envB.HIVEFarmDB
@@ -601,7 +600,10 @@ test("5/h Forever lockouts, rolling window and reset guards", function()
     envB2.state.isLeader = false
     envB2.state.inInstance = false
     envB2.state.instanceType = "none"
-    envB2.FireEvent("PLAYER_ENTERING_WORLD") -- logged back in outside after leader reset
+    envB2.FireEvent("PLAYER_ENTERING_WORLD")
+    eq(select(2, nsB2.Lockouts.GetSlots()), 2, "logging in outside alone confirms nothing")
+    envB2.state.partyUnits.party1 = { name = "LeadChar", realm = "ForeverEU", isLeader = true }
+    envB2.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", "RESET:429:Dire Maul", "PARTY", "LeadChar-ForeverEU")
     envB2.state.inInstance = true
     envB2.state.instanceType = "party"
     envB2.state.instanceID = 429
@@ -2123,6 +2125,7 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
         API = {
             v1 = {
                 GetAuctionPriceByItemLink = function(_, l)
+                    if l == vndLink then return 2500 end -- confirmed below vendor
                     if l == forcedLink or l == overrideLink then return 10000 end
                     if l == ahLink then return 900000 end
                     if l == staleBlueBoE then return 800000 end -- 80g blue BoE with stale scan!
@@ -3052,8 +3055,16 @@ test("A fresh quote can clear farmed recipes, miscellaneous items and trade good
     assert(env.GameTooltip.lines[1]:find("Media\\Brand\\icon%-64", 1) ~= nil, "merchant tooltip header includes HIVE Farm icon-64")
 end)
 
--- 26. Group logout-reset inside instance (friend reset via /camp, fast PLAYER_CAMPING, /reload guard, solo guard)
-test("group logout-reset inside instance saves PB & counts new lockout while /reload and solo relog stay intact", function()
+-- 26. Actual reset confirmations, fast swaps, /reload and ordinary relogs.
+test("confirmed group logout-reset saves PB and starts one new visit while reload and solo relog resume", function()
+    local function confirmOnAlt(db, now)
+        local alt, n = boot({ charName = "ResetAlt", savedDB = db, now = now, skipWorld = true })
+        alt.state.inGroup, alt.state.isLeader = true, true
+        alt.FireEvent("PLAYER_ENTERING_WORLD")
+        alt.FireEvent("CHAT_MSG_SYSTEM", alt.INSTANCE_RESET_SUCCESS:format("Maraudon"))
+        alt.FireEvent("PLAYER_LOGOUT")
+        return n.db
+    end
     local env, ns = boot({ now = 1700000000, locale = "enUS" })
     env.state.inGroup = true
     env.state.isLeader = false
@@ -3067,11 +3078,11 @@ test("group logout-reset inside instance saves PB & counts new lockout while /re
     env.state.now = 1700000720 -- 12:00 run
     eq(select(2, ns.Lockouts.GetSlots()), 1, "1 lockout slot before friend reset")
 
-    -- (a) Friend reset via /camp / ESC menu WITHOUT Lua Logout() hook; 20s offline; spawns back inside Maraudon
-    -- even if IsInGroup() hasn't populated yet on the initial PLAYER_LOGIN frame!
+    -- (a) A witnessed reset persists even if the group roster is late on login.
     env.FireEvent("PLAYER_LOGOUT")
-    local env2, ns2 = stub.LoadAddon(addonDir, { now = 1700000740, savedDB = env.HIVEFarmDB, locale = "enUS" })
-    env2.state.inGroup = false -- simulates delayed group roster on PLAYER_LOGIN; wasInGroup saved on logout covers it!
+    local reset = confirmOnAlt(env.HIVEFarmDB, 1700000730)
+    local env2, ns2 = stub.LoadAddon(addonDir, { now = 1700000740, savedDB = reset, locale = "enUS" })
+    env2.state.inGroup = false
     env2.state.inInstance = true
     env2.state.instanceType = "party"
     env2.state.instanceID = 349
@@ -3097,7 +3108,8 @@ test("group logout-reset inside instance saves PB & counts new lockout while /re
     env2.state.now = 1700001340 -- +600s (10:00)
     env2.FireEvent("PLAYER_CAMPING")
     env2.FireEvent("PLAYER_LOGOUT")
-    local env3, ns3 = stub.LoadAddon(addonDir, { now = 1700001345, savedDB = env2.HIVEFarmDB, locale = "enUS" })
+    reset = confirmOnAlt(env2.HIVEFarmDB, 1700001342)
+    local env3, ns3 = stub.LoadAddon(addonDir, { now = 1700001345, savedDB = reset, locale = "enUS" })
     env3.state.inGroup = true
     env3.state.inInstance = true
     env3.state.instanceType = "party"

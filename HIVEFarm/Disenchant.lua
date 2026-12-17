@@ -14,6 +14,7 @@ ns.Disenchant = DE
 local DISENCHANT_SPELL_ID = 13262
 local DISENCHANT_ICON_FALLBACK = "Interface\\Icons\\INV_Enchant_Disenchant"
 local queue = {}
+local pausedQueue = {}
 local byKey = {}
 local totalGain = 0
 local lastSig = ""
@@ -33,10 +34,6 @@ end
 
 local function byGain(a, b)
     return a.gain > b.gain
-end
-
-local function tracking(s)
-    return s.running or s.autoPauseReason == "resting"
 end
 
 function DE.RefreshSpellCache()
@@ -146,7 +143,7 @@ local function quote(link, id, bound, record, refresh, scan)
     if not q or not q.meta.saleDataReady or (bound and q.meta.bindType == 2) then return end
     ns.Prices.RememberQuotes(record, q)
     if q.stale or q.deStatus == "stale" then return end
-    if not bound and q.meta.bindType ~= 1 and not q.hasQuote and (record.hadQuote or q.missingAuction) then return end
+    if not bound and q.meta.bindType ~= 1 and not q.hasQuote then return end
     -- The known part of a fresh material estimate is a lower bound. It can
     -- justify keeping the gear for disenchanting, never selling it for less.
     if ns.Prices.MeetsMinProfit(q.deValue, q.saleValue) then
@@ -266,15 +263,16 @@ function DE.Scan(refresh)
         lastSig = sig
         ns.Emit("DISENCHANT_UPDATED")
     end
-    return queue, totalGain
+    return DE.GetQueue()
 end
 
 function DE.GetQueue()
+    if not ns.Tracker.CanProcessLoot() then return pausedQueue, 0 end
     return queue, totalGain
 end
 
 function DE.GetCandidate(key)
-    return key and byKey[key] or nil
+    return key and ns.Tracker.CanProcessLoot() and byKey[key] or nil
 end
 
 local DE_THEME = {
@@ -896,7 +894,8 @@ function DE.CreateSecureButton(name, width, height)
     -- Validate immediately before the hardware action. A delayed bag event may still be pending.
     local function validTarget(self)
         local item = self._target
-        if not item or ID.Blocked() or ID.CursorBusy() or not ID.Owns(item.guid, item.key, item.stackCount) then return false end
+        if not item or not ns.Tracker.CanProcessLoot() or ID.Blocked() or ID.CursorBusy()
+            or not ID.Owns(item.guid, item.key, item.stackCount) then return false end
         local info = ID.Live(item)
         if not info then return false end
         if self._mode == "open" then return ns.BagActions.CanOpen(item, info) end
@@ -930,9 +929,9 @@ function DE.CreateSecureButton(name, width, height)
         else
             local s = ns.db.session
             completedCast = nil
-            pendingCast = tracking(s) and {
+            pendingCast = {
                 item = self._target, expires = ns.Now() + 6, session = s, origin = ID.Origin(self._target),
-            } or nil
+            }
         end
     end)
     btn:SetScript("PostClick", function(self, mouseBtn)
@@ -1012,7 +1011,7 @@ end
 -- until *both* success and consumption are known, even while resting.
 local function currentCast(s)
     local cast = pendingCast or completedCast
-    if cast and cast.session == s and cast.origin and tracking(s) and ns.Now() <= cast.expires then return cast end
+    if cast and cast.session == s and cast.origin and ns.Now() <= cast.expires then return cast end
 end
 
 function DE.AwaitingMaterial(s, key)
@@ -1025,7 +1024,7 @@ local function recordMaterial(cast)
     if not cast.link or cast ~= completedCast then return end
     completedCast = nil
     ns.Tracker.AddLootedItem(cast.link, cast.id, cast.qty, {
-        session = cast.session, zone = cast.origin.zone, run = cast.origin.run,
+        session = cast.session, zone = cast.origin.zone, run = cast.origin.run, disenchant = true,
     })
 end
 

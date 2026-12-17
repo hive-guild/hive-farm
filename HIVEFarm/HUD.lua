@@ -2755,11 +2755,14 @@ local function build()
                 return
             end
             local now = ns.Now()
+            -- Share this tick's location between auto-pause and the
+            -- portal check. A reset click still queries WoW directly.
+            local inFarm = ns.Lockouts.InFarmInstance()
             local idleChanged = false
             if running and db.hud and db.hud.autoPauseIdle and ns.Tracker and ns.Tracker.CheckIdleAutoPause then
-                idleChanged = ns.Tracker.CheckIdleAutoPause() == true
+                idleChanged = ns.Tracker.CheckIdleAutoPause(inFarm) == true
             end
-            local reconciled = (ns.Lockouts and ns.Lockouts.ReconcileZone and ns.Lockouts.ReconcileZone()) or false
+            local reconciled = ns.Lockouts.ReconcileZone(inFarm)
             if hasConfirm and now >= confirmResetUntil then
                 confirmResetUntil = 0
             end

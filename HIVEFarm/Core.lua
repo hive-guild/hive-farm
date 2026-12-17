@@ -4,7 +4,7 @@ local ADDON_NAME, ns = ...
 
 ns.NAME = ADDON_NAME or "HIVEFarm"
 ns.TITLE = "HIVE Farm"
-ns.VERSION = "1.0.0-rc.2"
+ns.VERSION = "1.0.0-rc.3"
 ns.FOREVER_CAP = 5
 ns.LOCKOUT_WINDOW = 3600
 ns.DEFAULT_MIN_PROFIT_PCT = 5
@@ -445,17 +445,11 @@ local function onEvent(_, event, ...)
         bindCharacter()
         ns.loggedIn = true
         ns.pendingReload = false
-        ns.pendingLogout = false
-        ns.RegisterEvent("PLAYER_CAMPING", function() ns.pendingLogout = true end)
-        ns.RegisterEvent("PLAYER_QUITING", function() ns.pendingLogout = true end)
         if type(hooksecurefunc) == "function" then
             pcall(hooksecurefunc, "ReloadUI", function() ns.pendingReload = true end)
             if type(_G.C_UI) == "table" and type(_G.C_UI.Reload) == "function" then
                 pcall(hooksecurefunc, _G.C_UI, "Reload", function() ns.pendingReload = true end)
             end
-            pcall(hooksecurefunc, "Logout", function() ns.pendingLogout = true end)
-            pcall(hooksecurefunc, "Quit", function() ns.pendingLogout = true end)
-            pcall(hooksecurefunc, "CancelLogout", function() ns.pendingLogout = false end)
         end
         -- Ordered startup so Tracker reconciles persisted runs BEFORE Lockouts checks current zone
         ns.Emit("LOGIN_DATA")
