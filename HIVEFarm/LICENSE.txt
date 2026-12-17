@@ -21,6 +21,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 Not covered by this licence:
+- World of Warcraft artwork and 3D boss renders belong to Blizzard
+  Entertainment. The portraits of Umbrinoth, The Wild King and Onyxia
+  were obtained via umbralmarket.com for World of Warcraft: Forever.
 - The HIVE name, signet and wordmark (Media/Brand). They stay with the HIVE
   guild and may not be used for other projects.
 - The font Inter (Media/Fonts/Inter-Regular.ttf,

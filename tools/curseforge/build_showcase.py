@@ -5,9 +5,9 @@ Expects @2x renders + .work/json from ./tools/preview/run.sh <preview_dir> enUS
 (run with HIVEFARM_ICON_CACHE populated so all Blizzard icons are 1:1 originals).
 
 Outputs under docs/curseforge/art/:
-  - showcase-overview-en.png   (1440x760, Featured: Compact HUD, Slim Micro Bar, Lifetime Spot Comparison)
-  - gallery-session-en.png     (1440x760: Session tab + Valuable Drop Toast + Merchant Sell + Frameless HUD)
-  - gallery-prices-hud-en.png  (1440x600: Prices tab + HUD settings tab side by side)
+  - showcase-overview-en.png   (1440x832, Featured: last vs. typical dungeon run)
+  - gallery-session-en.png     (1440x832: session, merchant, drop alert and frameless HUD)
+  - gallery-prices-hud-en.png  (1440x620: Prices tab + HUD settings tab side by side)
 
 usage:
   python3 -I tools/curseforge/build_showcase.py /tmp/hivefarm-preview
@@ -108,11 +108,12 @@ def make_backdrop(w, h, variant=0):
     return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8), "RGBA")
 
 
-def paste_panel(canvas, panel, x, y, target_w, target_h=None):
+def paste_panel(canvas, panel, x, y, target_w):
     """Paste a cleanly Lanczos-scaled UI panel with soft elevation shadow and subtle outer rim."""
     pw, ph = panel.size
-    if target_h is None:
-        target_h = int(round(ph * (target_w / float(pw))))
+    target_h = round(ph * target_w / pw)
+    if x < 1 or y < 1 or x + target_w >= canvas.width or y + target_h >= canvas.height:
+        raise ValueError(f"Panel would be cropped at {x},{y} ({target_w}x{target_h})")
     scaled = panel.resize((target_w, target_h), Image.Resampling.LANCZOS)
 
     pad = 28
@@ -132,12 +133,14 @@ def paste_panel(canvas, panel, x, y, target_w, target_h=None):
     return target_h
 
 
-def draw_label(draw, x, y, dot_rgb, title, font_bold):
-    r = 5
-    cy = y + 11
-    draw.ellipse((x, cy - r, x + r * 2, cy + r), fill=dot_rgb + (255,))
-    tx = x + r * 2 + 10
-    draw.text((tx, y), title, font=font_bold, fill=(235, 239, 246, 255))
+WHITE = "#f3f5f9"
+GOLD = "#ffcf54"
+MUTED = "#b8c2d0"
+
+
+def label(draw, x, y, text, size, color=WHITE, *, anchor="ls", regular=False):
+    path = os.path.join(FONT_DIR, "Inter-Regular.ttf") if regular else FONT_BOLD
+    draw.text((x, y), text, font=ImageFont.truetype(path, size), fill=color, anchor=anchor)
 
 
 def save_canvas(canvas, filename):
@@ -150,112 +153,73 @@ def save_canvas(canvas, filename):
     print(f"wrote {os.path.relpath(out, ROOT)} ({w}x{h})")
 
 
-def build_overview(preview_dir, font_bold):
-    compact = crop_exact(preview_dir, "hud-compact-c-instance-enUS")
-    micro = crop_exact(preview_dir, "hud-micro-c-instance-enUS")
-    stats = crop_exact(preview_dir, "window-stats-enUS")
-
-    W, H = 1440, 760
-    canvas = make_backdrop(W, H, variant=0)
+def build_overview(preview_dir):
+    # All panels and figures belong to the same simulated Stratholme run.
+    compact = crop_exact(preview_dir, "hud-compact-recap-enUS")
+    micro = crop_exact(preview_dir, "hud-micro-recap-enUS")
+    stats = crop_exact(preview_dir, "window-stats-recap-enUS")
+    canvas = make_backdrop(1440, 832)
     draw = ImageDraw.Draw(canvas)
 
-    margin_x, top_y, col_gap = 52, 43, 44
-    left_w = 426
-    right_w = W - margin_x * 2 - left_w - col_gap  # 866
-    label_h = 34
-
-    draw_label(draw, margin_x, top_y, (255, 207, 84), "COMPACT HUD", font_bold)
-    paste_panel(canvas, compact, margin_x, top_y + label_h, left_w)
-
-    right_x = margin_x + left_w + col_gap
-    draw_label(draw, right_x, top_y, (58, 208, 120), "LIFETIME SPOT COMPARISON", font_bold)
-    stats_h = paste_panel(canvas, stats, right_x, top_y + label_h, right_w)
-
-    micro_h = int(round(micro.size[1] * (left_w / float(micro.size[0]))))
-    micro_panel_y = top_y + label_h + stats_h - micro_h
-    draw_label(draw, margin_x, micro_panel_y - label_h, (240, 45, 75), "SLIM MICRO BAR", font_bold)
-    paste_panel(canvas, micro, margin_x, micro_panel_y, left_w)
-
+    label(draw, 46, 80, "Worth another run?", 58)
+    label(draw, 49, 122, "Stratholme in 7:10   ·   83g/h this session", 24, MUTED, regular=True)
+    label(draw, 860, 62, "Last run", 24, MUTED)
+    label(draw, 858, 121, "30g 53s*", 50, GOLD)
+    draw.line((1116, 42, 1116, 123), fill="#44505b", width=2)
+    label(draw, 1160, 62, "Typical run", 24, MUTED)
+    label(draw, 1158, 121, "23g 41s*", 50)
+    top = 158
+    right_h = paste_panel(canvas, stats, 522, top, 870)
+    left_h = paste_panel(canvas, compact, 48, top, 429)
+    micro_y = top + right_h - round(micro.height * 429 / micro.width)
+    label(draw, 48, micro_y - 15, "Micro bar", 19, MUTED)
+    if micro_y - top - left_h < 45:
+        raise ValueError("Check the micro bar caption after resizing the HUD")
+    paste_panel(canvas, micro, 48, micro_y, 429)
     save_canvas(canvas, "showcase-overview-en.png")
 
 
-def build_session_and_helpers(preview_dir, font_bold):
-    session = crop_exact(preview_dir, "window-session-recent-enUS")
+def build_session_and_helpers(preview_dir):
+    session = crop_exact(preview_dir, "window-session-enUS")
     toast = crop_exact(preview_dir, "toast-bigdrop-enUS")
-    merchant_btn = crop_exact(preview_dir, "merchant-sell-enUS", frame_ids=["HIVEFarmMerchantSellBtn"])
-
-    W, H = 1440, 760
-    canvas = make_backdrop(W, H, variant=1)
+    merchant = [crop_exact(preview_dir, f"merchant-{state}-enUS", ["HIVEFarmMerchantSellBtn"])
+                for state in ("sell", "done")]
+    frameless = crop_exact(preview_dir, "hud-compact-d2-frameless-instance-enUS", pad_px=40)
+    canvas = make_backdrop(1440, 832, variant=1)
     draw = ImageDraw.Draw(canvas)
 
-    margin_x, top_y, col_gap = 52, 43, 44
-    left_w = 866
-    right_w = W - margin_x * 2 - left_w - col_gap  # 426
-    right_x = margin_x + left_w + col_gap
-    label_h = 34
-
-    draw_label(draw, margin_x, top_y, (255, 207, 84), "SESSION LOOT, LOCKOUTS, RUNS & SHARE", font_bold)
-    session_h = paste_panel(canvas, session, margin_x, top_y + label_h, left_w)
-    bottom_y = top_y + label_h + session_h
-
-    # Right column: Valuable Drop Toast (top), Merchant 1-Click Sell (mid), Frameless HUD (bottom)
-    draw_label(draw, right_x, top_y, (179, 136, 255), "VALUABLE DROP ALERT", font_bold)
-    toast_h = paste_panel(canvas, toast, right_x, top_y + label_h, right_w)
-
-    mid_y = top_y + label_h + toast_h + 24
-    draw_label(draw, right_x, mid_y, (58, 208, 120), "MERCHANT 1-CLICK SELL", font_bold)
-    merch_h = paste_panel(canvas, merchant_btn, right_x, mid_y + label_h, right_w)
-
-    # Fit Frameless HUD cleanly into remaining vertical space with seamless natural world grain
-    avail_top = mid_y + label_h + merch_h + 24
-    draw_label(draw, right_x, avail_top, (240, 45, 75), "FRAMELESS HUD", font_bold)
-    frame_y = avail_top + label_h
-    max_fh = bottom_y - frame_y
-    frameless_full = crop_exact(preview_dir, "hud-compact-d-frameless-enUS", pad_px=48)
-    # Trim excess top/bottom backdrop slightly so aspect ratio fills right_w x max_fh naturally
-    fw_nat, fh_nat = frameless_full.size
-    desired_h = int(round(fw_nat * (max_fh / float(right_w))))
-    if desired_h < fh_nat:
-        trim = (fh_nat - desired_h) // 2
-        frameless_fit = frameless_full.crop((0, trim, fw_nat, trim + desired_h))
-    else:
-        frameless_fit = frameless_full
-    paste_panel(canvas, frameless_fit, right_x, frame_y, right_w, max_fh)
-
+    label(draw, 46, 80, "Keep it or sell it?", 54)
+    label(draw, 49, 120, "Compare vendor, auction and disenchant values before you sell.", 24, MUTED, regular=True)
+    top, x, width = 151, 1000, 392
+    bottom = top + paste_panel(canvas, session, 48, top, 904)
+    y = top + paste_panel(canvas, toast, x, top, width)
+    label(draw, x, y + 40, "At the merchant", 21, MUTED)
+    y += 55
+    for button in merchant:
+        y += paste_panel(canvas, button, x, y, width) + 8
+    frame_y = bottom - round(frameless.height * width / frameless.width)
+    if frame_y - y < 20:
+        raise ValueError("Check spacing above frameless HUD")
+    paste_panel(canvas, frameless, x, frame_y, width)
     save_canvas(canvas, "gallery-session-en.png")
 
 
-def build_prices_and_hud(preview_dir, font_bold):
-    prices = crop_exact(preview_dir, "window-prices-enUS")
-    hud = crop_exact(preview_dir, "window-hud-enUS")
-
-    W, H = 1440, 600
-    canvas = make_backdrop(W, H, variant=2)
+def build_prices_and_hud(preview_dir):
+    canvas = make_backdrop(1440, 620, variant=2)
     draw = ImageDraw.Draw(canvas)
-
-    margin_x, col_gap, label_h = 52, 44, 34
-    col_w = (W - margin_x * 2 - col_gap) // 2  # 646
-    panel_h = int(round(prices.size[1] * (col_w / float(prices.size[0]))))
-    top_y = (H - (label_h + panel_h)) // 2
-
-    draw_label(draw, margin_x, top_y, (58, 208, 120), "PRICE SOURCES & FEES", font_bold)
-    paste_panel(canvas, prices, margin_x, top_y + label_h, col_w)
-
-    right_x = margin_x + col_w + col_gap
-    draw_label(draw, right_x, top_y, (240, 45, 75), "HUD & ALERTS", font_bold)
-    paste_panel(canvas, hud, right_x, top_y + label_h, col_w)
-
+    for x, name, title in ((40, "prices", "Choose your prices and costs"),
+                           (738, "hud", "Choose what stays on screen")):
+        label(draw, x, 72, title, 32)
+        paste_panel(canvas, crop_exact(preview_dir, f"window-{name}-enUS"), x, 105, 662)
     save_canvas(canvas, "gallery-prices-hud-en.png")
 
 
 def main():
-    if len(sys.argv) < 2:
+    if len(sys.argv) != 2:
         raise SystemExit("usage: build_showcase.py <preview_dir>")
-    preview_dir = sys.argv[1]
-    font_bold = ImageFont.truetype(FONT_BOLD, 18)
-    build_overview(preview_dir, font_bold)
-    build_session_and_helpers(preview_dir, font_bold)
-    build_prices_and_hud(preview_dir, font_bold)
+    build_overview(sys.argv[1])
+    build_session_and_helpers(sys.argv[1])
+    build_prices_and_hud(sys.argv[1])
 
 
 if __name__ == "__main__":

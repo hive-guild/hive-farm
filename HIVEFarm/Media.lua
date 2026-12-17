@@ -13,9 +13,8 @@ Media.ICON = BASE .. "Brand\\icon"
 Media.ICON_ROUND = BASE .. "Brand\\icon-round"
 Media.ICON_FRAMELESS = BASE .. "Brand\\icon-frameless"
 Media.CHAT_ICON = BASE .. "Brand\\icon-64"
+Media.HEADER = BASE .. "Brand\\header"
 Media.WORDMARK = BASE .. "Brand\\wordmark"
-Media.WORDMARK_COORDS = { 0, 153 / 256, 0, 36 / 64 }
-Media.WORDMARK_RATIO = 153 / 36
 Media.SHEEN = BASE .. "Shapes\\sheen"
 Media.CIRCLE = BASE .. "Shapes\\circle"
 Media.RING = BASE .. "Shapes\\ring"
@@ -46,82 +45,68 @@ local ZONES_PREFIX = BASE .. "Zones\\"
 function Media.SetTex(tex, path)
     if not tex or not tex.SetTexture then return end
     if type(path) == "string" and path:sub(1, #BASE) == BASE and path:sub(1, #ZONES_PREFIX) ~= ZONES_PREFIX then
-        local ok = pcall(tex.SetTexture, tex, path, nil, nil, "TRILINEAR")
-        if ok then return end
+        local ok, applied = pcall(tex.SetTexture, tex, path, nil, nil, "TRILINEAR")
+        if ok and applied ~= false then return applied end
     end
-    tex:SetTexture(path)
+    return tex:SetTexture(path)
 end
 
 function Media.SetIcon(tex, name)
     Media.SetTex(tex, Media.Icon(name))
 end
 
--- Hand-painted 64x64 Endboss portraits (Media\Zones\<slug>.tga) for all Classic & Forever
--- dungeons and raids (EN + deDE), plus Blizzard built-in icons for open-world farm zones.
-local ICON_PREFIX = "Interface\\Icons\\"
-local ZONE_BOSS = {
-    -- Dungeons
-    ["stratholme"] = "stratholme",
-    ["dire maul"] = "dire-maul",
-    ["düsterbruch"] = "dire-maul",
-    ["scholomance"] = "scholomance",
-    ["blackrock depths"] = "blackrock-depths",
-    ["schwarzfelstiefen"] = "blackrock-depths",
-    ["blackrock spire"] = "blackrock-spire",
-    ["schwarzfelsspitze"] = "blackrock-spire",
-    ["lower blackrock spire"] = "blackrock-spire",
-    ["upper blackrock spire"] = "blackrock-spire",
-    ["untere schwarzfelsspitze"] = "blackrock-spire",
-    ["obere schwarzfelsspitze"] = "blackrock-spire",
-    ["maraudon"] = "maraudon",
-    ["zul'farrak"] = "zul-farrak",
-    ["scarlet monastery"] = "scarlet-monastery",
-    ["das scharlachrote kloster"] = "scarlet-monastery",
-    ["sunken temple"] = "sunken-temple",
-    ["the temple of atal'hakkar"] = "sunken-temple",
-    ["der tempel von atal'hakkar"] = "sunken-temple",
-    ["versunkener tempel"] = "sunken-temple",
-    ["uldaman"] = "uldaman",
-    ["razorfen downs"] = "razorfen-downs",
-    ["hügel der klingenhauer"] = "razorfen-downs",
-    ["razorfen kraul"] = "razorfen-kraul",
-    ["kral der klingenhauer"] = "razorfen-kraul",
-    ["gnomeregan"] = "gnomeregan",
-    ["the stockade"] = "stockade",
-    ["stormwind stockade"] = "stockade",
-    ["das verlies"] = "stockade",
-    ["blackfathom deeps"] = "blackfathom-deeps",
-    ["tiefschwarze grotte"] = "blackfathom-deeps",
-    ["shadowfang keep"] = "shadowfang-keep",
-    ["burg schattenfang"] = "shadowfang-keep",
-    ["the deadmines"] = "deadmines",
-    ["deadmines"] = "deadmines",
-    ["die todesminen"] = "deadmines",
-    ["wailing caverns"] = "wailing-caverns",
-    ["die höhlen des wehklagens"] = "wailing-caverns",
-    ["ragefire chasm"] = "ragefire-chasm",
-    ["der flammenschlund"] = "ragefire-chasm",
-    ["blackmaw hold"] = "blackmaw-hold",
-    ["the shaper's terrace"] = "shapers-terrace",
-    ["shaper's terrace"] = "shapers-terrace",
-    -- Raids
-    ["molten core"] = "molten-core",
-    ["geschmolzener kern"] = "molten-core",
-    ["onyxia's lair"] = "onyxia",
-    ["onyxias hort"] = "onyxia",
-    ["blackwing lair"] = "blackwing-lair",
-    ["pechschwingenhort"] = "blackwing-lair",
-    ["zul'gurub"] = "zul-gurub",
-    ["ruins of ahn'qiraj"] = "ahn-qiraj",
-    ["ruinen von ahn'qiraj"] = "ahn-qiraj",
-    ["temple of ahn'qiraj"] = "ahn-qiraj",
-    ["tempel von ahn'qiraj"] = "ahn-qiraj",
-    ["ahn'qiraj"] = "ahn-qiraj",
-    ["naxxramas"] = "naxxramas",
-}
+-- Native texel rectangles in the small header atlas (see build_header).
+-- Larger UI scales use the original high-resolution artwork.
+local function smallRect(tex, x, y, w, h)
+    if Media.SetTex(tex, Media.HEADER) == false then return false end
+    tex:SetTexCoord(x / 128, (x + w) / 128, y / 128, (y + h) / 128)
+    return true
+end
 
+function Media.SetHeader(parent, icon, title, mode, floating)
+    local scale = 1 / ns.UI.Pixel(parent)
+    local size = mode == "micro" and 20 or 26
+    local pixels = size * scale
+    local x, y, side
+    if pixels < 23 then
+        x, y, side = floating and 86 or 62, 1, 20
+    elseif pixels < 28 then
+        x, y, side = floating and 32 or 2, 1, 26
+    elseif pixels < 35 then
+        x, y, side = floating and 78 or 44, 73, 30
+    else
+        x, y, side = floating and 2 or 74, floating and 66 or 30, 39
+    end
+    icon:SetSize(size, size)
+    if pixels > 46 or not smallRect(icon, x, y, side, side) then
+        Media.SetTex(icon, floating and Media.ICON_FRAMELESS or Media.ICON)
+        icon:SetTexCoord(0, 1, 0, 1)
+    end
+    if not title then return end
+    local large = mode == "window"
+    local w, h = large and 68 or 60, large and 16 or 14
+    title:SetSize(w, h)
+    local width = w * scale
+    local sourceW, top, sourceH
+    if width < 64 then
+        sourceW, top, sourceH = 60, 30, 14
+    elseif width < 79 then
+        sourceW, top, sourceH = 68, 47, 16
+    else
+        sourceW, top, sourceH = 90, 107, 21
+    end
+    if width > 110 or not smallRect(title, 2, top, sourceW, sourceH) then
+        Media.SetTex(title, Media.WORDMARK)
+        title:SetTexCoord(0, 153 / 256, 0, 36 / 64)
+    end
+end
+
+local ICON_PREFIX = "Interface\\Icons\\"
 local ZONE_ICONS = {
     -- Open-World Farm Zones
+    ["mount hyjal"] = "Achievement_Zone_Mount Hyjal",
+    ["hyjal"] = "Achievement_Zone_Mount Hyjal",
+    ["berg hyjal"] = "Achievement_Zone_Mount Hyjal",
     ["winterspring"] = "Spell_Frost_FrostNova",
     ["winterquell"] = "Spell_Frost_FrostNova",
     ["eastern plaguelands"] = "Spell_Shadow_PlagueCloud",
@@ -166,21 +151,44 @@ local ZONE_ICONS = {
     ["vorgebirge des hügellands"] = "INV_Misc_Herb_03",
 }
 
-local function normZoneName(name)
-    if not ns.PlainStr(name) or name == "" then return nil end
-    local s = name:match("^%s*(.-)%s*$")
-    if s == "" then return nil end
-    return s:gsub("Ä", "ä"):gsub("Ö", "ö"):gsub("Ü", "ü"):lower()
+local function staticIcon(art, name)
+    if art then return art.icon or ZONES_PREFIX .. art.zone end
+    local tex = ZONE_ICONS[ns.Instances.NormalizedName(name)]
+    if tex then return ICON_PREFIX .. tex end
 end
 
-function Media.ZoneIcon(name)
-    local key = normZoneName(name)
-    if not key then return nil end
-    local boss = ZONE_BOSS[key]
-    if boss then return ZONES_PREFIX .. boss end
-    local tex = ZONE_ICONS[key]
-    if not tex then return nil end
-    return ICON_PREFIX .. tex
+-- Chat and tooltips require a file path/ID, not a live portrait.
+function Media.ZoneIcon(name, key)
+    return staticIcon(ns.Instances.Find(name, key), name)
+end
+
+local function showPortrait(tex, displayID)
+    if type(_G.SetPortraitTextureFromCreatureDisplayID) ~= "function" then return false end
+    Media.SetTex(tex, nil)
+    if not pcall(_G.SetPortraitTextureFromCreatureDisplayID, tex, displayID) then return false end
+    local path = tex:GetTexture()
+    return ns.Plain(path) and path ~= 0 and path ~= ""
+end
+
+-- Dedicated zone textures only. Never render a creature again on a clock tick.
+-- An unavailable portrait or local file falls back to a static image, then
+-- the caller's vector icon. These textures never receive a filter override.
+function Media.SetZone(tex, name, key)
+    local art = ns.Instances.Find(name, key)
+    local token = art or (ns.PlainStr(name) and name)
+    if token and tex._farmZone == token then return true end
+    tex._farmZone = nil
+    if art and art.portrait and showPortrait(tex, art.portrait) then
+        tex._farmZone = token
+        return true
+    end
+    local path = staticIcon(art, name)
+    if not path then return false end
+    if Media.SetTex(tex, path) == false then
+        if not art or not art.icon or not art.zone or Media.SetTex(tex, ZONES_PREFIX .. art.zone) == false then return false end
+    end
+    tex._farmZone = token
+    return true
 end
 
 -- style: "body" (default) | "strong" | "num" | "caps"
@@ -191,8 +199,8 @@ function Media.SetFont(fs, size, style, flags)
     if style == true or style == "num" or style == "strong" or style == "caps" then
         face = Media.FONT_STRONG
     end
-    local ok = pcall(fs.SetFont, fs, face, sz, flags or "")
-    if not ok then
+    local ok, applied = pcall(fs.SetFont, fs, face, sz, flags or "")
+    if not ok or applied == false then
         local fallback = _G.GameFontNormal and _G.GameFontNormal:GetFont()
         if fallback then pcall(fs.SetFont, fs, fallback, sz, flags or "") end
     end

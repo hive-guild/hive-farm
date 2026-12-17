@@ -21,6 +21,11 @@ local function safeNum(v)
     return nil
 end
 
+local function auctionatorAPI()
+    local api = type(Auctionator) == "table" and Auctionator.API
+    return type(api) == "table" and type(api.v1) == "table" and api.v1 or nil
+end
+
 function Prices.IsAvailable(key)
     if key == "vendor" then return true end
     if key == "tsm" then
@@ -180,6 +185,16 @@ function Prices.ToggleVendorOverride(itemID)
     end
     local on = ns.db.prices.vendorOverrides[id] ~= true
     ns.db.prices.vendorOverrides[id] = on and true or nil
+    if not on then
+        -- A revoked instruction must also stop queued sales from previous sessions.
+        for _, saved in pairs(ns.db.pendingVendor) do
+            if type(saved) == "table" then
+                for guid, record in pairs(saved) do
+                    if type(record) == "table" and record.id == id then saved[guid] = nil end
+                end
+            end
+        end
+    end
     Prices.InvalidateCache()
     ns.Emit("PRICES_UPDATED")
     return on
@@ -228,6 +243,7 @@ local function getItemInfoSafe(itemLink, itemID)
         itemLevel = itemLevel,
         icon = ns.Plain(icon) and icon or nil,
         sellPrice = safeNum(sellPrice) or 0,
+        saleDataReady = ns.PlainNum(quality) and quality >= 0 and ns.PlainNum(bindType) and cid ~= nil,
         classID = cid,
         subClassID = scid,
         bindType = ns.PlainNum(bindType) and bindType or 0,
@@ -270,7 +286,7 @@ end
 
 local function queryAuctionator(itemLink, itemID, staleDays)
     if not Prices.IsAvailable("auctionator") then return nil end
-    local v1 = Auctionator and Auctionator.API and Auctionator.API.v1
+    local v1 = auctionatorAPI()
     if v1 then
         local price
         if itemLink and type(v1.GetAuctionPriceByItemLink) == "function" then
@@ -516,8 +532,8 @@ end
 
 local function queryDirectDisenchant(srcKey, itemLink, itemID)
     if srcKey == "auctionator" then
-        if type(Auctionator) == "table" and Auctionator.API and Auctionator.API.v1 then
-            local v1 = Auctionator.API.v1
+        local v1 = auctionatorAPI()
+        if v1 then
             if itemLink and type(v1.GetDisenchantPriceByItemLink) == "function" then
                 local ok, v = pcall(v1.GetDisenchantPriceByItemLink, CALLER_ID, itemLink)
                 if ok and safeNum(v) then return safeNum(v), "ATR-DE" end
@@ -638,9 +654,12 @@ function Prices.MeetsDisenchantMargin(deVal, altVal)
 end
 
 -- Returns: unitValue (copper), sourceShort, isAH, stale, saleRate, meta
-function Prices.Evaluate(itemLink, itemID)
+function Prices.Evaluate(itemLink, itemID, refresh)
     local key = itemLink or (itemID and tostring(itemID))
     if not key then return 0, "VND", false, false, nil, nil end
+    -- A saved session (or a new auction scan without an event) may have
+    -- outlived its valuation. Recheck only the item about to be acted on.
+    if refresh then cache[key] = nil end
     local hit = cache[key]
     if hit then
         return hit.value, hit.source, hit.isAH, hit.stale, hit.saleRate, hit.meta
@@ -654,9 +673,9 @@ function Prices.Evaluate(itemLink, itemID)
         return 0, "VND", false, false, nil, nil
     end
     local vendor = meta.sellPrice or 0
-    if vendor == 0 and type(Auctionator) == "table" and Auctionator.API and Auctionator.API.v1
-        and type(Auctionator.API.v1.GetVendorPriceByItemLink) == "function" and itemLink then
-        local ok, v = pcall(Auctionator.API.v1.GetVendorPriceByItemLink, CALLER_ID, itemLink)
+    local atr = vendor == 0 and auctionatorAPI()
+    if atr and type(atr.GetVendorPriceByItemLink) == "function" and itemLink then
+        local ok, v = pcall(atr.GetVendorPriceByItemLink, CALLER_ID, itemLink)
         if ok and safeNum(v) then vendor = safeNum(v) end
     end
 
@@ -755,7 +774,8 @@ function Prices.Evaluate(itemLink, itemID)
         local netAH = db.deductAHCut and math.floor(foundVal * 0.95 + 0.5) or foundVal
         if vendor > 0 and netAH <= vendorFloor then
             if hadFreshAH then ahBelowVendor = true end
-            foundVal, foundSrc, isAH, isStale = vendor, "VND", false, false
+            -- A stale low listing cannot authorize a sale, even at the vendor floor.
+            foundVal, foundSrc, isAH = vendor, "VND", false
         elseif db.deductAHCut then
             foundVal = netAH
         end
@@ -770,10 +790,17 @@ function Prices.Evaluate(itemLink, itemID)
         stale = isStale and true or false,
         saleRate = saleRate,
         ahBelowVendor = ahBelowVendor,
+        hasQuote = hadFreshAH,
         meta = meta,
     }
     cache[key] = res
     return res.value, res.source, res.isAH, res.stale, res.saleRate, meta
+end
+
+-- Distinguish an explicit vendor decision from a failed lookup.
+function Prices.HasQuote(itemLink, itemID)
+    local res = cache[itemLink or tostring(itemID)]
+    return res and res.hasQuote
 end
 
 -- True only when a fresh (non-stale) AH source confirmed the item is worth <= vendor price.

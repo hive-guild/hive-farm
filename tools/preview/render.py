@@ -3,7 +3,7 @@
 
 render.py metrics <out.lua>                 -> Inter advance tables for capture.lua (GetStringWidth)
 render.py render <jsonDir> <outDir>         -> PNGs per scenario: @1x (GPU bilinear, no mips),
-                                               @1x-mip (clean Lanczos downsampling) and @2x (detail)
+                                               @1x-mip (simulated texture filters) and @2x (detail)
 Always run with `python3 -I`.
 """
 import colorsys
@@ -306,20 +306,49 @@ def truncate(font, text, width):
 # ---------------------------------------------------------------------------
 _tex_cache = {}
 
-# Classic/Forever item FileDataID -> authentic Blizzard icon filename (loaded from HIVEFARM_ICON_CACHE when present)
+# FileDataIDs checked against the installed 1.60.1 client. 236424 includes an actual trailing space.
 FILE_ID_TO_ICON = {
-    132502: "inv_belt_04",
-    132535: "inv_boots_05",
-    132886: "inv_enchant_shardbrilliantlarge",
+    132400: "inv_axe_09",
+    132493: "inv_belt_04",
+    132539: "inv_boots_05",
+    132873: "inv_enchant_shardbrilliantlarge",
     132903: "inv_fabric_purplefire_01",
-    133723: "inv_misc_bone_08",
-    134118: "inv_misc_gem_emerald_01",
-    134120: "inv_misc_gem_pearl_03",
-    134134: "inv_misc_gem_ruby_02",
+    133038: "inv_hammer_01",
+    133725: "inv_misc_bone_08",
+    134104: "inv_misc_gem_emerald_01",
+    134122: "inv_misc_gem_pearl_03",
+    134129: "inv_misc_gem_ruby_02",
+    134237: "inv_misc_key_03",
+    134400: "inv_misc_questionmark",
     134433: "inv_misc_shell_03",
-    135033: "inv_shoulder_23",
-    135293: "inv_sword_19",
+    134708: "inv_pick_02",
+    135054: "inv_shoulder_23",
+    135317: "inv_sword_19",
     135349: "inv_sword_04",
+    135861: "spell_frost_summonwaterelemental",
+    136187: "spell_shadow_raisedead",
+    236400: "achievement_boss_amnennar_the_coldbringer",
+    236401: "achievement_boss_archaedas",
+    236403: "achievement_boss_bazil_akumai",
+    236404: "achievement_boss_bazil_thredd",
+    236405: "achievement_boss_charlgarazorflank",
+    236406: "achievement_boss_chiefukorzsandscalp",
+    236407: "achievement_boss_cthun",
+    236409: "achievement_boss_edwinvancleef",
+    236410: "achievement_boss_emperordagranthaurissan",
+    236413: "achievement_boss_hakkar",
+    236424: "achievement_boss_mekgineer_thermaplugg ",
+    236425: "achievement_boss_mutanus_the_devourer",
+    236428: "achievement_boss_ossiriantheunscarred",
+    236432: "achievement_boss_princesstheradras",
+    236434: "achievement_boss_shadeoferanikus",
+    237509: "spell_arcane_teleportdalaran",
+    254094: "achievement_boss_kelthuzad_01",
+    254646: "achievement_boss_archmagearugal",
+    254648: "achievement_boss_generaldrakkisath",
+    254649: "achievement_boss_nefarion",
+    254650: "achievement_boss_onyxia",
+    254652: "achievement_boss_ragnaros",
 }
 
 
@@ -383,14 +412,23 @@ def sample_texture(img, tc, dw, dh, mip):
         l, r, t, b = 0.0, 1.0, 0.0, 1.0
     sx0, sx1, sy0, sy1 = l * sw, r * sw, t * sh, b * sh
     pm = img.convert("RGBa")
-    if mip:
-        crop = pm.crop((round(sx0), round(sy0), round(sx1), round(sy1)))
-        out = crop.resize((dw, dh), Image.Resampling.LANCZOS)
-    else:
-        a = (sx1 - sx0) / dw
-        e = (sy1 - sy0) / dh
-        out = pm.transform((dw, dh), Image.Transform.AFFINE, (a, 0, sx0, 0, e, sy0),
-                           resample=Image.Resampling.BILINEAR)
+
+    def sample_level(level):
+        span = 2 ** level
+        level_img = pm if not level else pm.resize((max(1, sw // span), max(1, sh // span)), Image.Resampling.BOX)
+        x, y = level_img.width / sw, level_img.height / sh
+        return level_img.transform((dw, dh), Image.Transform.AFFINE,
+                                   ((sx1 - sx0) * x / dw, 0, sx0 * x, 0, (sy1 - sy0) * y / dh, sy0 * y),
+                                   resample=Image.Resampling.BILINEAR)
+
+    # Approximate GPU trilinear minification, including the atlas gutters.
+    # A perfect Lanczos resize of just the motif overstates in-game sharpness.
+    scale = max(abs(sx1 - sx0) / dw, abs(sy1 - sy0) / dh, 1)
+    lod = min(math.log2(scale), math.log2(max(sw, sh))) if mip else 0
+    base = math.floor(lod)
+    out = sample_level(base)
+    if lod > base:
+        out = Image.blend(out, sample_level(base + 1), lod - base)
     return out.convert("RGBA")
 
 
@@ -540,7 +578,7 @@ def render_texture(cv, scene, n, mip):
         icon_name = FILE_ID_TO_ICON.get(d["fileID"])
         img = load_texture("Interface/Icons/" + icon_name) if icon_name else None
         if img is not None:
-            layer = sample_texture(img, d.get("texCoord"), w, h, mip)
+            layer = sample_texture(img, d.get("texCoord"), w, h, mip and d.get("filterMode") == "TRILINEAR")
         else:
             layer = placeholder_icon(d["fileID"], (w, h))
         layer = tint(layer, (vc[0], vc[1], vc[2], vc[3] * alpha))
@@ -555,7 +593,7 @@ def render_texture(cv, scene, n, mip):
             else:
                 layer = Image.new("RGBA", (w, h), (255, 0, 255, int(200 * alpha)))  # missing texture
         else:
-            layer = sample_texture(img, d.get("texCoord"), w, h, mip)
+            layer = sample_texture(img, d.get("texCoord"), w, h, mip and d.get("filterMode") == "TRILINEAR")
             layer = tint(layer, (vc[0], vc[1], vc[2], vc[3] * alpha))
         cv.composite(layer, X0, Y0)
 

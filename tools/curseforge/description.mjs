@@ -17,6 +17,10 @@ const PROJECT = readProjectId();
 const HOME = `https://authors.curseforge.com/#/projects/${PROJECT}/description`;
 const draft = readFileSync(join(ROOT, "docs", "curseforge", "description-draft.md"), "utf8");
 if (draft.includes('\\"')) throw new Error("description-draft.md enthält Backslash-escapte Anführungszeichen (\\\") — CurseForge-Sanitizer zerstört dadurch style-Attribute!");
+// The local gallery uses relative paths until the approved art has a public attachment URL.
+if (!process.argv.includes("--check") && /<img\b[^>]*\bsrc\s*=\s*["'](?:\.\/)?art\//i.test(draft)) {
+  throw new Error("Lokales Vorschaubild im Entwurf. Vor dem Veröffentlichen die öffentliche Galerie-URL einsetzen.");
+}
 // CurseForge's sanitizer rewrites the markup (attributes, self-closing tags), never the content: the comparison is the
 // visible text plus the number of pictures, and no escaped tag (23.11.2026: 31982 stored for 32215 sent, text equal).
 const norm = (s) => {

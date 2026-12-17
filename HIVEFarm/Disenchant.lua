@@ -1,12 +1,13 @@
 -- Disenchant.lua: Smart 1-click Disenchant advisor for Enchanters (WoW Forever 16001).
 -- Ultra-low overhead & 100% taint-free:
 --   * Caches Enchanter state, scans ONLY when session has items and bags/prices change.
---   * Strictly ignores player's own swap gear (session-only + baseline-slot + count cap) & Epics.
+--   * Strictly ignores player's own swap gear (character-bound GUID + loot receipt) & Epics.
 --   * SecureActionButtonTemplate overlays parent to UIParent (never HUD/Window) with
 --     RegisterStateDriver("[combat] hide; show") so HUD/Window never hit ADDON_ACTION_BLOCKED.
 --   * Decrements disenchanted item on UNIT_SPELLCAST_SUCCEEDED (13262) so resulting mats don't double-count.
 local _, ns = ...
 
+local ID = ns.LootIdentity
 local DE = {}
 ns.Disenchant = DE
 
@@ -104,7 +105,7 @@ end
 local function queueSignature(q, gain)
     if #q == 0 then return "" end
     local head = q[1]
-    return ("%d:%d:%s:%d:%d"):format(#q, gain, head.key or "", head.bag or -1, head.slot or -1)
+    return ("%d:%d:%s:%d:%d"):format(#q, gain, head.guid, head.bag, head.slot)
 end
 
 function DE.SkipItem(key)
@@ -120,6 +121,28 @@ function DE.SkipNext()
     local nextItem = queue[1]
     if nextItem and nextItem.key then
         DE.SkipItem(nextItem.key)
+    end
+end
+
+local function quote(link, id, bound, record, refresh)
+    local meta = ns.Prices.GetItemMeta(link, id)
+    if not record or not meta or meta.bindType == 4 or (bound and meta.bindType == 2)
+        or (meta.quality ~= 2 and meta.quality ~= 3) then return end
+    local expected = ns.Prices.GetDisenchantValue(link, id, meta)
+    local alternate = meta.sellPrice or 0
+    if not bound and meta.bindType ~= 1 then
+        local market, _, isAH, stale, _, live = ns.Prices.Evaluate(link, id, refresh)
+        if not live or stale then return end
+        if ns.Prices.HasQuote(link, id) then
+            record.hadQuote = true
+        elseif record.hadQuote then
+            return
+        end
+        if isAH and market > alternate then alternate = market end
+    end
+    if ns.Prices.MeetsDisenchantMargin(expected, alternate) then
+        record.hadDE = true
+        return meta, expected, alternate
     end
 end
 
@@ -143,7 +166,6 @@ function DE.Scan()
     end
 
     local skips = getSkipMap() or {}
-    local baseline = type(session.baselineSlots) == "table" and session.baselineSlots or nil
     local usedPerKey = {}
     local maxBag = tonumber(NUM_BAG_SLOTS) or 4
 
@@ -152,53 +174,42 @@ function DE.Scan()
         if okN and ns.PlainNum(numSlots) and numSlots > 0 then
             for slot = 1, numSlots do
                 local okI, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
-                if okI and type(info) == "table" and ns.PlainNum(info.itemID) and not info.isLocked then
+                if okI and ID.Readable(info) and not info.isLocked then
                     local link = ns.PlainStr(info.hyperlink) and info.hyperlink or nil
                     local key = itemKey(link, info.itemID)
                     local sessEntry = key and sessionItems[key] or nil
-                    local isBaselineSlot = baseline and (baseline[bag .. ":" .. slot] == key)
+                    local guid = sessEntry and ID.GUID(bag, slot)
                     local allowed = sessEntry and (sessEntry.count or 0) or 0
                     local used = usedPerKey[key] or 0
 
                     -- SAFETY: only items looted in this session (never pre-session swap gear)
-                    if sessEntry and allowed > used and not isBaselineSlot and not skips[key]
-                        and isEquippableGear(link, info.itemID) then
-                        local meta = ns.Prices.GetItemMeta(link, info.itemID)
-                        -- SAFETY: Uncommon (2) & Rare (3) gear only; Epics/Legendaries stay protected
-                        if meta and (meta.quality == 2 or meta.quality == 3) then
-                            local deVal = ns.Prices.GetDisenchantValue(link, info.itemID, meta)
-                            if deVal and deVal > 0 then
-                                local vendor = meta.sellPrice or 0
-                                local altVal = vendor
-                                if not info.isBound and meta.bindType ~= 1 and meta.bindType ~= 4 then
-                                    local marketVal, _, isAH = ns.Prices.Evaluate(link, info.itemID)
-                                    if isAH and marketVal and marketVal > altVal then
-                                        altVal = marketVal
-                                    end
-                                end
-                                if ns.Prices.MeetsDisenchantMargin(deVal, altVal) then
-                                    local gain = deVal - altVal
-                                    local gainPct = (altVal > 0) and math.floor((gain * 100) / altVal + 0.5) or nil
-                                    local cand = {
-                                        bag = bag,
-                                        slot = slot,
-                                        key = key,
-                                        link = link,
-                                        id = info.itemID,
-                                        name = meta.name,
-                                        icon = meta.icon or 134400,
-                                        quality = meta.quality,
-                                        deValue = deVal,
-                                        altValue = altVal,
-                                        gain = gain,
-                                        gainPct = gainPct,
-                                    }
-                                    usedPerKey[key] = used + 1
-                                    queue[#queue + 1] = cand
-                                    if not byKey[key] then byKey[key] = cand end
-                                    totalGain = totalGain + gain
-                                end
-                            end
+                    local record = sessEntry and ID.Record(guid, key, 1)
+                    if record and allowed > used and not skips[key] and info.stackCount == 1
+                        and not ns.Prices.IsVendorOverride(info.itemID) and isEquippableGear(link, info.itemID)
+                        and not info.hasLoot and not ID.QuestProtected(bag, slot) then
+                        local meta, deVal, altVal = quote(link, info.itemID, info.isBound, record)
+                        if meta then
+                            local gain = deVal - altVal
+                            local gainPct = (altVal > 0) and math.floor((gain * 100) / altVal + 0.5) or nil
+                            local cand = {
+                                guid = guid, stackCount = 1,
+                                bag = bag,
+                                slot = slot,
+                                key = key,
+                                link = link,
+                                id = info.itemID,
+                                name = meta.name,
+                                icon = meta.icon or 134400,
+                                quality = meta.quality,
+                                deValue = deVal,
+                                altValue = altVal,
+                                gain = gain,
+                                gainPct = gainPct,
+                            }
+                            usedPerKey[key] = used + 1
+                            queue[#queue + 1] = cand
+                            if not byKey[key] then byKey[key] = cand end
+                            totalGain = totalGain + gain
                         end
                     end
                 end
@@ -278,6 +289,7 @@ function DE.HideSecureOverlay(btn)
         return
     end
     deferredOverlays[btn] = nil
+    if not btn._driverRegistered and not btn._target and not btn:IsShown() then return end
     if btn._driverRegistered and type(UnregisterStateDriver) == "function" then
         pcall(UnregisterStateDriver, btn, "visibility")
         btn._driverRegistered = false
@@ -285,8 +297,11 @@ function DE.HideSecureOverlay(btn)
     if btn.SetAttribute then
         btn:SetAttribute("type1", nil)
         btn:SetAttribute("macrotext1", nil)
+        btn:SetAttribute("spell1", nil)
+        btn:SetAttribute("target-bag1", nil)
+        btn:SetAttribute("target-slot1", nil)
     end
-    btn._targetKey = nil
+    btn._targetKey, btn._target, btn._onLeftClick = nil, nil, nil
     btn._mode = nil
     btn._onRightClick = nil
     btn._onTooltip = nil
@@ -300,7 +315,6 @@ function DE.HideSecureOverlay(btn)
     btn._lastBottom = nil
     btn._lastStrata = nil
     btn._lastLvl = nil
-    btn._lastMacro = nil
     btn._lastSkipOn = nil
     btn._lastSkipW = nil
     btn._lastSkipH = nil
@@ -325,7 +339,7 @@ function DE.SyncSecureMacro(btn, slot, visible, strata, spec)
     end
     deferredOverlays[btn] = nil
 
-    if not visible or type(spec) ~= "table" or not ns.PlainStr(spec.macro) or spec.macro == "" or not slot then
+    if not visible or type(spec) ~= "table" or not spec.target or not slot or ID.Blocked() then
         DE.HideSecureOverlay(btn)
         return false
     end
@@ -393,14 +407,35 @@ function DE.SyncSecureMacro(btn, slot, visible, strata, spec)
         btn:ApplySpec(spec)
     end
 
-    if btn.SetAttribute and btn._lastMacro ~= spec.macro then
-        btn:SetAttribute("type1", "macro")
+    local item = spec.target
+    local changed = not btn._target or btn._target.guid ~= item.guid or btn._target.bag ~= item.bag
+        or btn._target.slot ~= item.slot or btn._target.stackCount ~= item.stackCount or btn._actionMode ~= spec.mode
+    local refreshTip = changed or btn._target.gain ~= item.gain or btn._target.altValue ~= item.altValue
+        or btn._lastCount ~= spec.countText or btn._lastValue ~= spec.valText
+    if changed then
+        -- SecureTemplates targets the bag slot only while an item-targeting spell is active.
+        -- Never follow a failed /cast with an unconditional /use on equipment.
+        local de = spec.mode == "disenchant"
+        btn:SetAttribute("type1", de and "spell" or "macro")
+        btn:SetAttribute("spell1", de and DISENCHANT_SPELL_ID or nil)
+        btn:SetAttribute("target-bag1", de and item.bag or nil)
+        btn:SetAttribute("target-slot1", de and item.slot or nil)
         btn:SetAttribute("macrotext1", spec.macro)
-        btn._lastMacro = spec.macro
+        btn._actionMode = spec.mode
     end
-    btn._targetKey = spec.targetKey
+    btn._targetKey, btn._target = item.key, item
+    btn._lastCount, btn._lastValue = spec.countText, spec.valText
     if not btn:IsShown() then
         btn:Show()
+    end
+    if refreshTip and _G.GameTooltip and _G.GameTooltip.IsOwned then
+        local tip = _G.GameTooltip
+        if tip:IsOwned(btn) then
+            local showTip = btn._onTooltip or DE.ShowTooltip
+            showTip(btn)
+        elseif btn.skipBtn and tip:IsOwned(btn.skipBtn) then
+            if btn._onSkipTooltip then btn._onSkipTooltip(btn.skipBtn) else tip:Hide() end
+        end
     end
     if not btn._driverRegistered and type(RegisterStateDriver) == "function" then
         pcall(RegisterStateDriver, btn, "visibility", "[combat] hide; show")
@@ -426,11 +461,9 @@ function DE.SyncSecureOverlay(btn, slot, visible, strata, label, valText, valCol
         return false
     end
 
-    local spell = DE.GetSpellName()
     return DE.SyncSecureMacro(btn, slot, true, strata, {
         mode = "disenchant",
-        macro = ("/cast %s\n/use %d %d"):format(spell, nextItem.bag, nextItem.slot),
-        targetKey = nextItem.key,
+        target = nextItem,
         label = label,
         valText = valText,
         valCol = valCol,
@@ -442,6 +475,7 @@ function DE.SyncSecureOverlay(btn, slot, visible, strata, label, valText, valCol
 end
 
 function DE.CreateSecureButton(name, width, height)
+    if inCombat() then return nil end
     local UI = ns.UI
     local C = UI.COLOR
     local btn = CreateFrame("Button", name, UIParent, "SecureActionButtonTemplate")
@@ -605,8 +639,19 @@ function DE.CreateSecureButton(name, width, height)
             _G.GameTooltip:Hide()
         end
     end)
+    local function rememberTarget(self)
+        self._pressedItem = btn._target
+    end
+    local function targetUnchanged(self)
+        local before, now = self._pressedItem, btn._target
+        self._pressedItem = nil
+        return not before or (now and before.guid == now.guid and before.bag == now.bag
+            and before.slot == now.slot and before.stackCount == now.stackCount)
+    end
+    btn:HookScript("OnMouseDown", rememberTarget)
+    skipBtn:HookScript("OnMouseDown", rememberTarget)
     skipBtn:SetScript("OnClick", function(self)
-        if inCombat() then return end
+        if inCombat() or not targetUnchanged(self) then return end
         local fn = btn._onSkip
         if fn then fn(btn) end
         if _G.GameTooltip and _G.GameTooltip.IsOwned and _G.GameTooltip:IsOwned(self) then
@@ -776,18 +821,52 @@ function DE.CreateSecureButton(name, width, height)
             _G.GameTooltip:Hide()
         end
     end)
+    -- Validate immediately before the hardware action. A delayed bag event may still be pending.
+    local function validTarget(self)
+        local item = self._target
+        if not item or ID.Blocked() or ID.CursorBusy() or not ID.Owns(item.guid, item.key, item.stackCount) then return false end
+        local info = ID.Live(item)
+        if not info then return false end
+        if self._mode == "open" then return ns.BagActions.CanOpen(item, info) end
+        if not queue[1] or queue[1].guid ~= item.guid or ns.Prices.IsVendorOverride(item.id) then return false end
+        if not DE.IsEnchanter() or not isEquippableGear(item.link, item.id) then return false end
+        if info.hasLoot or ID.QuestProtected(item.bag, item.slot) then return false end
+        local _, de, alt = quote(item.link, item.id, info.isBound, ID.Origin(item), true)
+        return de == item.deValue and alt == item.altValue
+    end
+    btn:SetScript("PreClick", function(self, mouseBtn)
+        if inCombat() then return end
+        if not targetUnchanged(self) then
+            self._cancelClick = true
+            DE.HideSecureOverlay(self)
+            C_Timer.After(0, function() ns.Emit("DISENCHANT_UPDATED") end)
+            return
+        end
+        self._cancelClick = nil
+        if mouseBtn ~= "LeftButton" then return end
+        local ok, valid = pcall(validTarget, self)
+        if not ok or not valid then
+            DE.HideSecureOverlay(self)
+            C_Timer.After(0, function()
+                DE.Scan()
+                ns.Emit("DISENCHANT_UPDATED")
+            end)
+            return
+        end
+        if self._onLeftClick then
+            self._onLeftClick(self)
+        else
+            local s = ns.db.session
+            pendingCast = { item = self._target, at = ns.Now(), session = s, running = s.running, origin = ID.Origin(self._target) }
+        end
+    end)
     btn:SetScript("PostClick", function(self, mouseBtn)
-        if mouseBtn == "RightButton" then
+        if self._cancelClick then self._cancelClick = nil; return end
+        if mouseBtn == "RightButton" and not inCombat() then
             if self._onRightClick then
                 self._onRightClick(self)
             else
-                DE.SkipNext()
-            end
-        elseif mouseBtn == "LeftButton" then
-            if self._onLeftClick then
-                self._onLeftClick(self)
-            elseif (self._mode or "disenchant") == "disenchant" and self._targetKey then
-                pendingCast = { key = self._targetKey, at = ns.Now() }
+                skipButtonTarget(self)
             end
         end
     end)
@@ -853,26 +932,43 @@ function DE.ShowSkipTooltip(owner)
     tip:Show()
 end
 
+local function finishCast()
+    local cast = pendingCast
+    if not cast then return end
+    local s = ns.db.session
+    if s ~= cast.session or ns.Now() - cast.at > 6 then
+        pendingCast = nil
+    elseif cast.success and ID.Consumed(cast.item, 1) then
+        pendingCast = nil
+        if s.running and cast.running then ns.Tracker.DecrementItem(cast.item.key, 1, cast.origin) end
+    end
+end
+
+ns.On("BAG_CONTEXT_CHANGED", function() ns.Emit("DISENCHANT_UPDATED") end)
 ns.On("PRICES_UPDATED", function() DE.Scan() end)
 ns.On("SESSION_ITEMS_CHANGED", function() DE.Scan() end)
 ns.On("LOGIN_DATA", function()
     DE.RefreshSpellCache()
-    ns.RegisterEvent("BAG_UPDATE_DELAYED", function() DE.Scan() end)
+    ns.RegisterEvent("PLAYER_ENTERING_WORLD", function() DE.Scan() end)
+    ns.RegisterEvent("BAG_UPDATE_DELAYED", function() finishCast(); DE.Scan() end)
     ns.RegisterEvent("SPELLS_CHANGED", function()
         DE.RefreshSpellCache()
         DE.Scan()
     end)
-    ns.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
+    local function onSpell(event, unit, _, spellID)
         if pendingCast and ns.PlainStr(unit) and unit == "player"
             and ns.PlainNum(spellID) and spellID == DISENCHANT_SPELL_ID then
-            local age = ns.Now() - (pendingCast.at or 0)
-            local key = pendingCast.key
-            pendingCast = nil
-            if key and age >= 0 and age <= 6 and ns.Tracker and ns.Tracker.DecrementItem then
-                ns.Tracker.DecrementItem(key, 1)
+            if event == "UNIT_SPELLCAST_SUCCEEDED" then
+                pendingCast.success = true
+                finishCast()
+            else
+                pendingCast = nil
             end
         end
-    end)
+    end
+    ns.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", onSpell)
+    ns.RegisterEvent("UNIT_SPELLCAST_FAILED", onSpell)
+    ns.RegisterEvent("UNIT_SPELLCAST_INTERRUPTED", onSpell)
     ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
         local pending = deferredOverlays
         deferredOverlays = {}

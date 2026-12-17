@@ -13,6 +13,7 @@ files["HIVEFarm"] = {
     read_globals = {
         "CreateFrame", "UIParent", "GetTime", "GetServerTime", "time",
         "C_Timer", "C_Item", "C_Container", "C_ChatInfo", "C_TooltipInfo",
+        "ItemLocation", "INVSLOT_FIRST_EQUIPPED", "INVSLOT_LAST_EQUIPPED", "SpellIsTargeting",
         "C_Spell", "C_SpellBook", "IsPlayerSpell", "GetSpellInfo",
         "IsInInstance", "GetInstanceInfo", "ResetInstances", "GetRealZoneText", "GetZoneText",
         "GetMoney", "InCombatLockdown", "UnitAffectingCombat", "UnitIsDeadOrGhost", "UnitIsAFK", "IsResting", "UnitName", "UnitClass", "GetRealmName",
@@ -27,7 +28,7 @@ files["HIVEFarm"] = {
         "LOOT_ITEM_SELF", "LOOT_ITEM_SELF_MULTIPLE", "LOOT_ITEM_PUSHED_SELF", "LOOT_ITEM_PUSHED_SELF_MULTIPLE",
         "LOOT_ITEM_BONUS_ROLL_SELF", "LOOT_ITEM_BONUS_ROLL_SELF_MULTIPLE",
         "GOLD_AMOUNT", "SILVER_AMOUNT", "COPPER_AMOUNT",
-        "NUM_BAG_SLOTS",
+        "NUM_BAG_SLOTS", "NUM_TOTAL_EQUIPPED_BAG_SLOTS",
         "TSM_API", "Auctionator", "NaowhForever", "AucAdvanced", "aux", "Atr_GetAuctionPrice",
     },
 }

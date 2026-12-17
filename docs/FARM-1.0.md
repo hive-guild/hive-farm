@@ -1,0 +1,105 @@
+# HIVE Farm 1.0 · Produktcheck und Spieltest
+
+Stand 17.12.2026 · WoW Forever 1.60.1 · Lokaler Kandidat `1.0.0-rc.1`
+
+## Wann lohnt sich noch ein Run?
+
+Ein seltener Drop kann einen mittelmäßigen Farmspot zur besten Zeile in der Statistik machen. Für den nächsten Run braucht man drei Angaben. Was war mein letzter Durchgang wert? Wie viel bringt mir diese Instanz meistens? Lässt WoW mich überhaupt wieder rein? Diese Fragen bestimmen die Reihenfolge im HUD, in der Statistik und auf dem [ersten Galeriebild](curseforge/art/showcase-overview-en.png).
+
+Im nachgestellten Beispiel lieferte Stratholme mit einer Rechtschaffenen Kugel 30g 53s* in 7:10. Typisch waren 23g 41s*. Bei einem Stundenlimit von fünf Instanzen ist auch die nächste freie ID relevant. Das Beispiel zeigt die Funktionsweise. Es ist keine Ertragsprognose.
+
+## Was 1.0 ändert
+
+| Bereich | Befund | Umsetzung und Abnahme |
+| --- | --- | --- |
+| Start | Viele Funktionen vor dem ersten Drop | Ein HUD auswählen, Start drücken. Die Tour erklärt die Wertanzeige und lässt sich mit `/hf tour` erneut öffnen. Die Session startet bewusst erst auf Klick. |
+| Hauptfenster | Ähnliche Schriftgrößen, zu wenig Platz für deutsche Begriffe | Vier Reiter bleiben. Mehr Platz für die Werte, 752 × 548 UI-Einheiten, deutlicherer Text und reduzierte Trennlinien. Lange Beutenamen behalten einen Tooltip. |
+| HUD | Gold, Inventarwert und möglicher Verkaufserlös waren schwer zu unterscheiden | Getrennte Werte für Münzen und Händlererlös sowie geschätzte Auktionen und Entzauberungen. Noch ungeklärte Preise, Kosten und Verluste bleiben sichtbar. Kompakt, Micro und rahmenlos bleiben verfügbar. |
+| Runs | Eine Bestzeit beantwortet die Frage nach dem Ertrag nur teilweise | Rückblick beim Verlassen, letzte Runs zuerst, Bestzeiten separat. Der typische Run nutzt die mittleren Werte der letzten drei bis fünf vollständig gemessenen Durchgänge je Instanz. Im Tooltip stehen Spanne und sicherer Anteil. |
+| Stundenlimit | Bei 4/5 konnte der Server bereits sperren | Eintritt und Aktivität getrennt, auf die echte Ablehnung reagieren. Ein Reset gibt keinen Stundenplatz zurück. Ohne Zeitstempel gibt es keinen fingierten Countdown. |
+| Händler | Teilverkäufe sahen abgeschlossen aus, Materialien und einzelne Taschen fehlten | Stapel mit eindeutiger Herkunft einschließlich Reagenzienbeutel prüfen, Preis beim Klick neu bewerten, bestätigte Abgänge zählen und Folgestapel anbieten. |
+| Ausrüstung | Gleichnamige Kopien, Sortieren und verspätete Preise gefährden die Zuordnung | Den konkreten Gegenstand und die Menge prüfen. Bei unklarer Zuordnung zurückhalten. Öffnen und Entzaubern bei geändertem Ziel abbrechen. Müll erst nach Bestätigung löschen. |
+| Bilder und Schrift | Kleine Wortmarke, gemischte Icon-Qualität, unklare neue Raid-Motive | Kleine Logo-Varianten und Inter mit originalen TrueType-Hinweisen. 37 Instanz-IDs, passende Client-Texturen oder Bossbilder mit Ersatzgrafik. [Herkunft](art/zones/README.md) |
+| Teilen | Ein versehentlicher Klick konnte eine Nachricht auslösen | Teilen über die eigene Schaltfläche, per Befehl oder mit Umschalt-Klick auf einen Run. Zum Testen genügt die Kontrolle der Hinweise. |
+
+### Was bewusst klein bleibt
+
+- Die Session ist die Hauptansicht. Preisquellen, selten geänderte Optionen und der Spotvergleich laden erst beim Öffnen. Keine zusätzliche Startseite, keine weitere permanente HUD-Zeile und kein separater Konfigurationsassistent.
+- Der Median lässt einen seltenen Glückstreffer weniger ins Gewicht fallen. Der 20er-Verlauf und bestehende Bestzeiten bleiben unabhängig. Nach einem Update wächst die Stichprobe mit neu gemessenen Runs. Alte oder unvollständige Runs zählen dafür nicht als Nullergebnisse.
+- Ein Preis-Addon genügt. Die erste verfügbare Quelle gewinnt gemäß eingestellter Reihenfolge. Die Anzeige trennt Händlerwert und geschätzten Erlös. Einen tatsächlichen AH-Verkauf kann HIVE Farm daraus nicht ableiten.
+- Eine eigene Auktionsdatenbank, ein Kontobuch, Killzähler, Weltkartenrouten und weitere feste Schalter würden Bedienung und Pflege verteuern. Diese Aufgaben decken andere Addons bereits ab. Beim nächsten Test zuerst die Lesbarkeit und die zwei Abläufe am Portal und Händler bewerten.
+
+## Öffentliche Sichtbarkeit
+
+Am 17.12.2026 zeigte der [öffentliche Projektspiegel](https://api.cfwidget.com/1863739) für [HIVE Farm](https://www.curseforge.com/wow/addons/hive-farm) den neuen Titel mit „Gold per Hour, Loot & Instance Lockout Tracker“, die Forever-Version 1.60.1 und [Datei 10357462](https://www.curseforge.com/wow/addons/hive-farm/files/10357462) vom 16.12. um 15:32 UTC. Die Momentaufnahme zeigte 486 Downloads für das Projekt und 155 für diese Datei. Die Zähler überschneiden sich und enthalten auch erneute Downloads. Sie sagen nichts über Klickrate oder aktive Spieler aus.
+
+Bei Google war das Projekt unter seinem Namen und im Umfeld des Stundenlimits zu finden. Einzelne Treffer zeigten den früheren Titel und den Stand vom 11.12. Allgemeine Suchen nach Gold pro Stunde oder Farm-Addons lieferten zahlreiche Alternativen. Die direkte öffentliche Abfrage der CurseForge-Websuche war durch eine Zugriffsprüfung blockiert. Die Rangfolge in der App, Suchvolumen, Klicks und Abbruchraten sind unbekannt. Für die Annahme, dass nur Titel und Kurztext mit einer festen UND-Regel durchsucht werden, fehlt ein Nachweis.
+
+### Vergleich im selben Client
+
+Öffentliche Beschreibungen und für 1.60.1 markierte Dateien geprüft. Es gab keinen vergleichenden Spieltest der fremden Addons.
+
+| Projekt | Öffentlich belegter Schwerpunkt | Folgerung für Farm |
+| --- | --- | --- |
+| [Gold Farm Tool](https://www.curseforge.com/wow/addons/gold-farm-tool) · [1.6.0](https://api.cfwidget.com/1863583) | Gold pro Stunde, Loot, Run-Timer, seltene Bosse, Resets | Größte direkte Überschneidung. Das erste Bild muss die Entscheidung über den nächsten Run zeigen. |
+| [GoldPerHour Forever](https://www.curseforge.com/wow/addons/goldperhour-forever) · [0.22.0](https://api.cfwidget.com/1834129) | Geldflüsse, Quellen, AH-Verkäufe und Kontoübersicht | Den Unterschied zwischen Händlerwert, Schätzung und tatsächlichem Verkauf klar benennen. |
+| [Yield](https://www.curseforge.com/wow/addons/yield) · [0.8.8](https://api.cfwidget.com/1722333) | Spots, Drops und Mengen pro Stunde | Für Dungeons typische Runs und den sicheren Anteil herausstellen. |
+| [ForeverInstanceGuard](https://www.curseforge.com/wow/addons/foreverinstanceguard) · [1.0.0](https://api.cfwidget.com/1837646) | Kleine, eigenständige Instanzanzeige | Die Micro-Leiste und den ungefähren Freigabezeitpunkt im Bild zeigen. |
+| [LootAppraiser Reloaded](https://www.curseforge.com/wow/addons/lootappraiser-reloaded) · [3.5.3](https://api.cfwidget.com/1084464) | Beute und relativer Auktionswert in mehreren Clients | Den Ablauf vom Drop über den Preisvergleich bis zum Händler demonstrieren. |
+
+### Prioritäten für die Auffindbarkeit
+
+1. **Fehlenden Verzeichniseintrag vorbereiten.** In der [Kategorie für Gold und Auktionen](https://wowforeveraddons.com/category/auction) waren 22 von 32 Einträgen als Forever-kompatibel ausgewiesen. Im [Seitenverzeichnis](https://wowforeveraddons.com/sitemap.xml) fand sich HIVE Combat. Für HIVE Farm gab es weder dort einen Treffer noch eine Seite unter `/addons/hive-farm` (HTTP 404). [Kiwi Farm](https://wowforeveraddons.com/addons/kiwi-farm), [Nova Instance Tracker](https://wowforeveraddons.com/addons/nova-instance-tracker) und [LootAppraiser Reloaded](https://wowforeveraddons.com/addons/lootappraiser-reloaded) waren auffindbar. [Beitrag vorbereitet](curseforge/LISTING.md), kein Versand.
+2. **Den vorhandenen Titel eine Weile stehen lassen.** Das Update ist erst einen Tag alt. Titel, Kategorien und Spielversion zunächst stabil halten. Im [lokalen Entwurf](curseforge/vorschau.html) kommen ein konkretes Beispiel, der Startbefehl und das erste Bild vor der Funktionsliste. WoWUp soll den Text auch ohne Farben und Layout verständlich zeigen.
+3. **Den Weg aus dem Quellcode verkürzen.** Ein englischer Einstieg und ein direkter CurseForge-Link stehen in der [README](../README.md). Sinnvolle GitHub-Themen bei einer späteren Freigabe wären `wow-addon`, `wow-forever`, `gold-farming` und `instance-tracker`. Es wurden keine öffentlichen Einstellungen geändert.
+4. **Später einen echten Spielausschnitt ergänzen.** Ein kleiner, lesbarer Screenshot mit Run-Timer und wenig sonstiger UI reicht. Keine Spielernamen oder privaten Chatzeilen veröffentlichen. Die aktuelle Galerie basiert auf reproduzierbaren Offline-Szenen.
+
+### Suchvergleich nach Freigabe
+
+In jedem Durchgang die ersten 20 Ergebnisse in CurseForge Web und der App getrennt ansehen. WoW Forever 1.60.1, gleiche Sprache und Sortierung nach Relevanz beibehalten. Datum, Suchbegriff, Platz oder „außerhalb der ersten 20“, angezeigten Titel, Dateiversion sowie die ersten drei Alternativen notieren. Bei Google dieselben Begriffe mit „WoW Forever“ wiederholen und veraltete Treffer gesondert markieren.
+
+| Absicht | Suchbegriffe |
+| --- | --- |
+| Projekt finden | `HIVE Farm`, `hivefarm` |
+| Farmen | `gold per hour`, `GPH`, `gold farming`, `loot tracker` |
+| Dungeon | `instance lockout`, `dungeon reset`, `5 per hour`, `run timer` |
+| Verkaufsentscheidung | `disenchant`, `vendor loot`, `Auctionator`, `TSM` |
+| Deutsch | `Gold pro Stunde`, `Instanzlimit`, `Entzaubern` |
+
+Vor der ersten Änderung einen Ausgangswert festhalten. Je 14 Tage mit denselben Wochentagen vergleichen. Veröffentlichungstage und Updates getrennt notieren. Zuerst Beschreibung und Bilder ändern, erst im nächsten Fenster den Kurztext ausprobieren. Wenn der Titel bei allgemeinen Suchen fehlt, Filter und Dateizuordnung vor einer Umbenennung prüfen. Wenn gute Platzierungen kaum Downloads bringen, den ersten Bildausschnitt und Einstieg testen. Änderungen bei gleichzeitigem Versionssprung bleiben Hinweise, kein Beweis für eine einzelne Ursache.
+
+Im [Autoren-Dashboard](https://blog.curseforge.com/new-author-dashboard/) eindeutige und gesamte Downloads getrennt beobachten. Seitenaufrufe und Klicks nur auswerten, wenn sie für dieses Projekt tatsächlich zur Verfügung stehen. Weitere Grundlagen liefern der [Projektseiten-Leitfaden](https://blog.curseforge.com/how-to-create-the-best-project-page/) und die [Hinweise zu Projektfeldern](https://support.curseforge.com/support/solutions/articles/9000197241-creating-and-submitting-a-project).
+
+## Aufwand und Laufzeit
+
+Vergleich im Lua-5.1-Testclient mit `c9e3acf` (0.9.7), deutschen Texten, 80 verschiedenen Beuteeinträgen, drei Aufwärmdurchläufen, 600 Leerlauftakten und 120 Takten je geöffneter Ansicht. Für die Speichermessung wurde die automatische Speicherbereinigung kurz angehalten. Die Zahlen zeigen neu belegten Lua-Speicher je Sekundentakt in diesem Szenario. Sie messen weder die Bildrate noch dauerhaft belegten Arbeitsspeicher im Spiel.
+
+| Beobachtung | 0.9.7 | 1.0 RC 1 |
+| --- | ---: | ---: |
+| Erzeugte Frames nach Login | 67 | 67 |
+| Erzeugte Frames nach erstem Öffnen der Session | 273 | 130 |
+| Leerlauf | 0 KiB | 0 KiB |
+| Aktives HUD | 12,58 KiB | 10,95 KiB |
+| Session | 54,10 KiB | 18,55 KiB |
+| Statistik | 23,52 KiB | 22,17 KiB |
+| Preise | 57,54 KiB | 12,52 KiB |
+
+Die zusätzlichen Herkunftsprüfungen laufen bei Beute- und Taschenereignissen. Die obige Messung erfasst weder eine volle Tasche beim Händler noch Änderungen an Preisquellen. Beim Erstöffnen eines weiteren Reiters fällt dessen Aufbau einmalig an.
+
+Ein eigener [Verkaufstest](../tests/bag_safety.lua) stellt 72 von 84 belegten Hauptplätzen und 4 von 10 Plätzen im Reagenzienbeutel mit künstlichen Gegenständen nach. Von 26 geprüften Stapeln wurden 12 und anschließend 8 verkauft. Sechs blieben wegen besserer Werte, Questschutz, epischer Qualität oder gemischtem Bestand zurück. 50 alte Ausrüstungsteile blieben unberührt. Für die neu gefarmte Beute müssen Lootmeldung und Taschenänderung zeitnah zusammenpassen. Bei mehr als zwei Sekunden Abstand oder unklarer Menge kann ein Stapel im Zweifel liegen bleiben.
+
+## Spieltest vor der Entscheidung über 1.0
+
+WoW nach dem Update vollständig neu starten. Mit `/hf` die Version im Fensterfuß prüfen. Vorhandene Statistiken und Einstellungen sollen bleiben. Für die folgenden Verkaufsfälle nach dem Update neu looten. Alte Ausrüstung ohne eindeutige Herkunft bleibt geschützt.
+
+| Priorität | Ablauf | Erwartung |
+| --- | --- | --- |
+| 1 | In Zul’Farrak vier Eintritte beobachten, verlassen, zurücksetzen. Falls WoW am Portal „You have entered too many instances recently.“ meldet, HUD und `/hf status` vergleichen. | Bei einer Ablehnung mit fehlenden Zeiten sofort 5/5 und unbekannte Wartezeit. Reset allein schafft keinen Platz. Bei fünf bekannten Zeiten zählt die Anzeige ungefähr bis zum Ablauf des ältesten relevanten Eintritts. |
+| 1 | Vor dem ersten Pull wieder hinausgehen, erneut dieselbe Instanz betreten. Im selben Run neu laden oder vom Friedhof zurückkehren. | Ein gezählter Besuch, keine leere Bestzeit und kein zusätzlicher Start für dieselbe Kopie. Ein bestätigter Reset und neuer Eintritt zählen getrennt. |
+| 1 | Mit `Start` neue Ausrüstung und Materialien aufnehmen, darunter einen frischen Stapel im Reagenzienbeutel, einen alten Mischstapel und etwas mit höherem AH-Wert. Beim Händler zuerst den Tooltip lesen. | Nur die für diesen Klick angezeigten Stapel werden angeboten. Die 20g-Meldeschwelle entscheidet keinen Verkauf. Bei mehr als zwölf Stapeln folgt die nächste Menge. Einen eigenen grauen Gegenstand kann der Händlerknopf ebenfalls verkaufen. |
+| 1 | Mit Verzauberung einen lohnenden Fund prüfen. Vor dem Klick umsortieren, ein anderes Stück anlegen, die Preisquelle wechseln und den Vorgang im Kampf beobachten. | Bei geändertem Ziel oder unklarem Preis kein Zugriff auf den Ersatz. Keine blockierte Aktion im Kampf. Verschobene Gegenstände bekommen höchstens ein neu geprüftes Angebot. |
+| 2 | Drei vollständige Runs derselben Instanz mit laufender Session abschließen. Einen Drop erst nach dem Ausgang bewerten lassen. | Rückblick und `/hf stats` stimmen. Der mittlere Wert bleibt bei einem einzelnen Glückstreffer plausibel. Das Sternchen und offene Preise sind erkennbar. |
+| 2 | Kompakt, Micro und rahmenlos mit eigener UI-Skalierung sowie 100 % und 130 % vergleichen. Barrow Deeps, Mount Hyjal und einen Dungeon mit Modellporträt ansehen. | Münzen im Logo, Wortmarke und Zahlen sind lesbar. Keine dunklen Ränder, leeren Bilder oder Motive der vorherigen Zeile beim Scrollen. |
+| 2 | Session pausieren, `/reload`, Charakter wechseln und wieder zurück. Das neue Fenster auch mit deutschen Texten ansehen. | Keine doppelte Beute, korrektes Fortsetzen und getrennte Run-Zeiten. Das Testen braucht weder eine Chatnachricht an andere noch einen Reset gespeicherter Statistiken. |
+
+Eine echte Ablehnung liefert keinen verlässlichen Zeitstempel für verpasste Eintritte. Gruppenresets ohne beobachtbare Servermeldung, Client-Textfilterung, echte Händlerantworten und geschützte Zauber bleiben die entscheidenden Punkte für den Spieltest.

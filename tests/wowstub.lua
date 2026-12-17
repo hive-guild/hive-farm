@@ -1,6 +1,7 @@
 -- wowstub.lua: Minimal WoW Forever (Interface 16001) Lua 5.1 test environment for HIVEFarm.
 -- Enforces WoW's SecureActionButtonTemplate combat-lockdown rules to catch taint regressions.
 local M = {}
+local guidCounter = 0
 
 local function hasProtectedDescendant(w)
     if w._protected then return true end
@@ -122,8 +123,9 @@ local function makeWidget(kind, name, parent, template, state)
     function w:StopMovingOrSizing() end
     function w:SetColorTexture(r, g, b, a) self._color = { r, g, b, a } end
     function w:SetVertexColor(r, g, b, a) self._vertexColor = { r, g, b, a } end
-    function w:SetTexture(tex) self._texture = tex end
-    function w:SetTexCoord() end
+    function w:SetTexture(tex) self._texture = tex; return true end
+    function w:GetTexture() return self._texture end
+    function w:SetTexCoord(...) self._texCoord = { ... } end
     function w:SetSnapToPixelGrid() end
     function w:SetTexelSnappingBias() end
     function w:SetFont(face, sz, flags) self._font = { face, sz, flags } end
@@ -179,6 +181,13 @@ local function makeWidget(kind, name, parent, template, state)
     end
     function w:Click(btn)
         local b = btn or "LeftButton"
+        if self._scripts.PreClick then self._scripts.PreClick(self, b) end
+        if b == "LeftButton" and self._attrs.type1 then
+            state.secureClicks[#state.secureClicks + 1] = {
+                action = self._attrs.type1, spell = self._attrs.spell1, macro = self._attrs.macrotext1,
+                bag = self._attrs["target-bag1"], slot = self._attrs["target-slot1"],
+            }
+        end
         if self._scripts.OnClick then self._scripts.OnClick(self, b) end
         if self._scripts.PostClick then self._scripts.PostClick(self, b) end
     end
@@ -240,6 +249,8 @@ function M.CreateEnv(opts)
         sounds = {},
         stateDrivers = {},
         bags = {},          -- bags[bag] = { slots = N, items = { [slot] = { itemID, stackCount, hyperlink, isBound, isLocked, hasLoot } } }
+        equipment = {},
+        secureClicks = {},
         items = {},         -- items[itemID or link] = { name, link, quality, icon, sellPrice, bindType, classID }
         soldItems = {},
         deletedItems = {},
@@ -268,6 +279,10 @@ function M.CreateEnv(opts)
     env.UISpecialFrames = {}
     env.SlashCmdList = {}
     env.NUM_BAG_SLOTS = 4
+    env.NUM_TOTAL_EQUIPPED_BAG_SLOTS = 5
+    env.INVSLOT_FIRST_EQUIPPED = 1
+    env.INVSLOT_LAST_EQUIPPED = 19
+    env.SpellIsTargeting = function() return state.targeting or false end
     env.SOUNDKIT = { LOOT_WINDOW_COIN_SOUND = 8959 }
     env.DEFAULT_CHAT_FRAME = {
         AddMessage = function(_, msg) state.chat[#state.chat + 1] = msg end,
@@ -487,6 +502,11 @@ function M.CreateEnv(opts)
             local b = state.bags[bag]
             return b and b.items and b.items[slot] or nil
         end,
+        GetContainerItemQuestInfo = function(bag, slot)
+            local b = state.bags[bag]
+            local item = b and b.items and b.items[slot]
+            return (item and item.questInfo) or { isQuestItem = false, isActive = false }
+        end,
         UseContainerItem = function(bag, slot)
             local b = state.bags[bag]
             local it = b and b.items and b.items[slot]
@@ -546,7 +566,43 @@ function M.CreateEnv(opts)
         return rec
     end
 
+    env.ItemLocation = {
+        CreateEmpty = function()
+            return {
+                SetBagAndSlot = function(self, bag, slot) self.bag, self.slot = bag, slot end,
+                SetEquipmentSlot = function(self, slot) self.bag, self.slot = nil, slot end,
+            }
+        end,
+        CreateFromBagAndSlot = function(_, bag, slot) return { bag = bag, slot = slot } end,
+        CreateFromEquipmentSlot = function(_, slot) return { slot = slot } end,
+    }
+    local function locate(location)
+        if not location.bag then return state.equipment[location.slot] end
+        local bag = state.bags[location.bag]
+        return bag and bag.items and bag.items[location.slot]
+    end
+    local function itemGuid(it)
+        if not it then return nil end
+        if it.guid == nil then
+            guidCounter = guidCounter + 1
+            it.guid = "Item-" .. guidCounter
+        end
+        return it.guid or nil
+    end
     env.C_Item = {
+        DoesItemExist = function(location) return locate(location) ~= nil end,
+        GetItemGUID = function(location) return itemGuid(locate(location)) end,
+        GetStackCount = function(location) return locate(location).stackCount or 1 end,
+        GetItemLocation = function(guid)
+            for bag, data in pairs(state.bags) do
+                for slot, it in pairs(data.items or {}) do
+                    if itemGuid(it) == guid then return { bag = bag, slot = slot } end
+                end
+            end
+            for slot, it in pairs(state.equipment) do
+                if itemGuid(it) == guid then return { slot = slot } end
+            end
+        end,
         GetItemInfo = function(query)
             local rec = lookupItem(query)
             if not rec then return nil end
@@ -590,17 +646,30 @@ function M.LoadAddon(addonDir, opts)
         env.HIVEFarmDB = opts.savedDB
     end
     local ns = {}
-    local files = {
-        "Core.lua", "Locale.lua", "Media.lua", "UI.lua",
-        "Prices.lua", "Lockouts.lua", "Tracker.lua", "Disenchant.lua",
-        "BagActions.lua", "HUD.lua", "Window.lua", "Tour.lua", "Minimap.lua",
-    }
+    local files = {}
+    for line in io.lines(addonDir .. "/HIVEFarm.toc") do
+        local file = line:match("^%s*([^#].-%.lua)%s*$")
+        if file then files[#files + 1] = file end
+    end
     for i = 1, #files do
         local path = addonDir .. "/" .. files[i]
         local chunk, err = loadfile(path)
         assert(chunk, "failed to load " .. path .. ": " .. tostring(err))
         setfenv(chunk, env)
         chunk("HIVEFarm", ns)
+    end
+    -- Let the suite see exceptions from internal callbacks. Preserve the real
+    -- pcall contract for addon integrations, untrusted APIs and optional hooks.
+    local event
+    for _, widget in ipairs(env.state.frames) do
+        if widget._events.ADDON_LOADED then event = widget._scripts.OnEvent; break end
+    end
+    env.pcall = function(fn, ...)
+        local caller = debug.getinfo(2, "f").func
+        if caller == ns.Emit or (caller == event and fn ~= env.hooksecurefunc) then
+            return true, fn(...)
+        end
+        return pcall(fn, ...)
     end
     return env, ns
 end

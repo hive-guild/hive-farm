@@ -14,39 +14,6 @@ local slotTimerGen = 0
 local scheduledForTime = nil
 local reconcileGen = 0
 
--- Classic / WoW Forever MapID lookup (EN + deDE) so even a fresh reset-alt without activeInstance
--- resolves the language-independent instanceID for cross-locale group reset sync.
-local KNOWN_INSTANCE_IDS = {
-    ["Ragefire Chasm"] = 38, ["Der Flammenschlund"] = 38,
-    ["Wailing Caverns"] = 43, ["Die Höhlen des Wehklagens"] = 43,
-    ["The Deadmines"] = 36, ["Deadmines"] = 36, ["Die Todesminen"] = 36,
-    ["Shadowfang Keep"] = 33, ["Burg Schattenfang"] = 33,
-    ["Blackfathom Deeps"] = 48, ["Tiefschwarze Grotte"] = 48,
-    ["The Stockade"] = 34, ["Stormwind Stockade"] = 34, ["Das Verlies"] = 34,
-    ["Gnomeregan"] = 90,
-    ["Razorfen Kraul"] = 47, ["Kral der Klingenhauer"] = 47,
-    ["Scarlet Monastery"] = 189, ["Das Scharlachrote Kloster"] = 189,
-    ["Razorfen Downs"] = 129, ["Hügel der Klingenhauer"] = 129,
-    ["Uldaman"] = 70,
-    ["Zul'Farrak"] = 209,
-    ["Maraudon"] = 349,
-    ["The Temple of Atal'Hakkar"] = 109, ["Sunken Temple"] = 109, ["Der Tempel von Atal'Hakkar"] = 109, ["Versunkener Tempel"] = 109,
-    ["Blackrock Depths"] = 230, ["Schwarzfelstiefen"] = 230,
-    ["Blackrock Spire"] = 229, ["Schwarzfelsspitze"] = 229,
-    ["Lower Blackrock Spire"] = 229, ["Upper Blackrock Spire"] = 229,
-    ["Untere Schwarzfelsspitze"] = 229, ["Obere Schwarzfelsspitze"] = 229,
-    ["Dire Maul"] = 429, ["Düsterbruch"] = 429,
-    ["Scholomance"] = 289,
-    ["Stratholme"] = 329,
-    ["Onyxia's Lair"] = 249, ["Onyxias Hort"] = 249,
-    ["Molten Core"] = 409, ["Geschmolzener Kern"] = 409,
-    ["Blackwing Lair"] = 469, ["Pechschwingenhort"] = 469,
-    ["Zul'Gurub"] = 309,
-    ["Ruins of Ahn'Qiraj"] = 509, ["Ruinen von Ahn'Qiraj"] = 509,
-    ["Temple of Ahn'Qiraj"] = 531, ["Ahn'Qiraj"] = 531, ["Tempel von Ahn'Qiraj"] = 531,
-    ["Naxxramas"] = 533,
-}
-
 local function escapeGlobalPattern(globalStr)
     if not ns.PlainStr(globalStr) or globalStr == "" then return nil end
     local p = globalStr:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1")
@@ -143,7 +110,9 @@ local function checkSlotTransition(list, t)
     local count = #list
     if count >= CAP then
         ns.db.lockoutWasCapped = true
-        local oldest = list[1] and list[1].time
+        -- If more than five entries were observed, several must expire
+        -- before a new instance would fit into the rolling hour.
+        local oldest = list[count - CAP + 1].time
         if oldest and scheduledForTime ~= oldest then
             local nextFreeIn = math.max(0, WINDOW - (t - oldest))
             slotTimerGen = slotTimerGen + 1
@@ -185,40 +154,59 @@ function Lockouts.Prune(now)
     if not ns.db or type(ns.db.lockouts) ~= "table" then return {} end
     local t = now or ns.Now()
     local list = pruneList(t)
+    local denied = ns.db.entryDeniedUntil
+    if denied and (not ns.PlainNum(denied) or denied <= t or denied > t + WINDOW or #list >= CAP) then
+        ns.db.entryDeniedUntil = nil
+    end
     if ns.db.lockoutWasCapped or #list >= CAP then
         checkSlotTransition(list, t)
     end
     return list
 end
 
+-- The first return contains observed timestamps only. The displayed count
+-- honours a direct server refusal even if some of those timestamps are missing.
 function Lockouts.GetSlots(now)
     local t = now or ns.Now()
     local list = Lockouts.Prune(t)
     local count = #list
-    local free = math.max(0, CAP - count)
-    local nextFreeIn = nil
-    if count > 0 then
-        nextFreeIn = math.max(0, WINDOW - (t - list[1].time))
+    if ns.db and ns.db.entryDeniedUntil then return list, CAP, 0, nil, true end
+    local first = list[math.max(1, count - CAP + 1)]
+    local nextFreeIn = first and math.max(0, first.time + WINDOW - t) or nil
+    return list, math.min(CAP, count), math.max(0, CAP - count), nextFreeIn, false
+end
+
+function Lockouts.StartText(count, nextIn, short)
+    local L = ns.L
+    if count >= CAP then
+        if not nextIn then return short and L.LOCKOUTS_FULL or L.START_DENIED end
+        return (short and L.START_WAIT_BRIEF or L.START_IN):format(ns.FormatDuration(nextIn))
     end
-    return list, count, free, nextFreeIn
+    local left = CAP - count
+    if short then return L.START_BRIEF:format(left) end
+    if count == 0 then return L.ALL_FREE end
+    return left == 1 and L.START_LAST or L.START_MORE:format(left)
 end
 
 function Lockouts.RecordSlot(name, instanceID, stamp)
     if not ns.db then return end
     local t = stamp or ns.Now()
-    local list = Lockouts.Prune(math.max(ns.Now(), t))
-    local _, charName = ns.CharKey()
+    local now = ns.Now()
+    local list = Lockouts.Prune(math.max(now, t))
+    if now - t >= WINDOW then return end
+    local owner, charName = ns.CharKey()
     local cls = ns.PlayerClass()
     list[#list + 1] = {
         time = t,
         name = ns.PlainStr(name) and name or "Instance",
         instanceID = ns.PlainNum(instanceID) and instanceID or 0,
         char = charName,
+        owner = owner,
         class = cls,
     }
     table.sort(list, function(a, b) return a.time < b.time end)
     ns.db.lockouts = list
-    checkSlotTransition(list, math.max(ns.Now(), t))
+    checkSlotTransition(list, math.max(now, t))
     ns.Emit("LOCKOUTS_CHANGED")
 end
 
@@ -294,6 +282,26 @@ local function isNonLeaderInGroup()
     return false
 end
 
+-- Keep other still-open dungeons identifiable when alternating between maps.
+-- A successful reset invalidates the copy, never its place in the rolling hour.
+local function previousEntry(id)
+    local owner = ns.CharKey()
+    local list = ns.db.lockouts
+    for i = #list, 1, -1 do
+        local row = list[i]
+        if row.owner == owner and row.instanceID == id then
+            if not row.reset then return row end
+            return
+        end
+    end
+end
+
+local function markReset(id)
+    if not id or id <= 0 then return end
+    local row = previousEntry(id)
+    if row then row.reset = true end
+end
+
 function Lockouts.OnZoneCheck()
     local now = ns.Now()
     Lockouts.Prune(now)
@@ -302,6 +310,16 @@ function Lockouts.OnZoneCheck()
 
     if isFarmInstance() then
         local instID, name = getInstanceMeta()
+        if not instID or instID <= 0 then return end -- loading screen, await a stable map
+        if not cur or cur.instanceID ~= instID then
+            local prior = previousEntry(instID)
+            if prior then
+                -- A return to a known copy must not consume another start.
+                cur = { enteredAt = prior.time, instanceID = instID, counted = true, dirty = prior.dirty }
+                setActive(cur)
+                resetAt = 0
+            end
+        end
         -- Same unreset instance for THIS character (/reload, solo DC, or walking back in after corpse-run/vendor).
         -- Detect group logout-resets both when spawning back inside the freshly reset instance AND when
         -- teleported outside and walking back in (explicit /reload is always excluded via wasReload).
@@ -316,7 +334,8 @@ function Lockouts.OnZoneCheck()
         local likelyLogoutReset = insideLogoutReset or outsideLogoutReset
         local isSameUnreset = cur and cur.instanceID == instID
             and ns.PlainNum(cur.enteredAt) and cur.enteredAt >= resetAt
-            and (now - cur.enteredAt) < WINDOW
+            and (cur.inside or (now - cur.enteredAt) < WINDOW or (cur.wasDeadExit
+                and ns.PlainNum(cur.exitedAt) and now - cur.exitedAt < WINDOW))
             and not likelyLogoutReset
 
         if isSameUnreset then
@@ -330,7 +349,13 @@ function Lockouts.OnZoneCheck()
             cur.wasOfflineReset = false
             cur.wasDeadExit = false
             cur.name = name
-            if wasOutside then
+            if not cur.counted then
+                cur.counted = true
+                Lockouts.RecordSlot(name, instID, cur.enteredAt)
+            end
+            -- A pre-1.0 character swap could leave an inside marker without a timer.
+            -- Recover tracking without spending a second lockout slot.
+            if wasOutside or not ns.db.run then
                 ns.Emit("INSTANCE_REENTERED", instID, name, now)
             end
         else
@@ -339,7 +364,7 @@ function Lockouts.OnZoneCheck()
                 name = name,
                 enteredAt = now,
                 dirty = false,
-                counted = false,
+                counted = true,
                 inside = true,
                 exitedAt = nil,
                 loggedOutAt = nil,
@@ -349,10 +374,16 @@ function Lockouts.OnZoneCheck()
                 wasOfflineReset = false,
                 wasDeadExit = false,
             })
+            -- A fresh entry counts immediately, including a quick exit without a pull.
+            -- Actual farm activity still governs the timer and personal bests.
+            ns.db.entryDeniedUntil = nil
+            Lockouts.RecordSlot(name, instID, now)
             ns.Emit("INSTANCE_ENTERED", instID, name, now)
         end
     else
         if cur and cur.inside then
+            local prior = previousEntry(cur.instanceID)
+            if prior then prior.dirty = cur.dirty end
             cur.inside = false
             local dead = isDeadOrGhost()
             local offlineGap = (ns.PlainNum(cur.loggedOutAt) and now >= cur.loggedOutAt) and (now - cur.loggedOutAt) or 0
@@ -370,13 +401,10 @@ function Lockouts.OnZoneCheck()
 end
 
 function Lockouts.OnActivity()
-    local cur = getActive()
-    if cur and cur.inside then
-        markCurrentDirty()
-    elseif isFarmInstance() then
-        Lockouts.OnZoneCheck()
-        markCurrentDirty()
-    end
+    -- Loot or combat may be the first event after a portal transition.
+    Lockouts.ReconcileZone()
+    markCurrentDirty()
+    ns.Tracker.MarkRunActivity()
 end
 
 local function resolveInstanceID(name, active)
@@ -402,13 +430,14 @@ local function resolveInstanceID(name, active)
             end
         end
     end
-    return KNOWN_INSTANCE_IDS[name] or 0
+    return ns.Instances.ID(name)
 end
 
 local function applyResetSuccess(now)
     if ns.db then
         setLastResetAt(now)
         local cur = getActive()
+        if cur then markReset(cur.instanceID) end
         if cur and cur.dirty and not cur.counted then
             cur.counted = true
             Lockouts.RecordSlot(cur.name, cur.instanceID, cur.enteredAt)
@@ -479,6 +508,7 @@ function Lockouts.OnAddonMessage(prefix, msg, channel, sender)
     if sentID == 0 and sentName ~= "" then
         sentID = resolveInstanceID(sentName, nil)
     end
+    markReset(sentID)
     local cur = getActive()
     if cur then
         local idMatch = (sentID > 0 and cur.instanceID == sentID)
@@ -491,19 +521,36 @@ function Lockouts.OnAddonMessage(prefix, msg, channel, sender)
     applyResetSuccess(ns.Now())
 end
 
-function Lockouts.OnSystemMessage(msg)
-    if not ns.PlainStr(msg) then return end
+local lastDenial
+local function handleDenial(msg)
+    if not ns.PlainStr(msg) or not ns.db then return false end
+    -- Some builds send the transfer refusal only as a localized system line.
+    -- No substitutions are needed in this error. Keep unrelated dungeons'
+    -- difficulty/level/raid lock messages out of the hourly counter.
+    if msg ~= ERR_TOO_MANY_INSTANCES and msg ~= _G.TRANSFER_ABORT_TOO_MANY_INSTANCES
+        and not msg:find("too many instances", 1, true)
+        and not msg:find("zu viele Instanzen", 1, true) then return false end
     local now = ns.Now()
-
-    local patTooMany = escapeGlobalPattern(ERR_TOO_MANY_INSTANCES)
-    if (patTooMany and msg:match(patTooMany)) or msg:find("too many instances", 1, true) then
+    if lastDenial == now then return true end -- chat and UI error can report the same refusal
+    lastDenial = now
+    local list = Lockouts.Prune(now)
+    if #list < CAP then
+        -- The server supplies no timestamp for the unobserved visits. Do not
+        -- invent one. Revert to an estimate when a known entry ages out, a
+        -- fresh entry succeeds, or a full hour has elapsed without new data.
+        ns.db.entryDeniedUntil = math.min(now + WINDOW, (list[1] and list[1].time or now) + WINDOW)
+        ns.Print(ns.L.TIP_LOCKOUT_SERVER)
+    else
         local _, _, _, nextIn = Lockouts.GetSlots(now)
-        if nextIn and ns.L and ns.L.MSG_TOO_MANY_INSTANCES then
-            ns.Print(ns.L.MSG_TOO_MANY_INSTANCES:format(ns.FormatDuration(nextIn)))
-        end
-        ns.Emit("LOCKOUTS_CHANGED")
-        return
+        ns.Print(ns.L.MSG_TOO_MANY_INSTANCES:format(ns.FormatDuration(nextIn)))
     end
+    ns.Emit("LOCKOUTS_CHANGED")
+    return true
+end
+
+function Lockouts.OnSystemMessage(msg)
+    if not ns.PlainStr(msg) or handleDenial(msg) then return end
+    local now = ns.Now()
 
     -- Failed resets leave activeInstance intact (e.g. party member still inside)
     local failGlobals = { INSTANCE_RESET_FAILED, INSTANCE_RESET_FAILED_OFFLINE, INSTANCE_RESET_FAILED_ZONING }
@@ -522,6 +569,7 @@ function Lockouts.OnSystemMessage(msg)
         if resetName then
             local cur = getActive()
             local resetID = resolveInstanceID(resetName, cur)
+            markReset(resetID)
             local matchesCur = (not cur)
                 or (resetID > 0 and cur.instanceID == resetID)
                 or (resetName == "")
@@ -539,11 +587,10 @@ function Lockouts.CanReset(allowCapOverride)
     if type(InCombatLockdown) == "function" and InCombatLockdown() then
         return false, "combat", nil
     end
-    if isFarmInstance() then
-        return false, "inside", nil
-    end
+    local known, inside = pcall(IsInInstance)
+    if not known or ns.IsSecret(inside) or inside ~= false then return false, "inside", nil end
     if type(IsInGroup) == "function" and IsInGroup() then
-        if type(UnitIsGroupLeader) == "function" and not UnitIsGroupLeader("player") then
+        if type(UnitIsGroupLeader) ~= "function" or not UnitIsGroupLeader("player") then
             return false, "leader", nil
         end
     end
@@ -561,33 +608,29 @@ function Lockouts.ShowLockoutTooltip(owner)
     local C = UI and UI.COLOR
     if not tip or not owner or not L or not C then return end
     local now = ns.Now()
-    local list, count, free = Lockouts.GetSlots(now)
+    local list, count, _, nextIn, denied = Lockouts.GetSlots(now)
     local cntCol = (count >= CAP and C.emberRim) or (count >= CAP - 1 and C.amber) or (count > 0 and C.gold) or C.okText
     tip:SetOwner(owner, UI.TipAnchor(owner))
     tip:ClearLines()
     UI.TipHeader(tip, L.TIP_LOCKOUT_TITLE or L.LOCKOUTS_LABEL, C.gold, ("%d/%d"):format(count, CAP), cntCol)
-    if count == 0 then
-        tip:AddLine(L.TIP_LOCKOUT_ALL_FREE or L.ALL_FREE, C.okText[1], C.okText[2], C.okText[3])
+    if denied then
+        tip:AddLine(L.TIP_LOCKOUT_SERVER, C.emberRim[1], C.emberRim[2], C.emberRim[3], true)
     else
-        for i = 1, count do
-            local e = list[i]
-            local leftSec = math.max(0, WINDOW - (now - (e.time or now)))
-            local label = ("%d. %s"):format(i, e.name or "Instance")
-            if e.char and e.char ~= "" then
-                label = label .. " · " .. e.char
-            end
-            local right = (L.TIP_LOCKOUT_SLOT_FREE or "free in %s"):format(ns.FormatDuration(leftSec))
-            UI.TipRow(tip, label, right, i == 1 and C.text or C.text2, i == 1 and C.gold or C.text3)
-        end
-        UI.TipSpacer(tip)
-        if free == 0 then
-            tip:AddLine(L.LOCKOUTS_FULL, C.emberRim[1], C.emberRim[2], C.emberRim[3])
-        elseif free == 1 then
-            tip:AddLine(L.TIP_LOCKOUT_FREE_ONE or "1 slot free", C.okText[1], C.okText[2], C.okText[3])
-        else
-            tip:AddLine((L.TIP_LOCKOUT_FREE_N or "%d slots free"):format(free), C.okText[1], C.okText[2], C.okText[3])
-        end
+        local c = count >= CAP and C.emberRim or (count == CAP - 1 and C.amber or C.okText)
+        tip:AddLine(Lockouts.StartText(count, nextIn), c[1], c[2], c[3])
     end
+    for i = 1, #list do
+        local e = list[i]
+        local leftSec = math.max(0, WINDOW - (now - e.time))
+        local label = ("%d. %s"):format(i, e.name or "Instance")
+        if e.char and e.char ~= "" then label = label .. " · " .. e.char end
+        local right = L.TIP_LOCKOUT_SLOT_FREE:format(ns.FormatDuration(leftSec))
+        local first = i == math.max(1, #list - CAP + 1)
+        UI.TipRow(tip, label, right, first and C.text or C.text2, first and C.gold or C.text3)
+    end
+    UI.TipSpacer(tip)
+    tip:AddLine(L.TIP_LOCKOUT_RULE, C.text2[1], C.text2[2], C.text2[3], true)
+    tip:AddLine(L.TIP_LOCKOUT_EST, C.text3[1], C.text3[2], C.text3[3], true)
     tip:Show()
 end
 
@@ -614,7 +657,7 @@ function Lockouts.ResetTooltip(owner)
         elseif reason == "capped" then
             title = L.LOCKOUTS_FULL
             titleCol = C.emberRim
-            body = L.TIP_RESET_CAPPED:format(ns.FormatDuration(nextIn or 0))
+            body = nextIn and L.TIP_RESET_CAPPED:format(ns.FormatDuration(nextIn)) or L.TIP_LOCKOUT_SERVER
         end
     end
     local cntCol = (count >= CAP and C.emberRim) or (count >= CAP - 1 and C.amber) or C.text2
@@ -629,7 +672,7 @@ function Lockouts.ResetTooltip(owner)
     tip:Show()
 end
 
--- Must be called from a real user click / slash hardware event.
+-- Called directly from a user click on a reset button.
 function Lockouts.TriggerReset(allowCapOverride)
     local L = ns.L or {}
     local shift = type(IsShiftKeyDown) == "function" and IsShiftKeyDown()
@@ -642,7 +685,7 @@ function Lockouts.TriggerReset(allowCapOverride)
         elseif reason == "leader" then
             ns.Print(L.MSG_RESET_BLOCKED_LEADER)
         elseif reason == "capped" then
-            ns.Print((L.MSG_RESET_BLOCKED_CAPPED or "5/5 used (%s)"):format(ns.FormatDuration(nextIn or 0)))
+            ns.Print(nextIn and L.MSG_RESET_BLOCKED_CAPPED:format(ns.FormatDuration(nextIn)) or L.TIP_LOCKOUT_SERVER)
         end
         return false, reason
     end
@@ -664,6 +707,7 @@ function Lockouts.ClearAll()
     scheduledForTime = nil
     ns.db.lockoutWasCapped = false
     ns.db.lockouts = {}
+    ns.db.entryDeniedUntil, lastDenial = nil, nil
     ns.db.activeInstances = {}
     ns.db.lastResetAtByChar = {}
     ns.Emit("LOCKOUTS_CHANGED")
@@ -683,9 +727,9 @@ ns.On("LOGIN", function()
     ns.RegisterEvent("PLAYER_REGEN_DISABLED", function() Lockouts.OnActivity() end)
     ns.RegisterEvent("LOOT_READY", function() Lockouts.OnActivity() end)
     ns.RegisterEvent("LOOT_OPENED", function() Lockouts.OnActivity() end)
-    ns.RegisterEvent("CHAT_MSG_MONEY", function() Lockouts.OnActivity() end)
     ns.RegisterEvent("ENCOUNTER_END", function() Lockouts.OnActivity() end)
     ns.RegisterEvent("CHAT_MSG_SYSTEM", function(_, msg) Lockouts.OnSystemMessage(msg) end)
+    ns.RegisterEvent("UI_ERROR_MESSAGE", function(_, _, msg) handleDenial(msg) end)
     ns.RegisterEvent("CHAT_MSG_ADDON", function(_, prefix, msg, channel, sender)
         Lockouts.OnAddonMessage(prefix, msg, channel, sender)
     end)
@@ -698,6 +742,5 @@ ns.On("LOGIN", function()
             cur.wasInGroup = isInAnyGroup()
         end
     end)
-    Lockouts.OnZoneCheck()
-    scheduleZoneReconcile()
+    -- The initial check runs on PLAYER_ENTERING_WORLD with a settled zone.
 end)

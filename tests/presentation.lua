@@ -1,0 +1,450 @@
+return function(test, eq, boot)
+    local function find(e, key)
+        for _, frame in ipairs(e.state.frames) do
+            if frame[key] then return frame end
+        end
+    end
+
+    local function visit(e, id, name)
+        e.state.inInstance = id ~= nil
+        e.state.instanceType = id and "party" or "none"
+        e.state.instanceID, e.state.instanceName = id or 0, name or ""
+        e.FireEvent("ZONE_CHANGED_NEW_AREA")
+    end
+
+    local function run(e, gold, duration, id, name)
+        name = name or "Maraudon"
+        e.FireEvent("CHAT_MSG_SYSTEM", name .. " has been reset.")
+        visit(e, id or 349, name)
+        e.FireEvent("LOOT_READY")
+        e.state.now = e.state.now + (duration or 240)
+        if gold > 0 then e.FireEvent("CHAT_MSG_MONEY", "Ihr plündert " .. gold .. " Gold.") end
+        visit(e)
+    end
+
+    test("Typical run resists outliers and retains a bounded window per instance including genuine zeroes", function()
+        local e, n = boot()
+        local review = n.RunReview
+        n.Tracker.StartSession()
+        run(e, 0)
+        run(e, 2)
+        eq(review.Typical("349").n, 2)
+        eq(review.Typical("349").typical, nil)
+        run(e, 90)
+        eq(review.Typical("349").typical, 20000)
+        eq(review.Typical("349").low, 0)
+        run(e, 4)
+        eq(review.Typical("349").typical, 30000)
+        run(e, 3)
+        eq(review.Typical("349").typical, 30000)
+        run(e, 6)
+        local row = review.Typical("349")
+        eq(row.n, 5)
+        eq(row.typical, 40000)
+        eq(row.low, 20000)
+        eq(row.high, 900000)
+        for _ = 1, 21 do run(e, 15, 750, 429, "Dire Maul") end
+        eq(#n.Tracker.GetRunHistory(), 20)
+        eq(row, review.Typical("349"), "an unrelated dungeon does not invalidate this cached result")
+        e.FireEvent("PLAYER_LOGOUT")
+        local _, alt = boot({ savedDB = n.db, now = e.state.now + 3 })
+        eq(alt.RunReview.Typical("349").typical, 40000)
+        eq(alt.RunReview.Typical("429").typical, 150000)
+        alt.Tracker.RemoveLifetimeZone("inst:349")
+        eq(alt.RunReview.Typical("349"), nil)
+        eq(alt.RunReview.Typical("429").typical, 150000)
+        alt.Tracker.ResetLifetime()
+        eq(alt.RunReview.Typical("429"), nil)
+    end)
+
+    test("Delayed results preserve chronological ordering and separate safe and estimated median", function()
+        local _, n = boot()
+        local z = {}
+        n.db.lifetime.zones["inst:70"] = z
+        for _, at in ipairs({ 11, 12, 14, 15, 16, 13, 9 }) do n.RunReview.Record(z, at, at * 10000, at * 100) end
+        local row = n.RunReview.Typical("70")
+        eq(row.typical, 140000)
+        eq(row.confirmed, 1400)
+        eq(row.n, 5)
+        eq(row.low, 120000)
+        eq(row.high, 160000)
+        eq(n.RunReview.Amount({ measured = false, copper = 0 }), "–")
+        eq(n.RunReview.Amount({ measured = true, copper = 0 }), "0g")
+        eq(n.RunReview.Amount({ measured = true, copper = 5000, confirmed = 0 }), "50s*")
+        eq(n.RunReview.Amount({ measured = true, copper = 5000, pendingCount = 1 }), n.L.PRICE_PENDING)
+    end)
+
+    test("Recap shares the timer row and ends at 60 seconds, on fresh entry or on New", function()
+        local e, n = boot()
+        n.HUD.SetShown(true)
+        n.Tracker.StartSession()
+        local compact, micro = find(e, "runBlock"), find(e, "runFs")
+        run(e, 8, 320)
+        eq(compact.runZone:GetText(), n.L.RUN_LAST)
+        run(e, 12)
+        eq(n.RunReview.Latest().name, "Maraudon")
+        eq(compact.runTime:GetText(), "04:00")
+        eq(compact.runDelta:GetText(), "12g 00s")
+        compact.runBlock._scripts.OnEnter(compact.runBlock)
+        assert(table.concat(e.GameTooltip.lines):find(n.L.RUN_TIP_VALUE, 1, true))
+        n.HUD.SetMode("micro")
+        eq(micro.runFs:GetText(), "12g 00s")
+        n.HUD.SetMode("compact")
+        eq(compact.runZone:GetText(), n.L.NEW_PB)
+        e.state.now = e.state.now + 59
+        n.HUD.Refresh()
+        eq(compact.runZone:GetText(), n.L.RUN_LAST)
+        n.HUD.SetMode("micro")
+        assert(n.RunReview.Latest())
+        e.state.now = e.state.now + 1
+        eq(n.RunReview.Latest(), nil)
+        n.HUD.Refresh()
+        eq(micro.runHit:IsShown(), false)
+        run(e, 10)
+        assert(n.RunReview.Latest())
+        visit(e, 349, "Maraudon")
+        eq(n.RunReview.Latest(), nil)
+        eq(micro.runFs:GetText(), "00:00")
+        e.FireEvent("LOOT_READY")
+        e.state.now = e.state.now + 190
+        visit(e)
+        assert(n.RunReview.Latest())
+        n.Tracker.ResetSession(false)
+        eq(n.RunReview.Latest(), nil)
+    end)
+
+    test("Session views, net losses, estimates and pricing gaps agree in English and German", function()
+        for _, locale in ipairs({ "deDE", "enUS" }) do
+            local e, n = boot({ locale = locale })
+            n.HUD.SetShown(true)
+            n.Tracker.StartSession()
+            local l = "|cff1eff00|Hitem:12364::::::::60:::::::|h[Emerald]|h|r"
+            e.Auctionator = { API = { v1 = { GetAuctionPriceByItemLink = function() return 100000 end } } }
+            n.Tracker.AddLootedItem(l, 12364, 1)
+            n.Window.Show("session")
+            local session = find(e, "slotRows")
+            local hud = find(e, "runBlock")
+            eq(hud.totalLbl:GetText(), n.L.PRICE_PENDING)
+            eq(session.lootRows[1].val:GetText(), "–")
+            e.state.items[12364] = { link = l, name = "Emerald", sellPrice = 8000, quality = 2 }
+            e.FireEvent("ITEM_DATA_LOAD_RESULT", 12364, true)
+            e.FireEvent("CHAT_MSG_MONEY", locale == "deDE" and "Ihr plündert 2 Gold." or "You loot 2 Gold.")
+            e.state.now = e.state.now + 600
+            n.Tracker.AddRepairCost(130000)
+            eq(hud.totalVal:GetText(), "-1g 50s")
+            eq(hud.gph:GetText(), "-9g 00s")
+            eq(hud.gph._textColor[1], n.UI.COLOR.emberRim[1])
+            eq(hud.gphUnit:GetText(), "/h*")
+            eq(hud.splitLbl1:GetText(), n.L.STATS_SORT_SAFE)
+            eq(hud.splitVal1:GetText(), "2g 00s")
+            eq(hud.splitVal2:GetText(), "9g 50s")
+            eq(session.kpis[2].val:GetText(), "-1g 50s")
+            eq(session.kpis[3].val:GetText(), "2g 00s")
+            n.HandleSlash("stats")
+            local stats = find(e, "colHeads")
+            eq(stats.kpis[1].val:GetText(), "-1g 50s")
+            eq(stats.kpis[2].sub:GetText(), n.L.STATS_SHARE_SUB:format(17))
+            eq(stats.kpis[3].sub:GetText(), n.L.STATS_SHARE_SUB:format(83))
+            local buttons = {}
+            for _, f in ipairs(stats.sortSeg._children) do
+                if f._kind == "Button" then buttons[#buttons + 1] = f end
+            end
+            buttons[3]:Click()
+            eq(stats.rows[1].val:GetText(), "2g 00s", "safe-only sort uses safe total")
+            n.db.prices.deductRepairs = false
+            n.Emit("TRACKER_UPDATED")
+            eq(hud.totalVal:GetText(), "11g 50s")
+            hud.gphBlock._scripts.OnEnter(hud.gphBlock)
+            assert(not table.concat(e.GameTooltip.lines):find(n.L.REPAIRS, 1, true))
+        end
+    end)
+
+    test("Window builds pages on demand, HUD toggle works and slash commands require explicit clicks", function()
+        local e, n = boot()
+        eq(e.HIVEFarmWindow, nil)
+        n.HandleSlash("pause")
+        n.HandleSlash("stop")
+        eq(n.db.session.running, false)
+        n.HandleSlash("stats")
+        eq(find(e, "slotRows"), nil)
+        eq(find(e, "srcRows"), nil)
+        eq(find(e, "tShow"), nil)
+        assert(find(e, "colHeads"):IsShown())
+        n.Window.SelectTab("hud")
+        local toggle = find(e, "tShow").tShow
+        toggle:Click()
+        eq(n.db.hud.shown, true)
+        toggle:Click()
+        eq(n.db.hud.shown, false)
+        n.HandleSlash("start")
+        n.HandleSlash("pause")
+        n.HandleSlash("pause")
+        eq(n.db.session.running, false)
+        n.HandleSlash("start")
+        e.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 7 Gold.")
+        n.HandleSlash("reset")
+        eq(e.state.resetCalls, 0)
+        local session = find(e, "slotRows")
+        assert(session:IsVisible())
+        n.HandleSlash("new")
+        n.HandleSlash("clear")
+        eq(n.Tracker.GetStats().gross, 70000)
+        eq(session.newBtn.label:GetText(), n.L.BTN_CONFIRM)
+        session.newBtn:Click()
+        eq(n.db.session.running, false)
+        eq(n.Tracker.GetStats().gross, 0)
+        eq(n.Tracker.GetLifetimeStats().total, 70000)
+    end)
+
+    test("Confirmations expire and stay with the visible record and session", function()
+        local e, n = boot()
+        n.Tracker.StartSession()
+        run(e, 7)
+        run(e, 8, 320, 429, "Dire Maul")
+        n.Window.Show("session")
+        local p = find(e, "slotRows")
+        n.Window.SetRunsView("best")
+        local first, second = p.pbRows[1], p.pbRows[2]
+        first.del:Click()
+        eq(first.best:GetText(), n.L.BTN_CONFIRM)
+        second.del:Click()
+        eq(#n.Tracker.GetBestRuns(), 2)
+        eq(second.best:GetText(), n.L.BTN_CONFIRM)
+        e.state.now = e.state.now + 5
+        second.del:Click()
+        eq(#n.Tracker.GetBestRuns(), 2)
+        n.Window.Show("prices")
+        n.Window.Show("session")
+        second.del:Click()
+        eq(#n.Tracker.GetBestRuns(), 2)
+        second.del:Click()
+        eq(#n.Tracker.GetBestRuns(), 1)
+        eq(n.Tracker.GetBestRuns()[1].key, "349")
+        eq(#n.Tracker.GetRunHistory(), 2)
+        n.HandleSlash("new")
+        n.Window.Toggle()
+        n.Window.Show("session")
+        p.newBtn:Click()
+        eq(n.Tracker.GetStats().gross, 150000)
+        n.Window.Show("hud")
+        n.Window.Show("session")
+        p.newBtn:Click()
+        eq(n.Tracker.GetStats().gross, 150000)
+        p.newBtn:Click()
+        eq(n.Tracker.GetStats().gross, 0)
+    end)
+
+    test("Idle ticker skips stats and active clock ticks skip loot sorting and price source probes", function()
+        local e, n = boot()
+        local function tick()
+            e.state.now = e.state.now + 1
+            for _, timer in ipairs(e.state.tickers) do timer.cb() end
+        end
+        n.HUD.SetShown(true)
+        eq(find(e, "runBlock").splitLbl1:GetText(), n.L.HUD_READY_HINT)
+        local get = n.Tracker.GetStats
+        n.Tracker.GetStats = function() error("idle poll") end
+        tick()
+        n.Tracker.GetStats = get
+        n.Tracker.StartSession()
+        n.Window.Show("session")
+        local sort = n.Tracker.GetSortedItems
+        n.Tracker.GetSortedItems = function() error("tick sorted loot") end
+        tick()
+        n.Tracker.GetSortedItems = sort
+        n.Window.Show("prices")
+        local available = n.Prices.IsAvailable
+        n.Prices.IsAvailable = function() error("tick probed price source") end
+        tick()
+        n.Prices.IsAvailable = available
+        n.Window.Toggle()
+        n.HUD.SetShown(false)
+        n.Tracker.GetStats = function() error("hidden view") end
+        tick()
+        n.Tracker.GetStats = get
+    end)
+
+    test("Reset is blocked in every instance and whenever the client cannot determine location", function()
+        local e, n = boot()
+        for _, value in ipairs({ "pvp", "arena", "party", "raid" }) do
+            e.state.inInstance, e.state.instanceType = true, value
+            eq(n.Lockouts.TriggerReset(true), false)
+        end
+        e.IsInInstance = function() error("transition") end
+        eq(n.Lockouts.CanReset(), false)
+        e.IsInInstance = nil
+        eq(n.Lockouts.CanReset(), false)
+        eq(e.state.resetCalls, 0)
+    end)
+
+    test("Zul'Farrak: a server refusal at a locally estimated 4/5 wins on all surfaces and survives reload", function()
+        local e, n = boot({ locale = "enUS" })
+        n.HUD.SetShown(true)
+        n.Window.Show("session")
+        local now = e.state.now
+        for _, age in ipairs({ 3408, 2330, 1640, 816 }) do
+            n.Lockouts.RecordSlot("Zul'Farrak", 209, now - age)
+        end
+        local hud, session = find(e, "lockMeta"), find(e, "slotRows")
+        local slots, used, free, nextIn = n.Lockouts.GetSlots()
+        eq(used, 4)
+        eq(free, 1)
+        eq(#slots, 4)
+        eq(nextIn, 192, "03:12 is when the oldest observed entry expires")
+        eq(hud.lockMeta:GetText(), n.L.START_LAST)
+        e.FireEvent("CHAT_MSG_SYSTEM", "Zul'Farrak has been reset.")
+        local lines = #e.state.chat
+        e.FireEvent("CHAT_MSG_SYSTEM", "You have entered too many instances recently.")
+        e.FireEvent("UI_ERROR_MESSAGE", 1, e.ERR_TOO_MANY_INSTANCES)
+        eq(#e.state.chat, lines + 1, "duplicate game notifications are coalesced")
+        assert(not e.state.chat[#e.state.chat]:find("03:12", 1, true))
+        slots, used, free, nextIn = n.Lockouts.GetSlots()
+        eq(#slots, 4, "never invent a timestamp for a missing entry")
+        eq(used, 5)
+        eq(free, 0)
+        eq(nextIn, nil)
+        eq(hud.lockCountFs:GetText(), "5/5")
+        eq(hud.lockMeta:GetText(), n.L.START_DENIED)
+        eq(hud.resetBtn._disabled, true)
+        eq(session.lockCount:GetText(), n.L.START_DENIED)
+        eq(session.slotRows[5].name:GetText(), n.L.SLOT_UNKNOWN)
+        eq(n.Lockouts.CanReset(), false)
+        n.Lockouts.ShowLockoutTooltip(hud)
+        assert(table.concat(e.GameTooltip.lines):find(n.L.TIP_LOCKOUT_SERVER, 1, true))
+        n.HUD.SetMode("micro")
+        eq(find(e, "runFs").lockTxt:GetText(), n.L.LOCKOUTS_FULL)
+        local f, m = boot({ locale = "enUS", savedDB = n.db, now = now + 4 })
+        eq(select(5, m.Lockouts.GetSlots()), true)
+        f.state.now = now + 192
+        eq(select(5, m.Lockouts.GetSlots()), false)
+        eq(select(2, m.Lockouts.GetSlots()), 3)
+    end)
+
+    test("A German portal refusal without a global string or known prior entries does not invent an hour", function()
+        local e, n = boot({ locale = "deDE" })
+        e.ERR_TOO_MANY_INSTANCES = nil
+        e.FireEvent("UI_ERROR_MESSAGE", 1, "Ihr seid nicht in einer Schlachtzugsgruppe.")
+        eq(select(2, n.Lockouts.GetSlots()), 0)
+        e.FireEvent("CHAT_MSG_SYSTEM", "Ihr habt in letzter Zeit zu viele Instanzen betreten.")
+        local list, count, free, nextIn, denied = n.Lockouts.GetSlots()
+        eq(#list, 0)
+        eq(count, 5)
+        eq(free, 0)
+        eq(denied, true)
+        eq(nextIn, nil)
+        eq(n.Lockouts.StartText(count, nextIn), "Gesperrt · Zeit offen")
+        visit(e, 209, "Zul'Farrak")
+        eq(select(5, n.Lockouts.GetSlots()), false)
+        eq(select(2, n.Lockouts.GetSlots()), 1)
+    end)
+
+    test("An immediate entry counts once, real resets do not erase slots, and the next possible start uses the rolling hour", function()
+        local e, n = boot()
+        local now = e.state.now
+        for _, age in ipairs({ 2815, 2450, 1600, 1200 }) do n.Lockouts.RecordSlot("Maraudon", 349, now - age) end
+        eq(select(4, n.Lockouts.GetSlots()), 785)
+        visit(e, 209, "Zul'Farrak")
+        eq(select(3, n.Lockouts.GetSlots()), 0)
+        e.FireEvent("LOOT_READY")
+        visit(e)
+        e.FireEvent("CHAT_MSG_SYSTEM", "Zul'Farrak has been reset.")
+        eq(select(4, n.Lockouts.GetSlots()), 785)
+        e.state.now = now + 784
+        eq(select(4, n.Lockouts.GetSlots()), 1)
+        e.state.now = now + 785
+        eq(select(3, n.Lockouts.GetSlots()), 1)
+        visit(e, 209, "Zul'Farrak")
+        eq(select(3, n.Lockouts.GetSlots()), 0)
+        n.Lockouts.RecordSlot("Stratholme", 329)
+        eq(select(4, n.Lockouts.GetSlots()), 1215, "two of six entries must expire")
+        local current = n.Lockouts.GetSlots()
+        eq(#current, 6)
+        n.Lockouts.RecordSlot("Late pull", 999, e.state.now - 3601)
+        eq(#current, 6, "expired entries are never temporarily counted")
+    end)
+
+    test("Returning to an unreset map and a long corpse run do not burn duplicate slots", function()
+        local e, n = boot()
+        visit(e, 349, "Maraudon")
+        e.FireEvent("LOOT_READY")
+        visit(e)
+        visit(e, 329, "Stratholme")
+        visit(e)
+        visit(e, 349, "Maraudon")
+        e.FireEvent("PLAYER_REGEN_DISABLED")
+        eq(select(2, n.Lockouts.GetSlots()), 2)
+        visit(e)
+        e.FireEvent("CHAT_MSG_SYSTEM", "Maraudon has been reset.")
+        visit(e, 349, "Maraudon")
+        eq(select(2, n.Lockouts.GetSlots()), 3)
+        e.state.now = e.state.now + 3700
+        e.UnitIsDeadOrGhost = function() return true end
+        visit(e)
+        e.UnitIsDeadOrGhost = function() return false end
+        visit(e, 349, "Maraudon")
+        e.FireEvent("LOOT_READY")
+        eq(select(2, n.Lockouts.GetSlots()), 0)
+    end)
+
+    test("Headers select the matching pixel grid and keep Inter legible when swapping styles", function()
+        local e, n = boot()
+        e.UIParent:SetScale(768 / 1080)
+        n.HUD.SetShown(true)
+        local card, micro = find(e, "lockMeta"), find(e, "runFs")
+        local function rect(tex, x, y, w, h)
+            eq(tex:GetTexture(), n.Media.HEADER)
+            eq(tex._texCoord[1] * 128, x)
+            eq(tex._texCoord[2] * 128, x + w)
+            eq(tex._texCoord[3] * 128, y)
+            eq(tex._texCoord[4] * 128, y + h)
+        end
+        rect(card.icon, 2, 1, 26, 26)
+        rect(card.title, 2, 30, 60, 14)
+        rect(micro.icon, 62, 1, 20, 20)
+        eq(card.sub._font[1], n.Media.FONT_STRONG)
+        eq(card.sub._font[2], 13)
+        eq(card.totalLbl._font[2], 13)
+        eq(card.clock._shadow[1], 0)
+        eq(card.winBtn.ico:GetWidth(), 16)
+        n.db.hud.frameless = true
+        n.HUD.Refresh()
+        rect(card.icon, 32, 1, 26, 26)
+        rect(micro.icon, 86, 1, 20, 20)
+        eq(card.clock._shadow[1], 1)
+        n.db.hud.scale = 1.5
+        n.HUD.Refresh()
+        rect(card.icon, 2, 66, 39, 39)
+        rect(card.title, 2, 107, 90, 21)
+        rect(micro.icon, 78, 73, 30, 30)
+        n.db.hud.frameless = false
+        n.HUD.Refresh()
+        rect(card.icon, 74, 30, 39, 39)
+        rect(micro.icon, 44, 73, 30, 30)
+        eq(card.clock._shadow[1], 0)
+        e.UIParent:SetScale(1.2)
+        n.HUD.Refresh()
+        eq(card.icon:GetTexture(), n.Media.ICON)
+        eq(card.title:GetTexture(), n.Media.WORDMARK)
+        eq(card.title._texCoord[2], 153 / 256)
+    end)
+
+    test("Micro shows next free slot at the cap and recent rows never post on an ordinary click", function()
+        local e, n = boot()
+        n.Tracker.StartSession()
+        n.HUD.SetMode("micro")
+        n.HUD.SetShown(true)
+        for i = 1, 5 do run(e, i, 150) end
+        local micro = find(e, "runFs")
+        eq(micro.lockTxt:GetText(), "~" .. n.FormatDuration(3600 - 750))
+        n.Window.Show("session")
+        local session = find(e, "slotRows")
+        local requested
+        n.Tracker.ShareSummary = function(_, _, rec) requested = rec end
+        session.pbRows[1]:Click()
+        eq(requested, nil)
+        e.state.shiftDown = true
+        session.pbRows[1]:Click()
+        eq(requested, n.db.runHistory[1])
+        eq(session.pbRows[1].gold:GetText(), "5g 00s")
+    end)
+end

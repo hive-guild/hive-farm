@@ -1,9 +1,9 @@
 ## Interface: 16001
 ## Title: HIVE |cff949dacFarm|r
-## Notes: Clean gold-per-hour tracker, instance run timer with personal bests, 5/h lockout slots and one-click instance reset for WoW Forever.
-## Notes-deDE: Aufgeräumter Gold-pro-Stunde-Tracker, Instanz-Run-Timer mit Bestzeiten, 5/Std.-Lockouts und 1-Klick-Reset für WoW Forever.
+## Notes: Track gold per hour, compare dungeon runs and track the 5-per-hour instance limit. Type /hf to get started.
+## Notes-deDE: Miss dein Gold pro Stunde, vergleiche Runs und behalte das Limit von 5 Instanzen pro Stunde im Blick. Mit /hf geht’s los.
 ## Category: Gold
-## Version: 0.9.7
+## Version: 1.0.0-rc.1
 ## Author: HIVE Guild
 ## X-License: MIT
 ## X-Curse-Project-ID: 1863739
@@ -17,11 +17,14 @@
 
 Core.lua
 Locale.lua
+Instances.lua
 Media.lua
 UI.lua
 Prices.lua
 Lockouts.lua
 Tracker.lua
+RunReview.lua
+LootIdentity.lua
 Disenchant.lua
 BagActions.lua
 HUD.lua

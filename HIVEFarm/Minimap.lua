@@ -133,19 +133,17 @@ local function showTooltip(owner, anchor, withDrag)
             local gph = useNet and st.netGph or st.gph
             local total = useNet and st.net or st.gross
             UI.TipRow(tip, L.TIP_MINIMAP_EARNINGS,
-                ("%s%s · %s"):format(ns.FormatGPH(gph), L.GPH_SUFFIX, ns.FormatGold(total, true)),
-                C.text2, UI.MoneyColor(math.max(gph or 0, total or 0), true))
+                ("%s%s · %s"):format(ns.FormatGPH(gph), L.GPH_SUFFIX .. (st.ahEstCopper > 0 and "*" or ""), ns.FormatGold(total, true)),
+                C.text2, UI.MoneyColor(total, true))
+            if st.ahEstCopper > 0 then UI.TipRow(tip, L.STATS_CONFIRMED, ns.FormatGold(st.confirmed, true), C.text2, C.okText) end
+            if st.pendingCount > 0 then UI.TipRow(tip, L.PRICE_PENDING, tostring(st.pendingCount), C.text2, C.amber) end
         end
     end
 
     if ns.Lockouts and ns.Lockouts.GetSlots then
-        local slots, lockCount = ns.Lockouts.GetSlots(now)
+        local _, lockCount, _, nextIn = ns.Lockouts.GetSlots(now)
         local lc = (lockCount >= CAP and C.emberRim) or (lockCount >= CAP - 1 and C.amber) or C.text2
-        local lockTxt = ("%d/%d"):format(lockCount, CAP)
-        if lockCount > 0 and slots[1] then
-            local nextIn = math.max(0, ns.LOCKOUT_WINDOW - (now - slots[1].time))
-            lockTxt = lockTxt .. " · " .. L.NEXT_FREE:format(ns.FormatDuration(nextIn))
-        end
+        local lockTxt = ("%d/%d · %s"):format(lockCount, CAP, ns.Lockouts.StartText(lockCount, nextIn))
         UI.TipRow(tip, L.LOCKOUTS_LABEL, lockTxt, C.text2, lc)
     end
 

@@ -75,6 +75,7 @@ end
 
 -- Authentic WoW currency hierarchy: >= 1g Gold, 1s..99s Silver, 1c..99c Copper, 0 muted.
 function UI.MoneyColor(copper, isHero)
+    if ns.PlainNum(copper) and copper < 0 then return COLOR.emberRim end
     local c = ns.PlainNum(copper) and math.abs(copper) or 0
     if c < 100 then
         return (c > 0) and COLOR.copper or COLOR.text3
@@ -221,7 +222,7 @@ function UI.IconButton(parent, size, iconName, tint, hoverTint, onClick, ghost)
     b.border = UI.Border(b, COLOR.edge, ghost and 0 or 0.75)
 
     b.ico = UI.Unsnap(b:CreateTexture(nil, "ARTWORK"))
-    local icoSz = math.max(12, math.floor(size * (ghost and 0.60 or 0.56) + 0.5))
+    local icoSz = ghost and (size >= 22 and 16 or 14) or math.max(12, math.floor(size * 0.56 + 0.5))
     b.ico:SetSize(icoSz, icoSz)
     b.ico:SetPoint("CENTER", 0, 0)
     ns.Media.SetTex(b.ico, ns.Media.Icon(iconName))
@@ -748,7 +749,7 @@ function UI.Toggle(parent, width, label, subtext, getVal, setVal, rowHeight)
     end
     row.sw = sw
 
-    local lbl = UI.Text(row, 13, COLOR.text, "strong")
+    local lbl = UI.Text(row, 14, COLOR.text, "strong")
     if subtext then
         lbl:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
     else
@@ -767,7 +768,7 @@ function UI.Toggle(parent, width, label, subtext, getVal, setVal, rowHeight)
     row.noteFs = noteFs
 
     if subtext then
-        local sub = UI.Text(row, 12, COLOR.text3, "body")
+        local sub = UI.Text(row, 13, COLOR.text3, "body")
         sub:SetPoint("TOPLEFT", lbl, "BOTTOMLEFT", 0, -3)
         sub:SetWidth(width - INSET)
         sub:SetJustifyH("LEFT")
@@ -876,7 +877,7 @@ function UI.Segmented(parent, width, height, options, getVal, setVal, style, acc
         b.ul:SetHeight(2)
         b.ul:Hide()
 
-        b.fs = UI.Text(b, height <= 24 and 12 or 13, COLOR.text2, "strong")
+        b.fs = UI.Text(b, height < 22 and 12 or 13, COLOR.text2, "strong")
         b.fs:SetText(opt.label)
         local extraDot = 0
         if opt.dotColor then

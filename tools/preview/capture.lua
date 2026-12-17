@@ -165,7 +165,8 @@ enrich = function(w, env)
         self._color = { r, g, b, a == nil and 1 or a }
         self._texture = nil
     end
-    function w:SetTexture(tex)
+    function w:SetTexture(tex, _, _, filterMode)
+        self._filterMode = filterMode
         self._texture = tex
         self._color = nil
     end
@@ -321,6 +322,7 @@ local function exportWidget(w)
         end
         o.vertexColor = w._vertexColor
         o.texCoord = w._texCoord
+        o.filterMode = w._filterMode
     elseif w._kind == "FontString" then
         o.text = stripCodes(tostring(w._text or ""))
         o.font = w._font
@@ -370,15 +372,15 @@ end
 local ITEMS = {
     -- id = { deDE name, enUS name, quality, icon, sellPrice, bindType, classID, ahPrice, dePrice }
     [14047] = { "Runenstoff", "Runecloth", 1, 132903, 400, 0, 7, 1200 },
-    [12811] = { "Rechtschaffene Kugel", "Righteous Orb", 2, 134120, 10000, 0, 7, 220000 },
-    [14344] = { "Großer glänzender Splitter", "Large Brilliant Shard", 3, 132886, 10000, 0, 7, 38000 },
-    [7910]  = { "Sternrubin", "Star Ruby", 2, 134134, 5000, 0, 7, 18000 },
-    [12364] = { "Riesiger Smaragd", "Huge Emerald", 3, 134118, 10000, 0, 7, 45000 },
-    [9999]  = { "Zerbrochener Reißzahn", "Broken Fang", 0, 133723, 2150, 0, 15, nil },
-    [15234] = { "Stiefel des Affen", "Boots of the Monkey", 2, 132535, 8000, 2, 4, 9000, 25000 },
-    [10003] = { "Schulterstücke der verlorenen Weissagung", "Mantle of Lost Hope", 3, 135033, 15000, 1, 4, nil, 48000 },
-    [10002] = { "Gürtel des Ödnisläufers", "Wastewalker Belt", 2, 132502, 7000, 2, 4, 8000, 22000 },
-    [647]   = { "Schicksal", "Destiny", 4, 135293, 35000, 2, 2, 4350000 },
+    [12811] = { "Rechtschaffene Kugel", "Righteous Orb", 2, 134122, 10000, 0, 7, 220000 },
+    [14344] = { "Großer glänzender Splitter", "Large Brilliant Shard", 3, 132873, 10000, 0, 7, 38000 },
+    [7910]  = { "Sternrubin", "Star Ruby", 2, 134129, 5000, 0, 7, 18000 },
+    [12364] = { "Riesiger Smaragd", "Huge Emerald", 3, 134104, 10000, 0, 7, 45000 },
+    [9999]  = { "Zerbrochener Reißzahn", "Broken Fang", 0, 133725, 2150, 0, 15, nil },
+    [15234] = { "Stiefel des Affen", "Boots of the Monkey", 2, 132539, 8000, 2, 4, 9000, 25000 },
+    [10003] = { "Schulterstücke der verlorenen Weissagung", "Mantle of Lost Hope", 3, 135054, 15000, 1, 4, nil, 48000 },
+    [10002] = { "Gürtel des Ödnisläufers", "Wastewalker Belt", 2, 132493, 7000, 2, 4, 8000, 22000 },
+    [647]   = { "Schicksal", "Destiny", 4, 135317, 35000, 2, 2, 4350000 },
     [7973]  = { "Großmaulmuschel", "Big-mouth Clam", 1, 134433, 50, 0, 15, nil },
 }
 
@@ -744,6 +746,10 @@ local function hudSet(locale, mode)
         refreshAll(n)
         snapshot(e, prefix .. "b-running-" .. tag, HUD_FOCUS)
         if mode == "compact" then
+            n.db.hud.scale = 1.5
+            n.Emit("HUD_CHANGED")
+            snapshot(e, prefix .. "large-scale-" .. tag, HUD_FOCUS)
+            n.db.hud.scale = 1
             -- (d) frameless variant of the same running state
             n.db.hud.frameless = true
             n.Emit("HUD_CHANGED")
@@ -782,7 +788,7 @@ local function hudSet(locale, mode)
         n.HUD.SetMode(mode)
         refreshAll(n)
         snapshot(e, prefix .. "c-instance-" .. tag, HUD_FOCUS)
-        if locale == "deDE" then
+        do
             -- Frameless instance state (verifies zero boxes on DE overlay, lockouts, run timer & reset)
             n.db.hud.frameless = true
             n.Emit("HUD_CHANGED")
@@ -802,11 +808,9 @@ local function windowSet(locale, tabs)
         refreshAll(n)
         snapshot(e, "window-" .. tabs[i] .. "-" .. locale, WIN_FOCUS, { margin = 24 })
         if tabs[i] == "session" and n.Window.SetRunsView then
-            n.Window.SetRunsView("recent")
-            refreshAll(n)
-            snapshot(e, "window-session-recent-" .. locale, WIN_FOCUS, { margin = 24 })
             n.Window.SetRunsView("best")
-            refreshAll(n)
+            snapshot(e, "window-session-best-" .. locale, WIN_FOCUS)
+            n.Window.SetRunsView("recent")
         elseif tabs[i] == "prices" then
             local origTSM, origAuc, origAux = e.TSM_API, e.AucAdvanced, e.AuxForeverAPI
             e.TSM_API = { GetCustomPriceValue = function() return nil end, IsCustomPriceValid = function() return true end }
@@ -820,6 +824,127 @@ local function windowSet(locale, tabs)
             refreshAll(n)
         end
     end
+end
+
+-- Leave a fifth, shorter run with an unusually valuable drop. All four
+-- shots below share one clock, item history, sample and five-slot window.
+local function recapSet(locale)
+    local e, n = instanceEnv(locale)
+    e.state.now = e.state.now + 65
+    money(e, 1, 15, 0)
+    leaveAndReset(e, n, "Tanaris", "Zul'Farrak")
+    enterInstance(e, 329, "Stratholme")
+    e.state.now = e.state.now + 430
+    money(e, 4, 20, 0)
+    loot(e, 14344)
+    loot(e, 14047, 16)
+    loot(e, 12811)
+    e.state.inInstance, e.state.instanceType = false, "none"
+    e.state.zoneName = locale == "deDE" and "Östliche Pestländer" or "Eastern Plaguelands"
+    e.FireEvent("ZONE_CHANGED_NEW_AREA")
+    e.state.now = e.state.now + 15
+    finishDropToast(e)
+    local _, count = n.Lockouts.GetSlots()
+    assert(count == 5 and n.RunReview.Latest(), "recap expects a full lockout window and a measured run")
+    for _, mode in ipairs({ "compact", "micro" }) do
+        n.HUD.SetMode(mode)
+        snapshot(e, "hud-" .. mode .. "-recap-" .. locale, HUD_FOCUS)
+    end
+    for _, tab in ipairs({ "session", "stats" }) do
+        n.Window.Show(tab)
+        snapshot(e, "window-" .. tab .. "-recap-" .. locale, WIN_FOCUS)
+    end
+end
+
+-- Same instance IDs in both locales. A language switch must not swap the
+-- portraits, even when both Ahn'Qiraj runs appear on the same stats page.
+local function raidSet(locale)
+    local e, n = worldEnv(locale)
+    local de = locale == "deDE"
+    n.Tracker.StartSession()
+    for _, raid in ipairs({
+        { 509, de and "Ruinen von Ahn'Qiraj" or "Ruins of Ahn'Qiraj", 12 },
+        { 531, de and "Tempel von Ahn'Qiraj" or "Temple of Ahn'Qiraj", 18 },
+        { 249, de and "Onyxias Hort" or "Onyxia's Lair", 25 },
+        { 3052, "The Barrow Deeps", 37, "barrow" },
+        { 2981, "Hyjal Summit", 43, "hyjal" },
+    }) do
+        e.state.inInstance, e.state.instanceType = true, "raid"
+        e.state.instanceID, e.state.instanceName = raid[1], raid[2]
+        e.FireEvent("ZONE_CHANGED_NEW_AREA")
+        e.state.now = e.state.now + 1800 + raid[3] * 25
+        money(e, raid[3], 40, 0)
+        if raid[4] then
+            for _, mode in ipairs({ "compact", "micro" }) do
+                n.HUD.SetMode(mode)
+                snapshot(e, "hud-" .. mode .. "-" .. raid[4] .. "-" .. locale, HUD_FOCUS)
+            end
+        end
+        e.state.inInstance, e.state.instanceType = false, "none"
+        e.FireEvent("ZONE_CHANGED_NEW_AREA")
+    end
+    n.Window.Show("session")
+    snapshot(e, "window-session-raids-" .. locale, WIN_FOCUS)
+    n.Window.Show("stats")
+    snapshot(e, "window-stats-raids-" .. locale, WIN_FOCUS)
+end
+
+local function valueSet(locale)
+    local e, n = worldEnv(locale)
+    n.Window.Show("session")
+    snapshot(e, "window-session-ready-" .. locale, WIN_FOCUS)
+    n.Window.Toggle()
+    n.Tracker.StartSession()
+    e.state.now = e.state.now + 120
+    e.state.items[12364] = nil
+    loot(e, 12364)
+    assert(n.Tracker.GetStats().pendingCount == 1)
+    snapshot(e, "hud-compact-pending-" .. locale, HUD_FOCUS)
+    n.Window.Show("session")
+    snapshot(e, "window-session-pending-" .. locale, WIN_FOCUS)
+    setupItems(e, n)
+    e.FireEvent("ITEM_DATA_LOAD_RESULT", 12364, true)
+    n.db.prices.deductRepairs = true
+    n.Tracker.AddRepairCost(60203)
+    assert(n.Tracker.GetStats().net < 0)
+    snapshot(e, "window-session-loss-" .. locale, WIN_FOCUS)
+    n.Window.Toggle()
+    snapshot(e, "hud-compact-loss-" .. locale, HUD_FOCUS)
+    n.Tracker.ResetSession(false)
+    n.Tracker.StartSession()
+    e.state.now = e.state.now + 1500
+    money(e, 12467, 83, 90)
+    loot(e, 647, 3)
+    finishDropToast(e)
+    n.db.hud.goldGoal = 25000
+    for _, mode in ipairs({ "compact", "micro" }) do
+        n.HUD.SetMode(mode)
+        snapshot(e, "hud-" .. mode .. "-large-" .. locale, HUD_FOCUS)
+    end
+    n.Window.Show("session")
+    snapshot(e, "window-session-large-" .. locale, WIN_FOCUS)
+end
+
+-- Local estimate followed by a contradictory server refusal. Never synthesize
+-- a timer for a missing server-side entry.
+local function deniedSet(locale)
+    local e, n = worldEnv(locale)
+    n.Tracker.StartSession()
+    e.state.now = e.state.now + 3194
+    money(e, 47, 30, 0)
+    for _, age in ipairs({ 3408, 2622, 1832, 730 }) do
+        n.Lockouts.RecordSlot("Zul'Farrak", 209, e.state.now - age)
+    end
+    n.HUD.SetMode("compact")
+    refreshAll(n)
+    snapshot(e, "hud-compact-last-start-" .. locale, HUD_FOCUS)
+    e.FireEvent("CHAT_MSG_SYSTEM", e.ERR_TOO_MANY_INSTANCES)
+    assert(select(5, n.Lockouts.GetSlots()))
+    snapshot(e, "hud-compact-denied-" .. locale, HUD_FOCUS)
+    n.HUD.SetMode("micro")
+    snapshot(e, "hud-micro-denied-" .. locale, HUD_FOCUS)
+    n.Window.Show("session")
+    snapshot(e, "window-session-denied-" .. locale, WIN_FOCUS)
 end
 
 local function toastSet(locale)
@@ -840,17 +965,17 @@ local function tourSet(locale)
 end
 
 local function merchantSet(locale)
-    local e, n = instanceEnv(locale)
-    finishDropToast(e)
-    -- Realistic multi-slot vendor batch (gray junk stacks totaling ~11g 66s across 6 slots)
-    e.state.items[9998] = { id = 9998, name = (locale == "deDE") and "Rostige Klinge" or "Rusted Blade", link = "|cff9d9d9d|Hitem:9998::::::::60:::::::|h[Rusted Blade]|h|r", quality = 0, icon = 135349, sellPrice = 22500, bindType = 0, classID = 2 }
-    e.state.bags[3].items[11] = { itemID = 9998, stackCount = 1, hyperlink = e.state.items[9998].link }
-    e.state.bags[3].items[12] = { itemID = 9998, stackCount = 1, hyperlink = e.state.items[9998].link }
-    e.state.bags[3].items[13] = { itemID = 9998, stackCount = 1, hyperlink = e.state.items[9998].link }
-    e.state.bags[3].items[14] = { itemID = 9998, stackCount = 1, hyperlink = e.state.items[9998].link }
-    e.state.bags[3].items[15] = { itemID = 9998, stackCount = 1, hyperlink = e.state.items[9998].link }
-    e.state.bags[3].items[16] = { itemID = 9999, stackCount = 2, hyperlink = link(e, 9999) }
+    local e, n = worldEnv(locale)
+    e.state.bags[0] = { slots = 16, bagType = 0, items = {} }
+    n.Tracker.StartSession()
+    -- Fourteen stacks to sell, plus an orb worth keeping for the auction house.
+    for slot = 1, 15 do
+        local id = slot == 15 and 12811 or 9999
+        e.state.bags[0].items[slot] = { itemID = id, stackCount = 1, hyperlink = link(e, id) }
+        loot(e, id)
+    end
     e.FireEvent("BAG_UPDATE_DELAYED")
+    finishDropToast(e)
     local mf = e.MerchantFrame
     mf:SetSize(338, 444)
     mf:ClearAllPoints()
@@ -861,7 +986,15 @@ local function merchantSet(locale)
     mf:Show()
     e.FireEvent("MERCHANT_SHOW")
     refreshAll(n)
-    snapshot(e, "merchant-sell-" .. locale, { "MerchantFrame", "HIVEFarmMerchantSellBtn" }, { margin = 20 })
+    local button = e.HIVEFarmMerchantSellBtn
+    assert(button.count:GetText() == "12/14")
+    snapshot(e, "merchant-sell-" .. locale, { "HIVEFarmMerchantSellBtn" }, { margin = 12 })
+    button:Click()
+    assert(#e.state.soldItems == 12)
+    snapshot(e, "merchant-more-" .. locale, { "HIVEFarmMerchantSellBtn" }, { margin = 12 })
+    button:Click()
+    assert(#e.state.soldItems == 14 and e.state.bags[0].items[15])
+    snapshot(e, "merchant-done-" .. locale, { "HIVEFarmMerchantSellBtn" }, { margin = 12 })
 end
 
 -- Gold goal active (accent progress) + low bags with gray junk -> HUD bag action
@@ -875,7 +1008,9 @@ local function goalJunkSet(locale, mode)
     e.state.bags[3].items[1].stackCount = 2
     e.FireEvent("BAG_UPDATE_DELAYED")
     refreshAll(n)
-    snapshot(e, "hud-" .. mode .. "-e-goal-junk-" .. locale, { "HIVEFarmHUD", "HIVEFarmHUDDisenchantBtn" })
+    snapshot(e, "hud-" .. mode .. "-e-goal-junk-" .. locale, HUD_FOCUS)
+    n.HUD.GetJunkButton():Click()
+    snapshot(e, "hud-" .. mode .. "-e2-confirm-" .. locale, HUD_FOCUS)
 end
 
 -- Open-container HUD action (e.g. Big-mouth Clams -> full-color item icon + keyline)
@@ -940,33 +1075,18 @@ local function minimapSet(locale)
 end
 
 minimapSet("deDE")
-tourSet("deDE")
-merchantSet("deDE")
-merchantSet("enUS")
-goalJunkSet("deDE", "compact")
-goalJunkSet("deDE", "micro")
-openSet("deDE", "compact")
-openSet("deDE", "micro")
-hudSet("deDE", "compact")
-hudSet("deDE", "micro")
-toastSet("deDE")
-toastSet("enUS")
-windowSet("deDE", { "session", "stats", "prices", "hud" })
-
--- enUS: HUD compact + micro (c), frameless (d) + window tabs
-do
-    local e, n = instanceEnv("enUS")
-    finishDropToast(e)
-    n.HUD.SetMode("compact")
-    refreshAll(n)
-    snapshot(e, "hud-compact-c-instance-enUS", HUD_FOCUS)
-    n.HUD.SetMode("micro")
-    refreshAll(n)
-    snapshot(e, "hud-micro-c-instance-enUS", HUD_FOCUS)
-    n.HUD.SetMode("compact")
-    n.db.hud.frameless = true
-    n.Emit("HUD_CHANGED")
-    refreshAll(n)
-    snapshot(e, "hud-compact-d-frameless-enUS", HUD_FOCUS)
+for _, locale in ipairs({ "deDE", "enUS" }) do
+    tourSet(locale)
+    merchantSet(locale)
+    deniedSet(locale)
+    for _, mode in ipairs({ "compact", "micro" }) do
+        goalJunkSet(locale, mode)
+        openSet(locale, mode)
+        hudSet(locale, mode)
+    end
+    toastSet(locale)
+    windowSet(locale, { "session", "stats", "prices", "hud" })
+    recapSet(locale)
+    raidSet(locale)
+    valueSet(locale)
 end
-windowSet("enUS", { "session", "stats", "prices", "hud" })

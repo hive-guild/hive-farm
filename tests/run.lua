@@ -434,11 +434,14 @@ test("Smart 1-Click Disenchant safety, combat lockdown and post-cast accounting"
     eq(q[2].id, 10002, "second highest DE gain (Green boots) sorted second")
     eq(gain, (50000 - 15000) + (25000 - 9000), "exact total DE gain computed")
 
-    -- Verify secure HUD overlay button armed with macro and SecureStateDriver
+    -- Blizzard only targets the exact bag slot if Disenchant can target an item.
     local hudBtn = env.HIVEFarmHUDDisenchantBtn
     eq(hudBtn:IsShown(), true, "HUD DE overlay shown out of combat")
-    eq(hudBtn:GetAttribute("type1"), "macro", "secure macro attribute set")
-    eq(hudBtn:GetAttribute("macrotext1"), "/cast Entzaubern\n/use 0 3", "exact localized DE macro")
+    eq(hudBtn:GetAttribute("type1"), "spell", "secure spell attribute set")
+    eq(hudBtn:GetAttribute("spell1"), 13262, "Disenchant by spell ID")
+    eq(hudBtn:GetAttribute("target-bag1"), 0, "backpack")
+    eq(hudBtn:GetAttribute("target-slot1"), 3, "target the looted mace")
+    eq(hudBtn:GetAttribute("macrotext1"), nil, "no unconditional /use when cast fails")
     assert(env.state.stateDrivers[hudBtn] and env.state.stateDrivers[hudBtn].cond == "[combat] hide; show",
         "SecureStateDriver auto-hides DE button in combat")
 
@@ -488,11 +491,11 @@ test("5/h Forever lockouts, rolling window and reset guards", function()
     env.state.instanceName = "Dire Maul"
     env.FireEvent("ZONE_CHANGED_NEW_AREA")
     local _, count = ns.Lockouts.GetSlots()
-    eq(count, 0, "entering without activity burns 0 slots")
+    eq(count, 1, "a new entry uses one slot before first combat")
 
     env.FireEvent("PLAYER_REGEN_DISABLED")
     _, count = ns.Lockouts.GetSlots()
-    eq(count, 1, "activity burns 1 slot")
+    eq(count, 1, "activity never counts the entry twice")
 
     -- Fast-path Prune returns exact same table reference when already sorted & valid
     local ref1 = ns.db.lockouts
@@ -1106,7 +1109,7 @@ test("spot comparison (#2): zone elapsed, live time, sorting, avg/run and 5/h ca
     statsPage.rows[2]._scripts.OnEnter(statsPage.rows[2])
     local tipJoined = table.concat(env2.GameTooltip.lines, "\n")
     assert(tipJoined:find("00:12:00", 1, true), "tooltip shows zone elapsed time")
-    assert(tipJoined:find("5/Std.-Cap-Wert", 1, true), "tooltip shows 5/h cap value for instance")
+    assert(tipJoined:find(ns2.L.STATS_TIP_CAP5_LBL, 1, true) and tipJoined:find("105g/h", 1, true), "tooltip shows 5/h cap value for instance")
     assert(tipJoined:find("06:00", 1, true), "tooltip shows avg run time")
 end)
 
@@ -1231,7 +1234,7 @@ test("price hygiene (#3): Trash-BoE protection, DE queue safety and persistent S
     nsN.db.prices.protectTrashBoE = true
     nsN.Prices.InvalidateCache()
 
-    -- B) Enchanter: Trash-BoE falls back to DE value (isAH=false), NO Big-Drop Toast, AND stays in 1-click DE queue!
+    -- B) Keep DE valuation for slow and stale BoEs, but arm only those with a current quote.
     local envE, nsE = boot({ enchanter = true, locale = "deDE" })
     setupItems(envE)
     envE.TSM_API = envN.TSM_API
@@ -1257,9 +1260,8 @@ test("price hygiene (#3): Trash-BoE protection, DE queue safety and persistent S
     eq(envE.HIVEFarmDropToast:IsShown(), false, "no inflated big-drop toast for enchanter trash BoEs")
     envE.FireEvent("BAG_UPDATE_DELAYED")
     local deQ = nsE.Disenchant.GetQueue()
-    eq(#deQ, 2, "both trash BoEs remain in Enchanter 1-click DE queue (not self-excluded!)")
-    eq(deQ[1].id, 20002, "higher DE gain stale BoE sorted first")
-    eq(deQ[2].id, 20001, "slow BoE sorted second")
+    eq(#deQ, 1, "stale quotes cannot arm a disenchant action")
+    eq(deQ[1].id, 20001, "slow BoE with a recent quote can still be disenchanted")
 
     -- C) Persistent Shift-Click Vendor Override + Normal Left-Click Session Override + Persistence across Logout
     nsN.Tracker.AddLootedItem(goodBoE, 20003, 1) -- 25g TSM
@@ -1342,7 +1344,7 @@ test("first-launch single-page tour, default-off HUD, combat deferral and /hf to
     eq(env.HIVEFarmTour.backBtn, nil, "no multi-page Back button")
     eq(env.HIVEFarmTour.skipBtn, nil, "no multi-page Skip button")
     assert(env.HIVEFarmTour.demo ~= nil, "mini-HUD visual example strip built inside tour")
-    eq(#env.HIVEFarmTour.rows, 3, "3 compact icon rows built")
+    eq(#env.HIVEFarmTour.rows, 2, "one hint each for starting and reading prices")
     eq(env.HIVEFarmTour.laterBtn:IsShown(), true, "Later visible immediately on single page")
     eq(env.HIVEFarmTour.showHudBtn:IsShown(), true, "Show HUD visible immediately on single page")
 
@@ -1583,7 +1585,7 @@ test("instance run timer pause, slim 2-row micro bar and safe Blizzard icon SetT
     assert(compactBox.goalTargetFs:GetText():find("/ 200g", 1, true), "inline Gold Goal readout updates to / 200g")
     nsD.db.hud.goldGoal = 50
     nsD.HUD.Refresh()
-    eq(compactBox.runIco._texture, "Interface\\AddOns\\HIVEFarm\\Media\\Zones\\zul-farrak", "compact run row uses custom Zul'Farrak endboss icon")
+    eq(compactBox.runIco._texture, 236406, "compact run row uses Chief Ukorz's native icon")
     eq(compactBox.lootRows[1]:IsMouseEnabled(), true, "HUD loot row accepts mouseover")
     local sawLink = nil
     envD.GameTooltip.SetHyperlink = function(_, lnk) sawLink = lnk end
@@ -1615,7 +1617,7 @@ test("instance run timer pause, slim 2-row micro bar and safe Blizzard icon SetT
     eq(envD.HIVEFarmHUDDisenchantBtn:IsShown(), true, "DE overlay shown after 0s retry")
     eq(envD.HIVEFarmHUDDisenchantBtn.label:GetText(), "Entzaubern", "DE label preserved across 0s retry")
     eq(envD.HIVEFarmHUDDisenchantBtn.countFs:GetText(), "1×", "DE N× counter preserved across 0s retry")
-    eq(microBox.runIco._texture, "Interface\\AddOns\\HIVEFarm\\Media\\Zones\\zul-farrak", "micro run row uses custom Zul'Farrak endboss icon")
+    eq(microBox.runIco._texture, 236406, "micro run row uses Chief Ukorz's native icon")
     eq(microBox.total:GetText(), "26g/50g", "micro bar shows compact whole-gold goal progress 26g/50g")
     assert(microBox.goalEdit:GetFrameLevel() > microBox.gphHit:GetFrameLevel(), "micro goalEdit sits above gphHit")
     -- Opening micro goalEdit with showSessionTotal == false still widens bar enough for 66px edit box
@@ -1669,7 +1671,7 @@ test("Forever 5/h cap-pacing tooltip and account-wide slot-freed notification", 
     eq(env.HIVEFarmDropToast.val:GetText(), "4/5", "toast shows 4/5")
     local sawChat = false
     for i = 1, #env.state.chat do
-        if env.state.chat[i]:find("Instanz-Slot frei", 1, true)
+        if env.state.chat[i]:find("Ein Eintrag ist abgelaufen", 1, true)
             and env.state.chat[i]:find("(4/5 belegt)", 1, true) then
             sawChat = true
         end
@@ -1765,7 +1767,7 @@ test("Forever 5/h cap-pacing tooltip and account-wide slot-freed notification", 
     eq(compactBox.newBtn.label:GetText(), nsP.L.BTN_CONFIRM, "first New click mid-fight arms Sure? guard")
     compactBox.newBtn:Click("LeftButton")
     eq(nsP.Tracker.GetStats().hasData, false, "second New click mid-fight clears session cleanly without taint")
-    eq(nsP.Media.ZoneIcon("Maraudon"), "Interface\\AddOns\\HIVEFarm\\Media\\Zones\\maraudon", "Maraudon uses custom Princess Theradras endboss icon")
+    eq(nsP.Media.ZoneIcon("Maraudon"), 236432, "Maraudon uses Princess Theradras' native icon")
     envP.state.combat = false
     envP.FireEvent("PLAYER_REGEN_ENABLED")
     eq(compactBox.runBlock:IsMouseEnabled(), true, "runBlock mouse restored out of combat")
@@ -2123,6 +2125,7 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
         items = {
             [1] = { itemID = 20001, stackCount = 2, hyperlink = grayLink },
             [2] = { itemID = 20003, stackCount = 2, hyperlink = vndLink },
+            [3] = { itemID = 20003, stackCount = 1, hyperlink = vndLink },
         },
     }
     env.state.bags[1] = { slots = 16, bagType = 0, items = {} }
@@ -2132,11 +2135,11 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
     eq(#idleCands, 1, "gray trash sellable even outside session")
     eq(idleCands[1].id, 20001, "gray claw found")
 
-    -- Start session -> snapshots baselineSlots (bag 0:1 and 0:2)
+    -- The third slot is an existing stack. Its identity survives a merge.
     ns.Tracker.StartSession()
 
     -- Loot session items
-    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. vndLink .. " x2.")      -- allowed = 2 (vendor armor)
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. vndLink .. " x4.")      -- two added to old stock, two in a new stack
     env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. tradeVndLink .. " x20.") -- Trade Good falling back to VND -> MUST NEVER auto-sell!
     env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. forcedLink .. " x1.")   -- forcedVendor (explicit user opt-in)
     env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. overrideLink .. " x1.") -- vendorOverrides[20005] (explicit user opt-in)
@@ -2149,9 +2152,9 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
     ns.Tracker.ForceVendorItem(ns.Tracker.ItemKey(forcedLink, 20004))
 
     -- Place looted + edge-case items in bags
-    env.state.bags[0].items[3]  = { itemID = 20003, stackCount = 3, hyperlink = vndLink }     -- MERGED stack (3 > allowed 2) -> MUST NOT SELL!
-    env.state.bags[0].items[4]  = { itemID = 20003, stackCount = 2, hyperlink = vndLink }     -- exact session stack (2 <= 2) -> SELL!
-    env.state.bags[0].items[5]  = { itemID = 20004, stackCount = 1, hyperlink = forcedLink }  -- forcedVendor -> SELL!
+    env.state.bags[0].items[3].stackCount = 3  -- mixed stack -> MUST NOT SELL!
+    env.state.bags[0].items[4]  = { itemID = 20003, stackCount = 2, hyperlink = vndLink }     -- two new units on their own GUID -> SELL!
+    env.state.bags[0].items[5]  = { itemID = 20004, stackCount = 1, hyperlink = forcedLink }  -- price-only change -> KEEP!
     env.state.bags[0].items[6]  = { itemID = 20005, stackCount = 1, hyperlink = overrideLink }-- vendorOverrides -> SELL!
     env.state.bags[0].items[7]  = { itemID = 20006, stackCount = 1, hyperlink = ahLink }      -- AH item -> KEEP!
     env.state.bags[0].items[8]  = { itemID = 20007, stackCount = 1, hyperlink = deLink }      -- DE candidate -> KEEP!
@@ -2193,12 +2196,13 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
     env.state.combat = false
     env.FireEvent("PLAYER_REGEN_ENABLED")
 
-    -- Click button -> sells exactly those 3 slots; button stays subtly visible (dimmed "Alles verkauft") while merchant is open
+    -- Confirm the three actual sales. A locked item still needs another bag update.
     btn:Click("LeftButton")
     eq(#env.state.soldItems, 3, "sold 3 items on click")
     eq(btn:IsShown(), true, "button stays subtly visible while merchant stays open")
     eq(btn._disabled, true, "button dims once all eligible items sold")
-    eq(btn.value:GetText(), "Alles verkauft", "dimmed button shows Alles verkauft in active session")
+    eq(btn.label:GetText(), "3 verkauft", "report confirmed sales only")
+    eq(btn.value:GetText(), ns.L.MERCHANT_CHECKING, "locked items never count as a sale")
     eq(btn.count:IsShown(), false, "count hidden in empty state")
     assert(env.state.bags[0].items[2] ~= nil, "baseline VND slot preserved")
     assert(env.state.bags[0].items[3] ~= nil, "merged stack exceeding session count preserved")
@@ -2220,12 +2224,17 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
     assert(env.state.bags[0].items[15] ~= nil, "stale 80g Rare BoE preserved from auto-sell")
     assert(env.state.bags[0].items[16] ~= nil, "stale Uncommon BoE preserved from auto-sell")
 
-    -- Marking stale green BoE explicitly via ForceVendorItem while merchant is OPEN refreshes merchant button live!
+    -- A value override is not consent to sell. Shift-click opts into selling separately.
     local staleGrnKey = ns.Tracker.ItemKey(staleGrnBoE, 20013)
     ns.Tracker.ToggleForceVendorItem(staleGrnKey)
-    eq(btn:IsShown(), true, "merchant sell button appears live after ForceVendorItem on gear")
+    eq(btn:IsShown(), true, "merchant sell button remains visible")
     local cLive = ns.BagActions.GetMerchantQueue()
-    eq(#cLive, 1, "explicitly marked stale green BoE now queued for sell")
+    eq(#cLive, 0, "changing a price never authorizes sale of a stale green BoE")
+    ns.Tracker.ToggleVendorOverride(staleGrnKey, 20013)
+    eq(#ns.BagActions.GetMerchantQueue(), 1, "explicit selling override is honored")
+    ns.Tracker.ToggleVendorOverride(staleGrnKey, 20013)
+    eq(#ns.BagActions.GetMerchantQueue(), 0, "revoking sale permission immediately protects the drop")
+    ns.Tracker.ToggleForceVendorItem(staleGrnKey)
     -- Toggling it off (even with unloaded item metadata!) clears source and removes it from merchant button live!
     local savedMeta20013 = env.state.items[20013]
     env.state.items[20013] = nil
@@ -2236,7 +2245,7 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
     ns.Prices.InvalidateCache()
     eq(btn:IsShown(), true, "merchant sell button stays subtly visible after untoggling ForceVendorItem")
     eq(btn._disabled, true, "merchant sell button returns to dimmed state when queue empties")
-    eq(btn.value:GetText(), "Alles verkauft", "dimmed status shows Alles verkauft")
+    eq(btn.label:GetText(), "3 verkauft", "changing a price is not a sale")
 
     -- 12-Item Safety Cap (buyback buffer): put 15 gray items in bag 1
     env.state.soldItems = {}
@@ -2267,15 +2276,16 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
     btn:Click("LeftButton")
     eq(#env.state.soldItems, 12, "first click sells max 12 items")
     eq(btn:IsShown(), true, "button stays visible for remaining 3 items")
+    eq(btn.label:GetText(), "Weiterverkaufen", "prompt for the next deliberate click")
     eq(btn.count:GetText(), "3×", "button count updates to 3x")
     eq(btn.value:GetText(), "+60s", "button gold payout updates to +60s")
 
-    -- 2nd click sells remaining 3 -> button stays subtly visible in dimmed "Alles verkauft" state until merchant closes
+    -- Second batch sells the remaining three. Report the total for this merchant visit.
     btn:Click("LeftButton")
     eq(#env.state.soldItems, 15, "second click sells remaining 3 items")
     eq(btn:IsShown(), true, "button stays visible in dimmed state after all batches sold")
     eq(btn._disabled, true, "button disabled after all batches sold")
-    eq(btn.value:GetText(), "Alles verkauft", "dimmed button shows Alles verkauft")
+    eq(btn.label:GetText(), "18 verkauft", "all three batches accounted for")
 
     -- MERCHANT_CLOSED hides button even when items remain
     env.state.bags[1].items[1] = { itemID = 20001, stackCount = 1, hyperlink = grayLink }
@@ -2303,7 +2313,7 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
     eq(envEN.HIVEFarmMerchantSellBtn.value:GetText(), "No session", "enUS dimmed state shows No session when idle")
     -- Starting a session while merchant stays open updates dimmed label live, and farmed BoP Blue stays queued even after grays sell
     nsEN.Tracker.StartSession()
-    eq(envEN.HIVEFarmMerchantSellBtn.value:GetText(), "All sold", "enUS dimmed state flips to All sold once session starts")
+    eq(envEN.HIVEFarmMerchantSellBtn.value:GetText(), "Nothing to sell", "starting a session never claims a sale")
     envEN.FireEvent("MERCHANT_CLOSED")
     -- Pre-existing copy of the same Blue BoP in slot 1 (own gear) MUST stay protected even across ResetSession!
     envEN.state.bags[0].items[1] = { itemID = 20020, stackCount = 1, hyperlink = blueBoP }
@@ -2333,14 +2343,14 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
     envEN.FireEvent("MERCHANT_SHOW")
     eq(envEN.HIVEFarmMerchantSellBtn.count:GetText(), "2×", "both Session 1 & Session 2 farmed Blue BoPs preserved")
     eq(envEN.HIVEFarmMerchantSellBtn.value:GetText(), "+5g 00s", "combined 5g vendor payout for both farmed Blues")
-    -- Explicit click sells ONLY the 2 farmed Blues (slots 2 & 4), leaving own slot 1 untouched, and flips button to All sold!
+    -- Explicit click sells ONLY the 2 farmed Blues (slots 2 & 4), leaving own slot 1 untouched, and reports two actual sales.
     envEN.HIVEFarmMerchantSellBtn:Click("LeftButton")
     eq(#envEN.state.soldItems, 2, "explicit click sells both saved farmed Blues")
     assert(envEN.state.bags[0].items[1] ~= nil, "own pre-existing Blue in slot 1 remains strictly untouched")
     assert(envEN.state.bags[0].items[2] == nil and envEN.state.bags[0].items[4] == nil, "both farmed Blues sold")
     eq(envEN.HIVEFarmMerchantSellBtn:IsShown(), true, "button stays subtly visible after selling saved Blues")
     eq(envEN.HIVEFarmMerchantSellBtn._disabled, true, "button dims after selling saved Blues")
-    eq(envEN.HIVEFarmMerchantSellBtn.value:GetText(), "All sold", "shows All sold right after clicking Sell")
+    eq(envEN.HIVEFarmMerchantSellBtn.value:GetText(), "2 sold", "counts only confirmed sales on this visit")
     envEN.FireEvent("MERCHANT_CLOSED")
     eq(envEN.HIVEFarmMerchantSellBtn:IsShown(), false, "enUS button hides on MERCHANT_CLOSED")
 
@@ -2474,7 +2484,10 @@ test("Context Bag Action priority (Junk > DE > Open), safety guards and combat-l
     env.FireEvent("PLAYER_REGEN_ENABLED")
     eq(junkBtn:IsShown(), true, "junkBtn restored after combat")
 
-    -- 1 Hardware-Click on junkBtn deletes slot 3 -> free slots becomes 3 (> 2) -> Prio 2 (Disenchant) takes over!
+    -- Deletion on a shared action slot needs a second deliberate click on that exact stack.
+    junkBtn:Click("LeftButton")
+    eq(#env.state.deletedItems, 0, "the first click is a preview")
+    eq(junkBtn.label:GetText(), ns.L.JUNK_CONFIRM, "asks before deleting")
     junkBtn:Click("LeftButton")
     eq(#env.state.deletedItems, 1, "1 gray stack deleted")
     eq(env.state.deletedItems[1].slot, 3, "exact cheapest gray stack deleted")
@@ -2485,7 +2498,11 @@ test("Context Bag Action priority (Junk > DE > Open), safety guards and combat-l
     eq(ns.BagActions.GetHudAction().kind, "disenchant", "Prio 2 is Disenchant after freeing bag space")
     eq(junkBtn:IsShown(), false, "junkBtn hidden in Prio 2")
     eq(secBtn:IsShown(), true, "secure button shown in Prio 2")
-    eq(secBtn:GetAttribute("macrotext1"), "/cast Entzaubern\n/use 0 5", "DE macro armed")
+    eq(secBtn:GetAttribute("type1"), "spell", "secure DE action")
+    eq(secBtn:GetAttribute("spell1"), 13262, "Disenchant")
+    eq(secBtn:GetAttribute("target-bag1"), 0, "DE backpack")
+    eq(secBtn:GetAttribute("target-slot1"), 5, "DE slot")
+    eq(secBtn:GetAttribute("macrotext1"), nil, "no leftover macro")
 
     -- Combat-lockdown test in Prio 2 (DE mode)
     env.state.combat = true
@@ -2660,8 +2677,8 @@ test("stats zone icons: EN + deDE umlaut lookup, 20px cropped badge & vector fal
     eq(ns.Media.ZoneIcon("Dire Maul"), "Interface\\AddOns\\HIVEFarm\\Media\\Zones\\dire-maul", "Dire Maul EN endboss icon")
     eq(ns.Media.ZoneIcon("Düsterbruch"), "Interface\\AddOns\\HIVEFarm\\Media\\Zones\\dire-maul", "Dire Maul deDE umlaut endboss icon")
     eq(ns.Media.ZoneIcon("Scholomance"), "Interface\\AddOns\\HIVEFarm\\Media\\Zones\\scholomance", "Scholomance endboss icon")
-    eq(ns.Media.ZoneIcon("Molten Core"), "Interface\\AddOns\\HIVEFarm\\Media\\Zones\\molten-core", "Molten Core EN endboss icon")
-    eq(ns.Media.ZoneIcon("Geschmolzener Kern"), "Interface\\AddOns\\HIVEFarm\\Media\\Zones\\molten-core", "Molten Core deDE endboss icon")
+    eq(ns.Media.ZoneIcon("Molten Core"), 254652, "Molten Core EN endboss icon")
+    eq(ns.Media.ZoneIcon("Geschmolzener Kern"), 254652, "Molten Core deDE endboss icon")
     eq(ns.Media.ZoneIcon("Winterspring"), "Interface\\Icons\\Spell_Frost_FrostNova", "Winterspring EN icon")
     eq(ns.Media.ZoneIcon("Winterquell"), "Interface\\Icons\\Spell_Frost_FrostNova", "Winterspring deDE icon")
     eq(ns.Media.ZoneIcon("Eastern Plaguelands"), "Interface\\Icons\\Spell_Shadow_PlagueCloud", "EPL EN icon")
@@ -2685,7 +2702,7 @@ test("stats zone icons: EN + deDE umlaut lookup, 20px cropped badge & vector fal
     assert(statsPage ~= nil, "stats page found")
     eq(statsPage.rows[1]._zone.name, "Stratholme", "row 1 is Stratholme")
     eq(statsPage.rows[1].ico._texture, "Interface\\AddOns\\HIVEFarm\\Media\\Zones\\stratholme", "row 1 uses custom dungeon endboss icon")
-    eq(statsPage.rows[1].ico:GetWidth(), 22, "known zone icon fills 22x22 inside 24px badge")
+    eq(statsPage.rows[1].ico:GetWidth(), 24, "known zone icon fills 24x24 inside 26px badge")
     eq(statsPage.rows[2]._zone.name, "Geheime Farmzone", "row 2 is unknown zone")
     assert(tostring(statsPage.rows[2].ico._texture):find("Icons\\world", 1, true), "unknown zone falls back to world vector icon")
     eq(statsPage.rows[2].ico:GetWidth(), 14, "fallback vector icon stays 14x14")
@@ -2824,7 +2841,12 @@ test("auto-pause zone/delayed check, stale run cleanup, non-Enchanter BoP sell, 
     eq(nsT.Tour.GetSelectedMode(), "micro", "Tour swaps to micro bar")
     eq(envT.HIVEFarmTour.demoCompact:IsShown(), false, "Compact preview hidden after swap")
     eq(envT.HIVEFarmTour.demoMicro:IsShown(), true, "Micro preview visible after swap")
-    eq(nsT.db.hud.mode, "micro", "chosen micro style persisted to HUD config")
+    eq(nsT.db.hud.mode, "compact", "style preview leaves the HUD alone")
+    envT.HIVEFarmTour.laterBtn:Click()
+    eq(nsT.db.hud.mode, "compact", "Later discards the preview")
+    nsT.Tour.Show()
+    eq(nsT.Tour.GetSelectedMode(), "compact", "tour reopens with the active style")
+    nsT.Tour.SelectMode("micro")
 
     -- Click Show HUD -> closes Tour and shows HUD in chosen micro mode
     envT.HIVEFarmTour.showHudBtn:Click()
@@ -2915,7 +2937,7 @@ test("chat/tooltip brand logo and consistent full-color action icons (Open, Junk
 end)
 
 -- 25. Confirmed-AH vendor sell for recipes (classID 9, incl. rare <= 3 & near-vendor margin) & white Misc->Junk
-test("confirmed-AH vendor sell includes cheap/near-vendor green & rare recipes + white misc junk while protecting valuable/BoP/unlisted/trade goods", function()
+test("A fresh quote can clear farmed recipes, miscellaneous items and trade goods for sale", function()
     local env, ns = boot({ locale = "deDE", enchanter = false })
     local cheapRecipe      = "|cff1eff00|Hitem:40001::::::::60:::::::|h[Muster: Billige Stiefel]|h|r"
     local noAHRecipe       = "|cff1eff00|Hitem:40002::::::::60:::::::|h[Formel: Kreuzfahrer]|h|r"
@@ -2946,8 +2968,8 @@ test("confirmed-AH vendor sell includes cheap/near-vendor green & rare recipes +
         [rareCheapRecipe]  = { price = 4025, age = 0 },  -- blue recipe 40s 25c vs 40s vendor (+0.6%) -> confirmed vendor!
         [bopRecipe]        = { price = 2000, age = 0 },  -- BoP recipe -> MUST stay protected!
         [miscJunk]         = { price = 1200, age = 0 },  -- fresh AH == vendor -> confirmed vendor
-        [miscOther]        = { price = 1000, age = 0 },  -- Misc->Other (subClassID 4) -> MUST stay protected!
-        [cheapTrade]       = { price = 1000, age = 0 },  -- Trade Goods -> MUST stay protected!
+        [miscOther]        = { price = 1000, age = 0 },  -- Below vendor, a fresh quote for this drop
+        [cheapTrade]       = { price = 1000, age = 0 },  -- Below vendor, a fresh quote for this drop
         [rareValRecipe]    = { price = 50000, age = 0 }, -- valuable blue recipe (5g vs 40s) -> MUST stay protected!
         [nearMarginRecipe] = { price = 4350, age = 0 },  -- fresh AH 43s 50c (41s 33c net = +3.3% <= 5% & <= 5s) -> confirmed vendor!
     }
@@ -2982,8 +3004,8 @@ test("confirmed-AH vendor sell includes cheap/near-vendor green & rare recipes +
     env.FireEvent("MERCHANT_SHOW")
 
     local cands, totalVal = ns.BagActions.GetMerchantQueue()
-    eq(#cands, 4, "confirmed cheap/near-vendor green & rare recipes + white Misc->Junk are auto-sold")
-    eq(totalVal, 11700, "total sell value is 25s + 40s + 12s + 40s = 1g 17s")
+    eq(#cands, 6, "all new drops with confirmed low prices qualify across item classes")
+    eq(totalVal, 14100, "six qualifying stacks pay 1g 41s")
     local ids = {}
     for i = 1, #cands do ids[cands[i].id] = true end
     eq(ids[40001], true, "cheap green recipe with fresh AH <= vendor included")
@@ -2993,8 +3015,8 @@ test("confirmed-AH vendor sell includes cheap/near-vendor green & rare recipes +
     eq(ids[40002], nil, "unlisted recipe protected")
     eq(ids[40003], nil, "stale-AH recipe protected")
     eq(ids[40005], nil, "BoP recipe protected")
-    eq(ids[40007], nil, "Misc->Other (Bijou/Idol) protected")
-    eq(ids[40008], nil, "Trade Goods protected")
+    eq(ids[40007], true, "confirmed below-vendor misc item included")
+    eq(ids[40008], true, "confirmed below-vendor trade goods included")
     eq(ids[40009], nil, "valuable blue recipe (5g) protected")
 
     -- Verify merchant tooltip header includes HIVE Farm icon-64 prefix
@@ -3352,6 +3374,7 @@ test("visual tuning pass: locale formatting, MoneyColor, Toast DE source, /hf st
     nsDE.HUD.Refresh()
     assert(envDE.HIVEFarmHUD:GetWidth() <= 312, "micro bar stays capped at <= 312px even on huge GPH + gold goal")
     assert((microF.total:GetWidth() or 0) > 0, "capped micro bar explicitly clamps f.total width against right icons")
+    assert(not microF.total:GetText():find("/", 1, true), "long gold goals never show a truncated denominator")
     eq(microF.total._wordWrap, false, "micro f.total disables word wrap so cap clamping never wraps onto 2 lines")
     eq(microF.bagFs._wordWrap, false, "micro f.bagFs disables word wrap so cap clamping never wraps onto 2 lines")
     nsDE.db.hud.goldGoal = 0
@@ -3372,7 +3395,7 @@ test("visual tuning pass: locale formatting, MoneyColor, Toast DE source, /hf st
         local f = envDE.state.frames[i]
         if f.lootRows and f.slotRows then sessPage = f; break end
     end
-    assert(sessPage.kpis[2].sub:GetText():find("15g Gold", 1, true), "Session KPI 2 shows real rawCopper split")
+    eq(sessPage.kpis[2].sub:GetText(), "15g 00s geplündert", "Session KPI 2 shows actual looted gold")
     assert(sessPage.kpis[4].sub:GetText() == nsDE.L.STATUS_ACTIVE, "Session KPI 4 shows Active status")
 
     nsDE.Window.Show("hud")
@@ -3470,7 +3493,7 @@ test("Merchant tooltip marks rare BoP pieces and Stats KPIs keep exact arithmeti
         if line:find("Klinge des Bosses", 1, true) and line:find("(BoP)", 1, true) then
             foundBoPTag = true
         end
-        if line:find("blaues BoP-Teil", 1, true) then
+        if line:find("blaues, seelengebundenes Teil", 1, true) then
             foundBoPWarn = true
         end
     end
@@ -3960,7 +3983,7 @@ test("31. Disenchant min profit margin (10% default + menu), [x] skip icon butto
     eq(deQ[1].gainPct, 150, "candidate stores rounded gainPct")
     eq(deQ[2].id, 51002, "exact 10% candidate (borderBoP) is second in queue")
 
-    -- 3. Prices tab menu control changes margin live (0% includes all 6 positive-gain items; 20% drops borderBoP)
+    -- 3. Prices tab menu control changes margin live (0% includes 5 current positive-gain items, 20% drops borderBoP)
     ns.Window.Show("prices")
     local pricesPage
     for i = 1, #env.state.frames do
@@ -3970,10 +3993,10 @@ test("31. Disenchant min profit margin (10% default + menu), [x] skip icon butto
     assert(pricesPage, "Prices tab deMarginSeg control built")
     eq(#pricesPage.deMarginSeg.buttons, 5, "deMarginSeg exposes 5 preset steps (0/5/10/20/30%)")
 
-    -- Click 0% -> all 6 positive-gain items enter DE queue, tinyBoP & slowBoE leave merchant sell
+    -- At 0% only the stale item stays protected despite a potential gain.
     pricesPage.deMarginSeg.buttons[1]:Click("LeftButton")
     eq(ns.db.prices.deMinMarginPct, 0, "clicking 0% updates deMinMarginPct live")
-    eq(#ns.Disenchant.GetQueue(), 6, "at 0% margin all 6 positive-gain items enter DE queue")
+    eq(#ns.Disenchant.GetQueue(), 5, "at 0% the stale BoE remains protected from disenchant")
     eq(#ns.BagActions.ScanMerchant(), 0, "at 0% margin below-margin items become DE and leave merchant sell")
 
     -- Click 20% -> only bigBlue (+150%) remains
@@ -4270,7 +4293,7 @@ test("Unreset instance keeps Reset visible after >60m exit, portal drift reconci
     env.FireEvent("PLAYER_ENTERING_WORLD")
     env.FireEvent("ZONE_CHANGED_NEW_AREA")
     -- No combat/loot inside (stealth/herb/check run) -> lockCount stays 0
-    eq(select(2, ns.Lockouts.GetSlots()), 0, "no combat/loot -> 0 lockouts")
+    eq(select(2, ns.Lockouts.GetSlots()), 1, "visiting without loot still counts as a new entry")
     -- Portal transition: PLAYER_ENTERING_WORLD fires BEFORE IsInInstance() flips to false (no ZONE_CHANGED_NEW_AREA)
     env.state.now = env.state.now + 120
     local timersBefore = #env.state.timers
@@ -5653,6 +5676,11 @@ test("All-7-sources cascade fits cleanly above TSM label (EN + deDE), vendor sto
         end
     end
 end)
+
+dofile("tests/bag_safety.lua")(test, eq, boot)
+dofile("tests/run_values.lua")(test, eq, boot)
+dofile("tests/presentation.lua")(test, eq, boot)
+dofile("tests/instances.lua")(test, eq, boot)
 
 if failed > 0 then
     io.stderr:write(("\n%d passed, %d FAILED\n"):format(passed, failed))

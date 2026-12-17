@@ -1,20 +1,20 @@
 [
   {
     "file": "showcase-overview-en.png",
-    "title": "Overview: Dungeon Farm HUD, Slim Micro Bar & Spot Comparison",
-    "description": "Live gold per hour, one-click disenchant with instant skip, 5/h instance lockouts, run timer with personal best, and a 7-spot comparison split into safe gold and AH or disenchant estimates.",
+    "title": "Is Stratholme worth another run?",
+    "description": "A Righteous Orb put the last run above the usual 23g 41s. Compare the last run with the median of your last three to five runs. An asterisk marks estimates.",
     "featured": true
   },
   {
     "file": "gallery-session-en.png",
-    "title": "Session Loot, Lockouts, Recent Runs, Share & Frameless HUD",
-    "description": "Itemized session loot, one-click disenchant and skip, 5/h lockout bars, best and recent runs with optional chat share, valuable drop toast, one-click merchant sell, and box-free Frameless HUD.",
+    "title": "Keep it or sell it?",
+    "description": "Check the value of each drop, time your runs and see your estimated instance starts. The merchant button shows how many stacks it can sell now and how many it kept.",
     "featured": false
   },
   {
     "file": "gallery-prices-hud-en.png",
-    "title": "Price Sources, Forever DE Values, Fees & HUD Settings",
-    "description": "Drag-to-reorder price cascade (TSM, Auctionator, NaowhForever, Goldwright, Auctioneer, auxForever, vendor), built-in Forever DE values, 5% AH cut, repair and consumable costs, plus HUD layout controls.",
+    "title": "Price sources, costs and HUD settings",
+    "description": "Pick a price source, set your disenchant margin and decide whether repairs and supplies count against your gold per hour. Hide the parts of the HUD you don't use.",
     "featured": false
   }
 ]

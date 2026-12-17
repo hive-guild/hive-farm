@@ -146,7 +146,7 @@ TEMPLATE = """<!doctype html>
   <section>
     <div class="view-bar">
       <div class="view-bar-left">
-        <span class="view-badge">CurseForge Page Preview (Desktop 836 px)</span>
+        <span class="view-badge">Local draft · __VERSION__ · CurseForge (836 px)</span>
         <span class="view-note">Exact HTML from docs/curseforge/description-draft.md</span>
       </div>
       <div class="theme-switch" role="group" aria-label="CurseForge theme">
@@ -156,11 +156,11 @@ TEMPLATE = """<!doctype html>
     </div>
     <div class="cf-mock" id="cf-shell">
       <div class="cf-head">
-        <img src="https://media.forgecdn.net/avatars/2285/897/639324318200178566.png" alt="HIVE Farm avatar">
+        <img src="art/avatar.png" alt="HIVE Farm avatar">
         <div class="cf-head-main">
           <h1 class="cf-title">HIVE Farm – Gold per Hour, Loot &amp; Instance Lockout Tracker</h1>
           <div class="cf-by">By <b>flyleaf_</b></div>
-          <p class="cf-summary">The dungeon farming HUD for WoW Forever: honest gold per hour (GPH), loot tracker, 5/h instance lockouts, run timer, 1-click reset and disenchant. Works with TSM, Auctionator, NaowhForever, Goldwright, auxForever or vendor prices alone.</p>
+          <p class="cf-summary">Track gold per hour (GPH) and loot while farming dungeons in WoW Forever. Compare your last run with a typical one, follow the 5/h instance limit, and see what to sell or disenchant. Run timer, reset button and vendor prices included.</p>
           <div class="cf-meta"><span>Updated <b>Dec 2026</b></span><span>Game Version <b>__GAME_VERSION__</b></span></div>
         </div>
         <div class="cf-install">Install</div>
@@ -196,7 +196,7 @@ __CF_BODY__
     </div>
     <div class="wowup-modal">
       <div class="wowup-head">
-        <img src="https://media.forgecdn.net/avatars/2285/897/639324318200178566.png" alt="HIVE Farm avatar">
+        <img src="art/avatar.png" alt="HIVE Farm avatar">
         <div>
           <div class="wowup-title">HIVE Farm – Gold per Hour, Loot &amp; Instance Lockout Tracker</div>
           <div class="wowup-sub">By flyleaf_ &middot; HIVE Farm __VERSION__ &middot; WoW Forever __GAME_VERSION__</div>

@@ -1,78 +1,67 @@
-# CurseForge & WoWUp: Projektfelder & Release-Setup
+# HIVE Farm auf CurseForge und WoWUp
 
-Dieses Dokument bündelt die Projekt-Settings, die Dual-Rendering-Regeln (CurseForge Dark/Light + WoWUp), die Galerie-/Release-Werkzeuge sowie die manuellen Sichtbarkeits-Schritte für **HIVE Farm** auf WoW Forever (`1.60.1`, Interface `16001`).
+**Lokaler Entwurf vom 17.12.2026 für 1.0.** Öffentlich war beim Abgleich [0.9.7](https://www.curseforge.com/wow/addons/hive-farm/files/10357462) für WoW Forever 1.60.1 verfügbar. Christian entscheidet nach dem Spieltest, ob 1.0 erscheint. Die lokale Vorschau enthält Testdaten und die Versionsnummer des Kandidaten.
 
-## 1. Projektfelder (CurseForge Autorenportal)
+## Was bereits sichtbar ist
 
-> **Warum Titel, Summary und Kategorien für 0.9.7 angepasst werden:** CurseForge indexiert in der Suche ausschließlich **Projektname + Summary** mit `UND`-Logik (die Beschreibung fließt nicht in die Suche ein). Die neue Kombination hält das klare Versprechen („The dungeon farming HUD for WoW Forever“) vorne und deckt alle fehlenden Suchbegriffe natürlich ab (`dungeon`, `farming`, `gold per hour`, `GPH`, `loot`, `tracker`, `5/h`, `instance`, `lockouts`, `reset`, `run timer`, `disenchant`, `vendor`, `TSM`, `Auctionator`, `NaowhForever`, `Goldwright`, `auxForever`). Bei den Kategorien ersetzt `Boss Encounters` das unpassende `Unit Frames > HUDs` (wie bei Nova Instance Tracker / Dungeon Routes).
+Die [öffentlichen Projektdaten](https://api.cfwidget.com/1863739) spiegeln den am 16.12. aktualisierten Eintrag wider. Die Reihenfolge der Suchergebnisse und das genaue Gewicht einzelner Felder sind unbekannt. Die [Auswertung](../FARM-1.0.md) enthält den Suchvergleich und einen Messplan.
 
-| Feld | Wert |
+| Feld | Stand 0.9.7 |
 | --- | --- |
-| **Projekt-ID** | `1863739` (`## X-Curse-Project-ID: 1863739` in `HIVEFarm/HIVEFarm.toc`) |
-| **URL-Slug** | `hive-farm` (`https://www.curseforge.com/wow/addons/hive-farm`) |
-| **Projektname** (58 Z.) | `HIVE Farm – Gold per Hour, Loot & Instance Lockout Tracker` |
-| **Summary** (236 / 256 Z.) | `The dungeon farming HUD for WoW Forever: honest gold per hour (GPH), loot tracker, 5/h instance lockouts, run timer, 1-click reset and disenchant. Works with TSM, Auctionator, NaowhForever, Goldwright, auxForever or vendor prices alone.` |
-| **Hauptkategorie** | **Auction & Economy** |
-| **Nebenkategorien** | **Bags & Inventory**, **Boss Encounters**, **Professions > Enchanting**, **Miscellaneous** *(ersetzt `Unit Frames > HUDs`)* |
-| **Source-Repository** | `https://github.com/hive-guild/hive-farm` (GitHub, `PUBLIC`, *No automatic packaging*) |
-| **Spielversion** | **World of Warcraft: Forever (`1.60.1`)** |
-| **Lizenz** | **MIT License** (Name & Signet ausgenommen in `HIVEFarm/LICENSE.txt`, Schrift `Inter` unter SIL OFL 1.1 in `HIVEFarm/Media/Fonts/OFL.txt`) |
-| **Third-Party Distribution** | **Allow distribution to 3rd party** (WoWUp-fähig) |
-| **Kommentare** | **An** |
-| **Avatar** | `docs/curseforge/art/avatar.png` (`https://media.forgecdn.net/avatars/2285/897/639324318200178566.png`) |
-| **Beschreibung** | `docs/curseforge/description-draft.md` (`descriptionType: 1`, HTML, synchronisiert mit `docs/curseforge/vorschau.html` via `python3 -I tools/curseforge/sync_vorschau.py` und veröffentlicht via `node tools/curseforge/description.mjs`) |
-| **Eingebettetes Bild** | `showcase-overview-en.png` (live unter `https://media.forgecdn.net/attachments/2417/944/showcase-overview-en-png.png`; nach einem künftigen `gallery.mjs`-Upload neue Attachment-URL in `description-draft.md` eintragen, `sync_vorschau.py` laufen lassen und danach `description.mjs` pushen) |
-| **Galerie** | `docs/curseforge/gallery.json` + `docs/curseforge/art/*.png` (gebaut mit `python3 -I tools/curseforge/build_showcase.py`, veröffentlicht via `node tools/curseforge/gallery.mjs`) |
-| **Paket & Release** | `python3 -I tools/package.py` & `python3 -I tools/release.py <Version>` (mit `--dry-run` vorab lokal prüfbar) |
+| [Projekt](https://www.curseforge.com/wow/addons/hive-farm) | `1863739` · `hive-farm` |
+| Titel | HIVE Farm – Gold per Hour, Loot & Instance Lockout Tracker |
+| Kurztext | The dungeon farming HUD for WoW Forever: honest gold per hour (GPH), loot tracker, 5/h instance lockouts, run timer, 1-click reset and disenchant. Works with TSM, Auctionator, NaowhForever, Goldwright, auxForever or vendor prices alone. |
+| Kategorien | Auction & Economy, Bags & Inventory, Boss Encounters, Enchanting, Miscellaneous |
+| Client | World of Warcraft: Forever 1.60.1 · Interface `16001` |
+| [Titelbild](https://media.forgecdn.net/attachments/2417/944/showcase-overview-en-png.png) | Anhang 2417/944 der bisherigen Galerie |
+| [Avatar](https://media.forgecdn.net/avatars/2285/897/639324318200178566.png) | `art/avatar.png` |
 
-## 2. Live-verifizierte Dual-Rendering-Regeln (CurseForge + WoWUp + Dark/Light)
+Im Autorenportal bei einer späteren Freigabe den [Quellcode](https://github.com/hive-guild/hive-farm) mit deaktivierter automatischer Paketierung, die Freigabe für WoWUp, Kommentare und die Hauptkategorie Auction & Economy prüfen. Für den Code gilt MIT. Die Ausnahmen für Marke, Bilder und Inter stehen in der [Lizenz](../../LICENSE).
 
-`tools/curseforge/sync_vorschau.py` prüft diese Regeln automatisch mit (`--check`):
+## Vorschlag für 1.0
 
-- **Live erhaltene CurseForge-CSS-Allowlist (13 Properties):** `background-color`, `border`, `border-radius`, `color`, `display`, `flex`, `flex-wrap`, `font-size`, `font-weight`, `gap`, `line-height`, `text-align`, `width`. Alles andere (`padding`, `margin*`, `max-width`, `min-width`, `height`, `border-top`) wird beim `PUT` serverseitig gestript.
-- **Keine `<table>`-Layout-Karten:** WoWUp stript `style="..."`, zieht helle Rahmen um Tabellen und schrumpft sie auf Inhaltsbreite. Stattdessen Flex-Karten mit `display:flex;flex-wrap:wrap;gap:12px` und `flex:1 1 260px`.
-- **Symmetrischer Karten-Innenabstand ohne `padding`/`margin`:** `<span style="display:block;border:14px solid #12161c;border-radius:7px">` innerhalb einer `<p>`-Karte; Titel über `<strong style="font-size:15px;line-height:1.8;color:#eef1f6">...</strong><br/>`. Fällt in WoWUp sauber auf normale `<p>`-Absätze zurück.
-- **Trennlinien:** `<hr style="border:1px solid #2b3240"/>` (flache Linie auf CurseForge, natives `<hr>` in WoWUp).
-- **Keine `width`/`height`-HTML-Attribute an Vollbild-`<img>`:** Verhindert Stauchung oder Überlauf in WoWUp nach dem Style-Strip.
-- **Kein hartcodiertes `color` auf freiem Text ohne dunklen Hintergrund:** Intro & Footer erben die Theme-Textfarbe (Dark & Light lesbar).
-- **Keine `&nbsp;`-Abstandshalter, Fake-Pillen oder Gedankenstriche (`—`/`–`) im Beschreibungstext (`description-draft.md`).**
+Den Titel und die Hauptkategorie zunächst beibehalten. Der bisherige Titel deckt die wichtigsten Suchanfragen ab. Als Erstes die Galerie und den Einstieg so gestalten, dass man auch auf dem kleinen Vorschaubild eine konkrete Entscheidung erkennt. Das Beispiel zeigt Stratholme mit einer Rechtschaffenen Kugel. Das Sternchen steht für geschätzte Beträge. Die Zahlen sind ein nachgestellter Spielverlauf.
 
-## 3. Querverweise & Galerie-Hinweis
+**Kurztext zum Testen** (234 von 256 Zeichen)
 
-- **Gegenseitiger Querverweis:** Sowohl **HIVE Farm** (`description-draft.md`) als auch **HIVE Combat** (im Schwester-Repo HIVE Combat) tragen unten eine ruhige, einheitliche Obsidian-Karte mit direktem Link auf das jeweils andere Forever-Addon.
-- **Echter Ingame-Screenshot (starker Vertrauensanker):** Sobald im Live-Client ein ruhiger, ungeschönter Dungeon-Screenshot (z. B. Stratholme oder Maraudon mit aktivem HIVE Farm HUD & laufendem Run-Timer) vorliegt, als **1. oder 4. Bild** in `docs/curseforge/gallery.json` aufnehmen.
+> Track gold per hour (GPH) and loot while farming dungeons in WoW Forever. Compare your last run with a typical one, follow the 5/h instance limit, and see what to sell or disenchant. Run timer, reset button and vendor prices included.
 
-## 4. Manuelle Sichtbarkeits-Schritte (nur mit Freigabe)
+Der Entwurf rückt den Run-Vergleich nach vorne. Dabei entfallen Namen von Preis-Addons aus der Kurzfassung. Diese Suchen getrennt beobachten. Die Namen stehen weiterhin im Beschreibungstext. Erst wechseln, wenn für den aktuellen Text ein Vergleichszeitraum vorliegt.
 
-Alle folgenden Schritte verändern externe Seiten oder schicken Nachrichten an Dritte — deshalb immer erst nach ausdrücklicher Freigabe ausführen.
+- [Vorschau](vorschau.html) mit heller und dunkler CurseForge-Ansicht und einer WoWUp-Simulation. Die lokale HTML-Datei enthält das neue Kurztextbeispiel und lädt die Bilder aus `art/`.
+- [Beschreibung](description-draft.md) als HTML für `descriptionType: 1`. Die relative Bildadresse ist nur für die Vorschau bestimmt. Der Upload der Beschreibung bricht bei diesem Pfad ab.
+- [Galerie](gallery.json) mit [Run-Vergleich](art/showcase-overview-en.png), [Verkauf](art/gallery-session-en.png) und [Einstellungen](art/gallery-prices-hud-en.png). Ein echtes Spielbild mit lesbarem HUD und ohne privaten Chat wäre als viertes Bild sinnvoll.
 
-### 4.1 Checkliste für den Live-Portal-Sync (CurseForge)
+## Nur lokal bauen und kontrollieren
 
-1. **Autorenportal -> Project Details (`authors.curseforge.com/#/projects/1863739`):**
-   - **Project Name** setzen auf: `HIVE Farm – Gold per Hour, Loot & Instance Lockout Tracker`
-   - **Summary** setzen auf: `The dungeon farming HUD for WoW Forever: honest gold per hour (GPH), loot tracker, 5/h instance lockouts, run timer, 1-click reset and disenchant. Works with TSM, Auctionator, NaowhForever, Goldwright, auxForever or vendor prices alone.`
-   - **Categories** prüfen/setzen: Hauptkategorie `Auction & Economy`; Nebenkategorien `Bags & Inventory`, `Boss Encounters`, `Professions > Enchanting`, `Miscellaneous` (`Unit Frames > HUDs` entfernen).
-   - **Source-Link** (`Source` -> GitHub): `https://github.com/hive-guild/hive-farm` (mit *No automatic packaging*; stärkt Vertrauen & WoWUp-Metadaten).
-2. **Galerie aktualisieren (0.9.7-Renderbilder):**
-   - Alle drei Bilder (`showcase-overview-en.png`, `gallery-session-en.png`, `gallery-prices-hud-en.png`) sind auf `0.9.7` mit 1:1-Blizzard-Icons gebaut (optional echten Ingame-Screenshot als 1. oder 4. Bild ergänzen).
-   - `node tools/curseforge/gallery.mjs` ausführen und die neue Attachment-ID von `showcase-overview-en-png.png` notieren.
-   - Neue Attachment-URL in `docs/curseforge/description-draft.md` einsetzen, `python3 -I tools/curseforge/sync_vorschau.py` laufen lassen.
-3. **Beschreibung live synchronisieren:**
-   - `python3 -I tools/curseforge/sync_vorschau.py --check`
-   - `node tools/curseforge/description.mjs` (und mit `--check` gegenprüfen).
+Die [Offline-Vorschau](../../tools/preview/README.md) mit einem passenden lokalen Icon-Cache erstellen. Für die Galerie werden die englischen `@2x`-Dateien samt JSON gebraucht. Ohne Cache sind Ersatzbilder möglich.
 
-### 4.2 Textentwurf für `wowforeveraddons.com` (lokaler Entwurf, NICHT abgeschickt)
+```sh
+./tools/preview/run.sh /tmp/hivefarm-preview enUS
+python3 -I tools/curseforge/build_showcase.py /tmp/hivefarm-preview
+python3 -I tools/curseforge/sync_vorschau.py
+python3 -I tools/curseforge/sync_vorschau.py --check
+```
 
-> **Subject / Submission Note:** WoW Forever (1.60.1) Addon Listing – HIVE Farm (+ HIVE Combat Update)
+Die Darstellung auf CurseForge ist durch den HTML-Filter begrenzt. Die Vorschau prüft die im Projekt bekannten Eigenschaften `background-color`, `border`, `border-radius`, `color`, `display`, `flex`, `flex-wrap`, `font-size`, `font-weight`, `gap`, `line-height`, `text-align` und `width`. Für WoWUp simuliert sie das Entfernen der Inline-Stile. Lesbare Absätze, umbrechende Karten und Alt-Texte beibehalten. Keine Tabellen, festen Bildmaße oder erzwungenen Textfarben auf dem Seitenhintergrund. Die Simulation kann sich von beiden Live-Ansichten unterscheiden.
+
+## Erst nach einer gesonderten Freigabe
+
+1. Spieltests aus [FARM-1.0.md](../FARM-1.0.md) abschließen. Für einen finalen Stand Versionsnummern und Changelog prüfen, Bilder und Paket neu bauen. Kein Bild mit RC-Fußzeile als finales 1.0-Bild verwenden.
+2. Bei Freigabe für die Galerie mit `tools/curseforge/gallery.mjs` zuerst die Bilder aktualisieren. Die neue öffentliche Bild-URL aus der Antwort prüfen, dann `art/showcase-overview-en.png` in der Beschreibung ersetzen. Der alte Anhang zeigt noch 0.9.7.
+3. Vorschau erneut synchronisieren und prüfen. Bei Freigabe für die Beschreibung über `tools/curseforge/description.mjs` aktualisieren und mit `--check` gegenlesen. Nur die vereinbarten Projektfelder ändern. Paketfreigabe und Sichtbarkeit in der Forever-App gesondert prüfen.
+4. Eine Aufnahme ins externe Verzeichnis erfordert eine Nachricht an Dritte. Dafür liegt unten ein eigener Entwurf. Die angegebene Version vor dem Versand mit der dann aktuellen öffentlichen Datei abgleichen.
+
+## Entwurf für das [Forever-Verzeichnis](https://wowforeveraddons.com/forum/new?b=compatibility)
+
+> **Please add HIVE Farm to Auction & Economy**
 >
-> Hi there,
+> Hi, could you add HIVE Farm to the WoW Forever catalog? The current public release is 0.9.7 for WoW Forever 1.60.1 (Interface 16001).
 >
-> we maintain lightweight, standalone addons built specifically for **World of Warcraft: Forever (1.60.1 / Interface 16001)** and would love to get **HIVE Farm** listed (and update the existing HIVE Combat entry):
+> HIVE Farm tracks gold per hour and loot, times dungeon runs and helps players keep track of the five-instance hourly limit. It works with vendor prices alone and supports auction price addons. The UI is available in English and German.
 >
-> - **HIVE Farm** (`https://www.curseforge.com/wow/addons/hive-farm`): Dungeon farming HUD with honest gold per hour (GPH), 5/h instance lockouts, run timer with personal bests and recent runs, 1-click reset, 1-click disenchant, and price support for TSM, Auctionator, NaowhForever, Goldwright, Auctioneer and auxForever (EN/DE).
-> - **HIVE Combat** (`https://www.curseforge.com/wow/addons/hive-combat`): Clean combat HUD with proc cards, lean class tiles for all nine classes, and a Consumable Bar (EN/DE).
+> https://www.curseforge.com/wow/addons/hive-farm
 >
-> Both run without `COMBAT_LOG_EVENT_UNFILTERED`, are tested on Forever 1.60.1, and are available on CurseForge and WoWUp. Happy to share screenshots or details if needed.
+> Thanks!
 >
-> Best,
 > flyleaf_ / HIVE

@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.0-rc.1 (local test build)
+
+- **Is the next run worth it?** Review time and loot as you leave a dungeon. In Stats, compare your result with the median of your last three to five complete runs there. Hover for the range and the portion valued in coins and vendor loot.
+- **Instance starts.** A new instance counts on entry, even before the first pull. Resets leave the rolling hour intact. If WoW refuses entry while Farm shows 4/5, the HUD now reports a full limit and shows when the wait is unknown.
+- **Merchant sales.** Review up to 12 stacks per click, including eligible loot from the reagent bag. Check the next batch and see how many stacks were sold or kept. The auction cut, demand rules and disenchant margin affect the offer. Grey items already in your bags still count. Older gear and mixed stacks stay protected.
+- **Bag actions.** Farm checks individual drops again when you click. Sorting your bags, equipping gear or losing a price quote can cancel an offer. Dropping junk requires confirmation.
+- **Session totals.** Separate vendor loot and coins from estimated earnings. See losses and pending prices, including drops that finish loading after the run. Timers resume separately for each character.
+- **HUD and menus.** Sharper logo and Inter text, larger instance icons, new portraits for The Barrow Deeps and Hyjal Summit, shorter setup and fewer updates while the window is open. Open `/hf stats` directly. Shift-click a recent run to share it. `/hf new` and `/hf reset` now lead to the relevant confirmation or button.
+
 ## 0.9.7
 
 - **Goldwright & auxForever price support:** Added **Goldwright** (`GoldwrightAPI` v3 with live `READY`/`PRICES_CHANGED` refresh and native disenchant values) as a built-in price source in the **Prices** tab, and updated **aux** support to read **auxForever**'s official `AuxForeverAPI` (including price age checks, while keeping legacy `aux-addon` as fallback).

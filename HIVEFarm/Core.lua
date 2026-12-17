@@ -4,7 +4,7 @@ local ADDON_NAME, ns = ...
 
 ns.NAME = ADDON_NAME or "HIVEFarm"
 ns.TITLE = "HIVE Farm"
-ns.VERSION = "0.9.7"
+ns.VERSION = "1.0.0-rc.1"
 ns.FOREVER_CAP = 5
 ns.LOCKOUT_WINDOW = 3600
 
@@ -22,11 +22,11 @@ function ns.IsSecret(v)
 end
 
 function ns.Plain(v)
-    return v ~= nil and not ns.IsSecret(v)
+    return not ns.IsSecret(v) and v ~= nil
 end
 
 function ns.PlainNum(v)
-    return type(v) == "number" and not ns.IsSecret(v) and v == v
+    return type(v) == "number" and not ns.IsSecret(v) and v == v and v > -math.huge and v < math.huge
 end
 
 function ns.PlainStr(v)
@@ -446,14 +446,17 @@ function ns.HandleSlash(raw)
     elseif cmd == "start" then
         if ns.Tracker then ns.Tracker.StartSession() end
     elseif cmd == "pause" or cmd == "stop" then
-        if ns.Tracker then ns.Tracker.TogglePause() end
+        if ns.Tracker then ns.Tracker.PauseSession() end
     elseif cmd == "new" or cmd == "clear" then
-        if ns.Tracker then
-            ns.Tracker.ResetSession(false)
-            ns.Print(L.MSG_SESSION_RESET or "Session cleared.")
-        end
+        -- Destructive actions still require a deliberate click, even from a macro.
+        if ns.Window then ns.Window.RequestNew() end
     elseif cmd == "reset" then
-        if ns.Lockouts then ns.Lockouts.TriggerReset(true) end
+        if ns.Window then
+            ns.Window.Show("session")
+            ns.Print(L.MSG_CLICK_RESET)
+        end
+    elseif cmd == "stats" then
+        if ns.Window then ns.Window.Show("stats") end
     elseif cmd == "lock" or cmd == "unlock" then
         if ns.db then
             ns.db.hud.locked = (cmd == "lock")
@@ -474,22 +477,15 @@ function ns.HandleSlash(raw)
         else
             stateTxt = "|cffa2acbb" .. (L.READY or "Ready") .. "|r"
         end
-        local lockStr
-        if lCount > 0 and nextIn then
-            lockStr = ("%s %d/%d (%s)"):format(
-                L.LOCKOUTS_LABEL or "Instances", lCount, ns.FOREVER_CAP,
-                (L.NEXT_FREE or "Next in %s"):format(ns.FormatDuration(nextIn))
-            )
-        else
-            lockStr = ("%s 0/%d"):format(L.LOCKOUTS_LABEL or "Instances", ns.FOREVER_CAP)
-        end
+        local lockStr = ("%s %d/%d · %s"):format(L.LOCKOUTS_LABEL, lCount, ns.FOREVER_CAP,
+            ns.Lockouts.StartText(lCount, nextIn))
         if st.hasData or st.running or st.autoPauseReason then
             local useNet = ns.db and ns.db.prices and (ns.db.prices.deductRepairs or ns.db.prices.deductConsumables)
             local shownGph = useNet and (st.netGph or st.gph or 0) or (st.gph or 0)
             local shownTot = useNet and (st.net or st.gross or 0) or (st.gross or 0)
             ns.Print(("%s · |cffffcf54%s%s|r · %s (%s) · %s"):format(
                 stateTxt,
-                ns.FormatGPH(shownGph), L.GPH_SUFFIX or "/h",
+                ns.FormatGPH(shownGph), L.GPH_SUFFIX .. (st.ahEstCopper > 0 and "*" or ""),
                 ns.FormatGold(shownTot, true),
                 ns.FormatDuration(st.elapsed or 0, true),
                 lockStr

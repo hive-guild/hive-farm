@@ -3,14 +3,15 @@
 1. Crops the master logo (docs/art/logo-2c-ohne-text-ecke.png) tightly to its rounded obsidian card
    and extracts the transparent motif -> docs/art/logo-512.png & HIVEFarm/Media/Brand/ variants:
    icon.tga (128x128), icon-64.tga (64x64), icon-round.tga (128x128 minimap medallion), and
-   icon-frameless.tga (128x128). (HIVEFarm/Media/Brand/wordmark.tga is maintained as a static asset.)
+   icon-frameless.tga (128x128), and header.tga (128x128, native-size marks based on the logo
+   and the static HIVEFarm/Media/Brand/wordmark.tga).
 2. Renders 20 64x64 white-on-transparent vector UI icons from one 24-unit grid (uniform 2.25 stroke,
    round caps, tinted in WoW via SetVertexColor, mipmapped down to 12-16 px) into
    HIVEFarm/Media/Icons/*.tga: play, pause, reset, clear, collapse, expand, gear, close, disenchant,
    dungeon, world, bag, chevron-up, chevron-down, coins, open, target, trophy, lock, chart
 3. Generates HIVEFarm/Media/Shapes/ assets: 64x32 obsidian top-sheen gradient (sheen.tga) and
    128x128 minimap button shapes (circle.tga, ring.tga)
-4. Crops and resizes 27 dungeon/raid zone portraits from docs/art/zones/*.png -> 64x64
+4. Crops and resizes the dungeon/raid zone portraits from docs/art/zones/*.png -> 64x64
    HIVEFarm/Media/Zones/*.tga
 
 usage: python3 -I tools/build_media.py
@@ -22,7 +23,7 @@ import os
 import shutil
 import subprocess
 import sys
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOGO_SRC = os.path.join(ROOT, "docs", "art", "logo-2c-ohne-text-ecke.png")
@@ -316,7 +317,73 @@ def build_logo():
     rd128 = rd_canvas.resize((128, 128), Image.Resampling.LANCZOS)
     rd128.putalpha(circle_mask(128, 55.5))
     rd128.save(OUT_TGA_ROUND, format="TGA")
+    build_header(png512, fl_canvas)
     return box
+
+
+def small_signet(source, size, floating):
+    """Keep the original silhouette. Give sub-pixel coin rims a readable gold face."""
+    small = source.resize((size, size), Image.Resampling.LANCZOS)
+    if floating:
+        # Preserve the white edge colour on transparent pixels. Sharpen coverage only.
+        alpha = small.getchannel("A").filter(ImageFilter.UnsharpMask(0.65, 85, 3))
+        small.putalpha(alpha)
+    else:
+        small = small.filter(ImageFilter.UnsharpMask(0.65, 72, 4))
+    for y in range(size):
+        for x in range(size):
+            r, g, b, a = small.getpixel((x, y))
+            if x > size * 0.6 and y > size * 0.68 and g > b + 35 and r > g:
+                # The full artwork uses coin outlines only half a pixel thick at 26px.
+                small.putpixel((x, y), (min(255, r + 36), min(211, g + 26), b, min(255, int(a * 1.35))))
+            elif floating and a == 0:
+                small.putpixel((x, y), (255, 255, 255, 0))
+    return small
+
+
+def small_wordmark(master, w, h):
+    """Grid-fit the straight strokes in the 153x36 original. Resample its diagonal V."""
+    im = Image.new("RGBA", (w, h), (255, 255, 255, 0))
+    draw = ImageDraw.Draw(im)
+    white = (255, 255, 255, 255)
+    red = master.getpixel((55, 4))
+    def x(v):
+        return round(v * w / 153)
+
+    def stroke(l, t, r, b, color=white):
+        draw.rectangle((l, t, r - 1, b - 1), fill=color)
+
+    stem = 4 if h > 16 else 3
+    bar = 2 if h == 14 else 3
+    mid = (h - bar) // 2
+    stroke(0, 0, stem, h)
+    stroke(x(36) - stem, 0, x(36), h)
+    stroke(stem, mid, x(36) - stem, mid + bar)
+    stroke(x(52), 0, x(52) + stem, stem, red)
+    stroke(x(52), stem + 1, x(52) + stem, h)
+    v = master.crop((68, 1, 110, 35)).getchannel("A")
+    v = v.resize((x(110) - x(68), h), Image.Resampling.LANCZOS)
+    im.paste(white, (x(68), 0, x(110), h), v.filter(ImageFilter.UnsharpMask(0.6, 55, 4)))
+    stroke(x(121), 0, x(121) + stem, h)
+    stroke(x(121), 0, w, bar)
+    stroke(x(121), mid, x(146), mid + bar)
+    stroke(x(121), h - bar, w, h)
+    return im
+
+
+def build_header(card, floating):
+    # Same rects as Media.SetHeader. Leave gutters for fractional UI scales.
+    atlas = Image.new("RGBA", (128, 128), (255, 255, 255, 0))
+    rects = ((2, 1, 26, False), (32, 1, 26, True), (62, 1, 20, False), (86, 1, 20, True),
+             (74, 30, 39, False), (2, 66, 39, True), (44, 73, 30, False), (78, 73, 30, True))
+    for x, y, size, bare in rects:
+        atlas.paste(small_signet(floating if bare else card, size, bare), (x, y))
+    brand = os.path.dirname(OUT_TGA)
+    master = Image.open(os.path.join(brand, "wordmark.tga")).convert("RGBA")
+    atlas.paste(small_wordmark(master, 60, 14), (2, 30))
+    atlas.paste(small_wordmark(master, 68, 16), (2, 47))
+    atlas.paste(small_wordmark(master, 90, 21), (2, 107))
+    atlas.save(os.path.join(brand, "header.tga"), format="TGA")
 
 
 def _require_rsvg():
@@ -376,6 +443,15 @@ def build_sheen():
         )
 
 
+# Eyes, tusks and crown must survive both the 8% in-client crop and the
+# 14px Micro bar. Coordinates refer to the unmodified HIVE 256px renders.
+PORTRAIT_CROP = {
+    "barrow-deeps": (8, 39, 166),
+    "hyjal-summit": (36, 27, 166),
+    "onyxia": (38, 65, 182),
+}
+
+
 def build_zones():
     os.makedirs(ZONE_DIR, exist_ok=True)
     if not os.path.isdir(ZONE_SRC_DIR):
@@ -388,12 +464,19 @@ def build_zones():
         src = os.path.join(ZONE_SRC_DIR, fn)
         im = Image.open(src).convert("RGBA")
         w, h = im.size
-        # Tight center-square crop (94%) so the boss face fills WoW's 0.08..0.92 icon viewport cleanly
-        side = int(round(min(w, h) * 0.94))
-        x0 = max(0, (w - side) // 2)
-        y0 = max(0, int(round((h - side) * 0.42)))
-        cropped = im.crop((x0, y0, min(w, x0 + side), min(h, y0 + side)))
+        if slug in PORTRAIT_CROP:
+            if (w, h) != (256, 256):
+                raise ValueError(f"{slug} crop expects the original 256px render")
+            x0, y0, side = PORTRAIT_CROP[slug]
+        else:
+            side = int(round(min(w, h) * 0.94))
+            x0 = max(0, (w - side) // 2)
+            y0 = max(0, int(round((h - side) * 0.42)))
+        cropped = im.crop((x0, y0, x0 + side, y0 + side))
         tga64 = cropped.resize((64, 64), Image.Resampling.LANCZOS)
+        if slug in PORTRAIT_CROP:
+            tga64 = ImageEnhance.Brightness(tga64).enhance(1.09)
+            tga64 = tga64.filter(ImageFilter.UnsharpMask(radius=1.05, percent=85, threshold=3))
         tga64.save(os.path.join(ZONE_DIR, f"{slug}.tga"), format="TGA")
         built += 1
     return built
