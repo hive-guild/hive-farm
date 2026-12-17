@@ -47,6 +47,13 @@ h3{font-size:16px;line-height:1.35}
 .desc p{margin-bottom:16px}
 .desc p:last-child{margin:0}
 .desc hr{margin:22px 0 14px}
+.carousel{margin-bottom:14px}
+.carousel>button{display:block;width:100%;cursor:zoom-in;border-radius:7px;overflow:hidden}
+.carousel img{width:100%;aspect-ratio:1200/630;background:var(--dim);object-fit:contain}
+.dots{display:flex;justify-content:center;align-items:center;margin-top:3px}
+.dots button{display:grid;place-items:center;width:22px;height:24px}
+.dots button:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--sub)}
+.dots button[aria-pressed=true]:before{background:var(--action);width:9px;height:9px}
 aside{font-size:14px}
 aside dl{display:grid;grid-template-columns:auto 1fr;gap:5px 16px;margin:12px 0 20px}
 dt{color:var(--sub)}dd{margin:0;color:var(--ink)}
@@ -87,7 +94,7 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 </head>
 <body>
 <main id="draft">
-<div class="top"><span>Lokaler Entwurf für 1.0.0 · unveröffentlicht</span><button id="theme" aria-pressed="false">Helle Ansicht</button></div>
+<div class="top"><span>Lokaler Entwurf für __VERSION__ · unveröffentlicht</span><button id="theme" aria-pressed="false">Helle Ansicht</button></div>
 <nav aria-label="Vorschau">
 <button data-view="project" aria-pressed="true">CurseForge</button>
 <button data-view="search" aria-pressed="false">Suchtreffer</button>
@@ -109,6 +116,10 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 </div>
 <div class="flex" id="description">
 <div class="desc">
+<div class="carousel" aria-label="Gallery">
+<button id="enlarge" aria-label="Open in gallery"><img id="featured" src="__COVER__" alt="__COVER_ALT__"></button>
+<div class="dots" id="dots"></div>
+</div>
 __CF_BODY__
 </div>
 <aside>
@@ -184,26 +195,41 @@ byId('theme').onclick=function(){
 };
 const images=Array.from(document.querySelectorAll('.thumbs button'));
 let index=0;
+const dots=images.map((el,i)=>{
+  const dot=document.createElement('button');
+  dot.setAttribute('aria-label',(i+1)+'. '+el.querySelector('img').alt);
+  dot.onclick=()=>selectImage(i);
+  byId('dots').appendChild(dot);
+  return dot;
+});
+byId('enlarge').onclick=()=>choose('tab','gallery');
 function selectImage(i){
   index=(i+images.length)%images.length;
   const thumb=images[index].querySelector('img');
   byId('big').src=thumb.src;
   byId('big').alt=thumb.alt;
+  byId('featured').src=thumb.src;
+  byId('featured').alt=thumb.alt+'. '+thumb.dataset.detail;
   byId('caption').textContent=thumb.alt;
   byId('detail').textContent=thumb.dataset.detail;
   byId('position').textContent=(index+1)+' / '+images.length;
   images.forEach((b,j)=>b.setAttribute('aria-pressed',String(j===index)));
+  dots.forEach((b,j)=>b.setAttribute('aria-pressed',String(j===index)));
 }
 images.forEach((b,i)=>b.onclick=()=>selectImage(i));
 byId('prev').onclick=()=>selectImage(index-1);
 byId('next').onclick=()=>selectImage(index+1);
 document.addEventListener('keydown',e=>{
-  if(byId('project').hidden||byId('gallery').hidden) return;
+  if(byId('project').hidden||(byId('gallery').hidden&&!e.target.closest?.('.carousel'))) return;
   if(e.key==='ArrowRight')selectImage(index+1);
   if(e.key==='ArrowLeft')selectImage(index-1);
 });
 document.querySelectorAll('.desc a[href$="/gallery"]').forEach(el=>el.onclick=e=>{
-  e.preventDefault();switchView('project');choose('tab','gallery');selectImage(0);
+  e.preventDefault();
+  const link=el.querySelector('img')?.src;
+  const i=images.findIndex(b=>b.querySelector('img').src===link);
+  switchView('project');choose('tab','gallery');selectImage(Math.max(0,i));
+  byId('gallery').scrollIntoView?.({block:'nearest'});
 });
 selectImage(0);
 </script>

@@ -372,16 +372,46 @@ end
 local ITEMS = {
     -- id = { deDE name, enUS name, quality, icon, sellPrice, bindType, classID, ahPrice, dePrice }
     [14047] = { "Runenstoff", "Runecloth", 1, 132903, 400, 0, 7, 1200 },
+    [4338]  = { "Magiestoff", "Mageweave Cloth", 1, 132892, 250, 0, 7, 1000 },
+    [4306]  = { "Seidenstoff", "Silk Cloth", 1, 132905, 150, 0, 7, 400 },
+    [8151]  = { "Fläschchen Mojo", "Flask of Mojo", 1, 134776, 250, 0, 7, 1200 },
+    [8845]  = { "Geisterpilz", "Ghost Mushroom", 1, 134529, 375, 0, 7, 12000 },
+    [8839]  = { "Blindkraut", "Blindweed", 1, 134195, 375, 0, 7, 3000 },
+    [17710] = { "Charissteindolch", "Charstone Dirk", 3, 135650, 35483, 1, 2, nil, 32000 },
+    [17711] = { "Elementarfelsgamaschen", "Elemental Rockridge Leggings", 3, 134584, 14244, 1, 4 },
+    [17713] = { "Schwarzsteinring", "Blackstone Ring", 3, 133359, 14641, 1, 4 },
+    [17714] = { "Armschienen der Steinprinzessin", "Bracers of the Stone Princess", 3, 132613, 10225, 1, 4 },
+    [17715] = { "Auge von Theradras", "Eye of Theradras", 3, 132767, 10225, 1, 4 },
+    [17746] = { "Noxxions Fesseln", "Noxxion's Shackles", 3, 132605, 5723, 1, 4 },
+    [17748] = { "Vinerot-Sandalen", "Vinerot Sandals", 3, 132539, 9107, 1, 4 },
+    [17766] = { "Prinzessin Theradras' Szepter", "Princess Theradras' Scepter", 3, 133047, 44863, 1, 2 },
+    [18082] = { "Zum'rahs Hexerstab", "Zum'rah's Vexing Cane", 3, 135147, 28161, 1, 2, nil, 25000 },
+    [18083] = { "Jumanza Handschutz", "Jumanza Grips", 3, 132943, 4522, 1, 4, nil, 25000 },
+    [9641]  = { "Lebensblut-Amulett", "Lifeblood Amulet", 3, 133289, 13041, 1, 4, nil, 25000 },
+    [9639]  = { "Die Hand von Antu'sul", "The Hand of Antu'sul", 3, 133486, 24111, 1, 2, nil, 25000 },
+    [9640]  = { "Zwingenhandschutz", "Vice Grips", 3, 132960, 4840, 1, 4 },
+    [9379]  = { "Sang'thraze der Schmetterer", "Sang'thraze the Deflector", 3, 135355, 26383, 1, 2, nil, 25000 },
+    [9467]  = { "Fangzahn von Gahz'rilla", "Gahz'rilla Fang", 2, 134298, 18681, 1, 2, nil, 11000 },
+    [9469]  = { "Gahz'rillaschuppenrüstung", "Gahz'rilla Scale Armor", 3, 132628, 14634, 1, 4, nil, 25000 },
+    [9470]  = { "Maske des schlechten Mojo", "Bad Mojo Mask", 3, 132482, 7858, 1, 4, nil, 25000 },
+    [9476]  = { "Große böse Schulterstücke", "Big Bad Pauldrons", 3, 135032, 8593, 1, 4 },
+    [9477]  = { "Der Vollstrecker des Häuptlings", "The Chief's Enforcer", 3, 135225, 35936, 1, 2, nil, 25000 },
+    [3928]  = { "Überragender Heiltrank", "Superior Healing Potion", 1, 134833, 250, 0, 0 },
+    [6149]  = { "Großer Manatrank", "Greater Mana Potion", 1, 134853, 120, 0, 0 },
+    [4422]  = { "Rolle der Ausdauer III", "Scroll of Stamina III", 1, 134943, 112, 0, 0 },
+    [4599]  = { "Räucherschinkensteak", "Cured Ham Steak", 1, 133970, 100, 0, 0 },
+    [15215] = { "Wutschäumendes Krummschwert", "Furious Falchion", 2, 135314, 16744, 2, 2, 18600, 27500 },
+    [4018]  = { "Gewetztes Claymore", "Whetted Claymore", 0, 135349, 6372, 0, 2 },
+    [3939]  = { "Häkelumhang", "Crochet Cloak", 0, 133762, 2256, 0, 4 },
     [12811] = { "Rechtschaffene Kugel", "Righteous Orb", 2, 134122, 10000, 0, 7, 220000 },
     [14344] = { "Großer glänzender Splitter", "Large Brilliant Shard", 3, 132873, 10000, 0, 7, 38000 },
     [7910]  = { "Sternrubin", "Star Ruby", 2, 134129, 5000, 0, 7, 18000 },
     [12364] = { "Riesiger Smaragd", "Huge Emerald", 3, 134104, 10000, 0, 7, 45000 },
     [9999]  = { "Zerbrochener Reißzahn", "Broken Fang", 0, 133725, 2150, 0, 15, nil },
     [15234] = { "Stiefel des Affen", "Boots of the Monkey", 2, 132539, 8000, 2, 4, 9000, 25000 },
-    [10003] = { "Schulterstücke der verlorenen Weissagung", "Mantle of Lost Hope", 3, 135054, 15000, 1, 4, nil, 48000 },
     [10002] = { "Gürtel des Ödnisläufers", "Wastewalker Belt", 2, 132493, 7000, 2, 4, 8000, 22000 },
     [647]   = { "Schicksal", "Destiny", 4, 135317, 35000, 2, 2, 4350000 },
-    [7973]  = { "Großmaulmuschel", "Big-mouth Clam", 1, 134433, 50, 0, 15, nil },
+    [7973]  = { "Großmaulmuschel", "Big-mouth Clam", 1, 134433, 46, 0, 15, nil },
 }
 
 local QCOL = { [0] = "9d9d9d", [1] = "ffffff", [2] = "1eff00", [3] = "0070dd", [4] = "a335ee" }
@@ -450,6 +480,19 @@ local function loot(env, id, qty)
         env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF_MULTIPLE:format(l, qty))
     else
         env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(l))
+    end
+end
+
+local uniqueDrops = { [18082] = true, [18083] = true, [9467] = true, [9379] = true }
+local function checkUniqueLoot(env)
+    local seen = {}
+    for _, bag in pairs(env.state.bags) do
+        for _, item in pairs(bag.items) do
+            if uniqueDrops[item.itemID] then
+                assert(not seen[item.itemID] and item.stackCount == 1, "duplicate unique drop " .. item.itemID)
+                seen[item.itemID] = true
+            end
+        end
     end
 end
 
@@ -536,8 +579,7 @@ local function runWorldSession(env, ns, withBigDrop)
     env.state.now = env.state.now + 120
 end
 
--- Rich env: realistic Forever farm rates (Maraudon ~75g/h, Zul'Farrak ~70g/h, Winterspring ~35g/h),
--- 3 finished instance runs (PBs, lockouts), world farming, 4th run active, enchanter DE queue, low bags
+-- Illustrative loot and prices. Each session stays on one route.
 local function instanceEnv(locale, freeSlots)
     local de = locale == "deDE"
     local env, ns = boot({ locale = locale, now = 1700000000, money = 2500000, enchanter = true })
@@ -547,13 +589,12 @@ local function instanceEnv(locale, freeSlots)
 
     local WORLD1 = de and "Winterquell" or "Winterspring"
     local WORLD2 = de and "Östliche Pestländer" or "Eastern Plaguelands"
-    local STRAT = "Stratholme"
-    local DM = de and "Düsterbruch" or "Dire Maul"
+    local BMH = de and "Die Schwarzschlundfeste" or "Blackmaw Hold"
     local ZF = "Zul'Farrak"
     local MARA = "Maraudon"
     local BRD = de and "Schwarzfelstiefen" or "Blackrock Depths"
 
-    -- Earlier lifetime farming across several raid-prep sessions (lockouts expire cleanly between blocks)
+    -- Lockouts expire between groups of runs.
     local function earlierBatch(runs, fn)
         env.state.zoneName = WORLD1
         ns.Tracker.StartSession()
@@ -577,7 +618,7 @@ local function instanceEnv(locale, freeSlots)
     ns.Tracker.StartSession()
     for _ = 1, 11 do
         env.state.now = env.state.now + 720
-        money(env, 2, 60, 0)
+        money(env, 2, 60, 3)
         loot(env, 14047, 16)
         loot(env, 7910)
         loot(env, 9999, 4)
@@ -595,118 +636,68 @@ local function instanceEnv(locale, freeSlots)
     env.state.now = env.state.now + 7200
     ns.Lockouts.Prune()
 
-    -- Earlier Maraudon: 21 runs @ 13:20 (matches 13:20 PB -> ~350g @ 75g/h; +1 live run = 22 runs, ~367g)
-    earlierBatch(21, function()
+    -- Maraudon with gathering, Blackmaw packs and shorter Blackrock Depths laps.
+    earlierBatch(14, function(i)
         enterInstance(env, 349, MARA)
-        env.state.now = env.state.now + 800
-        money(env, 7, 94, 0)
-        loot(env, 12364)
-        loot(env, 7910, 2)
-        loot(env, 14047, 7)
-        loot(env, 9999)
-        leaveAndReset(env, ns, WORLD2, MARA)
+        env.state.now = env.state.now + 735 + i % 5 * 12
+        money(env, 3, 22 + i * 5, 0)
+        loot(env, 8845, 4 + i % 3)
+        loot(env, 8839, 3 + i % 4)
+        if i % 3 == 0 then loot(env, 17710) else loot(env, 15215) end
+        leaveAndReset(env, ns, "Desolace", MARA)
     end)
-
-    -- Earlier Zul'Farrak: 17 runs @ 12:30 (above 12:15 PB -> ~247g @ 70g/h; +live = 18 runs, ~273g)
-    earlierBatch(17, function()
-        enterInstance(env, 209, ZF)
-        env.state.now = env.state.now + 750
-        money(env, 8, 65, 0)
-        loot(env, 14344)
-        loot(env, 14047, 14)
-        loot(env, 9999, 3)
-        leaveAndReset(env, ns, WORLD2, ZF)
+    earlierBatch(11, function(i)
+        enterInstance(env, 2974, BMH)
+        env.state.now = env.state.now + 765 + i % 3 * 20
+        money(env, 5, 20 + i * 4, 0)
+        loot(env, 14047, 19 + i % 5)
+        if i % 2 == 0 then loot(env, 7910) else loot(env, 15215) end
+        loot(env, 4018, 2)
+        leaveAndReset(env, ns, "Azshara", BMH)
     end)
-
-    -- Earlier Stratholme: 9 runs @ 22:00 (PB 22:00 -> ~211g @ 64g/h)
-    earlierBatch(9, function()
-        enterInstance(env, 329, STRAT)
-        env.state.now = env.state.now + 1320
-        money(env, 8, 25, 0)
-        loot(env, 14344, 3)
-        loot(env, 7910, 2)
-        loot(env, 14047, 8)
-        leaveAndReset(env, ns, WORLD2, STRAT)
-    end)
-
-    -- Earlier Dire Maul: 10 runs @ 13:50 (above 13:40 PB -> ~133g @ 58g/h; +1 live run = 11 runs, ~147g)
-    earlierBatch(10, function()
-        enterInstance(env, 429, DM)
-        env.state.now = env.state.now + 830
-        money(env, 4, 90, 0)
-        loot(env, 12364)
-        loot(env, 14344)
-        loot(env, 14047, 3)
-        loot(env, 9999)
-        leaveAndReset(env, ns, WORLD2, DM)
-    end)
-
-    -- Earlier Blackrock Depths: 9 runs @ 14:30 (PB 14:30 -> ~112g @ 51g/h)
-    earlierBatch(9, function()
+    earlierBatch(9, function(i)
         enterInstance(env, 230, BRD)
-        env.state.now = env.state.now + 870
-        money(env, 6, 36, 0)
-        loot(env, 14344)
-        loot(env, 14047, 14)
-        loot(env, 9999, 4)
-        leaveAndReset(env, ns, WORLD1, BRD)
+        env.state.now = env.state.now + 841 + i * 5
+        money(env, 8, 17 + 3 * i, 0)
+        loot(env, 14047, 9 + i % 6)
+        loot(env, 3939, 2)
+        leaveAndReset(env, ns, de and "Der Schwarzfels" or "Blackrock Mountain", BRD)
     end)
 
-    -- Live session (58:30 total, 4/5 instance lockouts, realistic ~63g/h)
-    env.state.zoneName = WORLD1
-    ns.Tracker.StartSession()
-    -- Winterspring (08:00 -> 4g 67s = 35g/h; lifetime total 20:00 -> 11g 67s = 35g/h)
-    env.state.now = env.state.now + 480
-    money(env, 1, 77, 0)
-    loot(env, 14047, 9)
-    loot(env, 7910)
-    loot(env, 9999)
-
-    -- Run 1: Maraudon 13:20 (16g 67s = 75g/h; lifetime 2 runs 26:40 -> 33g 33s = 75g/h)
-    local t0 = env.state.now
-    enterInstance(env, 349, MARA)
-    env.state.now = t0 + 800
-    money(env, 7, 77, 0)
-    loot(env, 12364)
-    loot(env, 7910, 2)
-    loot(env, 14047, 8)
-    loot(env, 9999)
-    leaveAndReset(env, ns, WORLD2, MARA)
-    -- Brief Eastern Plaguelands stop (01:00 -> 53s = 32g/h; lifetime 15:00 -> 8g 00s = 32g/h)
-    env.state.now = env.state.now + 60
-    money(env, 0, 30, 0)
-    loot(env, 14047, 2)
-
-    -- Run 2: Zul'Farrak 12:15 (14g 29s = 70g/h)
-    enterInstance(env, 209, ZF)
-    env.state.now = env.state.now + 735
-    money(env, 8, 42, 0)
-    loot(env, 14344)
-    loot(env, 14047, 14)
-    loot(env, 9999, 3)
-    leaveAndReset(env, ns, WORLD2, ZF)
-
-    -- Run 3: Dire Maul 13:40 (13g 21s = 58g/h)
-    enterInstance(env, 429, DM)
-    env.state.now = env.state.now + 820
-    money(env, 4, 80, 0)
-    loot(env, 12364)
-    loot(env, 14344)
-    loot(env, 14047, 3)
-    loot(env, 9999)
-    leaveAndReset(env, ns, WORLD2, DM)
-
-    -- Run 4: Zul'Farrak again, currently 10:15 in (PB 12:15 -> -2:00 ahead, ~70g/h combined)
-    enterInstance(env, 209, ZF)
-    env.state.now = env.state.now + 300
-    money(env, 5, 42, 0)
-    loot(env, 15234)
-    loot(env, 10003)
-    loot(env, 10002)
-    loot(env, 14047, 4)
-    setBags(env, freeSlots or 4, { 15234, 10003, 10002 })
+    -- Zul'Farrak boss runs. The fourth visit is still in progress.
+    setBags(env, (freeSlots or 4) + 10)
     env.FireEvent("BAG_UPDATE_DELAYED")
-    env.state.now = env.state.now + 315
+    local nextSlot = 16
+    local function bossLoot(id)
+        env.state.bags[3].items[nextSlot] = { itemID = id, stackCount = 1, hyperlink = link(env, id), isBound = true }
+        nextSlot = nextSlot - 1
+        loot(env, id)
+    end
+    env.state.zoneName = "Tanaris"
+    ns.Tracker.StartSession()
+    local routes = {
+        -- seconds, coins, Mageweave, boss drops
+        { 742, { 3, 26, 23 }, 18, { 9639, 18083 } },
+        { 775, { 2, 36, 56 }, 24, { 9641, 9469, 9477 } },
+        { 727, { 3, 18,  0 }, 16, { 9379, 9470 } },
+        { 615, { 3, 73,  0 }, 21, { 9639, 18082, 9467 } },
+    }
+    for i, lap in ipairs(routes) do
+        enterInstance(env, 209, ZF)
+        env.state.now = env.state.now + lap[1]
+        money(env, unpack(lap[2]))
+        loot(env, 4338, lap[3])
+        loot(env, 4306, 4 + i)
+        loot(env, 8151, 3)
+        loot(env, 4018)
+        for _, id in ipairs(lap[4]) do bossLoot(id) end
+        env.FireEvent("BAG_UPDATE_DELAYED")
+        if i ~= 4 then
+            leaveAndReset(env, ns, "Tanaris", ZF)
+            env.state.now = env.state.now + 33
+        end
+    end
+    checkUniqueLoot(env)
     env.FireEvent("LOOT_OPENED")
     refreshAll(ns)
     return env, ns
@@ -802,6 +793,7 @@ end
 
 local function windowSet(locale, tabs)
     local e, n = instanceEnv(locale)
+    assert(n.Prices.GetMinProfitPct() == 5 and n.db.prices.deductAHCut)
     finishDropToast(e)
     for i = 1, #tabs do
         n.Window.Show(tabs[i])
@@ -826,37 +818,51 @@ local function windowSet(locale, tabs)
     end
 end
 
--- Leave a fifth, shorter run with an unusually valuable drop. All four
--- shots below share one clock, item history, sample and five-slot window.
+-- Capture the same fourth visit before and after the player leaves.
 local function recapSet(locale)
-    -- Keep the low-bag warning out of the run comparison on the cover.
     local e, n = instanceEnv(locale, 12)
-    e.state.now = e.state.now + 65
-    money(e, 1, 15, 0)
-    leaveAndReset(e, n, "Tanaris", "Zul'Farrak")
-    enterInstance(e, 329, "Stratholme")
-    e.state.now = e.state.now + 430
-    money(e, 4, 20, 0)
-    loot(e, 14344)
-    loot(e, 14047, 16)
-    loot(e, 12811)
+    n.HUD.SetMode("micro")
+    snapshot(e, "hud-micro-pace-" .. locale, HUD_FOCUS)
+    e.state.now = e.state.now + 95
+    money(e, 0, 85, 0)
+    loot(e, 7910)
     e.state.inInstance, e.state.instanceType = false, "none"
-    e.state.zoneName = locale == "deDE" and "Östliche Pestländer" or "Eastern Plaguelands"
+    e.state.zoneName = "Tanaris"
     e.FireEvent("ZONE_CHANGED_NEW_AREA")
     e.state.now = e.state.now + 15
     finishDropToast(e)
     local _, count = n.Lockouts.GetSlots()
     local run = n.RunReview.Latest()
-    assert(count == 5 and run, "recap expects a full lockout window and a measured run")
-    -- These numbers also appear on the gallery cover and in its alt text.
-    assert(run.duration == 430 and n.FormatGold(run.copper, true) == "30g 53s")
-    assert(n.FormatGold(n.RunReview.Typical(run.key).typical, true) == "23g 41s")
+    assert(count == 4 and run and run.duration == 710)
+    local stats = n.Tracker.GetLifetimeStats(e.state.now, false, "gph")
+    local spots = stats.zones
+    -- Keep the example consistent even at the displayed silver precision.
+    assert(math.floor(stats.total / 100) == math.floor(stats.confirmed / 100) + math.floor(stats.ahEstCopper / 100))
+    assert(n.FormatGold(run.copper, true) == "16g 66s")
+    assert(n.FormatGold(n.RunReview.Typical(run.key).typical, true) == "12g 57s")
+    for i, id in ipairs({ 209, 349, 2974, 230 }) do
+        assert(spots[i].key == "inst:" .. id)
+        assert(n.FormatGPH(spots[i].gph) == ({ "64g", "61g", "50g", "42g" })[i])
+    end
     for _, mode in ipairs({ "compact", "micro" }) do
         n.HUD.SetMode(mode)
         snapshot(e, "hud-" .. mode .. "-recap-" .. locale, HUD_FOCUS)
     end
     for _, tab in ipairs({ "session", "stats" }) do
         n.Window.Show(tab)
+        if tab == "stats" then
+            for _, panel in ipairs(e.state.frames) do
+                if panel.sortSeg then
+                    local index = 0
+                    for _, child in ipairs(panel.sortSeg._children) do
+                        if child._kind == "Button" then
+                            index = index + 1
+                            if index == 2 then child:Click() end
+                        end
+                    end
+                end
+            end
+        end
         snapshot(e, "window-" .. tab .. "-recap-" .. locale, WIN_FOCUS)
     end
 end
@@ -892,6 +898,28 @@ local function raidSet(locale)
     snapshot(e, "window-session-raids-" .. locale, WIN_FOCUS)
     n.Window.Show("stats")
     snapshot(e, "window-stats-raids-" .. locale, WIN_FOCUS)
+end
+
+local function longNamesSet(locale)
+    local e, n = worldEnv(locale)
+    local de = locale == "deDE"
+    n.Tracker.StartSession()
+    for _, row in ipairs({
+        { 2998, de and "Ausgrabungsstätte: Sumpfland" or "Excavation Site: Wetlands" },
+        { 109, de and "Der Tempel von Atal'Hakkar" or "The Temple of Atal'Hakkar" },
+        { 2974, de and "Die Schwarzschlundfeste" or "Blackmaw Hold" },
+    }) do
+        enterInstance(e, row[1], row[2])
+        e.state.now = e.state.now + 778
+        money(e, 12, 34, 0)
+        leaveAndReset(e, n, "Azshara", row[2])
+    end
+    n.Window.Show("session")
+    snapshot(e, "window-session-long-" .. locale, WIN_FOCUS)
+    n.Window.SetRunsView("best")
+    snapshot(e, "window-session-long-best-" .. locale, WIN_FOCUS)
+    n.Window.Show("stats")
+    snapshot(e, "window-stats-long-" .. locale, WIN_FOCUS)
 end
 
 local function valueSet(locale)
@@ -982,18 +1010,65 @@ local function tourSet(locale)
     end
 end
 
+local function priceHintSet(locale)
+    local e, n = worldEnv(locale)
+    n.Tracker.StartSession()
+    enterInstance(e, 209, "Zul'Farrak")
+    e.state.now = e.state.now + 836
+    money(e, 3, 83, 7)
+    for _, id in ipairs({ 9639, 18082, 3939, 3928, 6149 }) do loot(e, id) end
+    loot(e, 4338, 20)
+    n.Window.Show("session")
+    local page
+    for _, f in ipairs(e.state.frames) do
+        if f.slotRows and f.lootRows then page = f; break end
+    end
+    local row = page.lootRows[3]
+    assert(row._entry.id == 4338 and row.src:GetText() == n.L.SRC_CHIP_AH)
+    row._scripts.OnEnter(row)
+    snapshot(e, "window-session-auto-" .. locale, WIN_FOCUS)
+    row:Click()
+    assert(row._entry.id == 4338 and row._entry.forcedVendor and page.lootHint:GetText() == n.L.TIP_ACT_VENDOR_AUTO)
+    snapshot(e, "window-session-value-" .. locale, WIN_FOCUS)
+    e.state.shiftDown = true
+    row:Click()
+    assert(row.src:GetText() == n.L.SRC_CHIP_RULE and page.ruleHint:GetText() == n.L.TIP_ACT_VENDOR_CLEAR)
+    snapshot(e, "window-session-rule-" .. locale, WIN_FOCUS)
+end
+
 local function merchantSet(locale)
     local e, n = worldEnv(locale)
     e.state.bags[0] = { slots = 16, bagType = 0, items = {} }
     n.Tracker.StartSession()
-    -- Fourteen stacks to sell, plus an orb worth keeping for the auction house.
-    for slot = 1, 15 do
-        local id = slot == 15 and 12811 or 9999
-        e.state.bags[0].items[slot] = { itemID = id, stackCount = 1, hyperlink = link(e, id) }
-        loot(e, id)
+    -- One farm, one bag. The session and all three merchant buttons show this
+    -- same character before selling, after 12 items and after the last two.
+    local slot, durations = 0, { 701, 716, 753, 687 }
+    for lap, drops in ipairs({
+        { 4018, 9639, 18082, 3939 }, { 4018, 9467, 9470 },
+        { 4018, 9639, 9469, 3939 }, { 9470, 3939, 9379 },
+    }) do
+        enterInstance(e, 209, "Zul'Farrak")
+        e.state.now = e.state.now + durations[lap]
+        money(e, 3, 10 + lap * 5, 0)
+        for _, id in ipairs(drops) do
+            slot = slot + 1
+            e.state.bags[0].items[slot] = { itemID = id, stackCount = 1, hyperlink = link(e, id),
+                                          isBound = ITEMS[id][6] == 1 }
+            loot(e, id)
+        end
+        local items = e.state.bags[0].items
+        items[15] = items[15] or { itemID = 4338, hyperlink = link(e, 4338) }
+        items[15].stackCount = lap * 5
+        loot(e, 4338, 5)
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        leaveAndReset(e, n, "Tanaris", "Zul'Farrak")
+        e.state.now = e.state.now + 42
     end
-    e.FireEvent("BAG_UPDATE_DELAYED")
     finishDropToast(e)
+    checkUniqueLoot(e)
+    n.Window.Show("session")
+    snapshot(e, "window-merchant-" .. locale, WIN_FOCUS)
+    e.HIVEFarmWindow:Hide()
     local mf = e.MerchantFrame
     mf:SetSize(338, 444)
     mf:ClearAllPoints()
@@ -1016,26 +1091,42 @@ local function merchantSet(locale)
 
     -- Matching BoP drops from a restored run where only the loot list survived.
     e.FireEvent("MERCHANT_CLOSED")
-    e.state.bags[0].items = {}
-    n.Tracker.ResetSession(true)
-    enterInstance(e, 209, "Zul'Farrak")
-    e.state.now = e.state.now + 180
-    for pos, id in ipairs({ 10003, 10002, 15234, 10003, 10002, 10003, 15234, 10002, 10003 }) do
-        e.state.items[id].bindType = 1
-        e.state.bags[0].items[pos] = { itemID = id, stackCount = 1, hyperlink = link(e, id), isBound = true }
-        loot(e, id)
+    local function reviewRun(instance, name, zone, seconds, ...)
+        enterInstance(e, instance, name)
+        e.state.now = e.state.now + seconds
+        local items = e.state.bags[0].items
+        for _, id in ipairs({ ... }) do
+            assert(ITEMS[id][6] == 1)
+            items[#items + 1] = { itemID = id, stackCount = 1, hyperlink = link(e, id), isBound = true }
+            loot(e, id)
+        end
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        leaveAndReset(e, n, zone, name)
+        e.state.now = e.state.now + 52
     end
-    e.FireEvent("BAG_UPDATE_DELAYED")
-    leaveAndReset(e, n, "Tanaris", "Zul'Farrak")
-    n.db.session.lootGuids[n.CharKey()] = {}
-    n.db.session.lootReview = nil
-    n.LootIdentity.Start(n.db.session)
-    e.FireEvent("MERCHANT_SHOW")
-    assert(button._review, "missing manual gear review")
-    button:Click()
+    local function zulFarrakDrops()
+        e.state.now = e.state.now + 7200
+        n.Lockouts.Prune()
+        e.state.bags[0].items = {}
+        n.Tracker.ResetSession(true)
+        reviewRun(209, "Zul'Farrak", "Tanaris", 908, 9639, 18082, 9467)
+        reviewRun(209, "Zul'Farrak", "Tanaris", 825, 9641, 18083, 9470)
+        reviewRun(209, "Zul'Farrak", "Tanaris", 934, 9379, 9476)
+    end
+    local function restoreAtMerchant()
+        n.db.session.lootGuids[n.CharKey()] = {}
+        n.db.session.lootReview = nil
+        n.LootIdentity.Start(n.db.session)
+        e.FireEvent("MERCHANT_SHOW")
+        assert(button._review, "missing manual gear review")
+        button:Click()
+    end
+    zulFarrakDrops()
+    reviewRun(209, "Zul'Farrak", "Tanaris", 329, 9640)
+    restoreAtMerchant()
     local review = e.HIVEFarmMerchantReview
     local focus = { "HIVEFarmMerchantSellBtn", "HIVEFarmMerchantReview" }
-    assert(review and review:IsShown() and review.apply._disabled)
+    assert(review and review:IsShown() and #review.items == 9 and review.apply._disabled)
     snapshot(e, "merchant-review-empty-" .. locale, focus, { margin = 12 })
     review.rows[1]:Click()
     review.rows[3]:Click()
@@ -1053,25 +1144,81 @@ local function merchantSet(locale)
     assert(review:IsShown() and #review.items == 6)
     snapshot(e, "merchant-review-rest-" .. locale, focus, { margin = 12 })
     e.FireEvent("MERCHANT_CLOSED")
-    e.state.bags[0].items = {}
-    n.Tracker.ResetSession(true)
+    e.state.now = e.state.now + 3
+    for _, timer in ipairs(e.state.timers) do if timer.delay == 1 then timer.cb() end end
+    e.state.bags[0].items[10] = { itemID = 3928, stackCount = 2, hyperlink = link(e, 3928) }
+    loot(e, 3928, 2)
+    e.FireEvent("BAG_UPDATE_DELAYED")
+    e.FireEvent("MERCHANT_SHOW")
+    button:Click()
+    assert(review:IsShown() and #review.items == 7 and button.label:GetText() == n.L.MERCHANT_REVIEW_MIX)
+    review.rows[7]:Click()
+    snapshot(e, "merchant-review-mixed-" .. locale, focus, { margin = 12 })
+    e.FireEvent("MERCHANT_CLOSED")
+    zulFarrakDrops()
+    e.state.now = e.state.now + 7200
+    n.Lockouts.Prune()
+    reviewRun(349, "Maraudon", "Desolace", 1597, 17746, 17748, 17710)
+    for i, id in ipairs({ 17711, 17714, 17715, 17766, 17713 }) do
+        reviewRun(349, "Maraudon", "Desolace", 775 + 9 * i, id)
+    end
+    restoreAtMerchant()
+    assert(review:IsShown() and #review.items == 16)
+    local seen = {}
+    for _, item in ipairs(review.items) do
+        assert(not seen[item.key], "duplicate loot in merchant review")
+        seen[item.key] = true
+    end
+    for _, i in ipairs({ 2, 4, 5, 8 }) do review.rows[i]:Click() end
+    snapshot(e, "merchant-review-full-" .. locale, focus, { margin = 12 })
+    review.next:Click()
+    snapshot(e, "merchant-review-second-" .. locale, focus, { margin = 12 })
+end
+
+local function merchantValueSet(locale)
+    local e, n = worldEnv(locale)
+    local items = {}
+    e.state.bags[0] = { slots = 16, bagType = 0, items = items }
+    n.db.prices.priority = { "vendor" }
+    n.Tracker.StartSession()
     enterInstance(e, 209, "Zul'Farrak")
-    e.state.now = e.state.now + 180
-    for pos = 1, 16 do
-        local id = pos % 2 == 0 and 10003 or 10002
-        e.state.bags[0].items[pos] = { itemID = id, stackCount = 1, hyperlink = link(e, id), isBound = true }
-        loot(e, id)
+    e.state.now = e.state.now + 775
+    for pos, id in ipairs({ 15215, 3928, 6149, 4422, 4599, 4018 }) do
+        local count = pos == 2 and 3 or pos == 3 and 2 or 1
+        items[pos] = { itemID = id, stackCount = count, hyperlink = link(e, id) }
+        loot(e, id, count)
     end
     e.FireEvent("BAG_UPDATE_DELAYED")
     leaveAndReset(e, n, "Tanaris", "Zul'Farrak")
-    n.db.session.lootGuids[n.CharKey()] = {}
-    n.db.session.lootReview = nil
-    n.LootIdentity.Start(n.db.session)
+    e.MerchantFrame:SetSize(338, 444)
+    e.MerchantFrame:SetPoint("TOPLEFT", e.UIParent, "TOPLEFT", 60, -160)
+    e.MerchantFrame:Show()
     e.FireEvent("MERCHANT_SHOW")
-    button:Click()
-    assert(review:IsShown() and #review.items == 16)
-    for i = 1, 8 do review.rows[i]:Click() end
-    snapshot(e, "merchant-review-full-" .. locale, focus, { margin = 12 })
+    local btn = e.HIVEFarmMerchantSellBtn
+    assert(btn.label:GetText() == n.L.MERCHANT_NO_AH)
+    snapshot(e, "merchant-unpriced-" .. locale, { "HIVEFarmMerchantSellBtn" }, { margin = 12 })
+    btn:Click()
+    btn:Click()
+    local panel = e.HIVEFarmMerchantReview
+    assert(#panel.items == 4 and btn.label:GetText() == n.L.MERCHANT_REVIEW_PRICE)
+    panel.rows[1]:Click()
+    panel.rows[3]:Click()
+    snapshot(e, "merchant-review-price-" .. locale, { "HIVEFarmMerchantSellBtn", "HIVEFarmMerchantReview" }, { margin = 12 })
+    panel.apply:Click()
+    btn:Click()
+    e.FireEvent("MERCHANT_CLOSED")
+    n.Window.Show("session")
+    refreshAll(n)
+    snapshot(e, "window-session-sold-" .. locale, WIN_FOCUS)
+    for _, f in ipairs(e.state.frames) do
+        if f.slotRows and f.lootRows then
+            local row = f.lootRows[1]
+            row._scripts.OnEnter(row)
+            assert(row.src:GetText() == n.L.SRC_CHIP_SOLD and f.lootHint:GetText() == n.L.LOOT_SOLD_PRICE)
+            snapshot(e, "window-session-sold-hover-" .. locale, WIN_FOCUS)
+            break
+        end
+    end
 end
 
 -- Gold goal active (accent progress) + low bags with gray junk -> HUD bag action
@@ -1157,6 +1304,8 @@ minimapSet("deDE")
 for _, locale in ipairs({ "deDE", "enUS" }) do
     tourSet(locale)
     merchantSet(locale)
+    priceHintSet(locale)
+    merchantValueSet(locale)
     deniedSet(locale)
     for _, mode in ipairs({ "compact", "micro" }) do
         goalJunkSet(locale, mode)
@@ -1167,5 +1316,6 @@ for _, locale in ipairs({ "deDE", "enUS" }) do
     windowSet(locale, { "session", "stats", "prices", "hud" })
     recapSet(locale)
     raidSet(locale)
+    longNamesSet(locale)
     valueSet(locale)
 end

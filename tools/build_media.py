@@ -444,12 +444,18 @@ def build_sheen():
 
 
 # Eyes, tusks and crown must survive both the 8% in-client crop and the
-# 14px Micro bar. Coordinates refer to the unmodified HIVE 256px renders.
+# 14px Micro bar. Coordinates refer to the original model renders.
 PORTRAIT_CROP = {
     "barrow-deeps": (8, 39, 166),
     "hyjal-summit": (36, 27, 166),
     "onyxia": (38, 65, 182),
+    "blackmaw-hold": (105, 30, 106),
+    "stratholme": (96, 0, 52),
 }
+
+# Fill the transparent parts of the two dark dungeon renders. Preserve the
+# model's contours and lift its shadow detail before the small-size resample.
+DUNGEON_GROUND = {"blackmaw-hold": "#382524", "stratholme": "#273c50"}
 
 
 def build_zones():
@@ -465,17 +471,26 @@ def build_zones():
         im = Image.open(src).convert("RGBA")
         w, h = im.size
         if slug in PORTRAIT_CROP:
-            if (w, h) != (256, 256):
-                raise ValueError(f"{slug} crop expects the original 256px render")
+            expected = 250 if slug in DUNGEON_GROUND else 256
+            if (w, h) != (expected, expected):
+                raise ValueError(f"{slug} crop expects the original {expected}px render")
             x0, y0, side = PORTRAIT_CROP[slug]
         else:
             side = int(round(min(w, h) * 0.94))
             x0 = max(0, (w - side) // 2)
             y0 = max(0, int(round((h - side) * 0.42)))
         cropped = im.crop((x0, y0, x0 + side, y0 + side))
+        if slug in DUNGEON_GROUND:
+            rgb = ImageEnhance.Brightness(cropped.convert("RGB")).enhance(1.2)
+            rgb = rgb.point(lambda channel: round(255 * (channel / 255) ** 0.72))
+            model = ImageEnhance.Color(rgb).enhance(1.16)
+            model.putalpha(cropped.getchannel("A"))
+            cropped = Image.new("RGBA", model.size, DUNGEON_GROUND[slug])
+            cropped.alpha_composite(model)
         tga64 = cropped.resize((64, 64), Image.Resampling.LANCZOS)
         if slug in PORTRAIT_CROP:
-            tga64 = ImageEnhance.Brightness(tga64).enhance(1.09)
+            if slug not in DUNGEON_GROUND:
+                tga64 = ImageEnhance.Brightness(tga64).enhance(1.09)
             tga64 = tga64.filter(ImageFilter.UnsharpMask(radius=1.05, percent=85, threshold=3))
         tga64.save(os.path.join(ZONE_DIR, f"{slug}.tga"), format="TGA")
         built += 1

@@ -130,9 +130,7 @@ local function quote(link, id, bound, record, refresh)
     if not q or not q.meta.saleDataReady or (bound and q.meta.bindType == 2) then return end
     ns.Prices.RememberQuotes(record, q)
     if q.stale or q.deStatus == "stale" then return end
-    -- Rare tradeable gear also needs a fresh listing at the merchant. Never
-    -- destroy it just because the auction addon has not seen this item yet.
-    if not bound and q.meta.bindType ~= 1 and not q.hasQuote and (record.hadQuote or q.meta.quality == 3) then return end
+    if not bound and q.meta.bindType ~= 1 and not q.hasQuote and (record.hadQuote or q.missingAuction) then return end
     -- The known part of a fresh material estimate is a lower bound. It can
     -- justify keeping the gear for disenchanting, never selling it for less.
     if ns.Prices.MeetsMinProfit(q.deValue, q.saleValue) then
@@ -173,13 +171,13 @@ function DE.Scan(refresh)
                     local key = itemKey(link, info.itemID)
                     local sessEntry = key and sessionItems[key] or nil
                     local guid = sessEntry and ID.GUID(bag, slot)
-                    local allowed = sessEntry and (sessEntry.count or 0) or 0
+                    local allowed = ID.LootedCount(sessEntry)
                     local used = usedPerKey[key] or 0
 
                     -- SAFETY: only items looted in this session (never pre-session swap gear)
                     local record = sessEntry and ID.Record(guid, key, 1)
                     if record and allowed > used and not skips[key] and info.stackCount == 1
-                        and not ns.Prices.IsVendorOverride(info.itemID) and isEquippableGear(link, info.itemID)
+                        and not ns.Prices.IsVendorOverride(info.itemID, key) and isEquippableGear(link, info.itemID)
                         and not info.hasLoot and not ID.QuestProtected(bag, slot) and not ID.GearProtected(bag, slot, link) then
                         local meta, deVal, altVal = quote(link, info.itemID, info.isBound, record, refresh)
                         if meta then
@@ -822,7 +820,7 @@ function DE.CreateSecureButton(name, width, height)
         local info = ID.Live(item)
         if not info then return false end
         if self._mode == "open" then return ns.BagActions.CanOpen(item, info) end
-        if not queue[1] or queue[1].guid ~= item.guid or ns.Prices.IsVendorOverride(item.id) then return false end
+        if not queue[1] or queue[1].guid ~= item.guid or ns.Prices.IsVendorOverride(item.id, item.key) then return false end
         if not DE.IsEnchanter() or not isEquippableGear(item.link, item.id) then return false end
         if info.hasLoot or ID.QuestProtected(item.bag, item.slot) or ID.GearProtected(item.bag, item.slot, info.hyperlink) then return false end
         local _, de, alt = quote(item.link, item.id, info.isBound, ID.Origin(item), true)

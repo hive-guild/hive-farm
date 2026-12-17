@@ -16,7 +16,7 @@ return function(test, eq, boot)
         name = name or "Maraudon"
         e.FireEvent("CHAT_MSG_SYSTEM", name .. " has been reset.")
         visit(e, id or 349, name)
-        e.FireEvent("LOOT_READY")
+        e.FireEvent("LOOT_OPENED", true, false)
         e.state.now = e.state.now + (duration or 240)
         if gold > 0 then e.FireEvent("CHAT_MSG_MONEY", "Ihr plündert " .. gold .. " Gold.") end
         visit(e)
@@ -105,9 +105,11 @@ return function(test, eq, boot)
         visit(e, 349, "Maraudon")
         eq(n.RunReview.Latest(), nil)
         eq(micro.runFs:GetText(), "00:00")
-        e.FireEvent("LOOT_READY")
+        e.FireEvent("LOOT_OPENED", true, false)
         e.state.now = e.state.now + 190
         visit(e)
+        eq(n.RunReview.Latest(), nil, "a second leg is not a separate run")
+        run(e, 8)
         assert(n.RunReview.Latest())
         n.Tracker.ResetSession(false)
         eq(n.RunReview.Latest(), nil)
@@ -264,6 +266,71 @@ return function(test, eq, boot)
         n.Tracker.GetStats = get
     end)
 
+    test("Loot hints distinguish pricing, permanent sale rules, undo and completed sales in both languages", function()
+        for _, locale in ipairs({ "deDE", "enUS" }) do
+            local e, n = boot({ locale = locale })
+            local L, link = n.L, "|cffffffff|Hitem:4338::::::::60:::::::|h[Mageweave Cloth]|h|r"
+            e.state.bags[0] = { slots = 16, bagType = 0, items = {} }
+            e.state.items[4338] = { id = 4338, name = "Mageweave Cloth", link = link, quality = 1, icon = 132892,
+                sellPrice = 250, bindType = 0, classID = 7 }
+            e.Auctionator = { API = { v1 = { GetAuctionPriceByItemLink = function() return 1000 end } } }
+            n.Prices.OnAddonLoaded("Auctionator")
+            n.Tracker.StartSession()
+            n.Window.Show("session")
+            local p = find(e, "slotRows")
+            local r = p.lootRows[1]
+            e.state.bags[0].items[1] = { itemID = 4338, stackCount = 1, hyperlink = link }
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(link))
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.FireEvent("MERCHANT_SHOW")
+            local function expect(badge, action, rule)
+                eq(r.src:GetText(), badge)
+                eq(p.lootHint:GetText(), action)
+                eq(p.ruleHint:GetText(), rule)
+                local tip = table.concat(e.GameTooltip.lines, "\n")
+                assert(tip:find(rule, 1, true) and tip:find(L.TIP_ACT_REMOVE_ROW, 1, true))
+                if p.lootKey:GetText() == L.TIP_KEY_LCLICK then
+                    assert(tip:find(action, 1, true) and tip:find(L.TIP_VENDOR_SCOPE, 1, true))
+                else
+                    assert(not tip:find(L.TIP_KEY_LCLICK, 1, true))
+                end
+            end
+            r._scripts.OnEnter(r)
+            expect(L.SRC_CHIP_AH, L.TIP_ACT_VENDOR_SESSION, L.TIP_ACT_VENDOR_PERM)
+            r:Click()
+            expect(L.SRC_CHIP_VND, L.TIP_ACT_VENDOR_AUTO, L.TIP_ACT_VENDOR_PERM)
+            eq(r._entry.unitValue, 250)
+            eq(#n.BagActions.GetMerchantQueue(), 0, "changing the estimate cannot authorize sale")
+            r._scripts.OnLeave(r)
+            eq(p.lootHint:GetText(), L.TIP_ACT_VENDOR_SESSION)
+            r._scripts.OnEnter(r)
+            r:Click()
+            expect(L.SRC_CHIP_AH, L.TIP_ACT_VENDOR_SESSION, L.TIP_ACT_VENDOR_PERM)
+            eq(r._entry.unitValue, 950)
+            e.state.shiftDown = true
+            r:Click()
+            expect(L.SRC_CHIP_RULE, L.LOOT_RULE_PRICE, L.TIP_ACT_VENDOR_CLEAR)
+            eq(#n.BagActions.GetMerchantQueue(), 1)
+            e.state.shiftDown = false
+            r:Click()
+            eq(r._entry.forcedVendor, nil, "no hidden price override under a permanent rule")
+            eq(#e.state.soldItems, 0)
+            e.state.shiftDown = true
+            r:Click()
+            expect(L.SRC_CHIP_AH, L.TIP_ACT_VENDOR_SESSION, L.TIP_ACT_VENDOR_PERM)
+            eq(#n.BagActions.GetMerchantQueue(), 0)
+            r:Click()
+            eq(n.BagActions.SellBatch(), 1)
+            expect(L.SRC_CHIP_SOLD, L.LOOT_SOLD_PRICE, L.TIP_ACT_VENDOR_CLEAR)
+            r:Click()
+            expect(L.SRC_CHIP_SOLD, L.LOOT_SOLD_PRICE, L.TIP_ACT_VENDOR_FUTURE)
+            e.state.shiftDown = false
+            r:Click()
+            eq(r._entry.forcedVendor, nil)
+            eq(r._entry.totalValue, 250)
+        end
+    end)
+
     test("Reset is blocked in every instance and whenever the client cannot determine location", function()
         local e, n = boot()
         for _, value in ipairs({ "pvp", "arena", "party", "raid" }) do
@@ -331,8 +398,8 @@ return function(test, eq, boot)
         for _, locale in ipairs({ "deDE", "enUS" }) do
             local e, n = boot({ locale = locale })
             local expected = locale == "deDE"
-                and { "Alle Plätze frei", "4 Plätze frei", "3 Plätze frei", "2 Plätze frei", "Fast am Limit" }
-                or { "All slots free", "4 slots free", "3 slots free", "2 slots free", "Near the limit" }
+                and { "Keine Einträge", "Letzte Stunde", "Letzte Stunde", "Letzte Stunde", "Fast am Limit" }
+                or { "No visits recorded", "Past hour", "Past hour", "Past hour", "Near the limit" }
             n.HUD.SetShown(true)
             n.Window.Show("session")
             for count = 0, 4 do
@@ -388,7 +455,7 @@ return function(test, eq, boot)
         n.Lockouts.ShowLockoutTooltip(hud)
         assert(table.concat(e.GameTooltip.lines):find(n.L.TIP_LOCKOUT_SERVER, 1, true))
         n.HUD.SetMode("micro")
-        eq(find(e, "runFs").lockTxt:GetText(), n.L.LOCKOUTS_FULL)
+        eq(find(e, "runFs").lockTxt:GetText(), n.L.DENIED_BRIEF)
         local f, m = boot({ locale = "enUS", savedDB = n.db, now = now + 4 })
         eq(select(5, m.Lockouts.GetSlots()), true)
         f.state.now = now + 192
@@ -602,14 +669,56 @@ return function(test, eq, boot)
         eq(card.title._texCoord[2], 153 / 256)
     end)
 
-    test("Micro shows next free slot at the cap and recent rows never post on an ordinary click", function()
+    test("A bag container is never enough for a dungeon best time or a typical-run sample", function()
+        for _, mode in ipairs({ "ready", "bag", "loot", "money" }) do
+            local e, n = boot({ locale = "enUS" })
+            n.Tracker.StartSession()
+            visit(e, 209, "Zul'Farrak")
+            e.state.now = e.state.now + 40
+            e.FireEvent("LOOT_READY", true)
+            if mode ~= "ready" then e.FireEvent("LOOT_OPENED", true, true) end
+            if mode == "money" then e.FireEvent("CHAT_MSG_MONEY", "You loot 2 Gold.") end
+            if mode == "loot" then
+                local clam = "|cnIQ1:|Hitem:7973::::::::60:::::::|h[Big-mouth Clam]|h|r"
+                e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(clam))
+            end
+            e.FireEvent("LOOT_CLOSED")
+            visit(e)
+            eq(#n.db.runHistory, 0, mode)
+            eq(n.RunReview.Typical("209"), nil, mode)
+        end
+    end)
+
+    test("Reentering a played copy keeps the live timer but cannot create a second sample or PB", function()
+        local e, n = boot()
+        n.Tracker.StartSession()
+        run(e, 5, 180)
+        eq(n.RunReview.Typical("349").n, 1)
+        e.state.now = e.state.now + 10
+        visit(e, 349, "Maraudon")
+        e.FireEvent("PLAYER_REGEN_DISABLED")
+        e.state.now = e.state.now + 45
+        e.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 3 Gold.")
+        eq(n.Tracker.GetRunState().copper, 30000)
+        visit(e)
+        eq(#n.Lockouts.GetSlots(), 1)
+        eq(#n.db.runHistory, 1)
+        eq(n.db.runHistory[1].duration, 180)
+        eq(n.RunReview.Typical("349").n, 1)
+        eq(n.Tracker.GetStats().gross, 80000)
+        run(e, 3, 150)
+        eq(n.RunReview.Typical("349").n, 2)
+    end)
+
+    test("Micro shows only the observed cap and recent rows never post on an ordinary click", function()
         local e, n = boot()
         n.Tracker.StartSession()
         n.HUD.SetMode("micro")
         n.HUD.SetShown(true)
         for i = 1, 5 do run(e, i, 150) end
         local micro = find(e, "runFs")
-        eq(micro.lockTxt:GetText(), "~" .. n.FormatDuration(3600 - 750))
+        eq(micro.lockTxt:GetText(), "5/5")
+        eq(n.Lockouts.StartText(5, 3600 - 750), n.L.LOCKOUTS_FULL)
         n.Window.Show("session")
         local session = find(e, "slotRows")
         local requested

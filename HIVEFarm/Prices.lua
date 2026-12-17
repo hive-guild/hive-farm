@@ -167,30 +167,41 @@ local function resolveItemID(itemLink, itemID)
     return nil
 end
 
-function Prices.IsVendorOverride(itemID)
+-- Old numeric rules cover only the ordinary, suffix-free item. A random
+-- enchantment needs an explicit rule for this exact variant.
+local function overrideKey(id, key)
+    if not key or key == "item:" .. id .. ":0" then return id end
+    if type(key) == "string" and tonumber(key:match("^item:(%d+):%-?%d+$")) == id then return key end
+end
+
+function Prices.IsVendorOverride(itemID, key)
     if not ns.db or not ns.db.prices or type(ns.db.prices.vendorOverrides) ~= "table" then
         return false
     end
     local id = ns.PlainNum(itemID) and math.floor(itemID) or nil
     if not id or id <= 0 then return false end
-    return ns.db.prices.vendorOverrides[id] == true
+    return ns.db.prices.vendorOverrides[overrideKey(id, key)] == true
 end
 
-function Prices.ToggleVendorOverride(itemID)
+function Prices.ToggleVendorOverride(itemID, key)
     if not ns.db then ns.InitDB() end
     local id = ns.PlainNum(itemID) and math.floor(itemID) or nil
     if not id or id <= 0 then return false end
     if type(ns.db.prices.vendorOverrides) ~= "table" then
         ns.db.prices.vendorOverrides = {}
     end
-    local on = ns.db.prices.vendorOverrides[id] ~= true
-    ns.db.prices.vendorOverrides[id] = on and true or nil
+    local rule = overrideKey(id, key)
+    if not rule then return false end
+    local on = ns.db.prices.vendorOverrides[rule] ~= true
+    ns.db.prices.vendorOverrides[rule] = on and true or nil
     if not on then
         -- A revoked instruction must also stop queued sales from previous sessions.
         for _, saved in pairs(ns.db.pendingVendor) do
             if type(saved) == "table" then
                 for guid, record in pairs(saved) do
-                    if type(record) == "table" and record.id == id then saved[guid] = nil end
+                    if type(record) == "table" and record.id == id and overrideKey(id, record.key) == rule then
+                        saved[guid] = nil
+                    end
                 end
             end
         end
@@ -499,6 +510,14 @@ end
 
 -- Both intact items and disenchant materials use the same source order, age
 -- checks and stop at the user's vendor fallback. Only prices are returned here.
+local function hasAuctionSource(db)
+    for _, key in ipairs(db.priority or DEFAULT_PRIORITY) do
+        if key == "vendor" then break end
+        if (not db.enabled or db.enabled[key] ~= false) and Prices.IsAvailable(key) then return true end
+    end
+    return false
+end
+
 local function queryAuction(itemLink, id, db)
     local prio = db.priority or DEFAULT_PRIORITY
     local enabled = db.enabled or {}
@@ -728,7 +747,7 @@ function Prices.GetQuote(itemLink, itemID, refresh)
         if ok then vendor = safeNum(v) or vendor end
     end
     local q = { value = vendor, saleValue = vendor, source = "VND", isAH = false, stale = false, meta = meta }
-    if (id and Prices.IsVendorOverride(id)) or meta.bindType == 4 or meta.quality == 0 then
+    if (id and Prices.IsVendorOverride(id, ns.Tracker.ItemKey(itemLink or meta.link, id))) or meta.bindType == 4 or meta.quality == 0 then
         cache[key] = q
         return q
     end
@@ -746,9 +765,12 @@ function Prices.GetQuote(itemLink, itemID, refresh)
             q.stale, q.saleRate = stale == true, rate
             q.hasQuote = not q.stale
             q.ahBelowMinimum = q.hasQuote and not worthListing
-            if worthListing and not lowDemand then
-                q.value, q.saleValue, q.source, q.isAH = net, net, src, true
-            end
+            -- A slow market can temper the GPH estimate. It must never
+            -- discount the intact item when selling or disenchanting it.
+            if worthListing then q.saleValue = net end
+            if worthListing and not lowDemand then q.value, q.source, q.isAH = net, src, true end
+        elseif gear then
+            q.missingAuction = meta.quality == 3 or hasAuctionSource(db)
         end
     end
 
@@ -758,7 +780,7 @@ function Prices.GetQuote(itemLink, itemID, refresh)
     if gear and ns.Disenchant and ns.Disenchant.IsEnchanter() then
         local de, src, status = Prices.GetDisenchantValue(itemLink, id, meta)
         q.deValue, q.deStatus = de, status
-        if (lowDemand or (bound and db.bopUseDisenchant)) and status ~= "stale" and Prices.MeetsMinProfit(de, q.saleValue) then
+        if (lowDemand or (bound and db.bopUseDisenchant)) and status ~= "stale" and Prices.MeetsMinProfit(de, vendor) then
             q.value, q.source, q.isAH = de, src, false
         end
     end

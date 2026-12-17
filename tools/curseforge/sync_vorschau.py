@@ -187,15 +187,31 @@ def image_path(filename):
     return "art/" + filename
 
 
+def sync_hub(check):
+    """WowUp reads actual image files from .previews at the release tag."""
+    dest = Path(ROOT) / ".previews"
+    if not check:
+        dest.mkdir(exist_ok=True)
+    for i, item in enumerate(load_json("gallery.json")[:4], 1):
+        source = DOCS / image_path(item["file"])
+        target = dest / f"{i:02d}-{source.name}"
+        if target.is_file() and target.read_bytes() == source.read_bytes():
+            continue
+        if check:
+            raise SystemExit(f"WowUp image out of sync: {target.name}. Run sync_vorschau.py")
+        target.write_bytes(source.read_bytes())
+
+
 def render():
     body = Path(DRAFT).read_text(encoding="utf-8").strip()
     validate(body)
-    version, project_id, game_version = read_toc_meta()
+    _, project_id, game_version = read_toc_meta()
     project, gallery, posts = map(load_json, ("project.json", "gallery.json", "launch.json"))
     previous = project["previous"]
-    target = project["version"]
-    if version != target and not version.startswith(target + "-rc."):
-        raise SystemExit(f"Installed version {version} does not match preview {target}.")
+    # This is the campaign preview. A later patch needs only its own release notes.
+    target = project["campaign"]
+    if not re.fullmatch(r"\d+\.\d+\.\d+", target):
+        raise SystemExit("Check the campaign version.")
     if len(project["title"]) > 128 or not 1 <= len(project["summary"]) <= 256:
         raise SystemExit("Check project title and summary lengths.")
     if not 1 <= len(project["categories"]) <= 5 or len(set(project["categories"])) != len(project["categories"]):
@@ -208,12 +224,12 @@ def render():
     url = "https://www.curseforge.com/wow/addons/" + project["slug"]
     if url + "/gallery" not in body:
         raise SystemExit("Check the gallery link in the description.")
-    hero = image_path(gallery[0]["file"])
     sources = re.findall(r'<img\b[^>]*\bsrc="([^"]+)"', body)
-    if len(sources) != 1 or (sources[0] != hero and not sources[0].startswith("https://media.forgecdn.net/attachments/")):
-        raise SystemExit("The description must use the featured image or its ForgeCDN URL.")
-    # Keep the offline preview local even after a public attachment is available.
-    body = body.replace('src="' + sources[0] + '"', 'src="' + hero + '"')
+    paths = [image_path(g["file"]) for g in gallery]
+    if not sources or len(set(sources)) != len(sources) or not set(sources) <= set(paths[1:]):
+        raise SystemExit("Use local gallery pictures only. CurseForge shows the featured image above the description.")
+    if len(re.sub(r"<[^>]*>", "", body.split("<img", 1)[0]).split()) < 25:
+        raise SystemExit("Leave room for the introduction between the gallery and the first inline picture.")
     thumbs = []
     for g in gallery:
         if not 1 <= len(g["title"]) <= 128 or not 1 <= len(g["description"]) <= 255:
@@ -231,7 +247,7 @@ def render():
         messages.append(f'<div id="post-{lang}" lang="{lang}"' + (" hidden" if lang == "en" else "") +
                         f'><h2>{escape(post["title"])}</h2>{paragraphs(post["text"])}'
                         f'<a href="{url}" target="_blank" rel="noopener">{url}</a>'
-                        f'<img src="{image_path(post["image"])}" alt="HIVE Farm 1.0 · Stratholme"></div>')
+                        f'<img src="{image_path(post["image"])}" alt="{escape(post["alt"])}"></div>')
 
     def result(summary):
         return ('<div class="result" lang="en"><img alt="" src="' + image_path("avatar.png") +
@@ -245,6 +261,7 @@ def render():
         "SOURCE": escape(project["source"]), "TITLE": escape(project["title"]),
         "AUTHOR": escape(project["author"]), "SUMMARY": escape(project["summary"]),
         "COUNT": str(len(gallery)), "THUMBS": "\n".join(thumbs), "CHANGES": "\n".join(changes),
+        "COVER": paths[0], "COVER_ALT": escape(gallery[0]["title"] + ". " + gallery[0]["description"]),
         "CATEGORIES": "".join("<span>" + escape(c) + "</span>" for c in project["categories"]),
         "CF_BODY": body, "WOWUP_BODY": strip_for_wowup(body), "WOWLOG": "\n".join(wowlog),
         "NEW_RESULT": result(project["summary"]), "OLD_RESULT": result(previous["summary"]),
@@ -257,6 +274,7 @@ def render():
 
 def main():
     expected = render()
+    sync_hub("--check" in sys.argv[1:])
     if "--check" in sys.argv[1:]:
         if os.path.exists(OUT):
             with open(OUT, "r", encoding="utf-8") as fh:

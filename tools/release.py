@@ -1,16 +1,12 @@
 #!/usr/bin/env python3
-"""A release of HIVE Farm on CurseForge in one go. From the project root:
-
-  python3 -I tools/release.py 0.9.0             check, zip, upload as a release, tag and push
-  python3 -I tools/release.py 0.9.0 --beta      the same, uploaded as a beta
-  python3 -I tools/release.py 0.9.0 --dry-run   checks and zip only: nothing uploaded, tagged or pushed
-"""
-import importlib.util
+"""Prepare or publish HIVE Farm. Use --dry-run for the complete offline rehearsal."""
+import argparse
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 import uuid
@@ -18,6 +14,8 @@ import zipfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import package  # noqa: E402
 
 API = "https://wow.curseforge.com/api"
 TOKEN = os.path.expanduser(os.environ.get("HIVE_CURSEFORGE_TOKEN_FILE") or "~/.config/hive/curseforge-token")
@@ -26,6 +24,9 @@ DISPLAY = "HIVE Farm"
 TOC = "HIVEFarm/HIVEFarm.toc"
 CORE = "HIVEFarm/Core.lua"
 CHANGELOG = "CHANGELOG.md"
+REPO = "hive-guild/hive-farm"
+PROJECT = 1863739
+DIST = Path("dist")
 
 
 def fail(message):
@@ -44,16 +45,22 @@ def has_remote():
     return "origin" in git("remote").split()
 
 
-def check_repo(version, dry=False):
+def check_repo(version, dry=False, github_only=False):
     if git("branch", "--show-current") != "main":
         fail("nicht auf main")
     if git("status", "--porcelain"):
-        fail("offene Änderungen; erst committen")
+        if not dry:
+            fail("offene Änderungen, erst committen")
+        print("Lokaler Entwurf mit offenen Änderungen.")
     if not dry and has_remote():
         git("fetch", "-q", "origin")
         if subprocess.run(["git", "merge-base", "--is-ancestor", "origin/main", "HEAD"]).returncode != 0:
             fail("main liegt hinter origin/main oder daneben; erst pullen")
     tags = [tag for tag in git("tag", "-l", "v*").split() if re.fullmatch(r"v\d+\.\d+\.\d+", tag)]
+    if github_only:
+        if "v" + version not in tags or git("rev-list", "-1", "v" + version) != git("rev-parse", "HEAD"):
+            fail("Der vorhandene Release-Tag muss genau auf diesen Stand zeigen.")
+        return
     if "v" + version in tags:
         fail("v%s gibt es schon" % version)
     newest = max(tags, key=lambda tag: parts(tag[1:]), default=None)
@@ -69,7 +76,7 @@ def check_version(version):
     if not core_match:
         fail("kein ns.VERSION in %s" % CORE)
     toc, core = toc_match.group(1), core_match.group(1)
-    if toc != version or core != version:
+    if not version or toc != version or core != version:
         fail("Version %s verlangt, in der TOC steht %s, in Core.lua %s" % (version, toc, core))
 
 
@@ -98,22 +105,30 @@ def token():
     return value
 
 
+class Declined(Exception):
+    """A definite rejection allows retry. Timeouts and unknown outcomes never do."""
+
+
 def api(path, key, body=None, content_type=None):
     request = urllib.request.Request(
         API + path,
         data=body,
         method="POST" if body else "GET",
-        headers={"X-Api-Token": key, "User-Agent": "hive-release/1"},
+        headers={"User-Agent": "hive-release/1"},
     )
+    request.add_unredirected_header("X-Api-Token", key)
     if content_type:
         request.add_header("Content-Type", content_type)
     try:
         with urllib.request.urlopen(request, timeout=120) as response:
             return json.load(response)
     except urllib.error.HTTPError as error:
-        fail("CurseForge %s: HTTP %d %s" % (path, error.code, error.read().decode("utf-8", "replace")[:300]))
-    except urllib.error.URLError as error:
-        fail("CurseForge %s: Netzwerkfehler (%s)" % (path, error.reason))
+        error.close()
+        if body and error.code in (400, 401, 403, 404, 413, 415, 422):
+            raise Declined(f"CurseForge hat die Datei abgelehnt (HTTP {error.code}).") from None
+        fail(f"CurseForge {path} (HTTP {error.code})")
+    except (OSError, ValueError):
+        fail(f"CurseForge {path} hat keine lesbare Antwort geliefert.")
 
 
 def interface_name():
@@ -133,20 +148,10 @@ def game_version(key):
     fail("CurseForge kennt WoW Forever %s nicht" % name)
 
 
-def package_mod():
-    spec = importlib.util.spec_from_file_location(
-        "package", os.path.join(os.path.dirname(os.path.abspath(__file__)), "package.py")
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def build(version):
-    module = package_mod()
+def build(version, root=package.ROOT, out=DIST):
     try:
-        files = module.manifest()
-        path = module.build(files=files)
+        files = package.manifest(root)
+        path = Path(package.build(out=out, root=root, files=files))
         wanted = {name: Path(source).read_bytes() for name, source in files}
     except SystemExit as error:
         fail("Paket: %s" % error)
@@ -158,6 +163,45 @@ def build(version):
         ):
             fail("%s weicht vom Paketmanifest ab (%s/)" % (path, ADDON))
     return path
+
+
+def rehearse(source, version):
+    """Only these two version fields change, in a temporary tree of manifest files."""
+    if not re.fullmatch(re.escape(version) + r"-rc\.\d+", source):
+        fail(f"Der Teststand {source} gehört nicht zu {version}.")
+    out = DIST / ("curseforge-" + version.rsplit(".", 1)[0]) / "Probelauf"
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=DIST) as stage:
+        for name, src in package.manifest():
+            data = Path(src).read_bytes()
+            if name in (TOC, CORE):
+                if data.count(source.encode()) != 1:
+                    fail("Versionsfeld nicht eindeutig in " + name)
+                data = data.replace(source.encode(), version.encode())
+            dest = Path(stage) / name
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+        return build(version, root=stage, out=out)
+
+
+def test_archive(path):
+    with tempfile.TemporaryDirectory(dir=DIST) as tmp:
+        with zipfile.ZipFile(path) as archive:
+            archive.extractall(tmp)  # build() already matched every entry to the manifest
+        count = len(package.manifest(tmp))
+        run_gate(["lua5.1", "tests/run.lua", str(Path(tmp).resolve() / ADDON)], "Tests im entpackten Paket fehlgeschlagen")
+    print(f"{path.name} mit {count} Dateien entpackt und getestet.")
+
+
+def hub_metadata(path, version):
+    # BigWigs packager format. WowUp reads this separate GitHub release asset.
+    payload = {"releases": [{
+        "name": DISPLAY, "version": version, "filename": path.name, "nolib": False,
+        "metadata": [{"flavor": "forever", "interface": 16001}],
+    }]}
+    target = path.with_name("release.json")
+    target.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    return target
 
 
 def upload(path, key, project_id, game_version_id, notes, version, release_type):
@@ -188,53 +232,157 @@ def run_gate(cmd, label):
         if tail:
             sys.stderr.write(tail + "\n")
         fail(label)
+    for line in res.stdout.splitlines():
+        if line.startswith(("HIVEFarm tests ok:", "lint ok:")):
+            print(line, flush=True)
 
 
-def main():
+def upload_once(path, key, project_id, game_id, notes, version, channel):
+    # All checkouts sharing this Git directory also share upload receipts.
+    receipts = Path(git("rev-parse", "--git-common-dir")) / "hivefarm-uploads"
+    receipts.mkdir(mode=0o700, exist_ok=True)
+    file = receipts / f"{project_id}-{version}.json"
+    record = {"project": project_id, "version": version, "channel": channel,
+              "commit": git("rev-parse", "HEAD"), "game": game_id}
+    try:
+        with file.open("x", encoding="utf-8") as handle:
+            json.dump(record, handle)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except FileExistsError:
+        try:
+            old = json.loads(file.read_text(encoding="utf-8"))
+            file_id = old.pop("file_id", None)
+        except (OSError, ValueError, TypeError, AttributeError):
+            fail(f"Ungültiger Beleg in {file}. Vor einem erneuten Upload im Autorenportal prüfen.")
+        if old == record and type(file_id) is int and file_id > 0:
+            print(f"Der Upload ist schon bestätigt (Datei {file_id}).")
+            return file_id
+        fail(f"Upload für {version} bereits begonnen. Vor einer Wiederholung {file} und das Autorenportal abgleichen.")
+    try:
+        file_id = upload(path, key, project_id, game_id, notes, version, channel)
+        if type(file_id) is not int or file_id <= 0:
+            raise ValueError("invalid upload response")
+    except Declined as error:
+        file.unlink()
+        fail(str(error))
+    except (Exception, SystemExit):
+        fail(f"Ausgang des Uploads offen. Beleg in {file} erhalten. Vor einem neuen Versuch im Autorenportal prüfen.")
+    tmp = file.with_suffix(".tmp")
+    tmp.write_text(json.dumps({**record, "file_id": file_id}), encoding="utf-8")
+    tmp.replace(file)
+    return file_id
+
+
+def github_plan(project_info, current):
+    if (project_info["source"] != "https://github.com/" + REPO
+            or current["full_name"].lower() != REPO or current.get("private", True)):
+        fail("GitHub-Repository stimmt nicht mit dem öffentlichen Projekt überein.")
+    topics = project_info["topics"]
+    if any(not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,49}", topic) for topic in topics):
+        fail("Ungültiges GitHub-Thema.")
+    existing = current.get("topics") or []
+    if len(set(existing + topics)) > 20:
+        fail("Die vorhandenen und geplanten Themen überschreiten das GitHub-Limit.")
+    options = []
+    for topic in topics:
+        if topic not in existing:
+            options.extend(["--add-topic", topic])
+    if not current.get("homepage"):
+        options.extend(["--homepage", "https://www.curseforge.com/wow/addons/" + project_info["slug"]])
+    return options
+
+
+def github_preflight(project_info):
+    if not has_remote():
+        fail("WowUp benötigt das öffentliche GitHub-Repository.")
+    remote = git("remote", "get-url", "--push", "origin").lower().removesuffix(".git")
+    if remote not in {prefix + REPO for prefix in ("git@github.com:", "https://github.com/", "ssh://git@github.com/")}:
+        fail("Das Push-Ziel ist nicht das HIVE-Farm-Repository.")
+    result = subprocess.run(["gh", "api", "--hostname", "github.com", "repos/" + REPO,
+                             "--jq", "{full_name,private,homepage,topics}"],
+                            check=True, capture_output=True, text=True)
+    return github_plan(project_info, json.loads(result.stdout))
+
+
+def publish_github(version, path, metadata, notes, options):
+    # Verify the exact remote tag before exposing the two release assets to WowUp.
+    tag = "v" + version
+    revs = git("ls-remote", "origin", f"refs/tags/{tag}", f"refs/tags/{tag}^{{}}").splitlines()
+    if not revs or revs[-1].split()[0] != git("rev-parse", "HEAD"):
+        fail("Der veröffentlichte Tag stimmt nicht mit dem getesteten Stand überein.")
+    remote = "github.com/" + REPO
+    if options:
+        subprocess.run(["gh", "repo", "edit", remote, *options], check=True)
+    subprocess.run(["gh", "release", "create", tag, str(path), str(metadata),
+                    "--repo", remote, "--verify-tag", "--title", f"{DISPLAY} {version}",
+                    "--notes-file", "-"], input=notes, text=True, check=True)
+
+
+def main(argv=None):
     os.chdir(Path(__file__).resolve().parent.parent)
-    args = sys.argv[1:]
-    dry, beta = "--dry-run" in args, "--beta" in args
-    versions = [arg for arg in args if re.fullmatch(r"\d+\.\d+\.\d+", arg)]
-    if len(versions) != 1 or len(args) != 1 + dry + beta:
-        sys.exit(__doc__)
-    version = versions[0]
-    check_repo(version, dry=dry)
-    check_version(version)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("version", help="Target version X.Y.Z")
+    parser.add_argument("--dry-run", action="store_true", help="Offline, including an RC to final rehearsal")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--beta", action="store_true", help="Publish a CurseForge beta")
+    mode.add_argument("--wowup", action="store_true", help="Also publish to GitHub for the WowUp Hub")
+    mode.add_argument("--github-only", action="store_true", help="Resume at GitHub using an existing release tag")
+    args = parser.parse_args(argv)
+    version = args.version
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        parser.error("Use a version of the form X.Y.Z.")
+    source = package.version()
+    check_version(source if args.dry_run else version)
+    if project() != PROJECT or interface_name() != "1.60.1":
+        fail("Projekt oder Spielversion weicht von HIVE Farm für WoW Forever 1.60.1 ab.")
+    if source != version and not re.fullmatch(re.escape(version) + r"-rc\.\d+", source):
+        fail("Die lokale Version gehört nicht zu diesem Release.")
+    check_repo(version, dry=args.dry_run, github_only=args.github_only)
+    commit = git("rev-parse", "HEAD")
     notes = changelog(version)
-    project_id = project()
-    if dry:
-        key, game_id, game_name = None, None, interface_name()
-        print("WoW Forever %s (Probelauf lokal), Changelog %d Zeichen, Projekt %d" % (game_name, len(notes), project_id))
-    else:
-        key = token()
-        game_id, game_name = game_version(key)
-        print("WoW Forever %s (CurseForge %d), Changelog %d Zeichen, Projekt %d" % (game_name, game_id, len(notes), project_id))
-    run_gate(["sh", "tests/run.sh"], "Tests rot: tests/run.sh")
-    run_gate(["sh", "tools/lint.sh"], "luacheck meldet etwas: tools/lint.sh")
-    run_gate([sys.executable, "-I", "tools/curseforge/sync_vorschau.py", "--check"], "CurseForge-Vorschau nicht synchron")
-    print("Tests, luacheck und CurseForge-Vorschau grün")
-    path = build(version)
-    if dry:
-        print("Probelauf: %s gebaut; nichts hochgeladen, getaggt oder gepusht" % path)
+    info = json.loads(Path("docs/curseforge/project.json").read_text(encoding="utf-8"))
+    print(f"HIVE Farm {source} → {version}, WoW Forever {interface_name()}, Projekt {PROJECT}", flush=True)
+    run_gate(["sh", "tests/run.sh"], "Lua-Tests fehlgeschlagen")
+    run_gate(["sh", "tools/lint.sh"], "Lua-Prüfung fehlgeschlagen")
+    run_gate([sys.executable, "-I", "tools/curseforge/sync_vorschau.py", "--check"], "Vorschau nicht synchron")
+    run_gate([sys.executable, "-I", "tests/test_release.py"], "Release-Tests fehlgeschlagen")
+    run_gate(["node", "--test", "--test-concurrency=1", "tests/listing.test.mjs"], "Galerie-Tests fehlgeschlagen")
+    run_gate(["node", "tools/curseforge/gallery.mjs", "--plan"], "Ungültiger Galerieplan")
+    if version == info["campaign"]:
+        subprocess.run([sys.executable, "-I", "tools/curseforge/pack_draft.py"], check=True)
+    print("Tests, Lua-Prüfung, Galerie und Vorschau grün.", flush=True)
+    path = build(source)
+    test_archive(path)
+    if args.dry_run and source != version:
+        path = rehearse(source, version)
+        test_archive(path)
+    metadata = hub_metadata(path, version)
+    if args.dry_run:
+        print(f"Lokaler Probelauf abgeschlossen. {metadata} liegt neben {path.name}.")
+        print("Keine Verbindung zu externen Diensten, kein Upload, Tag oder Push.")
         return
-    release_type = "beta" if beta else "release"
-    file_id = upload(path, key, project_id, game_id, notes, version, release_type)
-    print("hochgeladen als %s: CurseForge-Datei %d" % (release_type, file_id))
-    git("tag", "-a", "v" + version, "-m", "%s %s (CurseForge file %d, %s)" % (DISPLAY, version, file_id, release_type))
-    if has_remote():
-        git("push", "-q", "origin", "main", "v" + version)
-        print("v%s getaggt, main und Tag gepusht" % version)
-    else:
-        print("v%s getaggt (kein Remote, nichts gepusht)" % version)
+    gh = args.wowup or args.github_only
+    options = github_preflight(info) if gh else []
+    if git("status", "--porcelain") or git("rev-parse", "HEAD") != commit:
+        fail("Der Stand wurde während der Prüfung verändert.")
+    if not args.github_only:
+        key = token()
+        game_id, _ = game_version(key)
+        channel = "beta" if args.beta else "release"
+        file_id = upload_once(path, key, PROJECT, game_id, notes, version, channel)
+        print(f"CurseForge-Datei {file_id} ({channel}) bestätigt.")
+        if git("rev-parse", "HEAD") != commit:
+            fail("HEAD hat sich seit dem Upload geändert. Bitte den bestätigten Upload prüfen.")
+        git("tag", "-a", "v" + version, commit, "-m", f"{DISPLAY} {version} (CurseForge file {file_id}, {channel})")
+        if has_remote():
+            git("push", "-q", "origin", "main", "v" + version)
+            print(f"main und v{version} veröffentlicht.")
+    if gh:
+        publish_github(version, path, metadata, notes, options)
     sync = subprocess.run([sys.executable, "-I", "tools/sync_client.py", "--check"], capture_output=True, text=True)
-    sync_msg = (sync.stdout or sync.stderr).strip()
-    if sync.returncode != 0:
-        print(
-            "Warnung: Client-Symlink-Prüfung fehlgeschlagen%s" % (": " + sync_msg if sync_msg else ""),
-            file=sys.stderr,
-        )
-    elif sync_msg:
-        print(sync_msg)
+    if sync.returncode:
+        print("Warnung zur Client-Verknüpfung", (sync.stdout or sync.stderr).strip(), file=sys.stderr)
 
 
 if __name__ == "__main__":

@@ -166,6 +166,16 @@ local function addCenterDivider(parent)
     return d
 end
 
+-- The recent list shares a single line with both a timer and a gold value.
+-- Leave names in the history and in the hover text exactly as the client sent them.
+local shortRunNames = {
+    ["Die Schwarzschlundfeste"] = "Schwarzschlundfeste",
+    ["Der Tempel von Atal'Hakkar"] = "Versunkener Tempel",
+    ["The Temple of Atal'Hakkar"] = "Sunken Temple",
+    ["Excavation Site: Wetlands"] = "Excavation Site",
+    ["Ausgrabungsstätte: Sumpfland"] = "Ausgrabungsstätte",
+}
+
 local function buildSessionTab(parent)
     local L = ns.L
     local p = CreateFrame("Frame", nil, parent)
@@ -236,7 +246,7 @@ local function buildSessionTab(parent)
     end
 
     -- Left: Looted Items list (10 scrollable zebra rows + quiet footer, flat on obsidian)
-    local LOOT_ROWS = 10
+    local LOOT_ROWS = 9
     local lootBox = sectionCard(p, LEFT_W, LOWER_H, L.SEC_LOOT, "bag", C.gold)
     lootBox:SetPoint("TOPLEFT", PAD, ROW_Y)
     lootBox:EnableMouse(true)
@@ -335,11 +345,24 @@ local function buildSessionTab(parent)
     p.lootEmpty:SetJustifyH("CENTER")
     p.lootEmpty:SetText(L.NO_LOOT_YET)
 
+    -- Keep both gestures visible. Follow the hovered item when a click changes
+    -- its price, the row under the pointer changes, or a sale is confirmed.
+    local function lootHints(it)
+        local permanent = it and ns.Prices.IsVendorOverride(it.id, it.key)
+        local sold = it and it.soldCount == it.count and it.count > 0
+        local action = not permanent and not sold and (it and it.forcedVendor and L.TIP_ACT_VENDOR_AUTO or L.TIP_ACT_VENDOR_SESSION)
+        local rule = permanent and L.TIP_ACT_VENDOR_CLEAR or (sold and L.TIP_ACT_VENDOR_FUTURE or L.TIP_ACT_VENDOR_PERM)
+        p.lootKey:SetText(action and L.TIP_KEY_LCLICK or L.LOOT_PRICE)
+        p.lootHint:SetText(action or (sold and L.LOOT_SOLD_PRICE or L.LOOT_RULE_PRICE))
+        p.ruleHint:SetText(rule)
+        return action, rule, permanent
+    end
+
     p.lootRows = {}
     for i = 1, LOOT_ROWS do
         local r = CreateFrame("Button", nil, lootBox)
-        r:SetSize(LEFT_W, 27)
-        r:SetPoint("TOPLEFT", 0, -38 - (i - 1) * 28)
+        r:SetSize(LEFT_W, 30)
+        r:SetPoint("TOPLEFT", 0, -38 - (i - 1) * 30)
         r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 
         r.zebra = r:CreateTexture(nil, "BACKGROUND")
@@ -377,14 +400,18 @@ local function buildSessionTab(parent)
         r.name:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
         r.name:SetPoint("RIGHT", r.srcBadge, "LEFT", -6, 0)
         r.name:SetJustifyH("LEFT")
-        r.name:SetWordWrap(false)
+        r.name:SetHeight(30)
+        r.name:SetWordWrap(true)
+        if r.name.SetMaxLines then r.name:SetMaxLines(2) end
 
-        r:SetScript("OnEnter", function(self)
+        function r:ShowLootTip()
             UI.SetColor(self.hl, C.stone2, 0.95)
+            local action, rule, permanent = lootHints(self._entry)
             local tip = _G.GameTooltip
             if tip and self._entry then
                 local it = self._entry
                 tip:SetOwner(self, UI.TipAnchor(self, "SIDE"))
+                tip:ClearLines()
                 if it.link and tip.SetHyperlink then
                     pcall(tip.SetHyperlink, tip, it.link)
                 else
@@ -392,6 +419,9 @@ local function buildSessionTab(parent)
                 end
                 UI.TipSpacer(tip)
                 UI.TipHeader(tip, L.TIP_VALUATION, C.gold, self._tipSrc or self._badgeTxt or L.SRC_CHIP_VND, self._badgeCol or C.text3)
+                if (it.soldCount or 0) > 0 then
+                    UI.TipRow(tip, L.MERCHANT_SOLD:format(it.soldCount), ns.FormatGold(it.soldCopper, true), C.text2, C.okText)
+                end
                 local cand = ns.Disenchant.GetCandidate(it.key)
                 if cand then
                     UI.TipRow(tip, L.DE_BTN_NAME,
@@ -401,46 +431,64 @@ local function buildSessionTab(parent)
                             ns.FormatGold(cand.altValue, true)
                         ), C.arcane, C.arcane)
                 end
-                if ns.Prices.IsVendorOverride and ns.Prices.IsVendorOverride(it.id) then
+                if permanent then
                     tip:AddLine(L.TIP_PERM_VENDOR_ACTIVE, C.amber[1], C.amber[2], C.amber[3], true)
+                elseif action then
+                    tip:AddLine(L.TIP_VENDOR_SCOPE, C.text2[1], C.text2[2], C.text2[3], true)
                 end
                 UI.TipSpacer(tip)
-                UI.TipHint(tip, L.TIP_KEY_LCLICK, L.TIP_ACT_VENDOR_SESSION)
-                UI.TipHint(tip, L.TIP_KEY_SHIFT, L.TIP_ACT_VENDOR_PERM)
+                if action then UI.TipHint(tip, L.TIP_KEY_LCLICK, action) end
+                UI.TipHint(tip, L.TIP_KEY_SHIFT, rule)
                 UI.TipHint(tip, L.TIP_KEY_RCLICK, L.TIP_ACT_REMOVE_ROW)
                 tip:Show()
             end
-        end)
+        end
+        r:SetScript("OnEnter", r.ShowLootTip)
         r:SetScript("OnLeave", function(self)
             UI.SetColor(self.hl, C.stone2, 0)
+            lootHints()
             hideTip()
         end)
+        r:SetScript("OnMouseDown", function(self)
+            self.pressedItem, self.pressedSession = self._entry, ns.db.session
+        end)
         r:SetScript("OnClick", function(self, btn)
-            if not self._entry then return end
+            local item, session = self.pressedItem, self.pressedSession
+            self.pressedItem, self.pressedSession = nil, nil
+            if not self._entry or (session and (session ~= ns.db.session or item ~= self._entry)) then return end
             if btn == "RightButton" then
                 ns.Tracker.RemoveItem(self._entry.key)
             elseif type(IsShiftKeyDown) == "function" and IsShiftKeyDown() then
                 ns.Tracker.ToggleVendorOverride(self._entry.key, self._entry.id)
-            else
+            elseif (self._entry.soldCount or 0) < self._entry.count and not ns.Prices.IsVendorOverride(self._entry.id, self._entry.key) then
                 ns.Tracker.ToggleForceVendorItem(self._entry.key)
             end
         end)
         p.lootRows[i] = r
     end
 
-    local lootFootDiv = lootBox:CreateTexture(nil, "ARTWORK")
-    lootFootDiv:SetPoint("BOTTOMLEFT", 0, 26)
-    lootFootDiv:SetPoint("BOTTOMRIGHT", 0, 26)
+    local lootFoot = CreateFrame("Frame", nil, lootBox)
+    lootFoot:SetPoint("BOTTOMLEFT", 0, 0)
+    lootFoot:SetPoint("BOTTOMRIGHT", 0, 0)
+    lootFoot:SetHeight(40)
+    local lootFootDiv = lootFoot:CreateTexture(nil, "ARTWORK")
+    lootFootDiv:SetPoint("TOPLEFT", 0, 0)
+    lootFootDiv:SetPoint("TOPRIGHT", 0, 0)
     lootFootDiv:SetHeight(1)
     UI.SetColor(lootFootDiv, C.edge, 0.55)
 
-    p.lootCount = UI.Text(lootBox, 12, C.text3, "num")
-    p.lootCount:SetPoint("BOTTOMLEFT", 2, 7)
-
-    p.lootHint = UI.Text(lootBox, 13, C.text3, "body")
-    p.lootHint:SetPoint("BOTTOMRIGHT", -2, 7)
-    p.lootHint:SetJustifyH("RIGHT")
-    p.lootHint:SetText(L.LOOT_FOOT_HINT)
+    p.lootCount = UI.Text(lootFoot, 12, C.text3, "num")
+    p.lootCount:SetPoint("LEFT", 2, -1)
+    p.lootKey = UI.Text(lootFoot, 12, C.text2, "strong")
+    p.lootKey:SetPoint("LEFT", 87, 7)
+    p.lootHint = UI.Text(lootFoot, 12, C.text3, "body")
+    p.lootHint:SetPoint("LEFT", 163, 7)
+    local ruleKey = UI.Text(lootFoot, 12, C.text2, "strong")
+    ruleKey:SetPoint("LEFT", 87, -10)
+    ruleKey:SetText(L.TIP_KEY_SHIFT)
+    p.ruleHint = UI.Text(lootFoot, 12, C.text3, "body")
+    p.ruleHint:SetPoint("LEFT", 163, -10)
+    lootHints()
 
     -- Right Top: 5/h Lockouts + 1-Click Reset
     local LOCK_H, PB_H, GAP = 192, 112, 8
@@ -456,6 +504,11 @@ local function buildSessionTab(parent)
     p.lockCount:SetPoint("TOPRIGHT", -2, -11)
 
     local slotW = RIGHT_W
+    p.visitsEmpty = UI.Text(lockBox, 13, C.text3, "body")
+    p.visitsEmpty:SetPoint("CENTER", lockBox, "CENTER", 0, 3)
+    p.visitsEmpty:SetWidth(slotW - 32)
+    p.visitsEmpty:SetJustifyH("CENTER")
+    p.visitsEmpty:SetWordWrap(true)
     p.slotRows = {}
     for i = 1, CAP do
         local r = CreateFrame("Frame", nil, lockBox)
@@ -568,7 +621,7 @@ local function buildSessionTab(parent)
 
         r.gold = UI.Text(r, 13, C.goldCoin, "num")
         r.gold:SetPoint("RIGHT", -4, 0)
-        r.gold:SetWidth(82)
+        r.gold:SetWidth(72)
         r.gold:SetJustifyH("RIGHT")
         r.gold:Hide()
 
@@ -862,9 +915,12 @@ local function buildSessionTab(parent)
         p.lockCount:SetTextColor(lc[1], lc[2], lc[3], 1)
 
         local fillMax = slotW - 2
+        p.visitsEmpty:SetShown(#slots == 0)
+        if #slots == 0 then p.visitsEmpty:SetText(denied and L.TIP_LOCKOUT_SERVER or L.VISITS_EMPTY) end
         for i = 1, CAP do
             local r = p.slotRows[i]
             local s = slots[math.max(0, #slots - CAP) + i]
+            r:SetShown(#slots > 0 and i <= #slots + 1)
             if s then
                 local left = math.max(0, ns.LOCKOUT_WINDOW - (now - s.time))
                 local pct = math.max(0, math.min(1, left / ns.LOCKOUT_WINDOW))
@@ -889,7 +945,7 @@ local function buildSessionTab(parent)
                 UI.SetColor(r.bar, C.edge, 0.45)
                 r.name:SetText(denied and L.SLOT_UNKNOWN or L.OPEN_SLOT)
                 r.name:SetTextColor(C.textDim[1], C.textDim[2], C.textDim[3], 1)
-                r.timer:SetText("--:--")
+                r.timer:SetText(denied and "--:--" or "")
                 r.timer:SetTextColor(C.textDim[1], C.textDim[2], C.textDim[3], 1)
             end
         end
@@ -949,6 +1005,7 @@ local function buildSessionTab(parent)
         local maxLootOff = math.max(0, #items - LOOT_ROWS)
         if lootOffset > maxLootOff then lootOffset = maxLootOff end
         if lootOffset < 0 then lootOffset = 0 end
+        lootFoot:SetShown(#items > 0)
         if #items == 0 then
             p.lootCount:SetText("")
         elseif #items > LOOT_ROWS then
@@ -964,6 +1021,7 @@ local function buildSessionTab(parent)
         for i = 1, #p.lootRows do
             local r = p.lootRows[i]
             local it = items[lootOffset + i]
+            local hover = _G.GameTooltip and _G.GameTooltip:IsOwned(r)
             r._entry = it
             if it then
                 r:Show()
@@ -982,11 +1040,21 @@ local function buildSessionTab(parent)
                 r.name:ClearAllPoints()
                 r.name:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
                 r.name:SetPoint("RIGHT", hasQty and r.qty or r.srcBadge, "LEFT", -5, 0)
-                r.name:SetText(it.name or "?")
+                local name = it.name or "?"
+                if r._name ~= name or r._hasQty ~= hasQty then
+                    r._name, r._hasQty = name, hasQty
+                    r.name:SetText(name)
+                    ns.Media.SetFont(r.name, 13, "body")
+                    -- Two lines for long names, with room for quantity, source and value.
+                    local available = LEFT_W - 34 - 5 - 64 - 6 - 72 - 6 - (hasQty and 42 or 0)
+                    if r.name.GetUnboundedStringWidth and r.name:GetUnboundedStringWidth() > available then
+                        ns.Media.SetFont(r.name, 12, "body")
+                    end
+                end
                 local qr, qg, qb = UI.QualityTextColor(q)
                 r.name:SetTextColor(qr, qg, qb, 1)
 
-                local isPermVnd = ns.Prices.IsVendorOverride and ns.Prices.IsVendorOverride(it.id)
+                local isPermVnd = ns.Prices.IsVendorOverride(it.id, it.key)
                 local rawSrc = it.source or "VND"
                 local isDeSrc = (type(rawSrc) == "string" and rawSrc:find("%-DE$")) and true or false
                 local ahChip = L.SRC_CHIP_AH or "AH"
@@ -998,6 +1066,10 @@ local function buildSessionTab(parent)
                     r._badgeTxt, r._tipSrc, r._badgeCol = "…", L.PRICE_PENDING, C.amber
                     UI.SetColor(r.srcBg, C.stone2, 0.45)
                     r.src:SetTextColor(C.amber[1], C.amber[2], C.amber[3], 1)
+                elseif it.soldCount == it.count and it.count > 0 then
+                    r._badgeTxt, r._tipSrc, r._badgeCol = L.SRC_CHIP_SOLD, vndChip, C.okText
+                    UI.SetColor(r.srcBg, C.okBg, 0.95)
+                    r.src:SetTextColor(C.okText[1], C.okText[2], C.okText[3], 1)
                 elseif isDeSrc then
                     local deBase = isDeSrc and rawSrc:match("^(.-)%-DE$") or nil
                     local deTip = (deBase and fullSrcMap[deBase]) and (L.DE_BTN_NAME .. " · " .. fullSrcMap[deBase]) or L.DE_BTN_NAME
@@ -1005,9 +1077,14 @@ local function buildSessionTab(parent)
                     UI.SetColor(r.srcBg, C.arcaneBg, 0.95)
                     r.src:SetTextColor(C.arcane[1], C.arcane[2], C.arcane[3], 1)
                 elseif isPermVnd then
-                    r._badgeTxt, r._tipSrc, r._badgeCol = vndChip .. "*", vndChip .. "*", C.amber
+                    r._badgeTxt, r._tipSrc, r._badgeCol = L.SRC_CHIP_RULE, L.LOOT_RULE_PRICE, C.amber
                     UI.SetColor(r.srcBg, C.amberBg, 0.95)
                     r.src:SetTextColor(C.amber[1], C.amber[2], C.amber[3], 1)
+                elseif it.forcedVendor then
+                    r._badgeTxt, r._tipSrc, r._badgeCol = vndChip, L.TIP_VENDOR_FIXED, C.gold
+                    UI.SetColor(r.srcBg, C.stone2, 0.92)
+                    r.srcBorder:SetColor(C.gold, 0.65)
+                    r.src:SetTextColor(C.gold[1], C.gold[2], C.gold[3], 1)
                 elseif it.stale then
                     r._badgeTxt, r._tipSrc, r._badgeCol = ahChip .. "!", (fullSrcMap[rawSrc] or ahChip) .. "!", C.amber
                     UI.SetColor(r.srcBg, C.amberBg, 0.95)
@@ -1027,7 +1104,9 @@ local function buildSessionTab(parent)
                 local vc = UI.MoneyColor(totalV, false)
                 r.val:SetText(it.pendingQualityCheck and "–" or ns.FormatGold(totalV, true))
                 r.val:SetTextColor(vc[1], vc[2], vc[3], 1)
+                if hover then r:ShowLootTip() end
             else
+                if hover then hideTip(); lootHints() end
                 r:Hide()
             end
         end
@@ -1059,7 +1138,15 @@ local function buildSessionTab(parent)
                     r.del:Hide()
                     UI.SetColor(r.hl, C.stone2, 0)
                     r.gold:Show()
-                    r.name:SetText(rec.name or "Instance")
+                    local title = shortRunNames[rec.name] or rec.name or "Instance"
+                    if r._title ~= title then
+                        r._title = title
+                        r.name:SetText(title)
+                        ns.Media.SetFont(r.name, 13, "body")
+                        if r.name.GetUnboundedStringWidth and r.name:GetUnboundedStringWidth() > 127 then
+                            ns.Media.SetFont(r.name, 12, "body")
+                        end
+                    end
                     r.best:ClearAllPoints()
                     r.best:SetPoint("RIGHT", r.gold, "LEFT", -6, 0)
                     r.best:SetText(ns.FormatDuration(rec.duration))
@@ -1112,6 +1199,8 @@ local function buildSessionTab(parent)
                     local armed = confirmBest == rec and now < confirmBestUntil
                     UI.SetColor(r.hl, C.emberBg, armed and 0.65 or 0)
                     r.del:SetPalette(C.stone2, 0, C.edge, C.emberRim, armed and C.emberRim or C.edge2, C.emberRim, 0)
+                    if r._title then ns.Media.SetFont(r.name, 13, "body") end
+                    r._title = nil
                     r.name:SetText(rec.name or "Instance")
                     r.best:ClearAllPoints()
                     r.best:SetPoint("RIGHT", -24, 0)
@@ -1216,7 +1305,7 @@ local function buildStatsTab(parent)
     end, "stone")
     p.sortSeg:SetPoint("RIGHT", p.filterSeg, "LEFT", -8, 0)
 
-    -- Quiet 5-column header row (+ per-spot remove button on far right)
+    -- The heading supplies the unit so the numbers leave room for long spot names.
     local BAR_W, ROW_W = 114, CONTENT_W
     local function heading(label, offset)
         local fs = UI.Text(zBox, 13, C.text3, "strong")
@@ -1228,7 +1317,7 @@ local function buildStatsTab(parent)
     local colSplit = heading(L.STATS_COL_SPLIT, 270)
     local colTotal = heading(L.STATS_COL_TOTAL, -26)
     p.colHeads = {
-        heading(L.STATS_COL_SPOT, 6), heading(L.STATS_COL_RUNS, 211), colSplit,
+        heading(L.STATS_COL_SPOT, 6), heading(L.STATS_COL_RUNS, 229), colSplit,
         heading(L.STATS_COL_TYPICAL, -225), heading(L.STATS_COL_RATE, -126), colTotal,
     }
 
@@ -1271,14 +1360,15 @@ local function buildStatsTab(parent)
 
         r.name = UI.Text(r, 14, C.text, "strong")
         r.name:SetPoint("LEFT", r.badge, "RIGHT", 9, 0)
-        r.name:SetWidth(166)
+        r.name:SetWidth(180)
         r.name:SetJustifyH("LEFT")
-        r.name:SetWordWrap(false)
+        r.name:SetWordWrap(true)
+        if r.name.SetMaxLines then r.name:SetMaxLines(2) end
 
         r.meta = UI.Text(r, 12, C.text3, "body")
-        r.meta:SetPoint("LEFT", r, "LEFT", 211, 0)
-        r.meta:SetWidth(56)
-        r.meta:SetJustifyH("LEFT")
+        r.meta:SetPoint("LEFT", r, "LEFT", 225, 0)
+        r.meta:SetWidth(40)
+        r.meta:SetJustifyH("CENTER")
 
         -- Borderless two-tone stacked bar: Emerald (Safe) + Gold (AH/DE*)
         r.bar = CreateFrame("Frame", nil, r)
@@ -1567,7 +1657,7 @@ local function buildStatsTab(parent)
                 end
                 r.name:SetText(z.name or "?")
                 if (z.runs or 0) > 0 then
-                    r.meta:SetText(z.runs == 1 and L.STATS_RUN_ONE or L.STATS_RUNS_FMT:format(z.runs))
+                    r.meta:SetText(tostring(z.runs))
                 else
                     r.meta:SetText(z.isInstance and L.STATS_TAG_INST or L.STATS_TAG_WORLD)
                 end

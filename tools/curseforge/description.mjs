@@ -1,34 +1,15 @@
-// The description of HIVE Farm's CurseForge page from docs/curseforge/description-draft.md (HTML, descriptionType 1),
-// through the author site's own API in the logged-in Chromium profile (~/.config/hive/curseforge-browser by default,
-// DevTools on 127.0.0.1:9333; see _browser.mjs for env overrides). Nothing of the login is read here; the page's own
-// session does the request. Run from the project root:
-//
-//   node tools/curseforge/description.mjs           set the description, then read it back and compare
-//   node tools/curseforge/description.mjs --force   push even when visible text matches (e.g. style/markup changes)
-//   node tools/curseforge/description.mjs --check   only compare the live description with the draft
-//
-// The author site's API (as the 22.11.2026 update used it): GET/PUT /_api/projects/description/<id>. The PUT body holds
-// only the description and its type; descriptionType 1 is HTML.
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { connectBrowser, readProjectId, ROOT, sleep } from "./_browser.mjs";
+// --plan runs locally. --check reads the author page. Only --apply can publish.
+import { pathToFileURL } from "node:url";
+import { connectBrowser, sleep } from "./_browser.mjs";
+import { PROJECT, attachments, publicDescription, readDraft, verifyGallery } from "./listing.mjs";
 
-const PROJECT = readProjectId();
 const HOME = `https://authors.curseforge.com/#/projects/${PROJECT}/description`;
-const draft = readFileSync(join(ROOT, "docs", "curseforge", "description-draft.md"), "utf8");
-if (draft.includes('\\"')) throw new Error("description-draft.md enthält Backslash-escapte Anführungszeichen (\\\") — CurseForge-Sanitizer zerstört dadurch style-Attribute!");
-// The local gallery uses relative paths until the approved art has a public attachment URL.
-if (!process.argv.includes("--check") && /<img\b[^>]*\bsrc\s*=\s*["'](?:\.\/)?art\//i.test(draft)) {
-  throw new Error("Lokales Vorschaubild im Entwurf. Vor dem Veröffentlichen die öffentliche Galerie-URL einsetzen.");
-}
-// CurseForge's sanitizer rewrites the markup (attributes, self-closing tags), never the content: the comparison is the
-// visible text plus the number of pictures, and no escaped tag (23.11.2026: 31982 stored for 32215 sent, text equal).
 const norm = (s) => {
   const html = String(s ?? "");
   // Characters written as entities or as themselves are the same text (27.11.2026: the draft writes them as characters to
   // stay under the author site's size limit, HTTP 413 at 99613 bytes).
-  const ENT = { nbsp: "\u00a0", ndash: "\u2013", mdash: "\u2014", hellip: "\u2026", rarr: "\u2192", times: "\u00d7", middot: "\u00b7" };
-  const text = html.replace(/<[^>]+>/g, " ").replace(/&(nbsp|ndash|mdash|hellip|rarr|times|middot);/g, (_, e) => ENT[e])
+  const ENT = { amp: "&", quot: '"', apos: "'", rsquo: "’", nbsp: "\u00a0", ndash: "\u2013", mdash: "\u2014", hellip: "\u2026", rarr: "\u2192", times: "\u00d7", middot: "\u00b7" };
+  const text = html.replace(/<[^>]+>/g, " ").replace(/&(amp|quot|apos|rsquo|nbsp|ndash|mdash|hellip|rarr|times|middot);/g, (_, e) => ENT[e])
     .replace(/\s+/g, " ").trim();
   // The gallery's attachment paths too: a fresh gallery gives the hero pictures new URLs with the same text (27.11.2026).
   const media = (html.match(/attachments\/\d+\/\d+\//g) || []).join(",");
@@ -36,46 +17,69 @@ const norm = (s) => {
 };
 
 const get = (page) => page.evaluate(async (id) => {
+  if (location.origin !== "https://authors.curseforge.com") throw Error("Unexpected author origin");
   const r = await fetch(`/_api/projects/description/${id}?_=${Date.now()}`, { credentials: "include", cache: "no-store" });
   return { status: r.status, body: r.status === 200 ? await r.json() : null };
 }, PROJECT);
 
-async function run(context) {
-  const page = context.pages().find((p) => p.url().includes("authors.curseforge.com")) ?? await context.newPage();
+export async function syncDescription(page, draft, apply = false, force = false) {
   await page.goto(HOME, { waitUntil: "domcontentloaded" });
   let current = await get(page);
-  for (let i = 0; i < 120 && current.status !== 200; i++) {
-    if (i === 0) { console.log("Bitte im Chromium-Fenster bei CurseForge einloggen, ich warte …"); await page.bringToFront(); }
+  for (let i = 0; i < 120 && [401, 403].includes(current.status); i++) {
+    if (!i) console.log("Bitte im Autorenfenster bei CurseForge anmelden.");
     await sleep(5000);
     current = await get(page);
   }
-  if (current.status !== 200) throw new Error(`Beschreibung nicht lesbar (HTTP ${current.status})`);
-  const field = "description" in current.body ? "description" : Object.keys(current.body).find((k) => /description/i.test(k) && typeof current.body[k] === "string");
-  if (!field) throw new Error(`Feld der Beschreibung unbekannt: ${Object.keys(current.body).join(", ")}`);
-  const same = norm(current.body[field]) === norm(draft);
-  console.log(`live: ${norm(current.body[field]).length} Zeichen, Entwurf: ${norm(draft).length}, gleich: ${same}`);
-  if (process.argv.includes("--check") || (same && !process.argv.includes("--force"))) return same ? 0 : 1;
-
-  // The GET answers { Description, DescriptionType, id }; the PUT takes { description, descriptionType } (23.11.2026:
-  // the GET's own shape back was refused with HTTP 400).
-  const body = { description: draft, descriptionType: 1 };
-  const put = await page.evaluate(async ({ id, body }) => {
-    const r = await fetch(`/_api/projects/description/${id}`, { method: "PUT", credentials: "include",
-      headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-    return r.status;
-  }, { id: PROJECT, body });
-  console.log(`PUT: HTTP ${put}`);
-  if (put < 200 || put >= 300) return 1;
-  await sleep(3000);
-  const after = await get(page);
-  const ok = after.status === 200 && norm(after.body[field]) === norm(draft);
-  console.log(`zurückgelesen: HTTP ${after.status}, ${norm(after.body?.[field]).length} Zeichen, gleich: ${ok}`);
-  return ok ? 0 : 1;
+  if (current.status !== 200) throw Error("Beschreibung nicht lesbar.");
+  const field = Object.keys(current.body).find(k => k.toLowerCase() === "description");
+  if (typeof current.body[field] !== "string") throw Error("Unbekanntes Beschreibungsformat.");
+  const verified = await verifyGallery(draft.entries, await attachments(page));
+  const html = publicDescription(draft.body, verified);
+  const same = norm(current.body[field]) === norm(html);
+  if (!apply || (same && !force)) {
+    console.log(same ? "Beschreibung und Bildadressen stimmen." : "Die Beschreibung weicht ab.");
+    return same;
+  }
+  const fresh = await get(page);
+  if (fresh.status !== 200 || fresh.body[field] !== current.body[field]) throw Error("Beschreibung wurde zwischenzeitlich geändert.");
+  const ok = await page.evaluate(async ({ id, html }) => {
+    if (location.origin !== "https://authors.curseforge.com") throw Error("Unexpected author origin");
+    const r = await fetch("/_api/projects/description/" + id, { method: "PUT", credentials: "include",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ description: html, descriptionType: 1 }) });
+    return r.ok;
+  }, { id: PROJECT, html });
+  if (!ok) throw Error("Beschreibung nicht bestätigt. Bitte im Autorenportal prüfen.");
+  for (let i = 0; i < 5; i++) {
+    if (i) await sleep(3000);
+    const after = await get(page);
+    if (after.status === 200 && norm(after.body[field]) === norm(html)) return true;
+  }
+  throw Error("Die neue Beschreibung ist noch nicht bestätigt.");
 }
 
-const b = await connectBrowser(HOME);
-try {
-  process.exitCode = await run(b.contexts()[0]);
-} finally {
-  await b.close();
+export function mode(args) {
+  if (!args.length || (args.length === 1 && args[0] === "--plan")) return "plan";
+  if (args.length === 1 && args[0] === "--check") return "check";
+  if (args[0] === "--apply" && (args.length === 1 || (args.length === 2 && args[1] === "--force"))) return "apply";
+  throw Error("Bitte --plan, --check oder --apply [--force] verwenden.");
 }
+
+async function main(args) {
+  const action = mode(args);
+  const draft = readDraft();
+  if (action === "plan") {
+    console.log("Lokaler Entwurf. Die Bildadressen werden erst aus geprüften Galerieanhängen eingesetzt.");
+    return;
+  }
+  const browser = await connectBrowser(HOME);
+  let page;
+  try {
+    page = await browser.contexts()[0].newPage();
+    if (!await syncDescription(page, draft, action === "apply", args.includes("--force"))) process.exitCode = 1;
+  } finally {
+    await page?.close();
+    await browser.close();
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main(process.argv.slice(2));

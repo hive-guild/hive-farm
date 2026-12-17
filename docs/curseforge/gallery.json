@@ -1,38 +1,38 @@
 [
   {
-    "file": "farm-1-0-en.png",
-    "title": "Worth another run?",
-    "description": "A Righteous Orb brings this Stratholme run to an estimated 30g 53s. A typical run in this example is worth 23g 41s.",
+    "file": "gallery-farms-en.png",
+    "title": "Gold per hour at a glance",
+    "description": "See your live gold per hour, session value and time on the compact HUD. An asterisk marks estimates. The figures are examples.",
     "featured": true
   },
   {
-    "file": "gallery-timer-en.png",
-    "title": "Beat your best time",
-    "description": "Your run timer, personal best and hourly instance count on the compact HUD. Example layout over a screenshot of Zul'Farrak.",
-    "featured": false
-  },
-  {
     "file": "showcase-overview-en.png",
-    "title": "Compare your farming spots",
-    "description": "See gold per hour for dungeons and open-world zones. Green shows coins and vendor loot. Gold marks estimated auction and disenchant values.",
+    "title": "Compare your solo farms",
+    "description": "Sort Stats by gold per hour to compare Zul’Farrak, Maraudon, Blackmaw Hold and Blackrock Depths. These are sample runs.",
     "featured": false
   },
   {
     "file": "gallery-session-en.png",
-    "title": "Keep the orb. Sell the junk.",
-    "description": "In this merchant example, two clicks sell 14 stacks of junk. The Righteous Orb stays in your bag for the auction house.",
+    "title": "Keep the cloth. Sell the rest.",
+    "description": "The merchant takes 14 items in two clicks. The stack of Mageweave Cloth stays in your bags because it’s worth more at auction.",
+    "featured": false
+  },
+  {
+    "file": "gallery-timer-en.png",
+    "title": "Run timer and instance count",
+    "description": "The micro bar keeps your run time, loot value and hourly instance count in view without covering the next pull.",
     "featured": false
   },
   {
     "file": "gallery-prices-hud-en.png",
-    "title": "What you keep after fees",
-    "description": "A Righteous Orb listed for 22g would pay 20g 90s after the 5% auction cut. Choose a price source and one profit margin for auctions and disenchanting.",
+    "title": "Set your minimum profit",
+    "description": "Choose one minimum profit for auctions and disenchanting. Here the auction cut and the minimum profit are both set to 5%.",
     "featured": false
   },
   {
     "file": "gallery-hud-en.png",
     "title": "Switch layouts in one click",
-    "description": "Click the arrows by the gear to switch between the compact tile and the micro bar. Choose which details to show or hide the background entirely.",
+    "description": "The same run in both layouts, at the same scale. Click the arrows next to the gear to switch between the compact tile and the micro bar.",
     "featured": false
   }
 ]

@@ -47,7 +47,7 @@ add(429, { zone = "dire-maul", portrait = 11583 }, "Dire Maul", "Düsterbruch")
 -- another model request. No client lookup or journal addon is needed at login.
 add(2959, { icon = 237509, portrait = 130061 }, "City of Dalaran", "Dalaran", "Stadt Dalaran")
 add(2970, { icon = 135861, portrait = 142286 }, "The Drowned City", "Drowned City", "Die Versunkene Stadt", "Versunkene Stadt")
-add(2974, { zone = "blackmaw-hold", portrait = 130436 }, "Blackmaw Hold", "Die Schwarzschlundfeste", "Schwarzschlundfeste")
+add(2974, { zone = "blackmaw-hold", portrait = 130436 }, "Blackmaw Hold", "The Blackmaw Hold", "Die Schwarzschlundfeste", "Schwarzschlundfeste")
 add(2994, { icon = 134237, portrait = 140092 }, "Alcaz Prison", "Gefängnis von Alcaz")
 add(2998, { icon = 134708, portrait = 144224 }, "Excavation Site: Wetlands", "Excavation Site", "Ausgrabungsstätte: Sumpfland")
 add(2999, { icon = 136187, portrait = 144175 }, "Ruins of Lordaeron", "Ruinen von Lordaeron")

@@ -4,9 +4,20 @@ Stand 17.12.2026 · WoW Forever 1.60.1 · Lokaler Kandidat `1.0.0-rc.1`
 
 ## Wann lohnt sich noch ein Run?
 
-Ein seltener Drop kann einen mittelmäßigen Farmspot zur besten Zeile in der Statistik machen. Für den nächsten Run braucht man drei Angaben. Was war mein letzter Durchgang wert? Wie viel bringt mir diese Instanz meistens? Wie nah bin ich am Stundenlimit? Auf dem [ersten Galeriebild](curseforge/art/farm-1-0-en.png) stehen der letzte und der typische Run nebeneinander.
+Beim Verlassen eines Dungeons stehen Zeit und Beutewert direkt im HUD. Beim Vergleich mehrerer Durchgänge hilft die Statistik. Sie zeigt den typischen Run und wie viel Gold du dort pro Stunde verdienst. Der mittlere Wert macht einzelne Glückstreffer weniger wichtig. Die [Galerie](curseforge/vorschau.html) trennt diese Ansichten. Das [Titelbild](curseforge/art/gallery-farms-en.png) zeigt nur die aktuelle Session. Im [Vergleich](curseforge/art/showcase-overview-en.png) steht die Rangfolge direkt neben den vier entsprechenden Zeilen der Statistik.
 
-Im nachgestellten Beispiel lieferte Stratholme mit einer Rechtschaffenen Kugel 30g 53s* in 7:10. Typisch waren 23g 41s*. Der Countdown daneben zeigt den Ablauf eines gezählten Besuchs. Das Beispiel zeigt die Funktionsweise. Es ist keine Ertragsprognose.
+### Solo-Farmen im Vergleich
+
+Die Beispiele stammen aus dem Testclient. Sie bilden vier unterschiedliche Routen ab. Welche davon für dich funktioniert, hängt unter anderem von Klasse, Ausrüstung, den aktuellen Gegnern und den Preisen auf deinem Realm ab. Die angegebenen Beträge sind weder gemessene Einnahmen anderer Spieler noch feste Ertragsprognosen.
+
+| Instanz | Beispiel für die Galerie | Öffentliche Gegenprobe |
+| --- | --- | --- |
+| Zul’Farrak | Vier Bossrunden mit Magiestoff und gebundener Beute. Der Timer zeigt den vierten Run, die Ankündigung den Rückblick auf denselben Run. | [Solo-Route](https://www.youtube.com/watch?v=SqDX-u0sax0) · [Bericht](https://www.playcentral.de/wow-forever-zulfarrak-solo-goldfarm-55-85-gold/) · [Beute](https://wowtbc.gg/warcraftforever/loot-tables/dungeons/zul-farrak/) |
+| Maraudon | Kräuter und einzelne Bosse auf einer kurzen Route | [Solo-Route](https://www.youtube.com/watch?v=K7vkYO9AFOc) · [Beute](https://wowtbc.gg/warcraftforever/loot-tables/dungeons/maraudon/) |
+| Blackmaw Hold | Ausgewählte Gegnergruppen in der Schwarzschlundfeste. Ein kompletter Solodurchlauf wird nicht vorausgesetzt. | [Dungeon und Bosse](https://www.icy-veins.com/wow-forever/blackmaw-hold-guide) · [Solo als Feral](https://www.youtube.com/watch?v=OKfbj1SXZyA) · [Deutscher Name](https://wow.4fansites.de/wow-forever-dungeons-schwarzschlundfeste.php) |
+| Blackrock Depths | Kurze Runden mit hohem Münzanteil | [Schurkenroute in den Schwarzfelstiefen](https://warcraftmaps.com/gold/farms/rogue-blackrock-depths-pickpocket) |
+
+Die Quellen belegen den Kontext der Beispiele. Bei den Videos wurden öffentlich sichtbare Titel und Angaben zum Thema geprüft. Die konkreten Zeit- und Preiswerte setzt [der Testlauf](../tools/preview/capture.lua) selbst. Die Instanzrate zählt Zeit im Dungeon. Die laufende Session in Zul’Farrak umfasst auch die kurzen Wege zwischen den Durchgängen. Daher können sich beide Raten unterscheiden. Das Händlerbild zeigt eine separate Session desselben Dungeons. Beuteliste und drei Zustände des Händlerknopfs stammen dort aus einem zusammenhängenden Test.
 
 ## Was 1.0 ändert
 
@@ -32,7 +43,7 @@ Im nachgestellten Beispiel lieferte Stratholme mit einer Rechtschaffenen Kugel 3
 
 ## Öffentliche Sichtbarkeit
 
-Am 17.12.2026 zeigte der [öffentliche Projektspiegel](https://api.cfwidget.com/1863739) für [HIVE Farm](https://www.curseforge.com/wow/addons/hive-farm) den neuen Titel mit „Gold per Hour, Loot & Instance Lockout Tracker“, die Forever-Version 1.60.1 und [Datei 10357462](https://www.curseforge.com/wow/addons/hive-farm/files/10357462) vom 16.12. um 15:32 UTC. Die Momentaufnahme zeigte 486 Downloads für das Projekt und 155 für diese Datei. Die Zähler überschneiden sich und enthalten auch erneute Downloads. Sie sagen nichts über Klickrate oder aktive Spieler aus.
+Am 17.12.2026 zeigte der [öffentliche Projektspiegel](https://api.cfwidget.com/1863739) für [HIVE Farm](https://www.curseforge.com/wow/addons/hive-farm) den neuen Titel mit „Gold per Hour, Loot & Instance Lockout Tracker“, die Forever-Version 1.60.1 und [Datei 10357462](https://www.curseforge.com/wow/addons/hive-farm/files/10357462) vom 16.12. um 15:32 UTC. Der Abgleich um 19:30 MEZ zeigte 532 Downloads für das Projekt und 200 für diese Datei. Die Zähler überschneiden sich und enthalten auch erneute Downloads. Sie sagen nichts über Klickrate oder aktive Spieler aus.
 
 Bei Google war das Projekt unter seinem Namen und im Umfeld des Stundenlimits zu finden. Einzelne Treffer zeigten den früheren Titel und den Stand vom 11.12. Allgemeine Suchen nach Gold pro Stunde oder Farm-Addons lieferten zahlreiche Alternativen. Die direkte öffentliche Abfrage der CurseForge-Websuche war durch eine Zugriffsprüfung blockiert. Die Rangfolge in der App, Suchvolumen, Klicks und Abbruchraten sind unbekannt. Für die Annahme, dass nur Titel und Kurztext mit einer festen UND-Regel durchsucht werden, fehlt ein Nachweis.
 
@@ -42,18 +53,18 @@ Bei Google war das Projekt unter seinem Namen und im Umfeld des Stundenlimits zu
 
 | Projekt | Öffentlich belegter Schwerpunkt | Folgerung für Farm |
 | --- | --- | --- |
-| [Gold Farm Tool](https://www.curseforge.com/wow/addons/gold-farm-tool) · [1.6.0](https://api.cfwidget.com/1863583) | Gold pro Stunde, Loot, Run-Timer, seltene Bosse, Resets | Größte direkte Überschneidung. Das erste Bild muss die Entscheidung über den nächsten Run zeigen. |
+| [Gold Farm Tool](https://www.curseforge.com/wow/addons/gold-farm-tool) · [1.6.0](https://api.cfwidget.com/1863583) | Gold pro Stunde, Loot, Run-Timer, seltene Bosse, Resets | Größte direkte Überschneidung. Die laufende Rate und den Vergleich der Farmspots direkt nacheinander zeigen. |
 | [GoldPerHour Forever](https://www.curseforge.com/wow/addons/goldperhour-forever) · [0.22.0](https://api.cfwidget.com/1834129) | Geldflüsse, Quellen, AH-Verkäufe und Kontoübersicht | Den Unterschied zwischen Händlerwert, Schätzung und tatsächlichem Verkauf klar benennen. |
 | [Yield](https://www.curseforge.com/wow/addons/yield) · [0.8.8](https://api.cfwidget.com/1722333) | Spots, Drops und Mengen pro Stunde | Für Dungeons typische Runs und den sicheren Anteil herausstellen. |
-| [ForeverInstanceGuard](https://www.curseforge.com/wow/addons/foreverinstanceguard) · [1.0.0](https://api.cfwidget.com/1837646) | Kleine, eigenständige Instanzanzeige | Die Micro-Leiste mit lokal gezählten Besuchen und Ablaufzeiten zeigen. |
+| [ForeverInstanceGuard](https://www.curseforge.com/wow/addons/foreverinstanceguard) · [1.0.0](https://api.cfwidget.com/1837646) | Kleine, eigenständige Instanzanzeige | Die Micro-Leiste mit lokaler Zählung und Run-Zeit zeigen. |
 | [LootAppraiser Reloaded](https://www.curseforge.com/wow/addons/lootappraiser-reloaded) · [3.5.3](https://api.cfwidget.com/1084464) | Beute und relativer Auktionswert in mehreren Clients | Den Ablauf vom Drop über den Preisvergleich bis zum Händler demonstrieren. |
 
 ### Prioritäten für die Auffindbarkeit
 
 1. **Fehlenden Verzeichniseintrag vorbereiten.** In der [Kategorie für Gold und Auktionen](https://wowforeveraddons.com/category/auction) waren 22 von 32 Einträgen als Forever-kompatibel ausgewiesen. Im [Seitenverzeichnis](https://wowforeveraddons.com/sitemap.xml) fand sich HIVE Combat. Für HIVE Farm gab es weder dort einen Treffer noch eine Seite unter `/addons/hive-farm` (HTTP 404). [Kiwi Farm](https://wowforeveraddons.com/addons/kiwi-farm), [Nova Instance Tracker](https://wowforeveraddons.com/addons/nova-instance-tracker) und [LootAppraiser Reloaded](https://wowforeveraddons.com/addons/lootappraiser-reloaded) waren auffindbar. [Beitrag vorbereitet](curseforge/LISTING.md), kein Versand.
-2. **Den vorhandenen Titel eine Weile stehen lassen.** Das Update ist erst einen Tag alt. Titel, Kategorien und Spielversion zunächst stabil halten. Im [lokalen Entwurf](curseforge/vorschau.html) kommen ein konkretes Beispiel, der Weg vom Start zur Statistik und das erste Bild vor der Funktionsliste. WoWUp soll den Text auch ohne Farben und Layout verständlich zeigen.
-3. **Den Weg aus dem Quellcode verkürzen.** Ein englischer Einstieg und ein direkter CurseForge-Link stehen in der [README](../README.md). Sinnvolle GitHub-Themen bei einer späteren Freigabe wären `wow-addon`, `wow-forever`, `gold-farming` und `instance-tracker`. Es wurden keine öffentlichen Einstellungen geändert.
-4. **Den Timer im Spiel zeigen.** Das [Zul’Farrak-Motiv](curseforge/art/gallery-timer-en.png) verbindet einen anonymisierten Spielausschnitt mit der lokal gerenderten Kachel. Eine spätere unveränderte Spielaufnahme kann die Galerie ergänzen, wenn Schrift, Namen und Chat dafür passen.
+2. **Den vorhandenen Titel eine Weile stehen lassen.** Das Update ist erst einen Tag alt. Titel und Spielversion bleiben. Der [lokale Entwurf](curseforge/vorschau.html) zeigt die Session, den Farmvergleich und die Verkaufsentscheidung. Der Kurztext nennt die Solo-Farmen und den Einstieg ohne Preis-Addon. Bei den Kategorien bleiben Auction & Economy, Bags & Inventory und Enchanting.
+3. **Den Weg aus dem Quellcode verkürzen.** Ein englischer Einstieg und ein direkter CurseForge-Link stehen in der [README](../README.md). Themen, vier Vorschaubilder und ein optionales GitHub-Release für den [WowUp Hub](https://wowup.io/guide/wowup/hub) sind lokal vorbereitet. Es wurden keine öffentlichen Einstellungen geändert.
+4. **Den Timer im Spiel zeigen.** Das [Zul’Farrak-Motiv](curseforge/art/gallery-timer-en.png) verbindet einen anonymisierten Spielausschnitt mit der lokal gerenderten Micro-Leiste. Eine spätere unveränderte Spielaufnahme kann die Galerie ergänzen, wenn Schrift, Namen und Chat dafür passen.
 
 ### Suchvergleich nach Freigabe
 
@@ -73,23 +84,33 @@ Im [Autoren-Dashboard](https://blog.curseforge.com/new-author-dashboard/) eindeu
 
 ## Aufwand und Laufzeit
 
-Vergleich im Lua-5.1-Testclient zwischen `c9e3acf` (0.9.7) und dem ersten Stand von RC 1 (`712dd91`). Gemessen wurde mit deutschen Texten, 80 verschiedenen Beuteeinträgen, drei Aufwärmdurchläufen, 600 Leerlauftakten und 120 Takten je geöffneter Ansicht. Für die Speichermessung wurde die automatische Speicherbereinigung kurz angehalten. Die Zahlen zeigen neu belegten Lua-Speicher je Sekundentakt in diesem Szenario. Sie messen weder die Bildrate noch dauerhaft belegten Arbeitsspeicher im Spiel.
+Vergleich im Lua-5.1-Testclient zwischen `c9e3acf` (0.9.7) und dem aktuellen 1.0-Teststand. Beide nutzen denselben [Messlauf](../tests/measure.lua) mit deutscher Ersteinrichtung inklusive Tour, aktivem HUD und 80 verschiedenen Beuteeinträgen. Nach drei Aufwärmdurchläufen folgen 600 Leerlauftakte und 120 Takte je geöffneter Ansicht. Für die Speichermessung wird die automatische Speicherbereinigung kurz angehalten. Die Zahlen zeigen neu belegten Lua-Speicher je Sekundentakt in diesem Szenario. Sie messen weder die Bildrate noch dauerhaft belegten Arbeitsspeicher im Spiel.
 
 | Beobachtung | 0.9.7 | 1.0 RC 1 |
 | --- | ---: | ---: |
-| Erzeugte Frames nach Login | 67 | 67 |
-| Erzeugte Frames nach erstem Öffnen der Session | 273 | 130 |
+| Erzeugte Frames nach Login mit Tour | 102 | 87 |
+| Erzeugte Frames nach erstem Öffnen der Session | 308 | 149 |
 | Leerlauf | 0 KiB | 0 KiB |
-| Aktives HUD | 12,58 KiB | 10,95 KiB |
-| Session | 54,10 KiB | 18,55 KiB |
-| Statistik | 23,52 KiB | 22,17 KiB |
-| Preise | 57,54 KiB | 12,52 KiB |
+| Aktives HUD | 19,85 KiB | 18,37 KiB |
+| Session | 76,44 KiB | 29,93 KiB |
+| Statistik | 46,90 KiB | 46,54 KiB |
+| Preise | 67,19 KiB | 22,31 KiB |
 
-Die zusätzlichen Herkunftsprüfungen laufen bei Beute- und Taschenereignissen. Die obige Messung erfasst weder eine volle Tasche beim Händler noch Änderungen an Preisquellen. Beim Erstöffnen eines weiteren Reiters fällt dessen Aufbau einmalig an.
+Mit `lua5.1 tests/measure.lua` lässt sich der aktuelle Stand prüfen. Ein optionaler Verzeichnispfad zum entpackten Addon lädt eine Vergleichsversion. Am meisten sparen die erst beim Öffnen erzeugten Reiter und die reduzierte Arbeit im Sekundenrhythmus auf den Seiten Session und Preise. Die Statistik berechnet beim geöffneten Fenster die laufenden Raten und ihre Reihenfolge weiter.
+
+Der aktuelle Belastungstest prüft zusätzlich zehn direkt aufeinanderfolgende Beutemeldungen für einen Verzauberer mit 84 Taschenplätzen. Bei zuerst eintreffenden Chatmeldungen waren vor dem verzögerten Taschenereignis 1.680 Zugriffe auf die Taschen nötig. Jetzt sind es davor null und danach insgesamt 252 in derselben Probe. Ändert sich die Entzauberliste, kann eine weitere Runde hinzukommen. Unmittelbar vor einem Klick erfolgt weiterhin die Sicherheitsprüfung.
 
 Ein eigener [Verkaufstest](../tests/bag_safety.lua) stellt 72 von 84 belegten Hauptplätzen und 4 von 10 Plätzen im Reagenzienbeutel mit künstlichen Gegenständen nach. Von 26 geprüften Stapeln wurden 12 und anschließend 8 verkauft. Sechs blieben wegen besserer Werte, Questschutz, epischer Qualität oder gemischtem Bestand zurück. 50 alte Ausrüstungsteile blieben unberührt. Für die neu gefarmte Beute müssen Lootmeldung und Taschenänderung zeitnah zusammenpassen. Bei mehr als zwei Sekunden Abstand, unklarer Menge oder Beute direkt während des ersten Ladescans kann ein Stapel in der Tasche bleiben.
 
-Der zweite Test bildet einen Gruppenwechsel, Rausport und eine Pause in der Stadt nach. Fünf bestätigte Einzelstücke müssen nach vorübergehend leeren Taschen oder fehlenden Kennungen wieder im Angebot stehen. Für ältere Sessions mit verlorenen Nachweisen gibt es eine getrennte Prüfung. Der Test wählt aus 38 passenden Stücken 13 aus, verkauft sie in zwei Klicks und prüft, dass 25 zurückbleiben. Diese Zahlen sind Testdaten. Ein Überschuss an identischen Stücken, ein anderes Set, ein besserer Materialpreis und ein geändertes Ziel werden gesondert geprüft.
+Der zweite Test bildet einen Gruppenwechsel, Rausport und eine Pause in der Stadt nach. Fünf bestätigte Einzelstücke müssen nach vorübergehend leeren Taschen oder fehlenden Kennungen wieder im Angebot stehen. Für ältere Sessions mit verlorenen Nachweisen gibt es eine getrennte Prüfung. Bei Runs aus 0.9.7 muss die gespeicherte Besuchszeit den Namen und Realm eindeutig zuordnen. Der Test wählt aus 38 passenden Stücken 13 aus, verkauft sie in zwei Klicks und prüft, dass 25 zurückbleiben. Diese Zahlen sind Testdaten. Ein Überschuss an identischen Stücken, ein anderes Set, ein besserer Materialpreis und ein geändertes Ziel werden gesondert geprüft.
+
+### Wert und Herkunft der Beute
+
+- Das Addon unterscheidet den angezeigten Farmwert von der Entscheidung beim Händler. Eine Verkaufsrate unter 3 % kann die Anzeige vorsichtiger machen. Beim Verkaufen und Entzaubern zählt trotzdem der volle verfügbare AH-Erlös nach Gebühren.
+- In der Beuteliste verwendet **Linksklick** für diese Session den Händlerpreis. Der goldene Rahmen markiert die manuelle Bewertung. Ein weiterer Klick stellt die automatische Bewertung wieder her. **Shift-Klick** setzt oder entfernt die dauerhafte Verkaufsregel. Diese Regel hat Vorrang vor dem Preisvergleich und gilt bei Zufallsboni nur für die gewählte Variante. Unter der Liste stehen die jeweils verfügbaren Aktionen.
+- Ohne aktives Preis-Addon warnt **Verkaufen ohne AH-Preis** vor handelbaren grünen Teilen. Fehlt bei einer aktiven Quelle der Preis, hält Farm diese Ausrüstung zurück. Weißer Beifang ohne frühere Bewertung lässt sich für einen Händlerbesuch einzeln auswählen. Handwerkswaren und Rezepte bleiben ohne verlässlichen Preis geschützt.
+- Für eindeutig erfasste Verkäufe der laufenden Session bleibt der Händlererlös auch nach dem nächsten AH-Besuch stehen. Bei Teilverkäufen werden die übrigen Exemplare weiter bewertet. Der Rückblick auf abgeschlossene Runs bleibt eine Momentaufnahme. Für ältere Ausrüstung ohne eindeutigen Nachweis wird der damalige Schätzwert nicht rückwirkend ersetzt.
+- Die Mindestqualität gilt für die Statistik. Für frische Muscheln und Verkäufe bleibt der Beleg erhalten. Während der automatischen Stadtpause werden per HUD geöffnete Sessionbehälter und noch ausstehende, im Dungeon erfasste Gruppenwürfe gezielt berücksichtigt. Die Uhr bleibt stehen. Ein manuell gestoppter Run bleibt gestoppt.
 
 ### Gegenprobe mit Auctionator
 
@@ -99,7 +120,7 @@ Auctionator 360 berücksichtigt bei blauen Gegenständen schon ab Gegenstandsstu
 
 ## Spieltest vor der Entscheidung über 1.0
 
-Beim ersten Wechsel von 0.9.7 wegen der neuen Schriften und Texturen WoW vollständig neu starten. Läuft schon der erste 1.0-Kandidat, reicht für die letzten Lua-Änderungen `/reload`. Öffne das Menü über das **Zahnrad** oder per Rechtsklick aufs Farm-Symbol an der Minimap. Unten steht die Version. Vorhandene Statistiken und Einstellungen sollen bleiben. Für die folgenden Verkaufsfälle nach dem Update neu looten. Ungewisse Kopien gehören nicht zum normalen Angebot. Für die einmalige Nachprüfung einer älteren Session zuerst den Händler besuchen, bevor du mit **Neu** die Session leerst.
+Beim ersten Wechsel von 0.9.7 wegen der neuen Schriften und Texturen WoW vollständig neu starten. Läuft schon der erste 1.0-Kandidat, reicht für die Lua-Änderungen `/reload`. Für die neuen Ersatzbilder von Stratholme und Blackmaw Hold WoW vollständig neu starten. Öffne das Menü über das **Zahnrad** oder per Rechtsklick aufs Farm-Symbol an der Minimap. Unten steht die Version. Vorhandene Statistiken und Einstellungen sollen bleiben. Für die folgenden Verkaufsfälle nach dem Update neu looten. Ungewisse Kopien gehören nicht zum normalen Angebot. Für die einmalige Nachprüfung einer älteren Session zuerst den Händler besuchen, bevor du mit **Neu** die Session leerst.
 
 | Priorität | Ablauf | Erwartung |
 | --- | --- | --- |
@@ -111,6 +132,9 @@ Beim ersten Wechsel von 0.9.7 wegen der neuen Schriften und Texturen WoW vollst�
 | 1 | Bei einer älteren Session **Gebundene Beute prüfen** öffnen, ein eindeutiges Wegwerfstück auswählen und **Zum Verkauf** klicken. Händler schließen. | Nichts ist vorausgewählt. Die Auswahl aktualisiert nur das Angebot. Beim Wiederöffnen ist sie leer. Kein Verkauf bis zum echten Verkaufsklick. |
 | 1 | **Preise → Mindestgewinn für AH und Entzaubern** öffnen. Den bisherigen Wert prüfen, für den Test 5 % wählen und mit der Maus über die Stufen fahren. Die 5 % AH-Gebühr ein- und ausschalten. | Das Beispiel im Tooltip für 10s Händlerwert wechselt von 11s 05c mit Gebühr auf 10s 50c ohne Gebühr. Bei 1g Händlerwert bringen 1g 10s im AH nach Gebühr nur 1g 04s 50c. Ab 1g 10s 53c bleiben die nötigen 1g 05s. Dann müssen die Materialien nach Gebühr mindestens 1g 10s 25c bringen. |
 | 1 | Mit Verzauberung einen lohnenden Fund prüfen. Vor dem Klick umsortieren, ein anderes Stück anlegen, die Preisquelle wechseln und den Vorgang im Kampf beobachten. | Bei geändertem Ziel oder unklarem Preis kein Zugriff auf den Ersatz. Keine blockierte Aktion im Kampf. Verschobene Gegenstände bekommen höchstens ein neu geprüftes Angebot. |
+| 1 | Eine Muschel mit Statistikfilter Grün+ aufnehmen. Nach dem Rückport über das HUD in der Stadt öffnen. | Der Knopf erscheint bei lesbarer Tasche. Die Statistik zählt nur Beute ab der gewählten Qualität. Die automatische Pause bleibt erhalten. |
+| 1 | Eine grüne handelbare Waffe mit hoher AH-Bewertung und schwacher Nachfrage sowie eine andere Variante derselben Waffe prüfen. | Der höhere Nettoerlös schützt die wertvolle Variante bei Verkauf und Entzaubern. Die dauerhafte Händlerregel der anderen Variante ändert daran nichts. |
+| 1 | Beim Händler weißen Beifang ohne AH-Preis zusammen mit neuem Bossloot prüfen. | Bestätigtes Händlerloot steht zuerst im Angebot. Für die Einmalauswahl bleibt der Beifang zunächst abgewählt. Bei geschlossenem Händler verfällt die Auswahl. |
 | 2 | **Zahnrad → Kurze Tour** unten rechts öffnen. Die goldenen Pfeile in der Vorschau und die Hinweiszeile darüber anklicken. Dann **HUD einblenden** wählen und die Pfeile neben dem Zahnrad ausprobieren. | Beide Vorschauen zeigen das Stratholme-Bild mittig neben 09:42. Erst **HUD einblenden** übernimmt die Auswahl. Die Pfeile im echten HUD wechseln die Ansicht direkt. Die Session läuft unberührt weiter. |
 | 2 | Drei vollständige Runs derselben Instanz mit laufender Session abschließen. Einen Drop erst nach dem Ausgang bewerten lassen. | Rückblick und **Statistik** stimmen überein. Der mittlere Wert bleibt bei einem einzelnen Glückstreffer plausibel. Das Sternchen und offene Preise sind erkennbar. |
 | 2 | Kompakt, Micro und rahmenlos mit eigener UI-Skalierung sowie 100 % und 130 % vergleichen. Barrow Deeps, Mount Hyjal und einen Dungeon mit Modellporträt ansehen. | Münzen im Logo, Wortmarke und Zahlen sind lesbar. Keine dunklen Ränder, leeren Bilder oder Motive der vorherigen Zeile beim Scrollen. |

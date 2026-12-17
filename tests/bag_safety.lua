@@ -552,6 +552,22 @@ return function(test, eq, boot)
         eq(#n.BagActions.ScanMerchant(), 0, "No pending vendor entry after skip")
     end)
 
+    test("Price-only clicks leave the no-AH warning and the sale decision unchanged", function()
+        local e, n, b = setup(false)
+        n.db.prices.priority = { "vendor" }
+        n.Tracker.StartSession()
+        b[1] = gear()
+        receipt(e)
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        e.FireEvent("MERCHANT_SHOW")
+        for _ = 1, 2 do
+            eq(#n.BagActions.GetMerchantQueue(), 1)
+            eq(e.HIVEFarmMerchantSellBtn.label:GetText(), n.L.MERCHANT_NO_AH)
+            n.Tracker.ToggleForceVendorItem(n.Tracker.ItemKey(link, 10002))
+            eq(#e.state.soldItems, 0)
+        end
+    end)
+
     test("Price override and sell intent differ. Only confirmed vendor consumption retires the saved GUID", function()
         local e, n, b = setup(true)
         local key = n.Tracker.ItemKey(link, 10002)
@@ -1299,7 +1315,7 @@ return function(test, eq, boot)
         e.FireEvent("ITEM_UNLOCKED", 0, 11)
         e.FireEvent("ITEM_UNLOCKED", 0, 12)
         for _, timer in ipairs(e.state.timers) do if timer.delay == 0 then timer.cb() end end
-        eq(button.label:GetText(), "Sell next batch")
+        eq(button.label:GetText(), n.L.MERCHANT_NO_AH)
         eq(button.count:GetText(), "6×", "the two rejected slots return to the offer")
         eq(calls, 12)
         e.C_Container.UseContainerItem = sell
@@ -1551,5 +1567,629 @@ return function(test, eq, boot)
         eq(n.BagActions.DropJunk(n.BagActions.ScanJunk()), true)
         e.FireEvent("BAG_UPDATE_DELAYED")
         eq(n.Tracker.GetStats().itemCopper, 0, "session gray deleted")
+    end)
+
+    test("Slow sales affect GPH only, never the alternative used by Sell or Disenchant", function()
+        for _, quality in ipairs({ 2, 3 }) do
+            for _, enchanter in ipairs({ false, true }) do
+                local e, n, b, button = setup(enchanter)
+                e.state.items[10002].quality = quality
+                local rate = 1
+                e.TSM_API = { GetCustomPriceValue = function(src, id)
+                    if id ~= "i:10002" then return end
+                    if src == "DBRegionSaleRate" then return rate end
+                    if src == "DBMinBuyout" then return 600000 end
+                end }
+                n.Tracker.StartSession()
+                b[1] = gear()
+                receipt(e)
+                e.FireEvent("BAG_UPDATE_DELAYED")
+                eq(n.Tracker.GetStats().itemCopper, enchanter and 23750 or 8000)
+                eq(#n.Disenchant.GetQueue(), 0)
+                button:Click()
+                eq(#e.state.secureClicks, 0)
+                e.FireEvent("MERCHANT_SHOW")
+                eq(n.BagActions.SellBatch(), 0)
+                rate = 10
+                e.FireEvent("AUCTION_HOUSE_CLOSED")
+                eq(n.Tracker.GetStats().itemCopper, 570000)
+                eq(n.BagActions.SellBatch(), 0)
+            end
+        end
+    end)
+
+    test("No scan for a green item is not a cheap scan, including when a provider throws", function()
+        for _, mode in ipairs({ "missing", "error", "disabled", "belowVendor" }) do
+            local e, n, b = setup(true)
+            local api = e.Auctionator.API.v1
+            api.GetAuctionPriceByItemLink = function()
+                if mode == "error" then error("scan unavailable") end
+                return nil
+            end
+            if mode == "disabled" then n.db.prices.enabled.auctionator = false end
+            if mode == "belowVendor" then n.db.prices.priority = { "vendor", "auctionator" } end
+            n.Tracker.StartSession()
+            b[1] = gear()
+            receipt(e)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(#n.Disenchant.GetQueue(), 0, mode)
+            e.state.enchanter = false
+            e.FireEvent("SPELLS_CHANGED")
+            e.FireEvent("MERCHANT_SHOW")
+            if mode == "missing" or mode == "error" then
+                eq(n.BagActions.SellBatch(), 0, mode)
+                api.GetAuctionPriceByItemLink = function() return 8000 end
+                n.BagActions.RefreshMerchantButton()
+            end
+            eq(n.BagActions.SellBatch(), 1, mode)
+        end
+    end)
+
+    test("Permanent rules never transfer to a different suffix, even across a reload or an old ID-only rule", function()
+        local other = link:gsub("%-19:", "-20:")
+        for _, legacy in ipairs({ true, false }) do
+            local e, n, b = setup(false)
+            local key = n.Tracker.ItemKey(link, 10002)
+            e.Auctionator.API.v1.GetAuctionPriceByItemLink = function() return 600000 end
+            n.Tracker.StartSession()
+            b[1] = gear()
+            receipt(e)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            if legacy then n.db.prices.vendorOverrides[10002] = true
+            else n.Tracker.ToggleVendorOverride(key, 10002) end
+            e.FireEvent("PLAYER_LOGOUT")
+            local f, m = setup(false, n.db, nil, b)
+            f.Auctionator = e.Auctionator
+            finishLoad(f)
+            b[2] = gear()
+            b[2].hyperlink = other
+            f.FireEvent("CHAT_MSG_LOOT", f.LOOT_ITEM_SELF:format(other))
+            f.FireEvent("BAG_UPDATE_DELAYED")
+            eq(m.Prices.GetQuote(other, 10002, true).saleValue, 570000)
+            f.FireEvent("MERCHANT_SHOW")
+            if legacy then
+                eq(m.BagActions.SellBatch(), 0, "ID-only overrides are not consent for random suffixes")
+                m.Tracker.ToggleVendorOverride(key, 10002)
+            end
+            eq(m.BagActions.SellBatch(), 1)
+            eq(f.state.soldItems[1].slot, 1)
+            assert(b[2] and b[2].hyperlink == other)
+        end
+    end)
+
+    test("The loot list cannot assign a rule or remove another item after a price or order change", function()
+        for _, mode in ipairs({ "override", "value", "remove", "session" }) do
+            local e, n, b = setup(false)
+            n.Tracker.StartSession()
+            n.Window.Show("session")
+            b[1] = gear()
+            receipt(e)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            local row
+            for _, f in ipairs(e.state.frames) do
+                if f.lootRows and f.slotRows then row = f.lootRows[1]; break end
+            end
+            eq(row._entry.id, 10002)
+            local btn = mode == "remove" and "RightButton" or "LeftButton"
+            e.state.shiftDown = mode == "override" or mode == "session"
+            row._scripts.OnEnter(row)
+            row._scripts.OnMouseDown(row, btn)
+            if mode == "session" then
+                n.Tracker.ResetSession(true)
+                receipt(e)
+            else
+                local other = link:gsub("10002", "10003")
+                e.state.items[10003] = { id = 10003, name = "Bracers", link = other, quality = 2,
+                    icon = 132535, sellPrice = 9000, bindType = 2, classID = 4 }
+                e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(other))
+                eq(row._entry.id, 10003)
+                assert(not e.GameTooltip:IsOwned(row) or table.concat(e.GameTooltip.lines):find(other, 1, true))
+            end
+            local entry = row._entry
+            row:Click(btn)
+            eq(next(n.db.prices.vendorOverrides), nil, mode)
+            eq(entry.forcedVendor, nil, mode)
+            eq(n.db.session.items[entry.key], entry, mode)
+        end
+    end)
+
+    test("Merchant unlock and late data restore a proven GUID but cannot approve a replacement", function()
+        for _, event in ipairs({ "ITEM_UNLOCKED", "ITEM_DATA_LOAD_RESULT", "GET_ITEM_INFO_RECEIVED", "PLAYER_REGEN_ENABLED" }) do
+            for _, before in ipairs({ true, false }) do
+                for _, replace in ipairs({ true, false }) do
+                    local e, n, b = zulFarrak(1)
+                    if before then e.FireEvent("MERCHANT_SHOW") end
+                    local guid = b[1].guid
+                    b[1].guid = false
+                    e.FireEvent("BAG_UPDATE_DELAYED")
+                    if not before then e.FireEvent("MERCHANT_SHOW") end
+                    eq(#n.BagActions.GetMerchantQueue(), 0)
+                    b[1].guid = replace and "another" or guid
+                    local timers = #e.state.timers
+                    if event == "ITEM_UNLOCKED" then e.FireEvent(event, 0, 1)
+                    else e.FireEvent(event, 10002, true) end
+                    for i = timers + 1, #e.state.timers do
+                        local timer = e.state.timers[i]
+                        if timer.delay == 0 then timer.cb() end
+                    end
+                    eq(#n.BagActions.GetMerchantQueue(), replace and 0 or 1, event)
+                    e.HIVEFarmMerchantSellBtn:Click()
+                    eq(#e.state.soldItems, replace and 0 or 1)
+                end
+            end
+        end
+    end)
+
+    test("A quality filter excludes value, never a proven clam or fresh merchant loot", function()
+        for _, later in ipairs({ true, false }) do
+            local e, n, b, btn = setup(false)
+            n.db.prices.minQuality = 3
+            b[1] = shell(e)
+            n.Tracker.StartSession()
+            b[2] = shell(e)
+            local meta = e.state.items[7973]
+            if later then e.state.items[7973] = nil end
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(clam))
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            if later then
+                e.state.items[7973] = meta
+                e.FireEvent("ITEM_DATA_LOAD_RESULT", 7973, true)
+            end
+            eq(#n.Tracker.GetSortedItems(), 0)
+            eq(n.Tracker.GetStats().pendingCount, 0)
+            eq(n.Tracker.GetStats().gross, 0)
+            eq(n.BagActions.GetHudAction().item.slot, 2)
+            btn:Click()
+            eq(e.state.secureClicks[1].macro, "/use 0 2")
+            b[2] = nil
+            e.FireEvent("LOOT_OPENED", true, true)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            b[3] = gear()
+            receipt(e)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.FireEvent("MERCHANT_SHOW")
+            eq(#n.BagActions.GetMerchantQueue(), 1)
+            eq(n.BagActions.SellBatch(), 1)
+            eq(e.state.soldItems[1].slot, 3)
+            eq(n.Tracker.GetStats().gross, 0)
+            eq(n.Tracker.GetLifetimeStats().gross, 0)
+        end
+    end)
+
+    test("A burst of ten loot lines cannot rescan the entire inventory per line", function()
+        local e, n, b = setup(true)
+        e.state.bags[0].slots = 20
+        for i = 1, 4 do e.state.bags[i] = { slots = 16, bagType = 0, items = {} } end
+        n.Tracker.StartSession()
+        local reads, get = 0, e.C_Container.GetContainerItemInfo
+        e.C_Container.GetContainerItemInfo = function(...)
+            reads = reads + 1
+            return get(...)
+        end
+        for i = 1, 10 do b[i] = gear(); receipt(e) end
+        eq(reads, 0, "no actionable data before first bag event")
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        eq(#n.Disenchant.GetQueue(), 10)
+        assert(reads <= 84 * 4, "bag reads per burst: " .. reads)
+    end)
+
+    test("A verified clam can finish in town in both event orders without starting the clock or adopting unrelated loot", function()
+        for _, when in ipairs({ "bag", "chat", "unrelated", "manual" }) do
+            local e, n, b, btn = setup(false)
+            n.db.hud.dropAlert = false
+            n.Tracker.StartSession()
+            b[1] = shell(e)
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(clam))
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.state.now = e.state.now + 180
+            e.state.resting = true
+            e.FireEvent("PLAYER_ENTERING_WORLD")
+            eq(n.db.session.autoPauseReason, "resting")
+            if when == "manual" then n.Tracker.PauseSession() end
+            if when ~= "unrelated" then btn:Click() end
+            e.FireEvent("LOOT_READY", true)
+            e.FireEvent("LOOT_OPENED", true, true)
+            b[1], b[2] = nil, gear()
+            if when == "bag" then e.FireEvent("BAG_UPDATE_DELAYED") end
+            receipt(e)
+            e.FireEvent("LOOT_CLOSED")
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            b[3] = gear()
+            receipt(e)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.state.now = e.state.now + 80
+            eq(n.db.session.running, false, when)
+            eq(n.Tracker.GetElapsed(), 180, when)
+            local followup = when == "chat" or when == "bag"
+            eq(n.Tracker.GetStats().itemCopper, followup and 8000 or 46, when)
+            e.FireEvent("MERCHANT_SHOW")
+            eq(n.BagActions.SellBatch(), followup and 1 or 0, when)
+            if followup then eq(e.state.soldItems[1].slot, 2) end
+            assert(b[3])
+        end
+    end)
+
+    test("Only a matching outstanding instance roll can follow the player to the city", function()
+        for _, mode in ipairs({ "chat", "bag", "cancel", "different", "expired", "pushed", "manual", "bank", "closed", "none" }) do
+            local e, n, b = setup(false)
+            n.db.hud.dropAlert = false
+            local meta = e.state.items[10002]
+            meta.bindType, meta.quality = 1, 3
+            e.state.inInstance, e.state.instanceType, e.state.instanceName, e.state.instanceID = true, "party", "Zul'Farrak", 209
+            e.FireEvent("PLAYER_ENTERING_WORLD")
+            n.Tracker.StartSession()
+            e.FireEvent("PLAYER_REGEN_DISABLED")
+            e.state.now = e.state.now + 180
+            e.GetLootRollItemLink = function() return mode == "different" and link:gsub("%-19:", "-20:") or link end
+            if mode ~= "none" then e.FireEvent("START_LOOT_ROLL", 45, 60000) end
+            if mode == "cancel" then e.FireEvent("CANCEL_LOOT_ROLL", 45) end
+            if mode == "closed" then e.FireEvent("CANCEL_ALL_LOOT_ROLLS") end
+            e.FireEvent("PLAYER_LEAVING_WORLD")
+            e.state.inInstance, e.state.instanceType, e.state.resting = false, "none", true
+            e.FireEvent("PLAYER_ENTERING_WORLD")
+            eq(n.db.session.autoPauseReason, "resting")
+            if mode == "expired" then e.state.now = e.state.now + 130 end
+            if mode == "manual" then n.Tracker.PauseSession() end
+            if mode == "bank" then e.FireEvent("BANKFRAME_OPENED") end
+            b[1] = gear()
+            b[1].isBound = true
+            if mode == "bag" then e.FireEvent("BAG_UPDATE_DELAYED") end
+            if mode == "pushed" then e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_PUSHED_SELF:format(link))
+            else receipt(e) end
+            if mode == "bank" then e.FireEvent("BANKFRAME_CLOSED") end
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.state.now = e.state.now + 135
+            eq(n.db.session.running, false)
+            local won = mode == "bag" or mode == "chat"
+            eq(n.Tracker.GetStats().itemCopper, won and 8000 or 0, mode)
+            if won then
+                local entry = n.db.session.items[n.Tracker.ItemKey(link, 10002)]
+                eq(entry.zoneCounts["inst:209"], 1)
+            end
+            e.FireEvent("MERCHANT_SHOW")
+            eq(n.BagActions.SellBatch(), won and 1 or 0, mode)
+        end
+    end)
+
+    test("Verified stacks survive loading only with the original identity and full quantity", function()
+        for _, pending in ipairs({ true, false }) do
+            for _, mode in ipairs({ "empty", "guid", "bag", "bag-equipped", "more", "less", "merged", "different" }) do
+                local e, n, b = setup(false)
+                local m = e.state.items[10002]
+                m.classID, m.quality = 7, 1
+                e.Auctionator.API.v1.GetAuctionPriceByItemLink = function() return 5000 end
+                n.Tracker.StartSession()
+                b[1] = gear()
+                b[1].stackCount = 7
+                e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF_MULTIPLE:format(link, 7))
+                e.FireEvent("BAG_UPDATE_DELAYED")
+                if pending then n.Tracker.ResetSession(false) end
+                e.FireEvent("PLAYER_LOGOUT")
+                local f, nn = setup(false, n.db)
+                f.Auctionator, f.state.items[10002] = e.Auctionator, m
+                local guid = b[1].guid
+                local bag = { slots = 10, bagType = 1, items = {} }
+                if mode == "bag" or mode == "bag-equipped" then bag.slots = 0 end
+                if mode == "bag-equipped" then
+                    f.C_Container.ContainerIDToInventoryID = function(id) return 20 + id end
+                    f.GetInventoryItemID = function(_, slot) if slot == 25 then return 123 end end
+                end
+                f.state.bags[5] = bag
+                if mode == "guid" then bag.items = b; b[1].guid = false end
+                finishLoad(f)
+                f.FireEvent("BAG_UPDATE_DELAYED")
+                f.FireEvent("MERCHANT_SHOW")
+                eq(#nn.BagActions.GetMerchantQueue(), 0, mode)
+                bag.slots, bag.items, b[1].guid = 10, b, mode == "different" and "other" or guid
+                if mode == "merged" or mode == "more" then b[1].stackCount = 9 end
+                if mode == "less" then b[1].stackCount = 5 end
+                f.FireEvent("BAG_UPDATE_DELAYED")
+                if mode == "merged" then b[1].stackCount = 7; f.FireEvent("BAG_UPDATE_DELAYED") end
+                local good = mode == "empty" or mode == "guid" or mode == "bag" or mode == "bag-equipped"
+                eq(nn.BagActions.SellBatch(), good and 1 or 0, mode .. " pending=" .. tostring(pending))
+                if good then eq(f.state.soldItems[1].stackCount, 7) end
+            end
+        end
+    end)
+
+    test("A 0.9.7 run without an owner needs a unique matching realm visit, and always needs review", function()
+        for _, mode in ipairs({ "verified", "ambiguous", "missing", "other", "late", "early", "wrongDungeon", "knownOld" }) do
+            local at = 1700000200
+            local key = "item:10002:-19"
+            local owner = "Vexmage-ForeverEU"
+            local visit = { name = "Zul'Farrak", instanceID = 209, enteredAt = at - 200,
+                exitedAt = at, counted = true, inside = false, dirty = true }
+            -- Fields stored by the released version, without 1.0 owner, receipt or review data.
+            local db = {
+                activeInstances = { [owner] = visit },
+                runHistory = { { char = "Vexmage", at = at, key = "209", name = visit.name,
+                    instanceID = 209, duration = 200, copper = 24000, isNewPB = true, pb = 200 } },
+                session = { running = false, startedAt = at - 200, elapsed = 200, autoPauseReason = "resting",
+                    items = { [key] = { key = key, id = 10002, link = link, name = "Boots", quality = 3,
+                        unitValue = 8000, totalValue = 24000, count = 3, source = "VND", lastAt = at - 20,
+                        zoneKey = "inst:209", zoneCounts = { ["inst:209"] = 3 } } } },
+            }
+            if mode == "ambiguous" then db.activeInstances["Vexmage-Another"] = visit end
+            if mode == "missing" then db.activeInstances = {} end
+            if mode == "other" then db.runHistory[1].char = "Other" end
+            if mode == "late" then visit.enteredAt = at - 5 end
+            if mode == "early" then visit.exitedAt = at - 80 end
+            if mode == "wrongDungeon" then visit.instanceID = 329 end
+            if mode == "knownOld" then db.session.carried = { [owner] = { first = true } } end
+            local e, n = boot({ savedDB = db, skipWorld = true, locale = "enUS", now = at + 5 })
+            local items = { gear(), gear(), gear() }
+            for _, item in ipairs(items) do item.isBound = true end
+            items[1].guid = "first"
+            e.state.items[10002] = { id = 10002, name = "Boots", link = link, quality = 3,
+                icon = 132535, sellPrice = 8000, bindType = 1, classID = 4 }
+            e.state.resting = true
+            e.state.bags[0] = { slots = 16, items = items }
+            e.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+            e.FireEvent("MERCHANT_SHOW")
+            eq(#n.BagActions.GetMerchantQueue(), 0, mode)
+            eq(n.BagActions.SellBatch(), 0)
+            local button = e.HIVEFarmMerchantSellBtn
+            button:Click()
+            local panel = e.HIVEFarmMerchantReview
+            if mode == "verified" or mode == "knownOld" then
+                eq(#panel.items, mode == "verified" and 3 or 2)
+                eq(next(panel.picks), nil)
+                panel.rows[1]:Click()
+                panel.apply:Click()
+                eq(#e.state.soldItems, 0)
+                button:Click()
+                eq(#e.state.soldItems, 1)
+                eq(e.state.soldItems[1].slot, mode == "verified" and 1 or 2)
+            else
+                eq(panel, nil, mode)
+                eq(#e.state.soldItems, 0)
+            end
+        end
+    end)
+
+    test("White consumables without quotes require one-time consent for the exact fresh stack", function()
+        for _, mode in ipairs({ "fresh", "misc", "changed", "moved", "unknown", "before", "after",
+            "recipe", "material", "quest", "mixed", "new", "close", "lostQuote" }) do
+            local e, n, b = setup(false)
+            local meta = e.state.items[10002]
+            meta.classID, meta.quality, meta.bindType = 0, 1, 0
+            if mode == "misc" then meta.classID = 15 end
+            if mode == "material" then meta.classID = 7 end
+            if mode == "recipe" then meta.classID = 9 end
+            if mode == "unknown" then meta.classID = 5 end
+            local price = mode == "lostQuote" and 50000 or nil
+            e.Auctionator.API.v1.GetAuctionPriceByItemLink = function() return price end
+            b[1] = gear()
+            local t = n.Tracker
+            t.StartSession()
+            if mode == "mixed" then b[1].stackCount = 4
+            else
+                b[2] = gear()
+                b[2].stackCount = 3
+                if mode == "quest" then b[2].questInfo = { isQuestItem = true } end
+            end
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF_MULTIPLE:format(link, 3))
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            price = nil
+            e.FireEvent("MERCHANT_SHOW")
+            local button = e.HIVEFarmMerchantSellBtn
+            eq(n.BagActions.SellBatch(), 0)
+            button:Click()
+            local p = e.HIVEFarmMerchantReview
+            if mode == "recipe" or mode == "material" or mode == "quest" or mode == "unknown"
+                or mode == "mixed" or mode == "lostQuote" then
+                eq(p, nil, mode)
+            else
+                eq(button.label:GetText(), n.L.MERCHANT_REVIEW_PRICE)
+                eq(#p.items, 1)
+                eq(p.rows[1].name:GetText(), "3× Boots")
+                eq(p.items[1].slot, 2)
+                p.rows[1]:Click()
+                if mode == "before" then price = 100000 end
+                p.apply:Click()
+                eq(#e.state.soldItems, 0)
+                if mode == "changed" then b[2].stackCount = 4 end
+                if mode == "moved" then b[2], b[3] = nil, b[2] end
+                if mode == "after" then price = 100000 end
+                if mode == "new" then t.ResetSession(false) end
+                if mode == "close" then e.FireEvent("MERCHANT_CLOSED"); e.FireEvent("MERCHANT_SHOW") end
+                button:Click()
+            end
+            local sold = mode == "fresh" or mode == "misc"
+            eq(#e.state.soldItems, sold and 1 or 0, mode)
+            if sold then
+                eq(e.state.soldItems[1].slot, 2)
+                eq(t.GetSortedItems()[1].soldCount, 3)
+            end
+            assert(b[1])
+            eq(next(n.db.prices.vendorOverrides), nil)
+        end
+    end)
+
+    test("Unpriced green gear is visibly flagged without an AH source, including a change during the click", function()
+        local e, n, b = setup(false)
+        e.Auctionator.API.v1.GetAuctionPriceByItemLink = function() return 1000 end
+        n.Tracker.StartSession()
+        b[1] = gear()
+        receipt(e)
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        e.FireEvent("MERCHANT_SHOW")
+        local button = e.HIVEFarmMerchantSellBtn
+        eq(button.label:GetText(), n.L.MERCHANT_SELL_BTN)
+        button._scripts.OnMouseDown(button)
+        e.Auctionator = nil
+        button:Click()
+        eq(#e.state.soldItems, 0)
+        eq(#n.BagActions.GetMerchantQueue(), 0, "a known quote that disappears must stay protected")
+        e.FireEvent("MERCHANT_CLOSED")
+        n.Tracker.ResetSession(true)
+        b[2] = gear()
+        receipt(e)
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        e.FireEvent("MERCHANT_SHOW")
+        eq(button.label:GetText(), n.L.MERCHANT_NO_AH)
+        button._scripts.OnEnter(button)
+        assert(table.concat(e.GameTooltip.lines):find(n.L.MERCHANT_NO_AH_WARN, 1, true))
+        button:Click()
+        eq(#e.state.soldItems, 1)
+        eq(e.state.soldItems[1].slot, 2)
+    end)
+
+    test("Confirmed vendor proceeds stay fixed after a crash in auction prices, partial sales, refresh and reload", function()
+        for _, mode in ipairs({ "sync", "async", "refused", "moved", "trim" }) do
+            local e, n, b = setup(false)
+            local price = 600000
+            e.Auctionator.API.v1.GetAuctionPriceByItemLink = function() return price end
+            local t = n.Tracker
+            t.StartSession()
+            for i = 1, 2 do b[i] = gear(); receipt(e) end
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(t.GetStats().ahEstCopper, 1140000)
+            local entry = t.GetSortedItems()[1]
+            if mode == "trim" then t.ResetLifetime() end
+            b[2].isLocked = true
+            price = 5000
+            e.FireEvent("MERCHANT_SHOW")
+            local sell = e.C_Container.UseContainerItem
+            if mode == "async" or mode == "refused" then
+                e.C_Container.UseContainerItem = function() b[1].isLocked = true end
+            elseif mode == "moved" then
+                e.C_Container.UseContainerItem = function() b[3], b[1] = b[1], nil end
+            end
+            e.HIVEFarmMerchantSellBtn:Click()
+            if mode == "async" or mode == "refused" then
+                eq(entry.soldCount, nil)
+                if mode == "async" then b[1] = nil else b[1].isLocked = false end
+            end
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.FireEvent("MERCHANT_CLOSED")
+            e.C_Container.UseContainerItem = sell
+            b[2].isLocked = false
+            local sold = (mode == "refused" or mode == "moved") and 0 or 1
+            eq(entry.soldCount or 0, sold, mode)
+            eq(t.GetStats().itemCopper, sold * 8000 + (2 - sold) * 570000)
+            price = 900000
+            e.FireEvent("AUCTION_HOUSE_CLOSED")
+            local expected = sold * 8000 + (2 - sold) * 855000
+            eq(t.GetStats().gross, expected, mode)
+            eq(t.GetStats().vendorCopper, sold * 8000)
+            eq(t.GetStats().ahEstCopper, (2 - sold) * 855000)
+            eq(t.GetLifetimeStats().gross, mode == "trim" and 0 or expected)
+            eq(n.db.session.recent[2].totalValue, sold == 1 and 8000 or 855000)
+            eq(n.db.session.recent[1].totalValue, 855000)
+            e.FireEvent("PLAYER_LOGOUT")
+            local f, nn = setup(false, n.db, nil, b)
+            f.Auctionator = e.Auctionator
+            finishLoad(f)
+            f.FireEvent("AUCTION_HOUSE_CLOSED")
+            eq(nn.Tracker.GetStats().gross, expected, mode)
+            price = 5000
+            f.FireEvent("MERCHANT_SHOW")
+            eq(nn.BagActions.SellBatch(), 2 - sold)
+            f.FireEvent("MERCHANT_CLOSED")
+            price = 2000000
+            f.FireEvent("AUCTION_HOUSE_CLOSED")
+            eq(nn.Tracker.GetStats().vendorCopper, 16000, mode)
+            eq(nn.Tracker.GetStats().gross, 16000, mode)
+            nn.Window.Show("session")
+            local row
+            for _, frame in ipairs(f.state.frames) do
+                if frame.lootRows and frame.slotRows then row = frame.lootRows[1] end
+            end
+            eq(row.src:GetText(), nn.L.SRC_CHIP_SOLD)
+            row._scripts.OnEnter(row)
+            assert(table.concat(f.GameTooltip.lines):find("2 sold", 1, true))
+            nn.Tracker.ResetSession(false)
+            eq(nn.Tracker.GetLifetimeStats().gross, mode == "trim" and 0 or 16000)
+        end
+    end)
+
+    test("A late vendor acknowledgement after closing fixes only the clicked sale, never the next visit", function()
+        for _, when in ipairs({ "close", "hidden", "reopen", "unlock", "rejected", "moved", "timeout", "location" }) do
+            local e, n, b = setup(false)
+            local price = 600000
+            e.Auctionator.API.v1.GetAuctionPriceByItemLink = function() return price end
+            n.Tracker.StartSession()
+            b[1] = gear()
+            receipt(e)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            local entry = n.Tracker.GetSortedItems()[1]
+            price = 5000
+            e.MerchantFrame:Show()
+            e.FireEvent("MERCHANT_SHOW")
+            local calls = 0
+            local locate = e.C_Item.GetItemLocation
+            e.C_Container.UseContainerItem = function()
+                calls = calls + 1
+                b[1].isLocked = true
+                if when == "location" then e.C_Item.GetItemLocation = function() return nil end end
+            end
+            e.HIVEFarmMerchantSellBtn:Click()
+            eq(entry.soldCount, nil, when .. " must wait for actual removal")
+            e.C_Item.GetItemLocation = locate
+            if when == "hidden" then e.MerchantFrame:Hide() end
+            e.FireEvent("MERCHANT_CLOSED")
+            if when == "reopen" then e.FireEvent("MERCHANT_SHOW") end
+            if when == "moved" then b[2], b[1] = b[1], nil
+            elseif when == "timeout" or when == "rejected" or when == "location" then b[1].isLocked = false
+            else b[1] = nil end
+            if when ~= "timeout" then e.FireEvent(when == "unlock" and "ITEM_UNLOCKED" or "BAG_UPDATE_DELAYED", 0, 1) end
+            for _, timer in ipairs(e.state.timers) do
+                if timer.delay == 0 or timer.delay == 1.5 then timer.cb() end
+            end
+            if when == "timeout" then b[1] = nil; e.FireEvent("BAG_UPDATE_DELAYED") end
+            if when == "reopen" then
+                eq(e.HIVEFarmMerchantSellBtn.value:GetText(), n.L.MERCHANT_NO_SALE)
+                e.FireEvent("MERCHANT_CLOSED")
+            end
+            local sale = when == "close" or when == "hidden" or when == "reopen" or when == "unlock"
+            eq(entry.soldCount or 0, sale and 1 or 0, when)
+            price = 900000
+            e.FireEvent("AUCTION_HOUSE_CLOSED")
+            eq(n.Tracker.GetStats().itemCopper, sale and 8000 or 855000, when)
+            eq(calls, 1, when)
+        end
+    end)
+
+    test("A single vendor stack keeps the exact paid quantity per dungeon and across a stats reset", function()
+        for _, mode in ipairs({ "all", "trim", "remove" }) do
+            local e, n, b = setup(false)
+            local price, t = 600000, n.Tracker
+            e.Auctionator.API.v1.GetAuctionPriceByItemLink = function() return price end
+            local meta = e.state.items[10002]
+            meta.classID, meta.quality, meta.bindType = 7, 1, 0
+            t.StartSession()
+            for i = 1, 2 do
+                e.state.inInstance, e.state.instanceType = true, "party"
+                e.state.instanceID, e.state.instanceName = i == 1 and 349 or 329, i == 1 and "Maraudon" or "Stratholme"
+                e.FireEvent("ZONE_CHANGED_NEW_AREA")
+                b[1] = b[1] or gear()
+                b[1].stackCount = i == 1 and 3 or 5
+                e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF_MULTIPLE:format(link, i == 1 and 3 or 2))
+                e.FireEvent("BAG_UPDATE_DELAYED")
+                e.state.now = e.state.now + 180
+                if i == 1 then
+                    e.state.inInstance, e.state.instanceType = false, "none"
+                    e.FireEvent("ZONE_CHANGED_NEW_AREA")
+                    if mode == "trim" then t.ResetLifetime() end
+                end
+            end
+            if mode == "remove" then t.RemoveLifetimeZone("inst:349") end
+            price = 5000
+            e.FireEvent("MERCHANT_SHOW")
+            eq(n.BagActions.SellBatch(), 1)
+            e.FireEvent("MERCHANT_CLOSED")
+            price = 900000
+            e.FireEvent("AUCTION_HOUSE_CLOSED")
+            eq(t.GetStats().gross, 40000, mode)
+            eq(t.GetRunState().copper, 16000, mode)
+            eq(t.GetLifetimeStats().gross, mode == "all" and 40000 or 16000, mode)
+            for _, zone in ipairs(t.GetLifetimeStats().zones) do
+                if zone.name == "Maraudon" then eq(zone.total, mode == "all" and 24000 or 0, mode)
+                elseif zone.name == "Stratholme" then eq(zone.total, 16000, mode) end
+            end
+            eq(n.db.session.recent[1].totalValue, 16000)
+            eq(n.db.session.recent[2].totalValue, 24000)
+        end
     end)
 end

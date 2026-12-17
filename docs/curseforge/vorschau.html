@@ -47,6 +47,13 @@ h3{font-size:16px;line-height:1.35}
 .desc p{margin-bottom:16px}
 .desc p:last-child{margin:0}
 .desc hr{margin:22px 0 14px}
+.carousel{margin-bottom:14px}
+.carousel>button{display:block;width:100%;cursor:zoom-in;border-radius:7px;overflow:hidden}
+.carousel img{width:100%;aspect-ratio:1200/630;background:var(--dim);object-fit:contain}
+.dots{display:flex;justify-content:center;align-items:center;margin-top:3px}
+.dots button{display:grid;place-items:center;width:22px;height:24px}
+.dots button:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--sub)}
+.dots button[aria-pressed=true]:before{background:var(--action);width:9px;height:9px}
 aside{font-size:14px}
 aside dl{display:grid;grid-template-columns:auto 1fr;gap:5px 16px;margin:12px 0 20px}
 dt{color:var(--sub)}dd{margin:0;color:var(--ink)}
@@ -99,7 +106,7 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 <header class="project">
 <img class="logo" alt="HIVE Farm" src="art/avatar.png">
 <div><h1>HIVE Farm – Gold per Hour, Loot &amp; Instance Lockout Tracker</h1><div class="by">By <b>flyleaf_</b></div></div>
-<p class="summary">Track gold per hour (GPH) in WoW Forever. Compare dungeon runs, beat your best time and see which drops to keep.</p>
+<p class="summary">Compare solo farms in WoW Forever with live gold per hour (GPH), a loot tracker and a dungeon run timer. Works with vendor prices alone.</p>
 <button class="install" disabled title="Offline preview">Install</button>
 </header>
 <div class="tabs" aria-label="Project">
@@ -109,17 +116,19 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 </div>
 <div class="flex" id="description">
 <div class="desc">
-<p style="font-size:17px;line-height:1.55"><strong>One Righteous Orb can make a whole hour look good.</strong> HIVE Farm 1.0 shows how that lucky run compares with what you usually earn in Stratholme.</p>
+<div class="carousel" aria-label="Gallery">
+<button id="enlarge" aria-label="Open in gallery"><img id="featured" src="art/gallery-farms-en.png" alt="Gold per hour at a glance. See your live gold per hour, session value and time on the compact HUD. An asterisk marks estimates. The figures are examples."></button>
+<div class="dots" id="dots"></div>
+</div>
+<p style="font-size:18px;line-height:1.5"><strong>See what each run is worth.</strong> HIVE Farm tracks your gold and loot as you play. Compare dungeons and open-world farms by gold per hour. After three full runs of a dungeon, you’ll see what a typical run earns you.</p>
 
-<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/farm-1-0-en.png" alt="HIVE Farm 1.0. A Stratholme run took 7 minutes and 10 seconds. Estimated loot value was 30g 53s compared with a typical 23g 41s." style="width:100%;display:block;border-radius:8px"/></a></p>
+<p><strong>More room for the fight.</strong> The micro bar keeps your run timer and hourly instance count in view. Once outside, reset the dungeon with one click.</p>
 
-<p><strong>Pick your next spot.</strong> Hit <strong>Start</strong> to track gold per hour. Open <strong>Stats</strong> from the gear icon to compare dungeons and open-world farms. Your typical run is the median of your last three to five full runs in that dungeon.</p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-timer-en.png" alt="Zul'Farrak micro bar showing a run time of 10:15 and four of five instance visits recorded this hour." style="width:100%;display:block;border-radius:8px"/></a></p>
 
-<p><strong>Beat your best time.</strong> Watch your pace and see when you’re close to five instances an hour. Reset outside with one click. Use the arrows by the gear to switch between the compact tile and the micro bar.</p>
+<p><strong>Decide what to keep.</strong> Coins and vendor prices are shown separately from auction and disenchant estimates (*). Set one minimum profit for both, after auction fees.</p>
 
-<p><strong>Keep the valuable drops.</strong> See coins and vendor loot separately from auction and disenchant estimates (*). Set one profit margin for both under <strong>Prices</strong>. Enchanters can disenchant gear from the HUD.</p>
-
-<p>At a merchant, hover over <strong>Sell vendor loot</strong> to review up to 12 stacks per click. This includes grey items already in your bags. Use <strong>Sell next batch</strong> for the rest.</p>
+<p><strong>Preview each sale.</strong> Check the next batch before you sell, including any grey items already in your bags. Enchanters can disenchant drops right from the HUD.</p>
 
 <hr style="border:1px solid #494949"/>
 
@@ -131,32 +140,32 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 <h3>About Project</h3>
 <dl><dt>Project ID</dt><dd>1863739</dd><dt>Game Version</dt><dd>1.60.1</dd><dt>Release</dt><dd>1.0.0</dd><dt>License</dt><dd>MIT</dd></dl>
 <h3>Categories</h3>
-<div class="tags"><span>Auction &amp; Economy</span><span>Bags &amp; Inventory</span><span>Boss Encounters</span><span>Enchanting</span><span>Miscellaneous</span></div>
+<div class="tags"><span>Auction &amp; Economy</span><span>Bags &amp; Inventory</span><span>Enchanting</span></div>
 <a href="https://github.com/hive-guild/hive-farm" target="_blank" rel="noopener">Source</a>
 </aside>
 </div>
 <div id="gallery" class="gallery" hidden>
 <div class="bar"><h2 id="caption"></h2><div class="pager"><button id="prev" aria-label="Previous image">‹</button><span id="position"></span><button id="next" aria-label="Next image">›</button></div></div>
 <figure aria-live="polite"><img id="big" alt=""><figcaption id="detail"></figcaption></figure>
-<div class="thumbs"><button><img src="art/farm-1-0-en.png" alt="Worth another run?" data-detail="A Righteous Orb brings this Stratholme run to an estimated 30g 53s. A typical run in this example is worth 23g 41s."></button>
-<button><img src="art/gallery-timer-en.png" alt="Beat your best time" data-detail="Your run timer, personal best and hourly instance count on the compact HUD. Example layout over a screenshot of Zul&#x27;Farrak."></button>
-<button><img src="art/showcase-overview-en.png" alt="Compare your farming spots" data-detail="See gold per hour for dungeons and open-world zones. Green shows coins and vendor loot. Gold marks estimated auction and disenchant values."></button>
-<button><img src="art/gallery-session-en.png" alt="Keep the orb. Sell the junk." data-detail="In this merchant example, two clicks sell 14 stacks of junk. The Righteous Orb stays in your bag for the auction house."></button>
-<button><img src="art/gallery-prices-hud-en.png" alt="What you keep after fees" data-detail="A Righteous Orb listed for 22g would pay 20g 90s after the 5% auction cut. Choose a price source and one profit margin for auctions and disenchanting."></button>
-<button><img src="art/gallery-hud-en.png" alt="Switch layouts in one click" data-detail="Click the arrows by the gear to switch between the compact tile and the micro bar. Choose which details to show or hide the background entirely."></button></div>
+<div class="thumbs"><button><img src="art/gallery-farms-en.png" alt="Gold per hour at a glance" data-detail="See your live gold per hour, session value and time on the compact HUD. An asterisk marks estimates. The figures are examples."></button>
+<button><img src="art/showcase-overview-en.png" alt="Compare your solo farms" data-detail="Sort Stats by gold per hour to compare Zul’Farrak, Maraudon, Blackmaw Hold and Blackrock Depths. These are sample runs."></button>
+<button><img src="art/gallery-session-en.png" alt="Keep the cloth. Sell the rest." data-detail="The merchant takes 14 items in two clicks. The stack of Mageweave Cloth stays in your bags because it’s worth more at auction."></button>
+<button><img src="art/gallery-timer-en.png" alt="Run timer and instance count" data-detail="The micro bar keeps your run time, loot value and hourly instance count in view without covering the next pull."></button>
+<button><img src="art/gallery-prices-hud-en.png" alt="Set your minimum profit" data-detail="Choose one minimum profit for auctions and disenchanting. Here the auction cut and the minimum profit are both set to 5%."></button>
+<button><img src="art/gallery-hud-en.png" alt="Switch layouts in one click" data-detail="The same run in both layouts, at the same scale. Click the arrows next to the gear to switch between the compact tile and the micro bar."></button></div>
 </div>
 <div id="files" class="file" hidden>
 <div class="bar"><h2>HIVE Farm 1.0.0</h2><span class="version">WoW Forever 1.60.1</span></div>
 <div class="selectors"><button data-lang="en" aria-pressed="true">English</button> <button data-lang="de" aria-pressed="false">Deutsch</button></div>
-<div id="lang-en" lang="en"><ul><li><strong>Compare dungeon runs.</strong> Check your time and loot as you leave. Open <strong>Stats</strong> from the gear to see a typical run for each dungeon, based on the median of your last three to five complete runs. Hover for the range and the share from coins and vendor loot.</li><li><strong>Watch the hourly limit.</strong> Each new instance counts from entry. At 4/5 the HUD says <strong>Near the limit</strong>. Timers show when a recorded visit expires. If WoW turns you away, <strong>Entry denied</strong> stays visible even when the local countdown ends. A reset doesn’t free a slot.</li><li><strong>Choose one profit margin.</strong> Under <strong>Prices</strong>, set the minimum gain for auctions and disenchanting. New installs start at 5%. Updates keep your previous disenchant margin. With the 5% auction cut enabled, Farm deducts it from both item and material prices before comparing them.</li><li><strong>Check the next sale.</strong> Hover over <strong>Sell vendor loot</strong> before each click. Sell up to 12 stacks at a time, including eligible loot in the reagent bag. Grey items you already had count too. Farm checks prices and items again when you click. If an older session lost track of a soulbound drop, <strong>Review soulbound gear</strong> lets you pick individual pieces. Check each one carefully. Older gear can look identical.</li><li><strong>Keep track of your drops.</strong> Farm follows individual items through loading screens and rechecks containers such as clams when WoW unlocks them. Mixed stacks stay out of the sale. Dropping junk requires confirmation.</li><li><strong>Try the new HUD.</strong> Click the arrows by the gear to switch layouts. Look for sharper text, new portraits for The Barrow Deeps and Hyjal Summit, and clearer totals for estimated loot, costs and pending prices. Shift-click a recent run to share it.</li></ul>
+<div id="lang-en" lang="en"><ul><li><strong>Compare dungeon runs.</strong> Check your time and loot as you leave. Open <strong>Stats</strong> from the gear to see a typical run for each dungeon, based on the median of your last three to five complete runs. Hover for the range and the share from coins and vendor loot.</li><li><strong>Watch the hourly limit.</strong> Each new instance counts from entry. At 4/5 the HUD says <strong>Near the limit</strong>. At five recorded visits, the tile says <strong>Limit reached</strong>. Hover to see when each visit expires. If WoW turns you away, <strong>Entry denied</strong> stays visible even when a local timer ends. A reset doesn’t free a slot.</li><li><strong>Choose one profit margin.</strong> Under <strong>Prices</strong>, set the minimum gain for auctions and disenchanting. New installs start at 5%. Updates keep your previous disenchant margin. With the 5% auction cut enabled, Farm deducts it from both item and material prices before comparing them.</li><li><strong>Check the next sale.</strong> Hover over <strong>Sell vendor loot</strong> before each click. Sell up to 12 stacks at a time, including eligible loot in the reagent bag. Grey items you already had count too. Farm checks prices and items again when you click. If an older session lost track of a soulbound drop, <strong>Review soulbound gear</strong> lets you pick individual pieces. Check each one carefully. Older gear can look identical.</li><li><strong>Keep valuable drops.</strong> Low demand can lower your gold estimate. Selling and disenchanting still use the full auction value after fees. Shift-click sets a permanent vendor rule for the exact item variant. Without a price addon, watch for <strong>Sell without AH prices</strong> before selling green gear.</li><li><strong>Follow your loot.</strong> Farm remembers confirmed sales at the vendor price. Newly looted clams stay available even when the stats filter hides them. Open them from the HUD while auto-paused in town to count their contents. Mixed stacks stay out of the sale.</li><li><strong>Try the new HUD.</strong> Click the arrows by the gear to switch layouts. Look for sharper text, new portraits for The Barrow Deeps and Hyjal Summit, and clearer totals for estimated loot, costs and pending prices. Shift-click a recent run to share it.</li></ul>
 <p>Use <strong>New</strong> to clear the session or <strong>Reset</strong> to reset a dungeon. <code>/hf new</code> and <code>/hf reset</code> now lead to the confirmation or button. Restart WoW once after updating from 0.9.x to load the new fonts and textures. Your settings and history carry over.</p></div>
-<div id="lang-de" lang="de" hidden><ul><li><strong>Runs vergleichen.</strong> Beim Verlassen siehst du Zeit und Beute. Unter <strong>Zahnrad → Statistik</strong> steht der typische Ertrag pro Instanz. Dafür zählt der Median deiner letzten drei bis fünf vollständigen Runs. Der Tooltip zeigt die Spanne und den sicheren Anteil.</li><li><strong>Stundenlimit im Blick.</strong> Eine neue Instanz zählt ab dem Eintritt. Bei 4/5 steht <strong>Fast am Limit</strong>. Der Countdown zeigt, wann ein gezählter Besuch abläuft. Hat WoW dich abgewiesen, bleibt <strong>Eintritt abgelehnt</strong> auch nach dem Countdown stehen. Ein Reset gibt keinen Platz zurück.</li><li><strong>Eine Marge für AH und Entzaubern.</strong> Unter <strong>Preise</strong> gilt ein gemeinsamer Mindestgewinn. Neuinstallationen starten mit 5 %. Beim Update bleibt deine bisherige Entzauber-Marge erhalten. Ist die AH-Gebühr aktiv, zieht Farm vor dem Vergleich 5 % vom Auktionspreis und vom geschätzten Materialwert ab.</li><li><strong>Beim Händler nachsehen.</strong> Fahr vor jedem Klick über <strong>Händlerloot verkaufen</strong>. Pro Klick gehen bis zu zwölf Stapel raus, auch passende Beute aus dem Reagenzienbeutel. Grauer Plunder aus dem Altbestand zählt mit. Farm prüft Preise und Gegenstände beim Klick erneut. Fehlt bei einer älteren Session die Zuordnung, kannst du über <strong>Gebundene Beute prüfen</strong> einzelne Stücke auswählen. Schau genau hin. Alte Ausrüstung kann genauso aussehen.</li><li><strong>Beute wiederfinden.</strong> Farm merkt sich einzelne Drops über Ladebildschirme hinweg. Bei Muscheln und anderen Behältern prüft es nach dem Entsperren erneut, ob du sie öffnen kannst. Gemischte Stapel bleiben in der Tasche. Plunder löschen musst du bestätigen.</li><li><strong>HUD ausprobieren.</strong> Die Pfeile neben dem Zahnrad wechseln die Ansicht. Schrift und Logo sind schärfer, Barrow Deeps und Hyjal haben eigene Porträts. Schätzungen, Kosten und offene Preise sind leichter zu erkennen. Mit Umschalt-Klick auf einen Run teilst du das Ergebnis.</li></ul>
+<div id="lang-de" lang="de" hidden><ul><li><strong>Runs vergleichen.</strong> Beim Verlassen siehst du Zeit und Beute. Unter <strong>Zahnrad → Statistik</strong> steht der typische Ertrag pro Instanz. Dafür zählt der Median deiner letzten drei bis fünf vollständigen Runs. Der Tooltip zeigt die Spanne und den sicheren Anteil.</li><li><strong>Stundenlimit im Blick.</strong> Eine neue Instanz zählt ab dem Eintritt. Bei 4/5 steht <strong>Fast am Limit</strong>. Bei fünf gezählten Besuchen zeigt die Kachel <strong>Limit voll</strong>. Im Tooltip siehst du die Ablaufzeiten. Hat WoW dich abgewiesen, bleibt <strong>Eintritt abgelehnt</strong> auch nach dem Ablauf einer Zeit stehen. Ein Reset gibt keinen Platz zurück.</li><li><strong>Eine Marge für AH und Entzaubern.</strong> Unter <strong>Preise</strong> gilt ein gemeinsamer Mindestgewinn. Neuinstallationen starten mit 5 %. Beim Update bleibt deine bisherige Entzauber-Marge erhalten. Ist die AH-Gebühr aktiv, zieht Farm vor dem Vergleich 5 % vom Auktionspreis und vom geschätzten Materialwert ab.</li><li><strong>Beim Händler nachsehen.</strong> Fahr vor jedem Klick über <strong>Händlerloot verkaufen</strong>. Pro Klick gehen bis zu zwölf Stapel raus, auch passende Beute aus dem Reagenzienbeutel. Grauer Plunder aus dem Altbestand zählt mit. Farm prüft Preise und Gegenstände beim Klick erneut. Fehlt bei einer älteren Session die Zuordnung, kannst du über <strong>Gebundene Beute prüfen</strong> einzelne Stücke auswählen. Schau genau hin. Alte Ausrüstung kann genauso aussehen.</li><li><strong>Wertvolle Drops behalten.</strong> Eine geringe Nachfrage kann die Goldschätzung drücken. Beim Verkauf und Entzaubern zählt trotzdem der volle AH-Erlös nach Gebühren. Umschalt-Klick merkt sich die genaue Variante für den Händler. Achte ohne Preis-Addon vor dem Verkauf grüner Ausrüstung auf <strong>Verkaufen ohne AH-Preis</strong>.</li><li><strong>Beute wiederfinden.</strong> Für bestätigte Verkäufe zählt der Händlererlös. Frische Muscheln lassen sich auch öffnen, wenn der Statistikfilter sie ausblendet. Öffnest du sie während der automatischen Stadtpause im HUD, zählt ihr Inhalt mit. Gemischte Stapel bleiben in der Tasche.</li><li><strong>HUD ausprobieren.</strong> Die Pfeile neben dem Zahnrad wechseln die Ansicht. Schrift und Logo sind schärfer, Barrow Deeps und Hyjal haben eigene Porträts. Schätzungen, Kosten und offene Preise sind leichter zu erkennen. Mit Umschalt-Klick auf einen Run teilst du das Ergebnis.</li></ul>
 <p>Mit <strong>Neu</strong> leerst du die Session, mit <strong>Reset</strong> setzt du die Instanz zurück. <code>/hf new</code> und <code>/hf reset</code> führen zur Rückfrage oder zum Knopf. Starte WoW nach dem Update von 0.9.x einmal neu, damit die neuen Schriften und Texturen geladen werden. Einstellungen und Verlauf bleiben erhalten.</p></div>
 </div>
 </section>
 <section id="search" hidden>
-<div class="kicker">Mit dem neuen Kurztext · 112 Zeichen</div>
-<div class="result" lang="en"><img alt="" src="art/avatar.png"><div><h2>HIVE Farm – Gold per Hour, Loot &amp; Instance Lockout Tracker</h2><div class="by">By <b>flyleaf_</b></div><p>Track gold per hour (GPH) in WoW Forever. Compare dungeon runs, beat your best time and see which drops to keep.</p><span class="version">1.60.1 · Auction &amp; Economy</span></div></div>
+<div class="kicker">Mit dem neuen Kurztext · 136 Zeichen</div>
+<div class="result" lang="en"><img alt="" src="art/avatar.png"><div><h2>HIVE Farm – Gold per Hour, Loot &amp; Instance Lockout Tracker</h2><div class="by">By <b>flyleaf_</b></div><p>Compare solo farms in WoW Forever with live gold per hour (GPH), a loot tracker and a dungeon run timer. Works with vendor prices alone.</p><span class="version">1.60.1 · Auction &amp; Economy</span></div></div>
 <div class="kicker">Bisher · 0.9.7 · 236 Zeichen</div>
 <div class="result" lang="en"><img alt="" src="art/avatar.png"><div><h2>HIVE Farm – Gold per Hour, Loot &amp; Instance Lockout Tracker</h2><div class="by">By <b>flyleaf_</b></div><p>The dungeon farming HUD for WoW Forever: honest gold per hour (GPH), loot tracker, 5/h instance lockouts, run timer, 1-click reset and disenchant. Works with TSM, Auctionator, NaowhForever, Goldwright, auxForever or vendor prices alone.</p><span class="version">1.60.1 · Auction &amp; Economy</span></div></div>
 </section>
@@ -167,17 +176,15 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 </header>
 <div class="tabs"><button data-wow="wowdesc" aria-pressed="true">Description</button><button data-wow="wowlog" aria-pressed="false">Changelog</button></div>
 <div id="wowdesc" class="desc">
-<p><strong>One Righteous Orb can make a whole hour look good.</strong> HIVE Farm 1.0 shows how that lucky run compares with what you usually earn in Stratholme.</p>
+<p><strong>See what each run is worth.</strong> HIVE Farm tracks your gold and loot as you play. Compare dungeons and open-world farms by gold per hour. After three full runs of a dungeon, you’ll see what a typical run earns you.</p>
 
-<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/farm-1-0-en.png" alt="HIVE Farm 1.0. A Stratholme run took 7 minutes and 10 seconds. Estimated loot value was 30g 53s compared with a typical 23g 41s."/></a></p>
+<p><strong>More room for the fight.</strong> The micro bar keeps your run timer and hourly instance count in view. Once outside, reset the dungeon with one click.</p>
 
-<p><strong>Pick your next spot.</strong> Hit <strong>Start</strong> to track gold per hour. Open <strong>Stats</strong> from the gear icon to compare dungeons and open-world farms. Your typical run is the median of your last three to five full runs in that dungeon.</p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-timer-en.png" alt="Zul'Farrak micro bar showing a run time of 10:15 and four of five instance visits recorded this hour."/></a></p>
 
-<p><strong>Beat your best time.</strong> Watch your pace and see when you’re close to five instances an hour. Reset outside with one click. Use the arrows by the gear to switch between the compact tile and the micro bar.</p>
+<p><strong>Decide what to keep.</strong> Coins and vendor prices are shown separately from auction and disenchant estimates (*). Set one minimum profit for both, after auction fees.</p>
 
-<p><strong>Keep the valuable drops.</strong> See coins and vendor loot separately from auction and disenchant estimates (*). Set one profit margin for both under <strong>Prices</strong>. Enchanters can disenchant gear from the HUD.</p>
-
-<p>At a merchant, hover over <strong>Sell vendor loot</strong> to review up to 12 stacks per click. This includes grey items already in your bags. Use <strong>Sell next batch</strong> for the rest.</p>
+<p><strong>Preview each sale.</strong> Check the next batch before you sell, including any grey items already in your bags. Enchanters can disenchant drops right from the HUD.</p>
 
 <hr/>
 
@@ -185,21 +192,19 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 
 <p>For class resources and procs, see <a href="https://www.curseforge.com/wow/addons/hive-combat" target="_blank">HIVE Combat</a>.</p>
 </div>
-<div id="wowlog" class="file" hidden><h3>English</h3><div lang="en"><ul><li><strong>Compare dungeon runs.</strong> Check your time and loot as you leave. Open <strong>Stats</strong> from the gear to see a typical run for each dungeon, based on the median of your last three to five complete runs. Hover for the range and the share from coins and vendor loot.</li><li><strong>Watch the hourly limit.</strong> Each new instance counts from entry. At 4/5 the HUD says <strong>Near the limit</strong>. Timers show when a recorded visit expires. If WoW turns you away, <strong>Entry denied</strong> stays visible even when the local countdown ends. A reset doesn’t free a slot.</li><li><strong>Choose one profit margin.</strong> Under <strong>Prices</strong>, set the minimum gain for auctions and disenchanting. New installs start at 5%. Updates keep your previous disenchant margin. With the 5% auction cut enabled, Farm deducts it from both item and material prices before comparing them.</li><li><strong>Check the next sale.</strong> Hover over <strong>Sell vendor loot</strong> before each click. Sell up to 12 stacks at a time, including eligible loot in the reagent bag. Grey items you already had count too. Farm checks prices and items again when you click. If an older session lost track of a soulbound drop, <strong>Review soulbound gear</strong> lets you pick individual pieces. Check each one carefully. Older gear can look identical.</li><li><strong>Keep track of your drops.</strong> Farm follows individual items through loading screens and rechecks containers such as clams when WoW unlocks them. Mixed stacks stay out of the sale. Dropping junk requires confirmation.</li><li><strong>Try the new HUD.</strong> Click the arrows by the gear to switch layouts. Look for sharper text, new portraits for The Barrow Deeps and Hyjal Summit, and clearer totals for estimated loot, costs and pending prices. Shift-click a recent run to share it.</li></ul>
+<div id="wowlog" class="file" hidden><h3>English</h3><div lang="en"><ul><li><strong>Compare dungeon runs.</strong> Check your time and loot as you leave. Open <strong>Stats</strong> from the gear to see a typical run for each dungeon, based on the median of your last three to five complete runs. Hover for the range and the share from coins and vendor loot.</li><li><strong>Watch the hourly limit.</strong> Each new instance counts from entry. At 4/5 the HUD says <strong>Near the limit</strong>. At five recorded visits, the tile says <strong>Limit reached</strong>. Hover to see when each visit expires. If WoW turns you away, <strong>Entry denied</strong> stays visible even when a local timer ends. A reset doesn’t free a slot.</li><li><strong>Choose one profit margin.</strong> Under <strong>Prices</strong>, set the minimum gain for auctions and disenchanting. New installs start at 5%. Updates keep your previous disenchant margin. With the 5% auction cut enabled, Farm deducts it from both item and material prices before comparing them.</li><li><strong>Check the next sale.</strong> Hover over <strong>Sell vendor loot</strong> before each click. Sell up to 12 stacks at a time, including eligible loot in the reagent bag. Grey items you already had count too. Farm checks prices and items again when you click. If an older session lost track of a soulbound drop, <strong>Review soulbound gear</strong> lets you pick individual pieces. Check each one carefully. Older gear can look identical.</li><li><strong>Keep valuable drops.</strong> Low demand can lower your gold estimate. Selling and disenchanting still use the full auction value after fees. Shift-click sets a permanent vendor rule for the exact item variant. Without a price addon, watch for <strong>Sell without AH prices</strong> before selling green gear.</li><li><strong>Follow your loot.</strong> Farm remembers confirmed sales at the vendor price. Newly looted clams stay available even when the stats filter hides them. Open them from the HUD while auto-paused in town to count their contents. Mixed stacks stay out of the sale.</li><li><strong>Try the new HUD.</strong> Click the arrows by the gear to switch layouts. Look for sharper text, new portraits for The Barrow Deeps and Hyjal Summit, and clearer totals for estimated loot, costs and pending prices. Shift-click a recent run to share it.</li></ul>
 <p>Use <strong>New</strong> to clear the session or <strong>Reset</strong> to reset a dungeon. <code>/hf new</code> and <code>/hf reset</code> now lead to the confirmation or button. Restart WoW once after updating from 0.9.x to load the new fonts and textures. Your settings and history carry over.</p></div>
-<h3>Deutsch</h3><div lang="de"><ul><li><strong>Runs vergleichen.</strong> Beim Verlassen siehst du Zeit und Beute. Unter <strong>Zahnrad → Statistik</strong> steht der typische Ertrag pro Instanz. Dafür zählt der Median deiner letzten drei bis fünf vollständigen Runs. Der Tooltip zeigt die Spanne und den sicheren Anteil.</li><li><strong>Stundenlimit im Blick.</strong> Eine neue Instanz zählt ab dem Eintritt. Bei 4/5 steht <strong>Fast am Limit</strong>. Der Countdown zeigt, wann ein gezählter Besuch abläuft. Hat WoW dich abgewiesen, bleibt <strong>Eintritt abgelehnt</strong> auch nach dem Countdown stehen. Ein Reset gibt keinen Platz zurück.</li><li><strong>Eine Marge für AH und Entzaubern.</strong> Unter <strong>Preise</strong> gilt ein gemeinsamer Mindestgewinn. Neuinstallationen starten mit 5 %. Beim Update bleibt deine bisherige Entzauber-Marge erhalten. Ist die AH-Gebühr aktiv, zieht Farm vor dem Vergleich 5 % vom Auktionspreis und vom geschätzten Materialwert ab.</li><li><strong>Beim Händler nachsehen.</strong> Fahr vor jedem Klick über <strong>Händlerloot verkaufen</strong>. Pro Klick gehen bis zu zwölf Stapel raus, auch passende Beute aus dem Reagenzienbeutel. Grauer Plunder aus dem Altbestand zählt mit. Farm prüft Preise und Gegenstände beim Klick erneut. Fehlt bei einer älteren Session die Zuordnung, kannst du über <strong>Gebundene Beute prüfen</strong> einzelne Stücke auswählen. Schau genau hin. Alte Ausrüstung kann genauso aussehen.</li><li><strong>Beute wiederfinden.</strong> Farm merkt sich einzelne Drops über Ladebildschirme hinweg. Bei Muscheln und anderen Behältern prüft es nach dem Entsperren erneut, ob du sie öffnen kannst. Gemischte Stapel bleiben in der Tasche. Plunder löschen musst du bestätigen.</li><li><strong>HUD ausprobieren.</strong> Die Pfeile neben dem Zahnrad wechseln die Ansicht. Schrift und Logo sind schärfer, Barrow Deeps und Hyjal haben eigene Porträts. Schätzungen, Kosten und offene Preise sind leichter zu erkennen. Mit Umschalt-Klick auf einen Run teilst du das Ergebnis.</li></ul>
+<h3>Deutsch</h3><div lang="de"><ul><li><strong>Runs vergleichen.</strong> Beim Verlassen siehst du Zeit und Beute. Unter <strong>Zahnrad → Statistik</strong> steht der typische Ertrag pro Instanz. Dafür zählt der Median deiner letzten drei bis fünf vollständigen Runs. Der Tooltip zeigt die Spanne und den sicheren Anteil.</li><li><strong>Stundenlimit im Blick.</strong> Eine neue Instanz zählt ab dem Eintritt. Bei 4/5 steht <strong>Fast am Limit</strong>. Bei fünf gezählten Besuchen zeigt die Kachel <strong>Limit voll</strong>. Im Tooltip siehst du die Ablaufzeiten. Hat WoW dich abgewiesen, bleibt <strong>Eintritt abgelehnt</strong> auch nach dem Ablauf einer Zeit stehen. Ein Reset gibt keinen Platz zurück.</li><li><strong>Eine Marge für AH und Entzaubern.</strong> Unter <strong>Preise</strong> gilt ein gemeinsamer Mindestgewinn. Neuinstallationen starten mit 5 %. Beim Update bleibt deine bisherige Entzauber-Marge erhalten. Ist die AH-Gebühr aktiv, zieht Farm vor dem Vergleich 5 % vom Auktionspreis und vom geschätzten Materialwert ab.</li><li><strong>Beim Händler nachsehen.</strong> Fahr vor jedem Klick über <strong>Händlerloot verkaufen</strong>. Pro Klick gehen bis zu zwölf Stapel raus, auch passende Beute aus dem Reagenzienbeutel. Grauer Plunder aus dem Altbestand zählt mit. Farm prüft Preise und Gegenstände beim Klick erneut. Fehlt bei einer älteren Session die Zuordnung, kannst du über <strong>Gebundene Beute prüfen</strong> einzelne Stücke auswählen. Schau genau hin. Alte Ausrüstung kann genauso aussehen.</li><li><strong>Wertvolle Drops behalten.</strong> Eine geringe Nachfrage kann die Goldschätzung drücken. Beim Verkauf und Entzaubern zählt trotzdem der volle AH-Erlös nach Gebühren. Umschalt-Klick merkt sich die genaue Variante für den Händler. Achte ohne Preis-Addon vor dem Verkauf grüner Ausrüstung auf <strong>Verkaufen ohne AH-Preis</strong>.</li><li><strong>Beute wiederfinden.</strong> Für bestätigte Verkäufe zählt der Händlererlös. Frische Muscheln lassen sich auch öffnen, wenn der Statistikfilter sie ausblendet. Öffnest du sie während der automatischen Stadtpause im HUD, zählt ihr Inhalt mit. Gemischte Stapel bleiben in der Tasche.</li><li><strong>HUD ausprobieren.</strong> Die Pfeile neben dem Zahnrad wechseln die Ansicht. Schrift und Logo sind schärfer, Barrow Deeps und Hyjal haben eigene Porträts. Schätzungen, Kosten und offene Preise sind leichter zu erkennen. Mit Umschalt-Klick auf einen Run teilst du das Ergebnis.</li></ul>
 <p>Mit <strong>Neu</strong> leerst du die Session, mit <strong>Reset</strong> setzt du die Instanz zurück. <code>/hf new</code> und <code>/hf reset</code> führen zur Rückfrage oder zum Knopf. Starte WoW nach dem Update von 0.9.x einmal neu, damit die neuen Schriften und Texturen geladen werden. Einstellungen und Verlauf bleiben erhalten.</p></div></div>
 </section>
 <section id="post" class="post" hidden>
 <div class="bar"><div class="selectors"><button data-post="de" aria-pressed="true">Deutsch</button> <button data-post="en" aria-pressed="false">English</button></div><small>Erst nach Veröffentlichung</small></div>
-<div id="post-en" lang="en" hidden><h2>HIVE Farm 1.0 is here</h2><p>Seven minutes in Stratholme and a Righteous Orb in your bags. A lucky run or a good spot to farm?</p>
-<p>HIVE Farm shows your time and loot value as you leave. After three full runs, click the gear and open Stats to see what you usually earn there.</p>
-<p>At the merchant, hover over Sell vendor loot to check the next batch. Set one minimum profit for auctions and disenchanting under Prices.</p>
-<p>For WoW Forever 1.60.1 in English and German. Restart WoW once after updating from 0.9.x.</p><a href="https://www.curseforge.com/wow/addons/hive-farm" target="_blank" rel="noopener">https://www.curseforge.com/wow/addons/hive-farm</a><img src="art/farm-1-0-en.png" alt="HIVE Farm 1.0 · Stratholme"></div>
-<div id="post-de" lang="de"><h2>HIVE Farm 1.0 ist da</h2><p>Sieben Minuten durch Stratholme, eine Rechtschaffene Kugel im Gepäck. War das ein guter Run oder läuft es dort immer so?</p>
-<p>HIVE Farm zeigt dir beim Rausgehen Zeit und Beutewert. Unter Zahnrad → Statistik siehst du ab drei vollständigen Runs, was die Instanz dir meistens bringt.</p>
-<p>Beim Händler zeigt dir ein Blick auf den Verkaufsknopf, was als Nächstes rausgeht. Für Auktionen und Entzaubern legst du jetzt eine gemeinsame Marge fest.</p>
-<p>Für WoW Forever 1.60.1 auf Deutsch und Englisch. Nach dem Update von 0.9.x bitte WoW einmal neu starten.</p><a href="https://www.curseforge.com/wow/addons/hive-farm" target="_blank" rel="noopener">https://www.curseforge.com/wow/addons/hive-farm</a><img src="art/farm-1-0-de.png" alt="HIVE Farm 1.0 · Stratholme"></div>
+<div id="post-en" lang="en" hidden><h2>HIVE Farm 1.0 is here</h2><p>How much did that last run earn you? See your time and loot value on the HUD as you leave the dungeon. Open Stats to see which of your farms pays best per hour.</p>
+<p>With 1.0 you can also preview each batch at the vendor and set one profit margin for auctions and disenchanting. Vendor prices work on their own.</p>
+<p>For WoW Forever 1.60.1 in English and German. Restart WoW once after updating from 0.9.x.</p><a href="https://www.curseforge.com/wow/addons/hive-farm" target="_blank" rel="noopener">https://www.curseforge.com/wow/addons/hive-farm</a><img src="art/farm-1-0-en.png" alt="Last run in Zul’Farrak. The HUD shows a run time of 11:50 and an estimated loot value of 16g 66s."></div>
+<div id="post-de" lang="de"><h2>HIVE Farm 1.0 ist da</h2><p>Wie viel hat die letzte Runde gebracht? Sobald du den Dungeon verlässt, stehen Zeit und Beutewert direkt im HUD. In der Statistik siehst du, wo du pro Stunde am meisten verdienst.</p>
+<p>Mit 1.0 kannst du außerdem beim Händler vor jedem Klick die nächste Ladung Beute prüfen und eine gemeinsame Marge für Auktionen und Entzaubern festlegen. Zum Loslegen reichen die Händlerpreise.</p>
+<p>Für WoW Forever 1.60.1 auf Deutsch und Englisch. Nach dem Update von 0.9.x bitte WoW einmal neu starten.</p><a href="https://www.curseforge.com/wow/addons/hive-farm" target="_blank" rel="noopener">https://www.curseforge.com/wow/addons/hive-farm</a><img src="art/farm-1-0-de.png" alt="Letzter Run in Zul’Farrak. Im HUD stehen 11:50 und ein Beutewert von 16g 66s inklusive Schätzungen."></div>
 </section>
 <div class="foot" id="note">Lokaler Nachbau mit Beispieldaten. Die Inhalte sind vorbereitet, das Seitenlayout kann live abweichen.</div>
 </main>
@@ -234,26 +239,41 @@ byId('theme').onclick=function(){
 };
 const images=Array.from(document.querySelectorAll('.thumbs button'));
 let index=0;
+const dots=images.map((el,i)=>{
+  const dot=document.createElement('button');
+  dot.setAttribute('aria-label',(i+1)+'. '+el.querySelector('img').alt);
+  dot.onclick=()=>selectImage(i);
+  byId('dots').appendChild(dot);
+  return dot;
+});
+byId('enlarge').onclick=()=>choose('tab','gallery');
 function selectImage(i){
   index=(i+images.length)%images.length;
   const thumb=images[index].querySelector('img');
   byId('big').src=thumb.src;
   byId('big').alt=thumb.alt;
+  byId('featured').src=thumb.src;
+  byId('featured').alt=thumb.alt+'. '+thumb.dataset.detail;
   byId('caption').textContent=thumb.alt;
   byId('detail').textContent=thumb.dataset.detail;
   byId('position').textContent=(index+1)+' / '+images.length;
   images.forEach((b,j)=>b.setAttribute('aria-pressed',String(j===index)));
+  dots.forEach((b,j)=>b.setAttribute('aria-pressed',String(j===index)));
 }
 images.forEach((b,i)=>b.onclick=()=>selectImage(i));
 byId('prev').onclick=()=>selectImage(index-1);
 byId('next').onclick=()=>selectImage(index+1);
 document.addEventListener('keydown',e=>{
-  if(byId('project').hidden||byId('gallery').hidden) return;
+  if(byId('project').hidden||(byId('gallery').hidden&&!e.target.closest?.('.carousel'))) return;
   if(e.key==='ArrowRight')selectImage(index+1);
   if(e.key==='ArrowLeft')selectImage(index-1);
 });
 document.querySelectorAll('.desc a[href$="/gallery"]').forEach(el=>el.onclick=e=>{
-  e.preventDefault();switchView('project');choose('tab','gallery');selectImage(0);
+  e.preventDefault();
+  const link=el.querySelector('img')?.src;
+  const i=images.findIndex(b=>b.querySelector('img').src===link);
+  switchView('project');choose('tab','gallery');selectImage(Math.max(0,i));
+  byId('gallery').scrollIntoView?.({block:'nearest'});
 });
 selectImage(0);
 </script>

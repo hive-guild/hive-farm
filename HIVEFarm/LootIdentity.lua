@@ -95,6 +95,22 @@ function ID.Owns(guid, key, count)
     return ID.Record(guid, key, count) ~= nil
 end
 
+-- A quality filter is a reporting preference, not proof that loot wasn't
+-- picked up. Keep filtered units in the same receipt ledger, out of totals.
+function ID.LootedCount(entry)
+    if not entry then return 0 end
+    return (entry.count or 0) + (entry.filteredCount or 0) - (entry.soldCount or 0)
+end
+
+function ID.Filter(s, key)
+    for _, records in pairs(s.lootGuids or {}) do
+        for _, record in pairs(records) do
+            if record.key == key then record.filtered, record.parts = record.count, nil end
+        end
+    end
+    if s == session and receipts[key] then receipts[key].filtered = true end
+end
+
 -- Capture before consumption. The bag event can remove the GUID before the
 -- success event arrives. The record carries only facts about this one drop.
 function ID.Origin(item)
@@ -105,6 +121,11 @@ function ID.Trim(s, zone)
     for _, records in pairs(s.lootGuids or {}) do
         for _, record in pairs(records) do
             if not zone or record.zone == zone then record.trimmed = true end
+            if record.parts then
+                for _, part in ipairs(record.parts) do
+                    if not zone or part.zone == zone then part.trimmed = true end
+                end
+            end
         end
     end
     for _, record in pairs(receipts) do
@@ -114,17 +135,23 @@ end
 
 local function sameStack(guid, count)
     local loc = C_Item.GetItemLocation(guid)
-    if not ns.Plain(loc) or not loc:IsBagAndSlot() then return false end
+    if not ns.Plain(loc) then return end
+    if not loc:IsBagAndSlot() then return false end
     local bag = loc:GetBagAndSlot()
     if not ns.PlainNum(bag) or bag < 0 or bag > ID.LastBag then return false end
     local n = C_Item.GetStackCount(loc)
-    return ns.PlainNum(n) and n == count
+    if ns.PlainNum(n) and n > 0 then return n == count end
 end
 
 function ID.SameStack(guid, count)
     local ok, match = pcall(sameStack, guid, count)
-    if ok and match and not settling then returning[guid] = nil end
-    return ok and match
+    if ok and match ~= nil then
+        if not settling or not match then returning[guid] = nil end
+        return match
+    end
+    -- Absence while loading suspends a saved sale. A positive mismatch,
+    -- including a different stack size, revokes it straight away.
+    return ID.Loading(guid)
 end
 
 -- A merchant buyback can reuse a GUID. It is the player's gear again.
@@ -141,6 +168,10 @@ end
 
 function ID.Loading(guid)
     return leavingWorld or settling ~= nil or returning[guid]
+end
+
+function ID.WaitingFor(id)
+    return not ready or uncertain[id] or deferred[id] or wornGaps[id]
 end
 
 -- A saved session may have lost its matching records before an update or
@@ -184,7 +215,16 @@ end
 function ID.Consumed(item, amount)
     local ok, loc = pcall(C_Item.GetItemLocation, item.guid)
     if not ok or ns.IsSecret(loc) then return false end
-    if not loc then return amount == item.stackCount end
+    if not loc then
+        if amount ~= item.stackCount then return false end
+        -- A transient location lookup failure is not a sale or consumption
+        -- if the original stack is still sitting in its (often locked) slot.
+        local read, slot = pcall(C_Container.GetContainerItemInfo, item.bag, item.slot)
+        if not read or ns.IsSecret(slot) then return false end
+        if not slot then return true end
+        local guid = ID.GUID(item.bag, item.slot)
+        return guid ~= nil and guid ~= item.guid
+    end
     if amount >= item.stackCount or ID.GUID(item.bag, item.slot) ~= item.guid then return false end
     local got, info = pcall(C_Container.GetContainerItemInfo, item.bag, item.slot)
     return got and ID.Readable(info) and not info.isLocked
@@ -193,6 +233,30 @@ end
 
 local function itemType(key)
     return tonumber(key:match("^item:(%d+)"))
+end
+
+-- Most stacks have one origin. Keep a breakdown only if new loot joins
+-- a proven stack from a different run, zone or period of the statistics.
+-- These quantities are for accounting only, never for authorising a sale.
+local function mergedParts(previous, receipt, count)
+    if not previous then return end
+    local parts = previous.parts
+    if not parts then
+        if previous.zone == receipt.zone and previous.run == receipt.run
+            and previous.trimmed == receipt.trimmed then return end
+        local n = previous.count - (previous.filtered or 0)
+        if n == 0 then return end
+        parts = { { count = n, zone = previous.zone, run = previous.run, trimmed = previous.trimmed } }
+    end
+    if not receipt.filtered then
+        local last = parts[#parts]
+        if last and last.zone == receipt.zone and last.run == receipt.run and last.trimmed == receipt.trimmed then
+            last.count = last.count + count
+        else
+            parts[#parts + 1] = { count = count, zone = receipt.zone, run = receipt.run, trimmed = receipt.trimmed }
+        end
+    end
+    return parts
 end
 
 local function reconcile(key, now)
@@ -214,7 +278,9 @@ local function reconcile(key, now)
                 review[guid] = nil
                 approved[guid] = {
                     key = key, count = (entry.base or 0) + entry.count,
+                    filtered = (entry.filtered or 0) + (receipt.filtered and entry.count or 0),
                     zone = receipt.zone, run = receipt.run, trimmed = receipt.trimmed,
+                    parts = mergedParts(entry.previous, receipt, entry.count),
                     hadQuote = receipt.hadQuote or entry.hadQuote, hadDE = receipt.hadDE or entry.hadDE,
                 }
             end
@@ -222,6 +288,7 @@ local function reconcile(key, now)
         end
     end
     receipts[key] = nil
+    return true
 end
 
 -- Read the whole snapshot before admitting anything. In particular a duplicate
@@ -230,6 +297,13 @@ local function snapshot(current, gaps)
     for bag = 0, ID.LastBag do
         local slots = C_Container.GetContainerNumSlots(bag)
         if not ns.PlainNum(slots) or (bag == 0 and slots <= 0) then return false end
+        if slots == 0 and C_Container.ContainerIDToInventoryID and GetInventoryItemID then
+            local slot = C_Container.ContainerIDToInventoryID(bag)
+            if ns.PlainNum(slot) then
+                local equipped = GetInventoryItemID("player", slot)
+                if ns.IsSecret(equipped) or (equipped and equipped ~= 0) then return false end
+            end
+        end
         local empty = 0
         for slot = 1, slots do
             local ok, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
@@ -271,7 +345,8 @@ local function observe()
     for id in pairs(wornGaps) do gaps[id] = true end
     if not snapshot(current, gaps) then return false end
     local now = GetTime()
-    local admit = ready and not settling and session.running and not ID.Blocked() and not ID.CursorBusy()
+    local followup = session.autoPauseReason == "resting" and (next(receipts) or ns.Tracker.AwaitingLoot(session))
+    local admit = ready and ((session.running and not settling) or followup) and not ID.Blocked() and not ID.CursorBusy()
     -- If the previous inventory was known, a locked, half-loaded drop may
     -- finish arriving on ITEM_UNLOCKED. Keep that type's last complete view
     -- for the normal receipt window. Never do this for an unknown baseline.
@@ -307,15 +382,15 @@ local function observe()
         end
         if gaps[row.id] or uncertain[row.id] then
             -- A location may become readable one field at a time during
-            -- login. Only an exact, previously proven single can survive that
+            -- login. Only an exact, previously proven stack can survive that
             -- gap. A quantity change must never rehabilitate a mixed stack.
-            if not (record and record.count == 1 and count == 1 and record.key == key) then
+            if not (record and record.count == count and record.key == key) then
                 approved[guid] = nil
             end
             fresh[guid] = nil
         elseif record then
             review[guid] = nil
-            if record.key ~= key then
+            if record.key ~= key or (ID.Loading(guid) and record.count ~= count) then
                 approved[guid] = nil
             elseif count > record.count then
                 -- Suspend the entire stack until a receipt proves every
@@ -324,11 +399,21 @@ local function observe()
                 if admit then
                     fresh[guid] = {
                         key = key, base = record.count, count = count - record.count, at = now,
+                        filtered = record.filtered, previous = record,
                         hadQuote = record.hadQuote, hadDE = record.hadDE,
                     }
                 end
             else
+                if record.parts and count < record.count then
+                    local remaining = math.max(0, count - (record.filtered or 0))
+                    for i, part in ipairs(record.parts) do
+                        local used = math.min(part.count, remaining)
+                        if used == 0 then record.parts[i] = nil else part.count = used end
+                        remaining = remaining - used
+                    end
+                end
                 record.count = count
+                if record.filtered then record.filtered = math.min(count, record.filtered) end
             end
         elseif admit and not known[guid] then
             fresh[guid] = { key = key, count = count, at = now }
@@ -380,7 +465,7 @@ local function observe()
     end
     if not ID.CursorBusy() then
         for guid, record in pairs(approved) do
-            local keep = record.count == 1 and (ID.Loading(guid) or gaps[itemType(record.key)])
+            local keep = gaps[itemType(record.key)] and (record.count == 1 or ID.Loading(guid))
             if not current[guid] and not keep and not ID.SameStack(guid, record.count) then
                 approved[guid] = nil
             end
@@ -434,16 +519,14 @@ function ID.Refresh()
 end
 
 -- A loading screen can temporarily empty an entire bag. Suspend missing
--- singles until they actually return, even if loading takes several seconds.
+-- stacks until they actually return, even if loading takes several seconds.
 -- Returning a saved GUID never grants permission to an identical replacement.
 local function settleBags()
     local token = {}
     settling = token
-    for guid, record in pairs(approved or {}) do
-        if record.count == 1 then returning[guid] = true end
-    end
+    for guid in pairs(approved or {}) do returning[guid] = true end
     for guid, entry in pairs(ns.db.pendingVendor[ns.CharKey()] or {}) do
-        if type(entry) == "table" and entry.stackCount == 1 then returning[guid] = true end
+        if type(entry) == "table" then returning[guid] = true end
     end
     for guid in pairs(review) do returning[guid] = true end
     C_Timer.After(1, function()
@@ -484,12 +567,13 @@ function ID.Start(s, fromWorld)
     ID.Refresh()
 end
 
-function ID.OnLoot(s, key, qty, zone, run)
-    if leavingWorld or not ready or session ~= s or ID.Blocked() or not s.running or uncertain[itemType(key)] then return end
+function ID.OnLoot(s, key, qty, zone, run, filtered)
+    if leavingWorld or not ready or session ~= s or ID.Blocked() or uncertain[itemType(key)] then return end
+    if not s.running and s.autoPauseReason ~= "resting" then return end
     local now = GetTime()
     local prev = receipts[key]
     if prev and now - prev.at <= MATCH_SECONDS then
-        if prev.zone ~= zone or prev.run ~= run or prev.trimmed then
+        if prev.zone ~= zone or prev.run ~= run or prev.trimmed or prev.filtered ~= filtered then
             receipts[key] = nil -- indistinguishable sources while changing zones
             return
         end
@@ -497,11 +581,11 @@ function ID.OnLoot(s, key, qty, zone, run)
     end
     local entry = s.items[key]
     receipts[key] = {
-        count = qty, at = now, zone = zone, run = run,
+        count = qty, at = now, zone = zone, run = run, filtered = filtered,
         hadQuote = entry and entry.hadQuote, hadDE = entry and entry.hadDE,
     }
     -- BAG_UPDATE_DELAYED may precede CHAT_MSG_LOOT or follow it.
-    reconcile(key, now)
+    return reconcile(key, now)
 end
 
 local function context(open, active)

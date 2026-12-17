@@ -181,15 +181,13 @@ end
 
 function Lockouts.StartText(count, nextIn, short)
     local L = ns.L
-    if count >= CAP then
-        if not nextIn then return short and L.LOCKOUTS_FULL or L.START_DENIED end
-        return (short and L.START_WAIT_BRIEF or L.START_IN):format(ns.FormatDuration(nextIn))
-    end
-    -- In the micro bar the fraction labels the filled pips, not the nearby bag space.
+    -- The hour belongs to observed visits. Only WoW can confirm admission.
+    if count >= CAP and not nextIn then return short and L.DENIED_BRIEF or L.START_DENIED end
     if short then return ("%d/%d"):format(count, CAP) end
-    if count == 0 then return L.ALL_FREE end
+    if count >= CAP then return L.LOCKOUTS_FULL end
+    if count == 0 then return L.NO_VISITS end
     if count == CAP - 1 then return L.START_LAST end
-    return L.START_MORE:format(CAP - count)
+    return L.PAST_HOUR
 end
 
 function Lockouts.RecordSlot(name, instanceID, stamp)
@@ -370,7 +368,7 @@ function Lockouts.OnZoneCheck()
             -- A pre-1.0 character swap could leave an inside marker without a timer.
             -- Recover tracking without spending a second lockout slot.
             if wasOutside or not ns.db.run then
-                ns.Emit("INSTANCE_REENTERED", instID, name, now)
+                ns.Emit("INSTANCE_REENTERED", instID, name, now, wasOutside and cur.dirty)
             end
         else
             setActive({
@@ -419,11 +417,15 @@ function Lockouts.OnZoneCheck()
     ns.Emit("LOCKOUTS_CHANGED")
 end
 
+function Lockouts.IsItemLoot()
+    return lootingItem
+end
+
 function Lockouts.OnActivity(source)
     -- Loot or combat may be the first event after a portal transition.
     Lockouts.ReconcileZone()
     local cur = getActive()
-    if cur and (cur.refused or (cur.awaitActivity and source == "ready")) then return end
+    if cur and cur.refused then return end
     if source == "loot" and lootingItem then return end
     markCurrentDirty()
     ns.Tracker.MarkRunActivity()
@@ -764,7 +766,9 @@ ns.On("LOGIN", function()
     ns.RegisterEvent("ZONE_CHANGED", function() Lockouts.ReconcileZone() end)
     ns.RegisterEvent("ZONE_CHANGED_INDOORS", function() Lockouts.ReconcileZone() end)
     ns.RegisterEvent("PLAYER_REGEN_DISABLED", function() Lockouts.OnActivity() end)
-    ns.RegisterEvent("LOOT_READY", function() Lockouts.OnActivity("ready") end)
+    -- Only LOOT_OPENED tells us whether this came from a bag. Fast loot
+    -- without an open event can still be confirmed by actual loot or money.
+    ns.RegisterEvent("LOOT_READY", function() Lockouts.ReconcileZone() end)
     ns.RegisterEvent("LOOT_OPENED", function(_, _, fromItem)
         lootingItem = ns.IsSecret(fromItem) or fromItem == true
         if not lootingItem then Lockouts.OnActivity() end

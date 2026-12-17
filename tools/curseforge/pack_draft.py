@@ -15,7 +15,8 @@ import sync_vorschau as preview  # noqa: E402
 def main():
     directory = preview.DOCS
     project = preview.load_json("project.json")
-    target = project["version"]
+    target = project["campaign"]
+    preview.sync_hub(True)
     if re.fullmatch(r"\d+\.\d+\.\d+", target) is None:
         raise SystemExit("Check the draft version.")
     series = target.rsplit(".", 1)[0]
@@ -46,28 +47,56 @@ def main():
         files[f"Ankündigung-{lang}.md"] = message.encode()
     files[f"Changelog-{target}.md"] = (preview.release_notes(target) + "\n").encode()
     listing = (directory / "LISTING.md").read_text(encoding="utf-8")
-    if project["summary"] not in listing or project["title"] not in listing:
+    categories = project["categories"]
+    if not all(item in listing for item in (project["summary"], project["title"], *categories)):
         raise SystemExit("Update the project fields in LISTING.md.")
     launch = listing[listing.index("## Aufmerksamkeit"):listing.index("## Lokal bauen")]
+    submission = re.findall(r"^> ?(.*)$", launch, re.M)
+    if not submission or url not in submission:
+        raise SystemExit("Missing directory submission.")
+    files["Forever-Verzeichnis.md"] = ("\n".join(submission) + "\n").encode()
     files["Veröffentlichungsplan.md"] = launch.replace(
         "[Suchbegriffe und Filter](../FARM-1.0.md#suchvergleich-nach-freigabe)",
         "Suchbegriffe und Filter (WoW Forever 1.60.1, gleiche Sprache und Sortierung nach Relevanz)"
     ).encode()
+    files["Projektfelder.txt"] = f"""{url}
+
+Titel
+{project['title']}
+
+Kurztext
+{project['summary']}
+
+Hauptkategorie
+{categories[0]}
+
+Weitere Kategorien
+{', '.join(categories[1:])}
+
+Karussell aktivieren und {gallery[0]['file']} an die erste Stelle setzen.
+Weitere Bilder und ihre Beschriftungen stehen in gallery.json.
+
+Quellcode
+{project['source']}
+
+Themen für GitHub
+{', '.join(project['topics'])}
+""".encode()
     files["LIESMICH.txt"] = f"""HIVE Farm {series} · Lokaler Entwurf für CurseForge
 
 Entpacke den ganzen Ordner und öffne vorschau.html. Die Bilder liegen in art/.
 Die Vorschau enthält Beispieldaten. Installieren ist hier deaktiviert.
 Dieses Archiv ist für die Seitenvorschau bestimmt. Es enthält kein Addon.
 
-Erst nach dem Spieltest und Christians Freigabe veröffentlichen.
-Für die Galerie gilt die Reihenfolge in gallery.json. Das erste Bild ist das Titelbild.
-Die deutsche Grafik und die beiden Ankündigungen sind für die Community gedacht.
-In project.json steht unter previous der bisherige Kurztext zum Vergleich.
+Erst nach dem Spieltest und der Freigabe veröffentlichen.
+Projektfelder.txt enthält die Texte fürs Autorenportal. Die Reihenfolge in
+gallery.json beginnt mit dem Titelbild. Der Text darunter verwendet nur das
+Timerbild. Die öffentliche Adresse dafür kommt nach der Prüfung der Galerie
+in die ausgehende Beschreibung. Die lokale Vorschau behält ihren Bildpfad.
 
-Vor der Aktualisierung der Beschreibung die öffentliche Adresse des neuen Titelbilds
-prüfen und den lokalen Bildpfad in description-draft.md ersetzen. Bestehende Bilder
-bis zur erfolgreichen Umstellung behalten. Die Datei für {target} separat erstellen.
-Vor einer freigegebenen Ankündigung die sichtbare Version auf CurseForge prüfen.
+Die Ankündigungen und die beiden Bilder farm-1-0-*.png sind für die Community.
+Vor einer freigegebenen Ankündigung die sichtbare Version {target} prüfen.
+Für den Beitrag im Forever-Verzeichnis vorher nach einem bestehenden Eintrag suchen.
 
 Projekt {url}
 """.encode()

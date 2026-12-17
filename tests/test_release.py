@@ -1,0 +1,188 @@
+"""Offline gates for the local rehearsal and the optional publishing paths."""
+from contextlib import ExitStack, redirect_stdout
+import io
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import urllib.error
+
+sys.dont_write_bytecode = True
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import release as r  # noqa: E402
+from curseforge import visibility as v  # noqa: E402
+
+
+class VisibilityTests(unittest.TestCase):
+    draft = json.loads((ROOT / "docs/curseforge/project.json").read_text())
+
+    def test_public_release_and_overlapping_counts_are_separate(self):
+        data = {"id": 1863739, "game": "wow", "title": self.draft["title"], "summary": "old",
+                "categories": ["Auction & Economy", "Boss Encounters"], "downloads": {"total": 532},
+                "files": [{"uploaded_at": "2026-11-01"}, {"name": "new.zip", "uploaded_at": "2026-12-01",
+                           "type": "release", "versions": ["1.60.1"], "downloads": 200}]}
+        result = v.compare("cfwidget", json.dumps(data), self.draft)
+        self.assertEqual((result["downloads_total"], result["downloads_file"]), (532, 200))
+        self.assertTrue(result["release_for_forever"])
+        self.assertFalse(result["summary_matches"])
+        self.assertEqual(result["categories_extra"], ["Boss Encounters"])
+        for field, value in (("type", "beta"), ("versions", ["1.15.8"])):
+            previous = data["files"][1][field]
+            data["files"][1][field] = value
+            self.assertFalse(v.compare("cfwidget", json.dumps(data), self.draft)["release_for_forever"])
+            data["files"][1][field] = previous
+
+    def test_exact_sitemap_path_and_both_hub_assets(self):
+        source = '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>' + v.DIRECTORY
+        for slug, present in (("hive-farm", True), ("hive-farm/", True), ("hive-farm-copy", False)):
+            xml = source + "/addons/" + slug + "</loc></url></urlset>"
+            self.assertEqual(v.compare("directory", xml, self.draft)["slug_in_sitemap"], present)
+        assets = [{"name": "HIVEFarm-1.0.0.zip"}, {"name": "release.json"}]
+        data = json.dumps({"tag_name": "v1.0.0", "assets": assets})
+        self.assertEqual(v.compare("github_release", data, self.draft),
+                         {"tag": "v1.0.0", "zip": True, "release_json": True})
+
+    def test_unknown_responses_never_claim_missing_listings(self):
+        def absent():
+            return urllib.error.HTTPError(v.GITHUB, 404, "", {}, io.BytesIO())
+        replies = [io.BytesIO(b"{}"), absent(), absent(), io.BytesIO(b"<urlset/>")]
+        with patch.object(v.urllib.request, "urlopen", side_effect=replies):
+            self.assertTrue(all(row["status"] == "unknown" for row in v.snapshot(self.draft).values()))
+        repo = {"full_name": "hive-guild/hive-farm", "private": False, "homepage": None, "topics": ["lua"]}
+        replies = [TimeoutError(), io.BytesIO(json.dumps(repo).encode()), absent(), io.BytesIO(b"<html>")]
+        with patch.object(v.urllib.request, "urlopen", side_effect=replies):
+            report = v.snapshot(self.draft)
+            self.assertNotIn("lua", report["repository"]["topics_missing"])
+            self.assertEqual(report["github_release"]["status"], "no_public_release")
+
+
+class ReleaseTests(unittest.TestCase):
+    def setUp(self):
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        self.base = Path(stack.enter_context(tempfile.TemporaryDirectory()))
+        stack.enter_context(redirect_stdout(io.StringIO()))
+        stack.enter_context(patch.object(r, "DIST", self.base))
+        self.git = stack.enter_context(patch.object(r, "git", side_effect=self.local_git))
+        self.post = stack.enter_context(patch.object(r, "upload", return_value=123))
+        self.request = stack.enter_context(patch.object(r.urllib.request, "urlopen", side_effect=AssertionError))
+        self.run = stack.enter_context(patch.object(r.subprocess, "run"))
+        self.key = stack.enter_context(patch.object(r, "token", side_effect=AssertionError))
+        self.args = [self.base / "addon.zip", None, 1863739, 7, "notes", "1.0.0", "release"]
+
+    def local_git(self, *args):
+        return {
+            ("rev-parse", "--git-common-dir"): str(self.base),
+            ("rev-parse", "HEAD"): "abc",
+            ("branch", "--show-current"): "main",
+            ("status", "--porcelain"): "",
+            ("tag", "-l", "v*"): "",
+            ("ls-remote", "origin", "refs/tags/v1.0.0", "refs/tags/v1.0.0^{}"):
+                "tag\trefs/tags/v1.0.0\nabc\trefs/tags/v1.0.0^{}",
+        }[args]
+
+    def test_receipt_reuses_confirmed_upload_only_for_exact_release(self):
+        self.assertEqual(r.upload_once(*self.args), 123)
+        self.assertEqual(r.upload_once(*self.args), 123)
+        self.args[-1] = "beta"
+        with self.assertRaises(SystemExit):
+            r.upload_once(*self.args)
+        self.post.assert_called_once()
+
+    def test_timeout_or_invalid_file_id_cannot_be_retried_blindly(self):
+        self.post.side_effect = [TimeoutError(), 0, None, "200"]
+        for n in range(4):
+            self.args[-2] = "1.0." + str(n)
+            with self.assertRaisesRegex(SystemExit, "offen"):
+                r.upload_once(*self.args)
+            with self.assertRaisesRegex(SystemExit, "bereits begonnen"):
+                r.upload_once(*self.args)
+        self.assertEqual(self.post.call_count, 4)
+
+    def test_explicit_rejection_permits_corrected_attempt(self):
+        self.post.side_effect = [r.Declined("rejected"), 456]
+        with self.assertRaisesRegex(SystemExit, "rejected"):
+            r.upload_once(*self.args)
+        self.assertEqual(r.upload_once(*self.args), 456)
+
+    def test_http_failure_classification_and_no_reflected_response(self):
+        for status in [400, 403, 408, 409, 422, 500, 504]:
+            self.request.side_effect = urllib.error.HTTPError(r.API, status, "", {}, io.BytesIO(b"payload"))
+            reject = status in (400, 403, 422)
+            with self.assertRaises(r.Declined if reject else SystemExit) as exc:
+                r.api("/test", "example", b"archive")
+            self.assertNotIn("payload", str(exc.exception))
+            self.assertNotIn("example", str(exc.exception))
+
+    def test_only_forever_version_matches(self):
+        with patch.object(r, "api", side_effect=[
+            [{"id": 12, "slug": "wow-forever"}, {"id": 13, "slug": "other"}],
+            [{"id": 42, "name": "1.60.1", "gameVersionTypeID": 13},
+             {"id": 24, "name": "1.60.1", "gameVersionTypeID": 12}],
+        ]):
+            self.assertEqual(r.game_version(None), (24, "1.60.1"))
+
+    def test_rehearsal_never_accesses_credentials_or_services_and_keeps_source(self):
+        paths = {name: (ROOT / name).read_bytes() for name in (r.TOC, r.CORE)}
+        target_version = r.package.version().split("-rc.")[0]
+        with patch.object(r, "run_gate"), patch.object(r, "test_archive") as check:
+            r.main([target_version, "--dry-run", "--wowup"])
+        self.assertEqual(check.call_count, 2 if "-rc." in r.package.version() else 1)
+        self.key.assert_not_called()
+        self.post.assert_not_called()
+        self.request.assert_not_called()
+        for call in self.run.call_args_list:
+            self.assertIn("tools/curseforge/pack_draft.py", call.args[0])
+        target = check.call_args.args[0]
+        self.assertEqual(target.name, f"HIVEFarm-{target_version}.zip")
+        self.assertEqual({name: (ROOT / name).read_bytes() for name in paths}, paths)
+        with r.zipfile.ZipFile(target) as z:
+            for name, src in r.package.manifest():
+                expected = Path(src).read_bytes()
+                if name in paths:
+                    expected = expected.replace(r.package.version().encode(), target_version.encode())
+                self.assertEqual(z.read(name), expected)
+        asset = json.loads(target.with_name("release.json").read_text())["releases"][0]
+        self.assertEqual(asset["filename"], target.name)
+        self.assertEqual(asset["metadata"], [{"flavor": "forever", "interface": 16001}])
+
+    def test_unrelated_or_unapproved_version_cannot_reach_the_network(self):
+        with self.assertRaises(SystemExit):
+            r.main(["8.8.8", "--dry-run"])
+        with self.assertRaises(SystemExit):
+            r.main(["8.8.8", "--wowup"])
+        self.key.assert_not_called()
+        self.request.assert_not_called()
+        self.run.assert_not_called()
+
+    def test_topics_are_additive_and_existing_homepage_stays(self):
+        info = json.loads((ROOT / "docs/curseforge/project.json").read_text())
+        current = {"full_name": r.REPO, "private": False, "homepage": "existing", "topics": ["lua", "keep"]}
+        opts = r.github_plan(info, current)
+        self.assertIn("wow-auction-economy", opts)
+        self.assertNotIn("lua", opts)
+        self.assertNotIn("--homepage", opts)
+        self.assertNotIn("--remove-topic", opts)
+        current["private"] = True
+        with self.assertRaises(SystemExit):
+            r.github_plan(info, current)
+
+    def test_git_host_release_reuses_verified_tag_and_never_touches_curseforge(self):
+        r.publish_github("1.0.0", Path("HIVEFarm-1.0.0.zip"), Path("release.json"), "notes", [])
+        command = self.run.call_args.args[0]
+        self.assertEqual(command[:4], ["gh", "release", "create", "v1.0.0"])
+        self.assertIn("--verify-tag", command)
+        self.assertIn("release.json", command)
+        self.post.assert_not_called()
+        self.key.assert_not_called()
+        self.git.side_effect = ["other\trefs/tags/v1.0.0", "abc"]
+        with self.assertRaises(SystemExit):
+            r.publish_github("1.0.0", Path("archive.zip"), Path("release.json"), "", [])
+        self.run.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

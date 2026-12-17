@@ -1262,8 +1262,7 @@ test("price hygiene (#3): Trash-BoE protection, DE queue safety and persistent S
     eq(envE.HIVEFarmDropToast:IsShown(), false, "no inflated big-drop toast for enchanter trash BoEs")
     envE.FireEvent("BAG_UPDATE_DELAYED")
     local deQ = nsE.Disenchant.GetQueue()
-    eq(#deQ, 1, "stale quotes cannot arm a disenchant action")
-    eq(deQ[1].id, 20001, "slow BoE with a recent quote can still be disenchanted")
+    eq(#deQ, 0, "neither stale quotes nor a slow market can justify destroying valuable gear")
 
     -- C) Persistent Shift-Click Vendor Override + Normal Left-Click Session Override + Persistence across Logout
     nsN.Tracker.AddLootedItem(goodBoE, 20003, 1) -- 25g TSM
@@ -1287,7 +1286,7 @@ test("price hygiene (#3): Trash-BoE protection, DE queue safety and persistent S
     eq(nsN.Prices.IsVendorOverride(20003), false, "normal left-click does NOT set permanent override")
     eq(nsN.db.session.items[nsN.Tracker.ItemKey(goodBoE, 20003)].forcedVendor, true, "normal left-click sets session forcedVendor")
 
-    -- Shift+Left-click -> permanent vendor override ON (shows VND* tag & persists in DB)
+    -- Shift+Left-click -> permanent vendor override ON (shows the sale rule and persists in DB)
     envN.state.shiftDown = true
     local targetRow
     for i = 1, #sessPage.lootRows do
@@ -1299,9 +1298,9 @@ test("price hygiene (#3): Trash-BoE protection, DE queue safety and persistent S
     assert(targetRow ~= nil, "goodBoE row located")
     targetRow:Click("LeftButton")
     eq(nsN.Prices.IsVendorOverride(20003), true, "Shift+click enables permanent vendor override")
-    eq(targetRow.src:GetText(), "Händler*", "loot row displays plain Händler* tag when permanent override is active")
+    eq(targetRow.src:GetText(), nsN.L.SRC_CHIP_RULE, "a permanent sale rule has its own label")
     targetRow._scripts.OnEnter(targetRow)
-    assert(table.concat(envN.GameTooltip.lines, "\n"):find("Dauerhaft auf Händlerpreis", 1, true),
+    assert(table.concat(envN.GameTooltip.lines, "\n"):find(nsN.L.TIP_PERM_VENDOR_ACTIVE, 1, true),
         "loot tooltip shows permanent vendor override notice")
 
     -- Loot another goodBoE while override is active -> valued at vendor & NO Big-Drop Toast
@@ -3955,7 +3954,7 @@ test("31. Shared profit margin (saved 10% + menu), [x] skip icon button & combat
     env.FireEvent("BAG_UPDATE_DELAYED")
     ns.HUD.Refresh()
 
-    -- Prices.Evaluate respects margin: tinyBoP & fresh slowBoE -> VND (sellable at merchant), staleBoE -> VND + stale (protected!), borderBoP & bigBlue -> ATR-DE
+    -- Prices.Evaluate may use VND for a slow market even when a sale would lose gold.
     local vTiny, sTiny = ns.Prices.Evaluate(tinyBoP, 51001)
     eq(sTiny, "VND", "BoP with +25c DE gain falls back to vendor price at 10% margin")
     eq(vTiny, 10000, "BoP with +25c DE gain uses vendor price")
@@ -3971,13 +3970,13 @@ test("31. Shared profit margin (saved 10% + menu), [x] skip icon button & combat
     eq(sBorder, "ATR-DE", "BoP with exact +10% DE gain uses DE price")
     eq(vBorder, 11000, "BoP with exact +10% DE gain gets DE value")
 
-    -- Merchant scan includes tinyBoP & fresh slowBoE, protects staleBoE, borderBoP & bigBlue
+    -- Only the low-margin bound piece belongs at the merchant.
     local mCands = ns.BagActions.ScanMerchant()
-    eq(#mCands, 2, "below-margin tinyBoP and fresh slowBoE are queued for merchant sell (staleBoE stays protected)")
+    eq(#mCands, 1, "only the below-margin tinyBoP is queued for merchant sell")
     local mIds = {}
     for i = 1, #mCands do mIds[mCands[i].id] = true end
     eq(mIds[51001], true, "tinyBoP is cleanly sellable at merchant")
-    eq(mIds[51006], true, "fresh slowBoE below margin is cleanly sellable at merchant")
+    eq(mIds[51006], nil, "slow sales do not cancel the higher auction price")
     eq(mIds[51007], nil, "stale-AH green BoE stays intentionally protected from merchant auto-sell")
 
     -- DE queue has ONLY bigBlue (+150%) and borderBoP (+10%); tinyBoP, ahBoE, slowBoE & staleBoE excluded
@@ -3987,7 +3986,7 @@ test("31. Shared profit margin (saved 10% + menu), [x] skip icon button & combat
     eq(deQ[1].gainPct, 150, "candidate stores rounded gainPct")
     eq(deQ[2].id, 51002, "exact 10% candidate (borderBoP) is second in queue")
 
-    -- 3. Prices tab menu control changes margin live (0% includes 5 current positive-gain items, 20% drops borderBoP)
+    -- 3. Prices tab menu control changes margin live.
     ns.Window.Show("prices")
     local pricesPage
     for i = 1, #env.state.frames do
@@ -3997,10 +3996,10 @@ test("31. Shared profit margin (saved 10% + menu), [x] skip icon button & combat
     assert(pricesPage, "Prices tab profitSeg control built")
     eq(#pricesPage.profitSeg.buttons, 5, "profitSeg exposes 5 preset steps (0/5/10/20/30%)")
 
-    -- At 0% only the stale item stays protected despite a potential gain.
+    -- The slow item is more valuable intact even at 0%.
     pricesPage.profitSeg.buttons[1]:Click("LeftButton")
     eq(ns.db.prices.deMinMarginPct, 0, "clicking 0% updates deMinMarginPct live")
-    eq(#ns.Disenchant.GetQueue(), 5, "at 0% the stale BoE remains protected from disenchant")
+    eq(#ns.Disenchant.GetQueue(), 4, "at 0% stale and more valuable items remain protected")
     eq(#ns.BagActions.ScanMerchant(), 0, "at 0% margin below-margin items become DE and leave merchant sell")
 
     -- Click 20% -> only bigBlue (+150%) remains

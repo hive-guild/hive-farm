@@ -4,18 +4,19 @@ Track **gold per hour, loot and dungeon runs in World of Warcraft: Forever** (1.
 
 [Download on CurseForge](https://www.curseforge.com/wow/addons/hive-farm) · [Changelog](CHANGELOG.md) · [Deutsch](#einstieg)
 
-**Local test build 1.0.0-rc.1.** The public download may be an earlier version. The gallery below uses a simulated session.
+**Local test build 1.0.0-rc.1.** The public download may be an earlier version. These screenshots use sample runs.
 
-1. Choose a HUD in the quick tour and press **Start** when you begin farming. Click the arrows next to the gear to switch layouts. The gear opens the menu, as do a right-click on the Farm minimap icon and `/hf`.
-2. Follow the timer and your loot. An asterisk marks estimates. A reset does not clear an hourly entry. The countdown tracks a recorded visit. If WoW blocks entry, Farm keeps the warning even when that timer ends.
-3. Open **Stats** or use `/hf stats` after three complete runs of the same dungeon. The typical run is the median of your last three to five measured runs there.
-4. In **Prices**, choose one minimum profit for auctions and disenchanting. It starts at **5%** on a fresh install and keeps your previous disenchant setting on update. The 5% auction cut applies to both estimates before this comparison when enabled.
-5. At a merchant, hover over **Sell vendor loot** before selling. One click sells up to 12 stacks. **Grey items already in your bags are included.** Other items need a matching loot record. Review permanent vendor rules before testing. Vendor prices work without another addon.
-6. If an older session lost its item records, **Review soulbound gear** can show possible matches after the regular sale. Pick individual pieces carefully. An older item can look identical. **Add to sale** updates the preview. Selling still takes a separate click.
+![Live gold per hour, session value and time on the compact HUD](docs/curseforge/art/gallery-farms-en.png)
 
-![Last and typical loot value after a Stratholme run](docs/curseforge/art/farm-1-0-en.png)
+[Compare solo farms](docs/curseforge/art/showcase-overview-en.png) · [Check a merchant sale](docs/curseforge/art/gallery-session-en.png) · [Switch layouts](docs/curseforge/art/gallery-hud-en.png)
 
-[Compare farming spots](docs/curseforge/art/showcase-overview-en.png) · [Check a merchant sale](docs/curseforge/art/gallery-session-en.png) · [Choose a HUD](docs/curseforge/art/gallery-hud-en.png)
+1. Choose a HUD in the quick tour and press **Start** when you begin farming. The arrows next to the gear switch layouts. The gear opens the menu. You can also right-click the Farm minimap icon or use `/hf`.
+2. Watch your run time and loot. An asterisk marks estimates. The hourly count tracks recorded visits. WoW can turn you away even at 4/5. A reset or an expiring local timer won’t clear the **Entry denied** warning.
+3. Open **Stats** or use `/hf stats` to compare farming spots. After three complete runs of a dungeon, see the median of your last three to five runs there.
+4. In **Prices**, set one minimum profit for auctions and disenchanting. New installs start at **5%**. Updates keep your previous disenchant setting. When enabled, the 5% auction cut comes off both estimates before this comparison.
+5. **Left-click** a drop to use its vendor price for this session. Click again to restore automatic pricing. **Shift-click** to always offer this item for sale, even when auction or disenchant prices are higher. Shift-click again to remove the rule.
+6. Hover over the merchant button to check each batch of up to 12 stacks. **Grey items already in your bags are included.** Other items need a matching loot record. Without an auction source, **Sell without AH prices** warns you before selling tradeable green gear.
+7. **Review soulbound gear** can show possible matches from older sessions. **Review unpriced loot** lets you select common drops without an auction price. Check each item carefully. Older gear can look identical. **Add to sale** updates the preview. Selling still takes a separate click.
 
 ## Einstieg
 
@@ -25,11 +26,11 @@ Die ersten 60 Sekunden beruhigen die Hochrechnung. Deine Session bleibt beim Neu
 
 **Was ist mein Run wert?** Sicheres Gold umfasst geplünderte Münzen und den Händlerwert der entsprechend bewerteten Beute. Ein Stern markiert geschätzte Auktions- oder Materialwerte. Reparaturen und Verbrauchskosten kannst du gesondert abziehen. Ein Minus bleibt sichtbar. Offene Preise können nachträglich eintreffen.
 
-**Wie typisch war der Run?** Nach dem Verlassen erscheint kurz der letzte Durchgang. Unter **Session → Letzte** stehen die letzten 20 Runs. In **Statistik** siehst du ab drei vollständigen Messungen den Median aus bis zu fünf Runs pro Instanz. Der Tooltip zeigt die Spanne. Ein einzelner Glückstreffer fällt dadurch weniger ins Gewicht.
+**Wie typisch war der Run?** Nach dem Verlassen erscheint kurz der letzte Durchgang. Unter **Session → Letzte** stehen die letzten 20 Runs. In **Statistik** siehst du ab drei vollständigen Messungen den Median aus bis zu fünf Runs pro Instanz. Der Tooltip zeigt die Spanne. Ein einzelner Glückstreffer fällt dadurch weniger ins Gewicht. Bei einer Rückkehr in dieselbe erkannte Kopie zählt die Fortsetzung nicht als zweiter vollständiger Run.
 
-**Was zählt der Timer?** Jede neue Instanz zählt ab Eintritt 60 Minuten. Das Limit liegt bei fünf pro Stunde. Ein Reset lässt den Stundenplatz belegt. Ein Wiedereintritt in dieselbe erkannte Kopie kostet keinen weiteren Eintrag. Bei 4/5 steht **Fast am Limit**. WoW kann dich bereits abweisen. Bei 5/5 zeigt der Timer, wann ein gezählter Besuch abläuft.
+**Was zählt der Timer?** Jede neue Instanz zählt ab Eintritt 60 Minuten. Das Limit liegt bei fünf pro Stunde. Ein Reset lässt den Stundenplatz belegt. Ein Wiedereintritt in dieselbe erkannte Kopie kostet keinen weiteren Eintrag. Bei 4/5 steht **Fast am Limit**. WoW kann dich bereits abweisen. Bei fünf gezählten Besuchen zeigt die Kachel **Limit voll**, die Leiste **5/5**. Die einzelnen Ablaufzeiten findest du im Tooltip und im Sessionfenster.
 
-**Eintritt abgelehnt** bedeutet, dass WoW den letzten Versuch gesperrt hat. Die genaue Restzeit liefert das Spiel nicht. Die Meldung bleibt über den lokalen Countdown, einen Reset und das Neuladen hinweg erhalten. Sie verschwindet bei Aktivität in einer erkannten neuen Instanz oder spätestens eine Stunde nach der letzten Ablehnung. Das ist keine neue Stunde Wartezeit. Im Tooltip stehen die einzelnen Zeiten. Mit Umschalt-Klick kannst du draußen trotzdem einen Reset versuchen.
+**Eintritt abgelehnt** bedeutet, dass WoW den letzten Versuch gesperrt hat. Die genaue Restzeit liefert das Spiel nicht. Die Meldung bleibt beim Ablauf eines gezählten Besuchs, beim Reset und beim Neuladen bestehen. Sie verschwindet bei Aktivität in einer erkannten neuen Instanz oder spätestens eine Stunde nach der letzten Ablehnung. Das ist keine neue Stunde Wartezeit. Mit Umschalt-Klick kannst du draußen trotzdem einen Reset versuchen.
 
 ### Wann lohnt sich das AH oder Entzaubern?
 
@@ -45,11 +46,15 @@ Unter **Preise → Mindestgewinn für AH und Entzaubern** stellst du beides zusa
 - Öffne den Tooltip über dem Verkaufsknopf. Dort stehen die nächsten Stapel, ihr Wert und Gründe für zurückgehaltene Beute. Ein Klick verkauft bis zu zwölf Stapel. **Weiterverkaufen** bietet den Rest an. Der Zähler steigt erst, wenn die betreffenden Stapel aus der Tasche verschwunden sind.
 - **Graue Gegenstände aus dem Altbestand** kommen wie bisher mit in den Verkauf. Für andere Gegenstände braucht Farm eine eindeutige Zuordnung zur erfassten Beute. Das gilt auch im Reagenzienbeutel. Alte Ausrüstung, gemischte Stapel, Quests, Epics, Ausrüstungssets und übersprungene Entzauberungen bleiben aus dem normalen Angebot.
 - Hat eine ältere Session die Zuordnung verloren, erscheint nach dem normalen Angebot gegebenenfalls **Gebundene Beute prüfen**. Die Liste enthält mögliche Treffer aus deinen Instanzruns. Auch ein älteres, gleiches Teil kann dabei sein. Nichts ist vorausgewählt. Prüfe jedes Stück und übernimm nur deine Auswahl mit **Zum Verkauf**. Erst der nächste Verkaufsklick verkauft sie. Beim Schließen des Händlers verfällt die Auswahl. Diese Liste erlaubt kein Entzaubern.
-- Die Einstellung **Schwer verkäufliche BoEs** bewertet grüne und blaue Ausrüstung bei einer gemeldeten Verkaufsrate unter 3 % zum Händler- oder Materialwert. Schalte sie aus, wenn der AH-Preis auch bei geringer Nachfrage zählen soll.
-- Fehlt ein verlässlicher AH-Preis, bleiben Materialien, Rezepte und blaue handelbare Ausrüstung im Zweifel in der Tasche. Für gewöhnliche und grüne Ausrüstung ohne bisherige AH-Bewertung kann der Händlerpreis ausreichen. Fällt ein zuvor erkannter Preis aus oder fehlt ein Teil der Materialpreise, hält der Händler den Fund zurück.
-- Ein Klick auf eine Beutezeile ändert die Bewertung für die Session. **Umschalt-Klick** setzt oder entfernt die dauerhafte Händlerregel für diesen Gegenstand. Prüfe diese Regel vor dem Verkauf. Sie hat Vorrang vor den Preisquellen. Der Qualitätsfilter **Alle** erfasst die gesamte Beute.
+- Bei geringer Nachfrage kann **Schwer verkäufliche BoEs** deine Goldschätzung senken. Für Händler und Entzaubern zählt trotzdem der volle verfügbare AH-Erlös nach Gebühren.
+- Bei **Beute ohne AH-Preis prüfen** kannst du einzelne weiße Verbrauchsgegenstände und sonstigen Beifang ohne bekannten Kurs nur für diesen Besuch auswählen. Gibt es beide Arten von Vorschlägen, heißt der Knopf **Beute prüfen**. Materialien, Rezepte und blaue handelbare Ausrüstung bleiben ohne verlässlichen Preis in der Tasche.
+- Liefert eine aktive AH-Quelle für ein grünes Ausrüstungsteil keinen Preis, bleibt es ebenfalls in der Tasche. Ohne aktive Quelle kann Farm grüne Ausrüstung zum Händlerpreis anbieten. Der Knopf warnt dann mit **Verkaufen ohne AH-Preis**. Fällt ein zuvor erkannter Preis aus oder fehlen einzelne Materialpreise, hält Farm den Fund zurück.
+- **Linksklick** auf eine Beutezeile setzt den Händlerpreis für diese Session. Ein weiterer Klick schaltet wieder auf automatische Bewertung. Das Händlerangebot bleibt dabei gleich.
+- **Shift-Klick** bietet diese Variante samt Zufallsbonus dauerhaft zum Verkauf an, auch bei besseren AH- oder Entzauberpreisen. Ein weiterer Shift-Klick entfernt die Regel. Verkauft wird erst mit dem Verkaufsknopf beim Händler.
+- Die Mindestqualität filtert nur die Statistik. Auch ausgeblendete Beute kann unter den Aktionen auftauchen.
+- Für eindeutig zugeordnete Verkäufe steht der Händlererlös in der laufenden Session fest. Spätere AH-Preise gelten nur für den Rest. Der Rückblick auf einen abgeschlossenen Run zeigt den Stand am Ausgang.
 - Verzauberer können passende neue grüne und blaue Ausrüstung direkt im HUD entzaubern. Rechtsklick oder **×** überspringt den Vorschlag. Das Löschen von grauem Plunder bei Platzmangel braucht einen zweiten Klick.
-- Für frisch gelootete Muscheln erscheint **Öffnen** unter den HUD-Aktionen, sobald die Tasche lesbar und entsperrt ist. Plunder bei höchstens zwei freien Plätzen und lohnendes Entzaubern stehen davor. Rechtsklick überspringt diese Art Behälter für die Session.
+- Für frisch gelootete Muscheln erscheint **Öffnen** unter den HUD-Aktionen, sobald die Tasche lesbar und entsperrt ist. Plunder bei höchstens zwei freien Plätzen und lohnendes Entzaubern stehen davor. Rechtsklick überspringt diese Art Behälter für die Session. Öffnest du eine erkannte Muschel im HUD während der automatischen Stadtpause, zählt ihr Inhalt weiter zur Session. Die Uhr bleibt stehen.
 
 ### Preise, HUD und Befehle
 
@@ -78,6 +83,7 @@ python3 -I tools/build_media.py
 python3 -I tools/curseforge/sync_vorschau.py --check
 python3 -I tools/package.py
 python3 -I tools/sync_client.py --check
+python3 -I tools/release.py 1.0.0 --dry-run
 ```
 
 [Produktcheck und Spieltest](docs/FARM-1.0.md) · [Offline-Vorschau](tools/preview/README.md) · [CurseForge-Entwurf](docs/curseforge/LISTING.md) · [Lizenz](LICENSE)

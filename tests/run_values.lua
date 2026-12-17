@@ -398,7 +398,7 @@ return function(test, eq, boot)
         n.On("RUN_FINISHED", function() unreset = n.Lockouts.HasUnresetInstance() end)
         n.Tracker.StartSession()
         zone(e, true)
-        e.FireEvent("LOOT_READY")
+        e.FireEvent("LOOT_OPENED", true, false)
         e.state.now = e.state.now + 180
         e.state.inInstance = false
         e.state.instanceType = "none"

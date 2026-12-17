@@ -1,56 +1,48 @@
 # HIVE Farm 1.0 auf CurseForge
 
-**Lokaler Entwurf vom 17.12.2026.** Christian entscheidet nach dem Spieltest über die Veröffentlichung. Im Testclient läuft `1.0.0-rc.1`. Das Ziel für CurseForge ist `1.0.0`. Bei der öffentlichen Abfrage war [0.9.7](https://www.curseforge.com/wow/addons/hive-farm/files/10357462) die aktuelle Datei.
+**Lokaler Entwurf vom 17.12.2026.** Vor der Veröffentlichung steht der Spieltest mit `1.0.0-rc.1` an. Auf CurseForge ist [0.9.7](https://www.curseforge.com/wow/addons/hive-farm/files/10357462) die aktuelle Datei. Die Seite, das Paket für 1.0 und alle Beiträge warten auf Freigabe.
 
-[Projektseite, Galerie, Suchtreffer, WoWUp und Ankündigung ansehen](vorschau.html) · [Spieltest und Marktvergleich](../FARM-1.0.md)
+[Seite, Galerie, Suchtreffer, WowUp und Ankündigung ansehen](vorschau.html) · [Spieltest und Marktvergleich](../FARM-1.0.md)
 
 ## Die Projektseite
 
-Den Titel vom 16.12., den Slug, den Avatar und die Kategorien beibehalten. Der Name enthält schon die zentralen Suchbegriffe. Die 1.0 steht im ersten Absatz, im Titelbild, bei der Datei und in der Ankündigung. Damit kann der Projektname beim nächsten Update gleich bleiben.
+Titel, Slug und Avatar bleiben. Der Titel deckt die Suche nach Gold pro Stunde, Beute und Instanzlimit bereits ab. Der Kurztext nennt die Solo-Farmen und zeigt, dass man mit den Händlerpreisen loslegen kann. In die ersten Zeilen der Beschreibung gehört, was man nach drei Runs über seinen Farmspot weiß. Die Version steht bei der Datei, in den Änderungen und in den beiden Ankündigungen. So kann das Titelbild beim nächsten Patch stehen bleiben.
 
 | Feld | Vorbereiteter Inhalt |
 | --- | --- |
 | [Projekt](https://www.curseforge.com/wow/addons/hive-farm) | `1863739` · `hive-farm` · `flyleaf_` |
 | Titel | HIVE Farm – Gold per Hour, Loot & Instance Lockout Tracker |
-| Kurztext · 112 von 256 Zeichen | Track gold per hour (GPH) in WoW Forever. Compare dungeon runs, beat your best time and see which drops to keep. |
+| Kurztext · 136 von 256 Zeichen | Compare solo farms in WoW Forever with live gold per hour (GPH), a loot tracker and a dungeon run timer. Works with vendor prices alone. |
 | Hauptkategorie | Auction & Economy |
-| Weitere Kategorien | Bags & Inventory, Boss Encounters, Enchanting, Miscellaneous |
-| Client | World of Warcraft: Forever 1.60.1 · Interface `16001` · EN und deDE |
+| Weitere Kategorien | Bags & Inventory, Enchanting |
+| Client | World of Warcraft Forever 1.60.1 · Interface `16001` · EN und deDE |
 | Datei nach Freigabe | HIVE Farm 1.0.0 · Release · `HIVEFarm-1.0.0.zip` |
 | Quellcode | [GitHub](https://github.com/hive-guild/hive-farm) · MIT für den Code. Die Ausnahmen für Marke, Bilder und Inter stehen in der [Lizenz](../../LICENSE). |
-| Grafik | [Bisheriger Avatar](art/avatar.png) · [Neues Titelbild](art/farm-1-0-en.png) |
+| Grafik | [Bisheriger Avatar](art/avatar.png) · [Titelbild](art/gallery-farms-en.png) |
 | Inhalte | [Felder und bisheriger Kurztext](project.json) · [Beschreibung in HTML](description-draft.md) · [Galerie und Bildtexte](gallery.json) · [Versionshinweise](../../CHANGELOG.md) |
 
-Der bisherige Kurztext hat 236 Zeichen. Im neuen Text kommen Gold pro Stunde, Run-Vergleich und Beuteentscheidung vor den Namen der Preis-Addons. Die Beschreibung nennt alle sechs Quellen und den Einstieg ohne Zusatz-Addon. Der [offizielle Suchfilter](https://docs.curseforge.com/rest-api/) nennt Projektname und Autor. Welche Felder die Website und die App wie gewichten, ist öffentlich nicht belegt.
+Der bisherige Kurztext umfasst 236 Zeichen. Die sechs optionalen Preisquellen stehen in der Beschreibung. Im Entwurf entfallen die Kategorien *Boss Encounters* und *Miscellaneous*. Wer Bosswarnungen sucht, würde hier etwas anderes erwarten. Wie Website und App die einzelnen Felder gewichten, ist öffentlich nicht belegt.
 
 ## Galerie in dieser Reihenfolge
 
-1. [Worth another run?](art/farm-1-0-en.png) ist das Titelbild. Eine Rechtschaffene Kugel macht den Run mit 30g 53s* wertvoller als den typischen Durchgang mit 23g 41s*. Der Stern markiert geschätzte Preise.
-2. [Beat your best time](art/gallery-timer-en.png) zeigt das HUD direkt in Zul’Farrak.
-3. [Compare your farming spots](art/showcase-overview-en.png) vergleicht Dungeons und offene Welt mit dem sicheren Anteil und den Schätzungen.
-4. [Keep the orb. Sell the junk.](art/gallery-session-en.png) zeigt das Angebot für 14 Stapel in zwei Klicks. Die Kugel bleibt in der Tasche.
-5. [What you keep after fees](art/gallery-prices-hud-en.png) zeigt die 5 % Gebühr am Beispiel der Kugel. Aus 22g werden 20g 90s.
-6. [Switch layouts in one click](art/gallery-hud-en.png) zeigt den Einstieg mit den Pfeilen und die HUD-Einstellungen.
+CurseForge zeigt das erste Bild bereits über der Beschreibung. Der Einstieg darunter hat deshalb zwei kurze Absätze. Das einzige Bild im Text zeigt die Micro-Leiste. Alle Details sind auch im [Galerieentwurf](gallery.json) hinterlegt.
 
-Die Bilder nutzen Original-Texturen, echte Addon-Ansichten aus dem Offline-Renderer und nachgestellte Zahlen. Das Zul’Farrak-Motiv ist eine Montage auf einem anonymisierten Spielausschnitt. Die zwei Ansichten im Händlerbild zeigen die Session und ein eigenes Verkaufsbeispiel. Die Erträge sind Beispiele. Für die Ankündigung gibt es auch ein [deutsches Motiv](art/farm-1-0-de.png).
+1. [Gold per hour](art/gallery-farms-en.png) zeigt Gold pro Stunde, Wert und Dauer derselben laufenden Session im Kompakt-HUD.
+2. [Compare your solo farms](art/showcase-overview-en.png) zeigt in der Statistik vier Solo-Farmen nach Gold pro Stunde sortiert. Links stehen die Dungeonzeilen vergrößert.
+3. [Keep the cloth. Sell the rest.](art/gallery-session-en.png) zeigt die Beuteliste und drei Zustände am Händler für denselben Tascheninhalt. Zwei Klicks verkaufen 14 Stücke, die 20 Magiestoff bleiben.
+4. [Run time](art/gallery-timer-en.png) zeigt die Micro-Leiste bei 10:15 und vier gezählten Besuchen.
+5. [Set your minimum profit](art/gallery-prices-hud-en.png) zeigt die aktive Auktionsgebühr und die gewählte Mindestmarge. Beide stehen im Beispiel auf 5 %.
+6. [Switch layouts in one click](art/gallery-hud-en.png) zeigt Kachel und Micro-Leiste mit derselben Beute im gleichen Maßstab. Die Kreise markieren die Schaltflächen neben dem Zahnrad.
+
+Die Ansichten stammen aus dem Addon mit simulierten Beutedaten. Das Timerbild nutzt einen anonymisierten Spielausschnitt. Die übrigen Hintergründe kommen aus dem Instanzjournal. Die großen Zahlen müssen jeweils auch in der gezeigten Ansicht stehen. Das prüft der Bildbau anhand der eingeblendeten Beschriftungen. Alle Erträge sind Beispiele. Für die Auswahl der Routen siehe [Solo-Farmen](../FARM-1.0.md#solo-farmen-im-vergleich).
 
 ## Aufmerksamkeit für 1.0
 
-Die [deutsche und englische Nachricht](launch.json) steht in der Vorschau unter **Ankündigung**. Die vorbereiteten Texte erst nach einer sichtbaren, installierbaren Veröffentlichung und mit Freigabe für den jeweiligen Kanal verwenden. Ein konkretes Run-Beispiel genügt für den ersten Post. Für ein kurzes Update passt auch Folgendes.
+Für die [Ankündigungen](launch.json) gibt es je ein [deutsches](art/farm-1-0-de.png) und [englisches](art/farm-1-0-en.png) Motiv. Je nach Kanal eine Sprache und ein Bild wählen. Die fertigen Beiträge sind im Entwurfspaket. Vor einem freigegebenen Versand prüfen, ob 1.0 sichtbar und für Forever installierbar ist.
 
-**Deutsch**
+### Das Forever-Verzeichnis
 
-> HIVE Farm 1.0 zeigt dir nach jedem Dungeon Zeit und Beutewert. Ab drei vollständigen Runs siehst du, was du dort meistens verdienst. Neu sind außerdem die gemeinsame Marge für AH und Entzaubern und die Vorschau beim Händler.
->
-> https://www.curseforge.com/wow/addons/hive-farm
-
-**English**
-
-> HIVE Farm 1.0 shows your time and loot value as you leave a dungeon. After three full runs, see what you usually earn there. Set one profit margin for auctions and disenchanting, then check the next batch before selling at the vendor.
->
-> https://www.curseforge.com/wow/addons/hive-farm
-
-**[Einreichung für das Forever-Verzeichnis](https://wowforeveraddons.com/forum/new?b=compatibility)**
+[Einreichung zur Kompatibilität](https://wowforeveraddons.com/forum/new?b=compatibility) · Davor im [Verzeichnis](https://wowforeveraddons.com/category/auction) noch einmal nach HIVE Farm suchen.
 
 > **Please add HIVE Farm to Auction & Economy**
 >
@@ -64,43 +56,46 @@ Die [deutsche und englische Nachricht](launch.json) steht in der Vorschau unter 
 >
 > flyleaf_ / HIVE
 
-**GitHub und weitere Fundstellen**
+### GitHub und WowUp
 
-- Für das [Repository](https://github.com/hive-guild/hive-farm) die Projektseite als Homepage vorschlagen. Als Kurzbeschreibung passt „Gold per hour, dungeon runs, loot and instance lockouts for WoW Forever 1.60.1.“ Als Themen passen `wow-addon`, `wow-forever`, `gold-farming`, `loot-tracker`, `instance-tracker` und `lua`.
-- Die bestehende Verknüpfung zu [HIVE Combat](https://www.curseforge.com/wow/addons/hive-combat) am Ende der Beschreibung lassen. Bei einer passenden nächsten Aktualisierung dort einen kurzen Rückverweis erwägen.
-- Für eine spätere Rückmeldung eignet sich ein echter Run-Vergleich mit Spielernamen und Chat außerhalb des Bildes. Keine erfundenen Ertragsversprechen.
+Der [WowUp Hub](https://wowup.io/guide/wowup/hub) kann öffentliche GitHub-Releases einlesen. Vorbereitet sind die ersten vier Bilder in `.previews/` am Tag, ein ZIP mit `HIVEFarm/` auf der ersten Ebene und eine separate `release.json` mit `forever` und `16001`. Die [GitHub-Themen](project.json) enthalten die Kategoriebegriffe `wow-auction-economy`, `wow-bags-inventory` und `wow-enchanting`. Die CurseForge-Seite wird nur bei bisher leerer Homepage ergänzt. Ein GitHub-Release allein garantiert keine Aufnahme oder Platzierung.
+
+Der Link zu [HIVE Combat](https://www.curseforge.com/wow/addons/hive-combat) bleibt am Ende der Beschreibung. Ein Rückverweis passt bei einer späteren Aktualisierung von Combat. Für [Wago](https://docs.wago.io/api/releases) fehlt ein eigenes Projekt mit ID. Dieser Kanal ist nicht eingerichtet.
 
 ## Sichtbarkeit messen
 
-Am 17.12.2026 um 16:52 MEZ meldete der [öffentliche Projektspiegel](https://api.cfwidget.com/1863739) 515 Downloads insgesamt und 187 für 0.9.7. Die Zähler überschneiden sich. Die ältere Momentaufnahme im Produktcheck stammt vom selben Tag. Die öffentliche CurseForge-Suche antwortete beim Abruf mit HTTP 403. Es liegen keine verlässlichen Suchpositionen vor. Im [Forever-Verzeichnis](https://wowforeveraddons.com/category/auction) und dessen [Seitenliste](https://wowforeveraddons.com/sitemap.xml) fehlte HIVE Farm, während HIVE Combat dort auffindbar war.
+Am 17.12.2026 um 19:30 MEZ meldete der [öffentliche Projektspiegel](https://api.cfwidget.com/1863739) 532 Downloads insgesamt und 200 für 0.9.7. Die Zähler überschneiden sich. Der Titel und der Filter für 1.60.1 stimmten. Im [Seitenverzeichnis](https://wowforeveraddons.com/sitemap.xml) fehlte `/addons/hive-farm`. [GitHub](https://github.com/hive-guild/hive-farm) hatte keine Themen, Homepage oder öffentliche Release-Datei. Die öffentliche CurseForge-Suche antwortete beim Abruf mit HTTP 403. Es liegen keine verlässlichen Suchpositionen vor.
+
+`python3 -I tools/curseforge/visibility.py --live` liest diese öffentlichen Daten auf Abruf ohne Anmeldung. Ein Bericht je Abruf liegt danach unter `dist/curseforge/1863739/visibility-*.json`. Bei einem Ausfall steht die Quelle auf `unknown`. Der Projektspiegel kann verzögert sein. Die Suche in der App und die eindeutigen Downloads sind nur separat zu beurteilen.
 
 | Zeitpunkt | Kontrolle |
 | --- | --- |
-| Vor Freigabe | Dieselben [Suchbegriffe und Filter](../FARM-1.0.md#suchvergleich-nach-freigabe) für App und Web festhalten. Jeweils die ersten 20 Treffer, Titel, Spielversion, eindeutige und gesamte Downloads dokumentieren, soweit verfügbar. |
-| Tag 1 | Datei, Installation, Bild, Kurztext sowie Suchtreffer für `HIVE Farm` und `hivefarm` prüfen. Bei fehlendem Treffer zuerst Spielversion und Filter kontrollieren. |
-| Tag 7 | Die Suche nach `gold per hour`, `GPH`, `gold farming`, `loot tracker` und `instance lockout` wiederholen. Prüfen, ob ein freigegebener Verzeichniseintrag erschienen ist. |
+| Vor Freigabe | Ausgangswerte für [Suchbegriffe und Filter](../FARM-1.0.md#suchvergleich-nach-freigabe) sowie die eindeutigen Downloads sichern, soweit verfügbar. |
+| Tag 1 | Datei, Installation, Titelbild, Kurztext sowie Treffer für `HIVE Farm` und `hivefarm` prüfen. Bei fehlendem Treffer zuerst Spielversion und Filter kontrollieren. |
+| Tag 7 | Die Suche nach `gold per hour`, `GPH`, `gold farming`, `loot tracker` und `instance lockout` wiederholen. Auf den Verzeichniseintrag achten. |
 | Tag 14 | Eindeutige Downloads pro Tag und Zahl der Suchbegriffe mit einem Treffer unter den ersten 20 mit den 14 Tagen davor vergleichen. Update-Tag getrennt ausweisen. |
-| Tag 30 | Bei ausbleibender Verbesserung je nach Befund einen einzelnen Hebel testen. Bei guten Treffern und wenigen Downloads zuerst den Einstieg, bei fehlenden Treffern nach dem Filtercheck den Titel. Die nächsten 14 Tage die übrigen Felder stabil lassen. |
+| Tag 30 | Bei guten Treffern und wenigen Downloads den Einstieg prüfen, bei fehlenden Treffern nach dem Filtercheck den Titel. Jeweils nur ein Feld ändern und die anderen 14 Tage stabil halten. |
 
-Der Versionssprung, die neue Seite und ein Community-Post können gleichzeitig wirken. Der erste Vergleich zeigt die gemeinsame Entwicklung. Ein Effekt einzelner Änderungen lässt sich daraus nicht ableiten. Hinweise geben das [Autoren-Dashboard](https://blog.curseforge.com/new-author-dashboard/), der [Leitfaden für die Projektseite](https://blog.curseforge.com/how-to-create-the-best-project-page/) und die [offiziellen Projektfelder](https://support.curseforge.com/en/support/solutions/articles/9000197241-creating-and-submitting-a-project).
+Der Versionssprung, die neue Seite und ein Community-Post können gleichzeitig wirken. Ein Effekt einzelner Änderungen lässt sich aus dem ersten Vergleich nicht ableiten. Hinweise geben das [Autoren-Dashboard](https://blog.curseforge.com/new-author-dashboard/), der [Leitfaden für die Projektseite](https://blog.curseforge.com/how-to-create-the-best-project-page/) und die [offiziellen Projektfelder](https://support.curseforge.com/en/support/solutions/articles/9000197241-creating-and-submitting-a-project).
 
 ## Lokal bauen und prüfen
 
-Die [Offline-Vorschau](../../tools/preview/README.md) mit einem passenden lokalen Icon-Cache erstellen. Für die Galerie werden beide Sprachen, die Originaltexturen und das Stratholme-Bild `zone-608177.png` benötigt. Die Vorschau simuliert die bekannten HTML-Filter von CurseForge und die Entfernung der Inline-Stile in WoWUp. Die Live-Seiten können abweichen.
+`python3 -I tools/release.py 1.0.0 --dry-run` prüft Addon und Vorschau und baut das lokale Testpaket, das Seitenarchiv und eine separate Probe der Zielversion unter `dist/curseforge-1.0/Probelauf/`. Es gibt keinen Netzwerkzugriff, Upload, Tag oder Push. Der Testclient bleibt auf dem RC. Die Vorschau simuliert die bekannten HTML-Filter von CurseForge und die Entfernung der Inline-Stile in WowUp. Die Live-Seiten können abweichen.
+
+Für neue Bilder die [Offline-Vorschau](../../tools/preview/README.md) mit einem passenden lokalen Icon-Cache erstellen. Nach Änderungen nur am Text genügen die letzten beiden Befehle.
 
 ```sh
 export HIVEFARM_ICON_CACHE=/pfad/zum/lokalen/icon-cache
 HIVEFARM_STRICT_ICONS=1 ./tools/preview/run.sh /tmp/hivefarm-preview
 python3 -I tools/curseforge/build_showcase.py /tmp/hivefarm-preview
 python3 -I tools/curseforge/sync_vorschau.py
-python3 -I tools/curseforge/sync_vorschau.py --check
-python3 -I tools/curseforge/pack_draft.py
+python3 -I tools/release.py 1.0.0 --dry-run
 ```
 
-## Erst nach Christians Freigabe
+## Erst nach Freigabe
 
-1. Die Spieltests abschließen. Für die endgültige Fassung Version in TOC und Core auf `1.0.0` setzen, Entwurfshinweise in README und Changelog anpassen. Aus dem geprüften Stand auf sauberem main erst `python3 -I tools/release.py 1.0.0 --dry-run` verwenden. Das reguläre Release-Skript lädt die Datei hoch und erstellt und pusht den Tag.
-2. Bei Freigabe für die Projektseite die sechs Bilder im Autorenportal ergänzen. Alte Anhänge bleiben zunächst bestehen. Die Standardfunktion von `gallery.mjs` entfernt die bisherigen Bilder nach dem Upload, `--only` löscht ein Bild vorab. Beides eignet sich nicht für diesen gestaffelten Wechsel.
-3. Neue öffentliche Bildadresse für das Titelbild prüfen und `art/farm-1-0-en.png` in der Beschreibung durch diese URL ersetzen. Das lokale Bild blockiert den Upload über `description.mjs`. Den alten [Anhang 2417/944](https://media.forgecdn.net/attachments/2417/944/showcase-overview-en-png.png) bis zur Umstellung erhalten. Vorschau erneut abgleichen.
-4. Die genehmigte Datei für **Forever 1.60.1** und die vereinbarten Projektfelder veröffentlichen. Die aktuelle öffentliche Datei, WoWUp-Freigabe, Quellcode-Link ohne zweite automatische Paketierung, Hauptkategorie, Bildreihenfolge und Darstellung im hellen und dunklen Modus prüfen. Erst nach erfolgreichem Wechsel und entsprechender Freigabe die alten Bilder entfernen.
-5. Community-Beiträge und Verzeichniseinreichung sind eigene externe Aktionen. Version und Link direkt vor dem freigegebenen Versand prüfen.
+1. Spieltests abschließen. Für die endgültige Fassung Version in TOC und Core auf `1.0.0` setzen und die Entwurfshinweise in README und Changelog anpassen. Auf sauberem main den Probelauf für den endgültigen Stand wiederholen.
+2. **Datei und Tag.** Das Release-Werkzeug ohne `--dry-run` überträgt die Datei und ihren Changelog über die [offizielle Upload-API](https://support.curseforge.com/en/support/solutions/articles/9000197321-curseforge-upload-api) für Forever 1.60.1. Es erstellt und pusht den Tag mit main. Vor dem Upload setzt es einen Beleg im gemeinsamen Git-Verzeichnis unter `hivefarm-uploads/`. Bei fehlender Bestätigung zuerst den Beleg mit der Datei im Autorenportal vergleichen. Ein bestätigter Upload desselben Stands wird wiederverwendet.
+3. **Optionales GitHub-Release.** Mit Freigabe dafür bündelt `--wowup` auch GitHub-Release, Themen und Homepage. Nach einem Abbruch nach dem Tag-Push kann `--github-only` genau bei diesem Tag fortsetzen. Bestehende GitHub-Releases zuerst abgleichen.
+4. **Projektseite.** Die Datei-API pflegt weder die Projektfelder noch die Galerie. `node tools/curseforge/gallery.mjs --plan` ist offline. `--check` liest die Redaktionsansicht. Mit separater Freigabe kann `--apply --with-description` in einer angemeldeten Redaktionssitzung die Bilder ergänzen, sortieren und die Beschriftung prüfen. Erst nach Abgleich der Dateien mit ForgeCDN und erneuter Prüfung der Reihenfolge setzt es die Bildadresse in der ausgehenden Beschreibung ein. Ältere Bilder bleiben erhalten. Bei voller Galerie, fehlender Bestätigung, veränderter Oberfläche oder unklarer Zuordnung anhalten. Nach einem unterbrochenen Upload zuerst `dist/curseforge/1863739/upload-pending.json` mit der Galerie abgleichen. Diese Portalbedienung kann sich ändern und ist nicht Teil des Release-Skripts.
+5. **Sichtkontrolle.** Kurztext, Kategorien und aktiviertes Karussell im Autorenportal abgleichen. Den Projektlink, die installierbare Datei, das erste Bild und die Darstellung im hellen und dunklen Modus sowie mobil prüfen. Ältere Anhänge nur mit eigener Freigabe entfernen. Dasselbe gilt für externe Beiträge und Verzeichniseinreichungen.

@@ -1,14 +1,12 @@
-<p style="font-size:17px;line-height:1.55"><strong>One Righteous Orb can make a whole hour look good.</strong> HIVE Farm 1.0 shows how that lucky run compares with what you usually earn in Stratholme.</p>
+<p style="font-size:18px;line-height:1.5"><strong>See what each run is worth.</strong> HIVE Farm tracks your gold and loot as you play. Compare dungeons and open-world farms by gold per hour. After three full runs of a dungeon, you’ll see what a typical run earns you.</p>
 
-<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/farm-1-0-en.png" alt="HIVE Farm 1.0. A Stratholme run took 7 minutes and 10 seconds. Estimated loot value was 30g 53s compared with a typical 23g 41s." style="width:100%;display:block;border-radius:8px"/></a></p>
+<p><strong>More room for the fight.</strong> The micro bar keeps your run timer and hourly instance count in view. Once outside, reset the dungeon with one click.</p>
 
-<p><strong>Pick your next spot.</strong> Hit <strong>Start</strong> to track gold per hour. Open <strong>Stats</strong> from the gear icon to compare dungeons and open-world farms. Your typical run is the median of your last three to five full runs in that dungeon.</p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-timer-en.png" alt="Zul'Farrak micro bar showing a run time of 10:15 and four of five instance visits recorded this hour." style="width:100%;display:block;border-radius:8px"/></a></p>
 
-<p><strong>Beat your best time.</strong> Watch your pace and see when you’re close to five instances an hour. Reset outside with one click. Use the arrows by the gear to switch between the compact tile and the micro bar.</p>
+<p><strong>Decide what to keep.</strong> Coins and vendor prices are shown separately from auction and disenchant estimates (*). Set one minimum profit for both, after auction fees.</p>
 
-<p><strong>Keep the valuable drops.</strong> See coins and vendor loot separately from auction and disenchant estimates (*). Set one profit margin for both under <strong>Prices</strong>. Enchanters can disenchant gear from the HUD.</p>
-
-<p>At a merchant, hover over <strong>Sell vendor loot</strong> to review up to 12 stacks per click. This includes grey items already in your bags. Use <strong>Sell next batch</strong> for the rest.</p>
+<p><strong>Preview each sale.</strong> Check the next batch before you sell, including any grey items already in your bags. Enchanters can disenchant drops right from the HUD.</p>
 
 <hr style="border:1px solid #494949"/>
 

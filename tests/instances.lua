@@ -26,6 +26,7 @@ return function(test, eq, boot)
             eq(n.Media.ZoneIcon(nil, id), path)
         end
         eq(n.Media.ZoneIcon("Mount Hyjal"), prefix .. "hyjal-summit")
+        eq(n.Media.ZoneIcon("The Blackmaw Hold"), prefix .. "blackmaw-hold")
         eq(n.Media.ZoneIcon("  HYJALGIPFEL   "), prefix .. "hyjal-summit")
         eq(n.Media.ZoneIcon("Barrow Deeps"), prefix .. "barrow-deeps")
         eq(n.Media.ZoneIcon("Mount Hyjal", "world:Mount Hyjal"), "Interface\\Icons\\Achievement_Zone_Mount Hyjal")
@@ -108,6 +109,36 @@ return function(test, eq, boot)
             eq(renders, 2, "switching layouts reuses each portrait")
             eq(#n.db.lockouts, 0)
         end
+    end)
+
+    test("The short name in a recent run leaves the full Blackmaw name in history, bests and stats", function()
+        local e, n = boot({ locale = "deDE" })
+        local name = "Die Schwarzschlundfeste"
+        n.Tracker.StartSession()
+        e.state.instanceName, e.state.instanceID = name, 2974
+        e.state.inInstance, e.state.instanceType = true, "party"
+        e.FireEvent("ZONE_CHANGED_NEW_AREA")
+        e.state.now = e.state.now + 780
+        e.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 12 Gold.")
+        e.state.inInstance, e.state.instanceType = false, "none"
+        e.FireEvent("ZONE_CHANGED_NEW_AREA")
+        n.Window.Show("session")
+        n.Window.Show("stats")
+        n.Window.Show("session")
+        local session, stats
+        for _, f in ipairs(e.state.frames) do
+            if f.slotRows then session = f end
+            if f.colHeads then stats = f end
+        end
+        eq(session.pbRows[1].name:GetText(), "Schwarzschlundfeste")
+        eq(session.pbRows[1]._recent.name, name)
+        n.Window.SetRunsView("best")
+        eq(session.pbRows[1].name:GetText(), name)
+        n.Window.SetRunsView("recent")
+        eq(session.pbRows[1].name:GetText(), "Schwarzschlundfeste")
+        n.Window.Show("stats")
+        eq(stats.rows[1].name:GetText(), name)
+        eq(stats.rows[1].meta:GetText(), "1")
     end)
 
     test("Both raid icons reach active HUD, recap, session, PB and stats using only their Forever IDs", function()
