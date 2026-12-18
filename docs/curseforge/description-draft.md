@@ -1,4 +1,4 @@
-<p style="font-size:18px;line-height:1.5"><strong>Which farm pays best?</strong> Rank your dungeons and open-world spots by gold per hour. No price addon required.</p>
+<p style="font-size:18px;line-height:1.5"><strong>Which farm pays best?</strong> Rank your dungeons and open-world spots by gold per hour. Works with vendor prices alone, or connect an auction addon for AH estimates.</p>
 
 <p style="line-height:1.55"><strong style="font-size:18px">New in 1.0</strong><br/>See your last run’s time and loot on the HUD. Preview each sale at the vendor.<br/>Looting 10 items at once takes <strong>96% fewer bag slot checks</strong> than in 0.9.7.</p>
 
