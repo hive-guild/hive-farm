@@ -4,7 +4,7 @@
 
 ### English
 
-- **Reset on your alt at 4/5 without a warning.** If your farm character logged out in the dungeon, their re-login takes the fifth entry, so a reset at 4/5 is safe. HIVE Farm now only warns at **5/5**, when your farm character would really be sent to their hearthstone location. The warning says so plainly.
+- **Reset on your alt at 4/5 without a warning.** If your farm character logged out in the dungeon, their re-login takes the fifth entry, so a reset at 4/5 is safe. HIVE Farm now only warns at **5/5**, when your farm character would really be sent to their hearthstone location.
 
 ### Deutsch
 

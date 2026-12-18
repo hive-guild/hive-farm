@@ -788,7 +788,8 @@ return function(test, eq, boot)
             local now = 1700000000
             local e, n = boot({ charName = "Farmer", now = now })
             e.state.inGroup = mode ~= "solo"
-            for i = 1, (mode == "capped" or mode == "late") and 4 or 3 do
+            -- Quiet modes run at 5/5 too, so only their own condition keeps them quiet.
+            for i = 1, (mode == "four" or mode == "denied" or mode == "expired") and 3 or 4 do
                 n.Lockouts.RecordSlot("Maraudon", 349, now - 60 * i)
             end
             visit(e, 209, "Zul'Farrak")
@@ -816,7 +817,12 @@ return function(test, eq, boot)
             a.FireEvent("GROUP_ROSTER_UPDATE")
             local risk = mode == "late" or mode == "capped" or mode == "denied"
             eq(warnings(), risk and 1 or 0, mode)
-            eq(x.Lockouts.CanReset(), not risk, mode)
+            eq(x.Lockouts.CanReset(), mode == "four" or mode == "expired", mode)
+            if not risk and mode ~= "four" and mode ~= "expired" then
+                eq(select(2, x.Lockouts.CanReset()), "capped", mode)
+                x.Lockouts.ResetTooltip(find(a, "lockMeta").resetBtn)
+                assert(not table.concat(a.GameTooltip.lines):find(x.L.MSG_ALT_RESET_RISK, 1, true), mode)
+            end
             if mode == "four" then
                 -- The farmer's re-login takes the fifth entry, so 4/5 stays quiet.
                 local hud = find(a, "lockMeta")
