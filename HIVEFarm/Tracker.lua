@@ -142,7 +142,16 @@ function Tracker.LootCharacter(entry)
     local index = entry.looter
     if not index then return end
     local s = ns.db.session
-    return s.looterNames and s.looterNames[index] or ns.L.LOOT_CHARACTER:format(index)
+    local names = s.looterNames
+    local name = names and names[index]
+    if not name then return ns.L.LOOT_CHARACTER:format(index) end
+    -- A realm can be blank at login, or two old rows can have the same
+    -- display name. The session index stays stable across character swaps.
+    if name:sub(-1) == "-" then return name:sub(1, -2) .. " (" .. index .. ")" end
+    for other, label in pairs(names) do
+        if other ~= index and label == name then return name .. " (" .. index .. ")" end
+    end
+    return name
 end
 
 local function rememberLooter(s, entry, owner, canDisenchant)
@@ -329,6 +338,28 @@ local function getItemClassID(link, itemID)
     return nil
 end
 
+-- A name or truncated hyperlink identifies the base item only. Equipment
+-- needs both the suffix field and a complete bonus list before a rule or
+-- a bag action can refer to this variant.
+local GEAR_FIELDS = "^(%d+):" .. ("[^:]*:"):rep(5) .. "([^:]*):" .. ("[^:]*:"):rep(5) .. "([^:]*)"
+function Tracker.HasGearVariant(link)
+    local body = ns.PlainStr(link) and link:match("|Hitem:([^|]+)|h")
+    if not body then return false end
+    local id, suffix, count = body:match(GEAR_FIELDS)
+    if not id or (suffix ~= "" and not suffix:match("^%-?%d+$")) then return false end
+    if count == "" or count == "0" then return true end
+    return count:match("^[1-9]%d*$") ~= nil and variantKey(body, id):find(":b", 1, true) ~= nil
+end
+
+local function checkRuleVariant(entry, link, meta)
+    if entry.ambiguousVariant then return end
+    local class = meta and meta.classID
+    if class and class ~= 2 and class ~= 4 then return end
+    if Tracker.HasGearVariant(link) then return end
+    class = class or getItemClassID(link, entry.id)
+    if not class or class == 2 or class == 4 then entry.ambiguousVariant = true end
+end
+
 local function needsLooter(meta, link, id)
     if meta and meta.quality ~= 2 and meta.quality ~= 3 then return false end
     local class = meta and meta.classID or getItemClassID(link, id)
@@ -373,11 +404,7 @@ local function upgradeLegacyGear(s)
             -- A combined row kept only its first link. Even a plain
             -- first copy could have hidden a different bonus on the next.
             local single = (entry.count or 0) == 1
-            if not ns.PlainStr(entry.link) or not entry.link:find("|Hitem:", 1, true)
-                or not exact or exact:find(":unknown", 1, true)
-                or (not single and (bonus or key:match(":0$"))) then
-                entry.ambiguousVariant = true
-            end
+            if not single and (bonus or key:match(":0$")) then entry.ambiguousVariant = true end
             if bonus and not s.items[exact] then
                 changed[key] = entry.ambiguousVariant and (key .. "@legacy") or exact
             end
@@ -396,7 +423,7 @@ local function rememberPriceData(s, entry, meta)
     end
     entry.pendingRevalue = nil
     if meta.saleDataReady then entry.vendorPrice = meta.sellPrice end
-    if entry.legacyLoot and meta.classID and meta.classID ~= 2 and meta.classID ~= 4 then
+    if meta.classID and meta.classID ~= 2 and meta.classID ~= 4 then
         entry.legacyLoot, entry.ambiguousVariant = nil, nil
     end
     if not entry.looter or entry.variantKey or needsLooter(meta, entry.link, entry.id) then return end
@@ -617,6 +644,8 @@ local function switchActiveZone(s, now, zk, zName, zInst)
     flushActiveZoneTime(s, t)
     if not s.running then return end
     if not zk then
+        -- ResolveMap owns the interval from the first uncertain activity.
+        if pendingMap then return end
         zk, zName, zInst = currentFarmZone()
     end
     recordZoneMeta(s, zk, zName, zInst)
@@ -629,7 +658,7 @@ local function deferPrice(dst, entry, count, zoneKey)
     if not dst.pendingItems then dst.pendingItems = {} end
     dst.pendingItems[#dst.pendingItems + 1] = {
         id = entry.id, link = entry.link, count = count, zoneKey = zoneKey,
-        canDisenchant = entry.canDisenchant,
+        canDisenchant = entry.canDisenchant, ambiguousVariant = entry.ambiguousVariant,
         minQuality = ns.db.prices.minQuality or 0, forcedVendor = entry.forcedVendor,
     }
     if entry.id then pendingItemLoads[entry.id] = true end
@@ -1787,7 +1816,7 @@ local function resolveDeferred(dst, itemID)
     for i = #pending, 1, -1 do
         local p = pending[i]
         if not itemID or p.id == itemID then
-            local unit, source, _, _, _, meta = ns.Prices.Evaluate(p.link, p.id, false, nil, p.canDisenchant)
+            local unit, source, _, _, _, meta = ns.Prices.Evaluate(p.link, p.id, false, nil, p.canDisenchant, p.ambiguousVariant)
             if meta then
                 if p.forcedVendor then unit, source = meta.sellPrice, "VND" end
                 local value = meta.quality >= p.minQuality and unit * p.count or 0
@@ -1833,7 +1862,9 @@ function Tracker.RevalueAllItems(pendingOnly, itemID)
     local scan = not pendingOnly and {} or nil
     for key, entry in pairs(s.items) do
         local waiting = entry.pendingQualityCheck or entry.pendingDropAlertQty or entry.pendingRevalue
-        if (entry.count or 0) > (entry.soldCount or 0) and (not pendingOnly or (waiting and (not itemID or entry.id == itemID))) then
+        -- Filtered drops stay out of the totals but still need evidence
+        -- of earlier prices before the merchant can review them.
+        if ns.LootIdentity.LootedCount(entry) > 0 and (not pendingOnly or (waiting and (not itemID or entry.id == itemID))) then
             local unitVal, src, stale, saleRate, meta, quote
             if looter and entry.looter == looter then entry.canDisenchant = ns.Disenchant.IsEnchanter() end
             if entry.forcedVendor then
@@ -1842,28 +1873,22 @@ function Tracker.RevalueAllItems(pendingOnly, itemID)
             else
                 local _
                 unitVal, src, _, stale, saleRate, meta, quote =
-                    ns.Prices.Evaluate(entry.link, entry.id, false, scan, entry.canDisenchant)
+                    ns.Prices.Evaluate(entry.link, entry.id, false, scan, entry.canDisenchant, entry.ambiguousVariant)
             end
             rememberPriceData(s, entry, meta)
             if meta then
                 changed = true
+                entry.name, entry.quality, entry.icon = meta.name, meta.quality, meta.icon
+                entry.unitValue, entry.source, entry.stale, entry.saleRate = unitVal, src, stale, saleRate
+                if quote then ns.Prices.RememberQuotes(entry, quote) end
                 if entry.pendingQualityCheck and meta.quality < minQ then
                     toRemove[#toRemove + 1] = key
                 else
                     entry.pendingQualityCheck = nil
-                    entry.name = meta.name
-                    entry.quality = meta.quality
-                    entry.icon = meta.icon
-                    entry.unitValue = unitVal
-                    entry.totalValue = unitVal * (entry.count or 1)
-                    if quote then ns.Prices.RememberQuotes(entry, quote) end
-                    entry.source = src
-                    entry.stale = stale
-                    entry.saleRate = saleRate
                     if entry.pendingDropAlertQty then
                         local q = entry.pendingDropAlertQty
                         entry.pendingDropAlertQty = nil
-                        if not entry.forcedVendor and not ns.Prices.IsVendorOverride(entry.id, key) then
+                        if not entry.forcedVendor and not ns.Prices.HasEntryRule(entry) then
                             maybeEmitBigDrop(entry.name, entry.quality, entry.icon, q, unitVal * q, src)
                         end
                     end
@@ -1907,18 +1932,23 @@ function Tracker.HoldMapActivity()
     local s = ensureSession()
     -- The reset alt may have parked the shared session in town. WoW can
     -- already confirm a dungeon pull before the map number is available.
-    if s.autoPauseReason == "resting" and isInFarmInstance() == true
-        and not isPlayerResting() and not isPlayerAFK() then
+    local dungeon = isInFarmInstance()
+    if s.autoPauseReason == "resting" and dungeon and not isPlayerResting() and not isPlayerAFK() then
         Tracker.StartSession()
     end
     if not pendingMap then
+        local now = ns.Now()
+        -- An unreadable instance state may have kept the previous spot
+        -- active. Close it once before timing the unresolved interval.
         pendingMap = {
-            since = ns.Now(), items = {}, rawCopper = 0, measured = s.running,
+            previousZone = s.activeZoneKey, since = now, items = {}, rawCopper = 0, measured = s.running,
             -- A saved clock has not resumed yet. An active clock already
             -- includes the interval before the player's first quiet pause.
             countingRun = ns.db.run and ns.db.run.resumedAt and ns.db.run,
         }
+        flushActiveZoneTime(s, now)
     end
+    if dungeon then pendingMap.dungeon = true end
     if not s.running and (s.startedAt or s.autoPauseReason) then
         pendingMap.missedActivity = true
         pendingMap.pausedAt = pendingMap.pausedAt or pendingMap.since
@@ -1933,58 +1963,74 @@ function Tracker.ClearPendingMap()
     pendingMap = nil
 end
 
-function Tracker.ResolveMap(id, name)
-    local pending, run = pendingMap, ns.db.run
-    pendingMap = nil
-    if not pending or not run or run.instanceID ~= id or run.corpsePaused then return end
-    local s, zone = ensureSession(), "inst:" .. id
-    -- The regular zone handler can already have opened this spot at
-    -- map resolution, several seconds after the first loot message.
-    if s.running and (s.activeZoneKey ~= zone or (s.activeZoneSince or 0) > pending.since) then
-        switchActiveZone(s, pending.since, zone, name, true)
+-- Assign the unresolved interval once. A quiet pause must not charge
+-- time to either clock, even when the map finishes loading mid-pause.
+local function resolveMapTime(s, pending, zone, name, run)
+    local now = ns.Now()
+    local elapsed = math.max(0, (pending.pausedAt or now) - pending.since - (pending.pausedSec or 0))
+    if s.running then
+        switchActiveZone(s, pending.since, zone, name, run ~= nil)
+        s.activeZoneSince = now - elapsed
+    elseif elapsed > 0 then
+        recordZoneMeta(s, zone, name, run ~= nil)
+        s.zoneElapsed[zone] = (s.zoneElapsed[zone] or 0) + elapsed
     end
-    -- A quiet pause must not charge time to either the run or the spot.
-    -- The lockout still starts on the original visit, even when paused.
-    if pending.pausedAt or pending.pausedSec then
-        local now = ns.Now()
-        local elapsed = math.max(0, (pending.pausedAt or now) - pending.since - (pending.pausedSec or 0))
-        if run.resumedAt == pending.since then
-            run.resumedAt = now - elapsed
-        elseif run.sessionPaused and pending.countingRun ~= run then
-            run.elapsed = (run.elapsed or 0) + elapsed
-        end
-        if s.running and s.activeZoneSince == pending.since then
-            s.activeZoneSince = now - elapsed
-        elseif not s.running and elapsed > 0 then
-            recordZoneMeta(s, zone, name, true)
-            s.zoneElapsed[zone] = (s.zoneElapsed[zone] or 0) + elapsed
-        end
+    if not run then return end
+    if run.resumedAt == pending.since then
+        run.resumedAt = now - elapsed
+    elseif run.sessionPaused and pending.countingRun ~= run then
+        run.elapsed = (run.elapsed or 0) + elapsed
     end
     if not run.hadActivity and not run.continuation then run.measured = pending.measured end
     run.hadActivity = true
     if pending.missedActivity then run.missedActivity = true end
     if not pending.measured or run.missedActivity then run.measured = false end
+end
+
+function Tracker.ResolveMap(id, name)
+    local pending = pendingMap
+    pendingMap = nil
+    if not pending then return end
+    local s = ensureSession()
+    local zone, run
+    if id then
+        run = ns.db.run
+        if not run or run.instanceID ~= id or run.corpsePaused then return end
+        zone = "inst:" .. id
+    else
+        -- A transient read failure while farming outside must not stop
+        -- the spot clock. Do not assign a bounced transfer to a new spot.
+        zone, name = currentFarmZone()
+        if not zone or pending.previousZone ~= zone or pending.dungeon then
+            switchActiveZone(s, ns.Now())
+            return
+        end
+    end
+    resolveMapTime(s, pending, zone, name, run)
     if pending.rawCopper > 0 then
         s.zoneRaw[zone] = (s.zoneRaw[zone] or 0) + pending.rawCopper
-        run.rawCopper = (run.rawCopper or 0) + pending.rawCopper
+        if run then run.rawCopper = (run.rawCopper or 0) + pending.rawCopper end
     end
     if pending.lootSerial then
         local from = pending.lootSerial
-        run.lootSerial = run.lootSerial or from
-        run.items = run.items or {}
+        local to = run and (run.lootSerial or from)
+        if run then
+            run.lootSerial = to
+            run.items = run.items or {}
+            run.liveItems = nil
+        end
         for key, count in pairs(pending.items) do
             local entry = s.items[key]
             if entry and entry.count > 0 then
                 count = math.min(count, entry.count)
                 entry.zoneCounts[zone] = (entry.zoneCounts[zone] or 0) + count
-                run.items[key] = (run.items[key] or 0) + count
+                if run then run.items[key] = (run.items[key] or 0) + count end
             end
         end
         for _, row in ipairs(s.recent) do
-            if row.run == from then row.zone, row.run = zone, run.lootSerial end
+            if row.run == from then row.zone, row.run = zone, to end
         end
-        ns.LootIdentity.AssignMap(from, zone, run.lootSerial)
-        run.liveItems = nil
+        ns.LootIdentity.AssignMap(from, zone, to)
     end
     ns.Emit("TRACKER_UPDATED")
 end
@@ -2012,7 +2058,8 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed)
         src, stale, saleRate = "VND", false, nil
     else
         local _
-        unitVal, src, _, stale, saleRate, meta, quote = ns.Prices.Evaluate(itemLink, itemID)
+        unitVal, src, _, stale, saleRate, meta, quote =
+            ns.Prices.Evaluate(itemLink, itemID, false, nil, nil, existing and existing.ambiguousVariant)
     end
 
     local minQ = (ns.db and ns.db.prices and ns.db.prices.minQuality) or 0
@@ -2048,12 +2095,16 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed)
         end
         s.items[key] = entry
     end
+    if not existing or itemLink ~= entry.link then checkRuleVariant(entry, itemLink, meta) end
     rememberPriceData(s, entry, meta)
     -- A quest reward can arrive via PUSHED anywhere. Keep the session
     -- value, but it proves neither a dungeon visit nor permission to sell.
     local serial = followup and followup.run or (activeRun and runSerial(s, activeRun))
     if meta and meta.quality < minQ then
         entry.filteredCount = (entry.filteredCount or 0) + qty
+        if entry.count == 0 then
+            entry.quality, entry.unitValue, entry.source, entry.stale = meta.quality, unitVal, src, stale
+        end
         if quote then ns.Prices.RememberQuotes(entry, quote) end
         if not isPushed and ns.LootIdentity.OnLoot(s, key, qty, zk, serial, true, followup) then
             ns.Emit("SESSION_ITEMS_CHANGED")
@@ -2130,7 +2181,7 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed)
         addLateRoll(followup.finished, entry, qty)
     end
     if not followup and not isPushed then Tracker.MarkRunActivity() end
-    local isVndOverride = ns.Prices.IsVendorOverride(itemID, key)
+    local isVndOverride = ns.Prices.HasEntryRule(entry)
     if meta and not isVndOverride and not (existing and existing.forcedVendor) then
         maybeEmitBigDrop(entry.name, entry.quality, entry.icon, qty, unitVal * qty, src)
     end
@@ -3101,6 +3152,7 @@ function Tracker.OnLogin()
     -- for a disenchant quote. Preserve it before a new price scan can run.
     local retryPrices = false
     for _, entry in pairs(s.items) do
+        checkRuleVariant(entry, entry.link)
         if entry.pendingRevalue then retryPrices = true end
         local materials = ns.PlainStr(entry.source) and entry.source:sub(-3) == "-DE"
         if materials then

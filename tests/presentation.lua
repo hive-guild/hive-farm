@@ -278,31 +278,50 @@ return function(test, eq, boot)
                 e.FireEvent("PLAYER_ENTERING_WORLD", true, false)
                 for _, t in ipairs(e.state.timers) do if t.delay == 1 then t.cb() end end
                 n.Tracker.StartSession()
-                e.state.bags[0].items[1] = { itemID = 10002, stackCount = 1, hyperlink = link, isBound = true, guid = "Loot-" .. realm }
+                e.state.bags[0].items[1] = { itemID = 10002, stackCount = 1, hyperlink = link, isBound = true, guid = "Loot-" .. guid }
                 e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(link))
                 e.FireEvent("BAG_UPDATE_DELAYED")
                 return e, n
             end
-            local a, x = login("Player-1-AAAA", "First")
-            a.FireEvent("PLAYER_LOGOUT")
-            local e, n = login("Player-2-BBBB", "Second", x.db)
-            n.Window.Show("session")
-            local page = find(e, "slotRows")
-            local first
-            for i = 1, 2 do
-                local row = page.lootRows[i]
-                row:ShowLootTip()
-                local tip = table.concat(e.GameTooltip.lines, "\n")
-                local expected = row._entry.looter == 1 and "Vex-First" or "Vex-Second"
-                assert(tip:find(n.L.LOOTED_BY, 1, true) and tip:find(expected, 1, true), tip)
-                assert(not tip:find("Player-", 1, true))
-                if expected == "Vex-First" then first = row end
+            for _, realms in ipairs({
+                { "First", "Second", "Vex-First", "Vex-Second" },
+                { "", "", "Vex (1)", "Vex (2)" },
+                { "Same", "Same", "Vex-Same (1)", "Vex-Same (2)" },
+            }) do
+                local a, x = login("Player-1-AAAA", realms[1])
+                a.FireEvent("PLAYER_LOGOUT")
+                local e, n = login("Player-2-BBBB", realms[2], x.db)
+                n.db.hud.showLootTicker = true
+                n.HUD.SetShown(true)
+                n.HUD.Refresh()
+                local ticker = find(e, "lootBlock")
+                for i = 1, 2 do
+                    local row = ticker.lootRows[i]
+                    row._scripts.OnEnter(row)
+                    local tip = table.concat(e.GameTooltip.lines, "\n")
+                    local owner = n.db.session.items[row._item.key].looter
+                    assert(tip:find(n.L.LOOTED_BY, 1, true) and tip:find(realms[2 + owner], 1, true), tip)
+                    assert(not tip:find("Player-", 1, true))
+                    row._scripts.OnLeave(row)
+                end
+                n.Window.Show("session")
+                local page = find(e, "slotRows")
+                local first
+                for i = 1, 2 do
+                    local row = page.lootRows[i]
+                    row:ShowLootTip()
+                    local tip = table.concat(e.GameTooltip.lines, "\n")
+                    local expected = realms[2 + row._entry.looter]
+                    assert(tip:find(n.L.LOOTED_BY, 1, true) and tip:find(expected, 1, true), tip)
+                    assert(not tip:find("Player-", 1, true))
+                    if row._entry.looter == 1 then first = row end
+                end
+                assert(first)
+                eq(#n.BagActions.ScanMerchant(), 1)
+                first:Click("RightButton")
+                eq(#n.Tracker.GetSortedItems(), 1)
+                eq(#n.BagActions.ScanMerchant(), 1, "removing the other row preserves the active character's offer")
             end
-            assert(first)
-            eq(#n.BagActions.ScanMerchant(), 1)
-            first:Click("RightButton")
-            eq(#n.Tracker.GetSortedItems(), 1)
-            eq(#n.BagActions.ScanMerchant(), 1, "removing the other row preserves the active character's offer")
         end
     end)
 

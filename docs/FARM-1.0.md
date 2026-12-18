@@ -1,6 +1,6 @@
 # HIVE Farm 1.0 · Produktcheck und Spieltest
 
-Stand 18.12.2026 · WoW Forever 1.60.1 · Lokaler Kandidat `1.0.0-rc.7`
+Stand 18.12.2026 · WoW Forever 1.60.1 · Lokaler Kandidat `1.0.0-rc.8`
 
 ## Wann lohnt sich noch ein Run?
 
@@ -99,7 +99,7 @@ Im [Autoren-Dashboard](https://blog.curseforge.com/new-author-dashboard/) eindeu
 
 Im [lokalen Test](../tests/measure.lua) fielen zehn verschiedene Gegenstände auf einmal. Ein Verzauberer hatte 84 Taschenplätze, davon waren 64 belegt. Der Test zählt jeden Aufruf von `GetContainerItemInfo` für einen einzelnen Platz, einschließlich der kurzen Nachprüfungen. Alle drei Stände erkannten dieselben zehn Gegenstände und schlugen dieselben drei Stücke zum Entzaubern vor.
 
-| Reihenfolge beim Plündern | 0.9.7 | 1.0 vor der letzten Optimierung | 1.0 RC 7 |
+| Reihenfolge beim Plündern | 0.9.7 | 1.0 vor der letzten Optimierung | 1.0 RC 8 |
 | --- | ---: | ---: | ---: |
 | Beutemeldungen zuerst | 2.184 | 252 | 84 |
 | Taschenänderung zuerst | 2.016 | 252 | 87 |
@@ -108,7 +108,7 @@ Für die [Projektseite](curseforge/description-draft.md) zählt die kleinere der
 
 Der zweite Messlauf verwendet das deutsche Addon mit Tour und danach 80 verschiedenen Beuteeinträgen. Nach drei Aufwärmtakten folgen 600 Takte im Leerlauf und je 120 Takte im aktiven HUD und mit geöffneten Reitern. Die automatische Speicherbereinigung pausiert während jeder Messung. Die KiB-Werte zeigen den neu angelegten Lua-Speicher pro Sekundentakt inklusive simulierter UI-Aufrufe. Daraus lassen sich weder der dauerhaft belegte Arbeitsspeicher noch die Bildrate in WoW ableiten.
 
-| Beobachtung | 0.9.7 | 1.0 vor der letzten Optimierung | 1.0 RC 7 |
+| Beobachtung | 0.9.7 | 1.0 vor der letzten Optimierung | 1.0 RC 8 |
 | --- | ---: | ---: | ---: |
 | Erzeugte Frames nach Login mit Tour | 102 | 87 | 87 |
 | Erzeugte Frames nach erstem Öffnen der Session | 308 | 149 | 149 |
@@ -136,12 +136,12 @@ Beim Sortieren können acht und sechs frisch erfasste Einheiten einen gemeinsame
 - In der Beuteliste verwendet **Linksklick** für diese Session den Händlerpreis. Der goldene Rahmen markiert die manuelle Bewertung. Ein weiterer Klick stellt die automatische Bewertung wieder her. **Shift-Klick** setzt oder entfernt die dauerhafte Verkaufsregel. Diese Regel hat Vorrang vor dem Preisvergleich und gilt bei Zufallsboni nur für die gewählte Variante. Unter der Liste stehen die jeweils verfügbaren Aktionen.
 - Fehlt der AH-Kurs, kannst du weißen Beifang und handelbare weiße oder grüne Ausrüstung ohne früheren Kurs für einen Händlerbesuch einzeln auswählen. Das gilt auch ohne Preis-Addon. Nichts ist vorausgewählt. Bei ausgewählter Ausrüstung weist der Knopf auf **Verkaufen ohne AH-Preis** hin. Lohnt sich das Entzaubern gegenüber dem Händler, bleibt ein grünes Teil ohne AH-Kurs geschützt, bis der Vergleich mit dem Auktionswert möglich ist. Handwerkswaren und Rezepte bleiben ohne verlässlichen Preis geschützt.
 - Für eindeutig erfasste Verkäufe der laufenden Session bleibt der Händlererlös auch nach dem nächsten AH-Besuch stehen. Bei Teilverkäufen werden die übrigen Exemplare weiter bewertet. Der Rückblick auf abgeschlossene Runs bleibt eine Momentaufnahme. Ein später gewonnener Instanzwurf ergänzt den ursprünglichen Run. Fällt im nächsten Kampf ein identischer Gegenstand, braucht HIVE Farm die Gewinnmeldung von WoW, um ihn noch dem alten Wurf zuzuordnen. Die Zuordnung gilt für die von WoW gemeldete Würfeldauer und drei Sekunden Nachlauf. Meldet WoW den Abschluss früher, beginnen diese drei Sekunden schon dann. Der Gewinn korrigiert die Messung, ohne einen weiteren Run zu erzeugen. Für ältere Ausrüstung ohne eindeutigen Nachweis wird der damalige Schätzwert nicht rückwirkend ersetzt.
-- Die Mindestqualität gilt für die Statistik. Für frische Muscheln und Verkäufe bleibt der Beleg erhalten. Während der automatischen Stadtpause zählen Münzen und Gegenstände aus per HUD geöffneten Sessionbehältern, Materialien aus bestätigtem Entzaubern und noch offene Instanzwürfe zum ursprünglichen Farmspot. Die Uhr bleibt stehen. Eigene Reparaturkosten zählen in der Stadtpause weiter. Öffnest du erst nach dem Ausgang einen Behälter, bleibt sein früherer Wert im abgeschlossenen Run erhalten. In der Session ersetzt der Inhalt den Behälter. Bei manueller Pause und AFK sind Öffnen und Entzaubern ausgeblendet. Ein vorher begonnener Zauber kann noch abschließen.
+- Die Mindestqualität gilt für die Statistik. Für frische Muscheln und Verkäufe bleibt der Beleg erhalten. Während der automatischen Stadtpause zählen Münzen und Gegenstände aus per HUD geöffneten Sessionbehältern, Materialien aus bestätigtem Entzaubern und noch offene Instanzwürfe zum ursprünglichen Farmspot. Die Uhr bleibt stehen. Eigene Reparaturkosten zählen in der Stadtpause weiter. Öffnest du erst nach dem Ausgang einen Behälter, bleibt sein früherer Wert im abgeschlossenen Run erhalten. In der Session ersetzt der Inhalt den Behälter. Bei manueller Pause und AFK sind Öffnen und Entzaubern ausgeblendet. Ein vorher begonnener Zauber kann noch abschließen. Warte beim Entzaubern auf die Materialien, bevor du das nächste Stück anklickst. Ein zweiter Klick während der Verarbeitung löst keinen weiteren Zauber aus.
 - Öffnest du direkt aus der Tasche, meldet WoW nur, dass die Beute aus einem Gegenstand stammt. Bei laufender Session zählen Münzen und Gegenstände dann zum Gesamtwert. Sie bleiben beim Löschen eines einzelnen Farmspots erhalten. Für die Zuordnung zum ursprünglichen Dungeon und das Ersetzen des Behälterwerts nutze **Öffnen** im HUD.
 
-Hast du auf zwei Charakteren dieselbe grüne oder blaue Ausrüstung erbeutet, führt HIVE Farm die Stücke nach Charakter getrennt. Im Tooltip steht der Charakter mit Realm. Für die Schätzung zählt, ob der jeweilige Charakter entzaubern kann. Eine feste Verkaufsregel gilt weiterhin für die genaue Variante auf beiden Charakteren. Sie bleibt auch nach **Neu** für schon vorgemerkte Stücke erhalten. Fehlen noch Gegenstandsdaten, holt HIVE Farm die Preisprüfung nach, sobald WoW die Daten liefert.
+Hast du auf zwei Charakteren dieselbe grüne oder blaue Ausrüstung erbeutet, führt HIVE Farm die Stücke nach Charakter getrennt. In der Beuteliste und im kompakten HUD zeigt der Tooltip den Namen mit Realm. Fehlt der Realm oder sind beide Namen gleich, steht eine Nummer dabei. Bei Sessions aus RC.5 oder RC.6 kann bis zur nächsten Anmeldung dieses Charakters zum Beispiel „Charakter 2“ stehen. Für die Schätzung zählt, ob der jeweilige Charakter entzaubern kann. Eine feste Verkaufsregel gilt weiterhin für die genaue Variante auf beiden Charakteren. Sie bleibt auch nach **Neu** für schon vorgemerkte Stücke erhalten. Fehlen noch Gegenstandsdaten, holt HIVE Farm die Preisprüfung nach, sobald WoW die Daten liefert.
 
-Bei laufenden Sessions aus 0.9.7 hilft der gespeicherte Run, die Beute dem Farmchar zuzuordnen. Bleibt die Herkunft offen, behält die alte Zeile ihre bisherige Bewertungsgrundlage. Neue Funde bekommen eine eigene Zeile. Nur bei eindeutigem Bonus lässt sich für einen alten Fund eine dauerhafte Verkaufsregel setzen. Das allein gibt keine Ausrüstung zum Verkauf oder zum Entzaubern frei.
+Bei laufenden Sessions aus 0.9.7 hilft der gespeicherte Run, die Beute dem Farmchar zuzuordnen. Bleibt die Herkunft offen, behält die alte Zeile ihre bisherige Bewertungsgrundlage. Neue Funde bekommen eine eigene Zeile. Für eine dauerhafte Verkaufsregel muss die Variante eindeutig sein. Das gilt auch bei frischer Beute mit einem verkürzten Link. Eine neue Regel ändert die Schätzung für zusammengefasste alte Funde mit unklaren Boni nicht. Das allein gibt keine Ausrüstung zum Verkauf oder zum Entzaubern frei.
 
 Beim Charakterwechsel trennt HIVE Farm die Taschen anhand der von WoW gelieferten Spielerkennung. Enthält eine alte Session nur einen mehrdeutigen Namensschlüssel, ist für die Übernahme eines gebundenen Einzelstücks die exakt passende Gegenstandskennung nötig. Weitere plausible Treffer aus den früheren Runs erscheinen allenfalls einzeln zur Prüfung. Nichts ist vorausgewählt. Ein zu großer Bestand gleicher Stücke, ein anderer Satz Ausrüstung, eine Verzauberung oder ein Preisrisiko können die Auswahl verhindern.
 

@@ -335,6 +335,9 @@ local function checkSlot(bag, slot, info, session, saved, used, copies, refreshe
         if not manual or manualReview then
             if pending and pending.manual then return nil, "protected" end
             local reason = holdForValue(link, id, meta, bound, pending or owned or entry, owned and entry, refreshedQuotes)
+            -- The owner's last comparison may be newer than the shared
+            -- session price. A review pick applies to this visit only.
+            if owned and not pending then owned.vendorOffer = reason == nil end
             if reason == "unlisted" then
                 if gear and ID.GearProtected(bag, slot, link, true) then return nil, "protected" end
                 manualReview = "price"
@@ -438,7 +441,11 @@ local function carryOffer(s, owner, guid, row)
     local variant = ns.Tracker.ItemKey(entry.link, entry.id)
     if not variant or variant ~= (entry.variantKey or row.key) then return end
     local manual = ns.Prices.IsVendorOverride(entry.id, variant)
-    if not manual and (entry.source ~= "VND" or entry.stale) then return end
+    if not manual then
+        local offered = row.vendorOffer
+        if offered == nil then offered = entry.source == "VND" and not entry.stale end
+        if not offered then return end
+    end
     getPendingVendor(true, owner)[guid] = {
         guid = guid, key = variant, id = entry.id, stackCount = row.count, manual = manual,
         hadQuote = row.hadQuote or entry.hadQuote, hadDE = row.hadDE or entry.hadDE,

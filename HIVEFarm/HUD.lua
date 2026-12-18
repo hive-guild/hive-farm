@@ -406,11 +406,9 @@ local function showLootRowTooltip(owner)
     local tip = _G.GameTooltip
     local it = owner and owner._item
     if not tip or not owner or not it then return end
-    local link = it.link
-    if not link and it.key and ns.db and type(ns.db.session) == "table" and type(ns.db.session.items) == "table" then
-        local entry = ns.db.session.items[it.key]
-        if entry then link = entry.link end
-    end
+    local session = ns.db and ns.db.session
+    local entry = session and session.items and session.items[it.key]
+    local link = it.link or (entry and entry.link)
     tip:SetOwner(owner, UI.TipAnchor(owner, "SIDE"))
     tip:ClearLines()
     if ns.PlainStr(link) and link ~= "" and tip.SetHyperlink then
@@ -428,6 +426,8 @@ local function showLootRowTooltip(owner)
         UI.TipSpacer(tip)
         UI.TipRow(tip, L.TIP_VALUATION or ns.TITLE, ns.FormatGold(it.totalValue, true) .. srcTag, C.text3, UI.MoneyColor(it.totalValue, false))
     end
+    local character = entry and ns.Tracker.LootCharacter(entry)
+    if character then UI.TipRow(tip, ns.L.LOOTED_BY, character) end
     local cand = it.key and ns.Disenchant and ns.Disenchant.GetCandidate and ns.Disenchant.GetCandidate(it.key)
     if cand and ns.L and ns.L.DE_TIP_ROW then
         tip:AddLine(ns.L.DE_TIP_ROW:format(

@@ -285,6 +285,14 @@ local DE_THEME = {
     textCol = { 0.933, 0.941, 0.953 }, -- #eef0f3 (crisp white label, arcane count, gold payout)
 }
 
+-- A cast produces one material stack. Chat, the bag change and the spell
+-- result can arrive in any order. Keep the receipt on the verified target
+-- until *both* success and consumption are known, even while resting.
+local function currentCast(s)
+    local cast = pendingCast or completedCast
+    if cast and cast.session == s and cast.origin and ns.Now() <= cast.expires then return cast end
+end
+
 local function inCombat()
     return type(InCombatLockdown) == "function" and InCombatLockdown()
 end
@@ -894,6 +902,9 @@ function DE.CreateSecureButton(name, width, height)
         local info = ID.Live(item)
         if not info then return false end
         if self._mode == "open" then return ns.BagActions.CanOpen(item, info) end
+        -- Both secure buttons share one receipt. Never replace a cast that
+        -- is still waiting for its result, bag update or material message.
+        if currentCast(ns.db.session) then return false end
         if not queue[1] or queue[1].guid ~= item.guid or ns.Prices.IsVendorOverride(item.id, item.key) then return false end
         if not DE.IsEnchanter() or not isEquippableGear(item.link, item.id) then return false end
         if info.hasLoot or ID.QuestProtected(item.bag, item.slot) or ID.GearProtected(item.bag, item.slot, info.hyperlink) then return false end
@@ -1001,14 +1012,6 @@ function DE.ShowSkipTooltip(owner)
     tip:Show()
 end
 
--- A cast produces one material stack. Chat, the bag change and the spell
--- result can arrive in any order. Keep the receipt on the verified target
--- until *both* success and consumption are known, even while resting.
-local function currentCast(s)
-    local cast = pendingCast or completedCast
-    if cast and cast.session == s and cast.origin and ns.Now() <= cast.expires then return cast end
-end
-
 function DE.AwaitingMaterial(s, key)
     local cast = currentCast(s)
     if not cast then return false end
@@ -1067,19 +1070,27 @@ ns.On("LOGIN_DATA", function()
         DE.RefreshSpellCache()
         DE.Scan()
     end)
-    local function onSpell(event, unit, _, spellID)
-        if pendingCast and ns.PlainStr(unit) and unit == "player"
-            and ns.PlainNum(spellID) and spellID == DISENCHANT_SPELL_ID then
-            if event == "UNIT_SPELLCAST_SUCCEEDED" then
-                pendingCast.success = true
-                finishCast()
-            else
-                pendingCast = nil
-            end
+    local function onSpell(event, unit, guid, spellID)
+        local cast = pendingCast
+        if not cast or cast.success or not ns.PlainStr(unit) or unit ~= "player"
+            or not ns.PlainNum(spellID) or spellID ~= DISENCHANT_SPELL_ID
+            or not ns.PlainStr(guid) or guid == "" or (cast.guid and cast.guid ~= guid) then return end
+        if event == "UNIT_SPELLCAST_SENT" or event == "UNIT_SPELLCAST_START" then
+            cast.guid = guid
+        elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+            cast.success = true
+            finishCast()
+        else
+            pendingCast = nil
         end
     end
+    ns.RegisterEvent("UNIT_SPELLCAST_SENT", function(event, unit, _, guid, spellID)
+        if pendingCast then onSpell(event, unit, guid, spellID) end
+    end)
+    ns.RegisterEvent("UNIT_SPELLCAST_START", onSpell)
     ns.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", onSpell)
     ns.RegisterEvent("UNIT_SPELLCAST_FAILED", onSpell)
+    ns.RegisterEvent("UNIT_SPELLCAST_FAILED_QUIET", onSpell)
     ns.RegisterEvent("UNIT_SPELLCAST_INTERRUPTED", onSpell)
     ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
         local pending = deferredOverlays

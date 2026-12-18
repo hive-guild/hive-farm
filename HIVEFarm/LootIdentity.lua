@@ -59,7 +59,7 @@ end
 -- A saved outfit or a modification made after looting is an explicit sign
 -- that the player is using this piece, even if its item GUID did not change.
 function ID.GearProtected(bag, slot, link, requireDetails)
-    if not ns.PlainStr(link) then return true end
+    if not ns.Tracker.HasGearVariant(link) then return true end
     local upgrades = link:match("|Hitem:%d+:([%d]*:[%d]*:[%d]*:[%d]*:[%d]*):")
     if (requireDetails and not upgrades) or (upgrades and upgrades:find("[^0:]")) then return true end
     local ok, inSet = pcall(C_Container.GetContainerItemEquipmentSetInfo, bag, slot)

@@ -211,6 +211,12 @@ function Prices.IsVendorOverride(itemID, key)
     return overrides[overrideKey(id, key)] == true
 end
 
+-- A base-item key alone cannot tell an incomplete loot row from a
+-- fully identified copy in the bag. Only the latter can use the rule.
+function Prices.HasEntryRule(entry)
+    return entry and not entry.ambiguousVariant and Prices.IsVendorOverride(entry.id, entry.key)
+end
+
 function Prices.ToggleVendorOverride(itemID, key)
     if not ns.db then ns.InitDB() end
     local id = ns.PlainNum(itemID) and math.floor(itemID) or nil
@@ -847,9 +853,12 @@ end
 
 -- Keep the price for selling the item intact separate from a better material
 -- estimate. The tracker, merchant and disenchant button share this decision.
-function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant)
+function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreRule)
     local key = itemLink or (itemID and tostring(itemID))
     if not key then return end
+    -- A combined legacy row may share its first link with a later, exact
+    -- sale rule. Neither valuation may populate the other's price cache.
+    if ignoreRule then key = "estimate:" .. key end
     -- Pricing a parked character's loot must never supply a quote to
     -- the current character's merchant or secure disenchant button.
     local quotes = cache
@@ -880,7 +889,8 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant)
     local overrides = db.vendorOverrides
     local hasOverrides = type(overrides) == "table" and next(overrides) ~= nil
     local itemKey = (id and (equipment or hasOverrides)) and ns.Tracker.ItemKey(itemLink or meta.link, id) or nil
-    if id and hasOverrides and Prices.IsVendorOverride(id, itemKey) then
+    if id and hasOverrides and not ignoreRule and (not equipment or ns.Tracker.HasGearVariant(itemLink))
+        and Prices.IsVendorOverride(id, itemKey) then
         quotes[key] = q
         return q
     end
@@ -924,8 +934,8 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant)
 end
 
 -- Returns: unitValue (copper), sourceShort, isAH, stale, saleRate, meta, quote
-function Prices.Evaluate(itemLink, itemID, refresh, scan, canDisenchant)
-    local q = Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant)
+function Prices.Evaluate(itemLink, itemID, refresh, scan, canDisenchant, ignoreRule)
+    local q = Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreRule)
     if not q then return 0, "VND", false, false, nil, nil end
     return q.value, q.source, q.isAH, q.stale, q.saleRate, q.meta, q
 end

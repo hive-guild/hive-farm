@@ -363,7 +363,7 @@ local function buildSessionTab(parent)
     -- Keep both gestures visible. Follow the hovered item when a click changes
     -- its price, the row under the pointer changes, or a sale is confirmed.
     local function lootHints(it)
-        local permanent = it and ns.Prices.IsVendorOverride(it.id, it.key)
+        local permanent = ns.Prices.HasEntryRule(it)
         local sold = it and it.soldCount == it.count and it.count > 0
         local action = not permanent and not sold and (it and it.forcedVendor and L.TIP_ACT_VENDOR_AUTO or L.TIP_ACT_VENDOR_SESSION)
         local rule = permanent and L.TIP_ACT_VENDOR_CLEAR or (sold and L.TIP_ACT_VENDOR_FUTURE or L.TIP_ACT_VENDOR_PERM)
@@ -478,7 +478,7 @@ local function buildSessionTab(parent)
                 ns.Tracker.RemoveItem(self._entry.key)
             elseif type(IsShiftKeyDown) == "function" and IsShiftKeyDown() then
                 ns.Tracker.ToggleVendorOverride(self._entry.key, self._entry.id)
-            elseif (self._entry.soldCount or 0) < self._entry.count and not ns.Prices.IsVendorOverride(self._entry.id, self._entry.key) then
+            elseif (self._entry.soldCount or 0) < self._entry.count and not ns.Prices.HasEntryRule(self._entry) then
                 ns.Tracker.ToggleForceVendorItem(self._entry.key)
             end
         end)
@@ -1154,7 +1154,7 @@ local function buildSessionTab(parent)
                     local qr, qg, qb = UI.QualityTextColor(q)
                     r.name:SetTextColor(qr, qg, qb, 1)
 
-                    local isPermVnd = ns.Prices.IsVendorOverride(it.id, it.key)
+                    local isPermVnd = ns.Prices.HasEntryRule(it)
                     local rawSrc = it.source or "VND"
                     local isDeSrc = (type(rawSrc) == "string" and rawSrc:find("%-DE$")) and true or false
                     local ahChip = L.SRC_CHIP_AH or "AH"

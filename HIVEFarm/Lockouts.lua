@@ -522,7 +522,7 @@ function Lockouts.OnZoneCheck()
         end
     else
         awaitingZone = nil
-        ns.Tracker.ClearPendingMap()
+        if pending then ns.Tracker.ResolveMap() end
         if cur and cur.inside then
             local prior = previousEntry(cur.instanceID)
             if prior and cur.counted then prior.dirty = cur.dirty end
