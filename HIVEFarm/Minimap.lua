@@ -137,6 +137,9 @@ local function showTooltip(owner, anchor, withDrag)
                 ("%s%s · %s"):format(ns.FormatGPH(gph), L.GPH_SUFFIX .. (st.ahEstCopper > 0 and "*" or ""), ns.FormatGold(total, true)),
                 C.text2, UI.MoneyColor(total, true))
             if st.ahEstCopper > 0 then UI.TipRow(tip, L.STATS_CONFIRMED, ns.FormatGold(st.confirmed, true), C.text2, C.okText) end
+            if (st.demonicRuneCopper or 0) > 0 then
+                UI.TipRow(tip, L.TIP_DEMONIC_RUNE_INCL:format(st.demonicRuneCount or 0), ns.FormatGold(st.demonicRuneCopper, true), C.text3, C.goldCoin)
+            end
             if st.pendingCount > 0 then UI.TipRow(tip, L.PRICE_PENDING, tostring(st.pendingCount), C.text2, C.amber) end
         end
     end

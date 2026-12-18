@@ -245,6 +245,10 @@ local function showGphTooltip(owner)
     UI.TipRow(tip, L.STATS_TIP_VENDOR_LBL, ns.FormatGold(stats.vendorCopper, true), C.text2, UI.MoneyColor(stats.vendorCopper, false))
     if stats.ahEstCopper > 0 then
         UI.TipRow(tip, L.STATS_AH_EST, ns.FormatGold(stats.ahEstCopper, true), C.text2, C.goldCoin)
+        if (stats.demonicRuneCopper or 0) > 0 then
+            UI.TipRow(tip, L.TIP_DEMONIC_RUNE_INCL:format(stats.demonicRuneCount or 0),
+                ns.FormatGold(stats.demonicRuneCopper, true), C.text3, C.goldCoin)
+        end
         tip:AddLine(L.STATS_FOOTNOTE, C.text3[1], C.text3[2], C.text3[3], true)
     end
     if stats.pendingCount > 0 then
@@ -422,9 +426,14 @@ local function showLootRowTooltip(owner)
     end
     if ns.PlainNum(it.totalValue) and it.totalValue > 0 then
         local L = ns.L or {}
-        local srcTag = it.source and (" (" .. tostring(it.source) .. ")") or ""
+        local isRuneProxy = entry and entry.id == ns.Prices.DEMONIC_RUNE_ID
+            and it.source and it.source ~= "VND" and not entry.forcedVendor and not ns.Prices.HasEntryRule(entry)
+        local srcTag = it.source and (" (" .. (isRuneProxy and (L.DARK_RUNE_NAME .. " · ") or "") .. tostring(it.source) .. ")") or ""
         UI.TipSpacer(tip)
         UI.TipRow(tip, L.TIP_VALUATION or ns.TITLE, ns.FormatGold(it.totalValue, true) .. srcTag, C.text3, UI.MoneyColor(it.totalValue, false))
+        if isRuneProxy and L.TIP_DEMONIC_RUNE_PROXY then
+            tip:AddLine(L.TIP_DEMONIC_RUNE_PROXY, C.text2[1], C.text2[2], C.text2[3], true)
+        end
     end
     local character = entry and ns.Tracker.LootCharacter(entry)
     if character then UI.TipRow(tip, ns.L.LOOTED_BY, character) end

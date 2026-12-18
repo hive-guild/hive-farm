@@ -5728,6 +5728,154 @@ test("All-7-sources cascade fits cleanly above TSM label (EN + deDE), vendor sto
     end
 end)
 
+test("Demonic Rune proxy valuation: default off, full Dark Rune buy price (no 5% cut), minQuality bypass, live revalue and merchant safety", function()
+    local env, ns = boot()
+    local demonicLink = "|cffffffff|Hitem:12662::::::::60:::::::|h[Demonic Rune]|h|r"
+    local darkLink = "|cffffffff|Hitem:20520::::::::60:::::::|h[Dark Rune]|h|r"
+    env.state.items[12662] = {
+        id = 12662, name = "Demonic Rune", link = demonicLink,
+        quality = 1, sellPrice = 0, classID = 0, subClassID = 0, bindType = 1,
+    }
+    env.state.items[20520] = {
+        id = 20520, name = "Dark Rune", link = darkLink,
+        quality = 1, sellPrice = 0, classID = 0, subClassID = 0, bindType = 0,
+    }
+    env.Auctionator = {
+        API = {
+            v1 = {
+                GetAuctionPriceByItemLink = function(_, link)
+                    if link == darkLink then return 90000 end
+                end,
+                GetAuctionPriceByItemID = function(_, id)
+                    if id == 20520 then return 90000 end
+                end,
+                GetAuctionAgeByItemLink = function(_, link)
+                    if link == darkLink then return 0 end
+                end,
+                GetAuctionAgeByItemID = function(_, id)
+                    if id == 20520 then return 0 end
+                end,
+            },
+        },
+    }
+    ns.Prices.InvalidateCache()
+
+    -- Default is OFF: soulbound Demonic Rune stays at vendor (0g) and respects minQuality.
+    eq(ns.db.prices.demonicRuneAsDarkRune, false, "default demonicRuneAsDarkRune is false")
+    eq(ns.db.prices.deductAHCut, true, "AH cut default is on")
+    local vOff, srcOff, isAHOff, _, _, _, qOff = ns.Prices.Evaluate(demonicLink, 12662)
+    eq(vOff, 0, "default off values Demonic Rune at 0c")
+    eq(srcOff, "VND", "default off source is VND")
+    eq(isAHOff, false, "default off isAH is false")
+    eq(qOff.saleValue, 0, "saleValue stays 0")
+
+    ns.db.prices.minQuality = 2 -- Uncommon+
+    ns.Tracker.StartSession()
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. demonicLink .. ".")
+    local stOff = ns.Tracker.GetStats()
+    eq(stOff.ahEstCopper, 0, "off + Uncommon+ filters Demonic Rune")
+    eq(stOff.demonicRuneCount, 0, "off + Uncommon+ counts 0 demonic runes")
+
+    -- Turn ON: full 9g Dark Rune buy price (NOT 8g 55s after 5% cut!), bypasses minQuality=2.
+    ns.db.prices.demonicRuneAsDarkRune = true
+    ns.Prices.InvalidateCache()
+    local vOn, srcOn, isAHOn, _, _, _, qOn = ns.Prices.Evaluate(demonicLink, 12662)
+    eq(vOn, 90000, "full gross Dark Rune buy price (no 5% seller cut)")
+    eq(srcOn, "ATR", "uses active AH source tag")
+    eq(isAHOn, true, "counts as AH estimate")
+    eq(qOn.saleValue, 0, "saleValue stays vendor (0c)")
+    eq(qOn.proxyItemID, 20520, "records Dark Rune proxy itemID")
+
+    env.state.bags[0] = { slots = 16, bagType = 0, items = {
+        [1] = { itemID = 12662, stackCount = 3, hyperlink = demonicLink, isBound = true },
+    } }
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. demonicLink .. " x3.")
+    env.FireEvent("BAG_UPDATE_DELAYED")
+    local stOn = ns.Tracker.GetStats()
+    eq(stOn.ahEstCopper, 270000, "3x Demonic Rune = 27g in ahEstCopper even under Uncommon+ filter")
+    eq(stOn.confirmed, 0, "Demonic Runes never inflate safe/confirmed gold")
+    eq(stOn.demonicRuneCount, 3, "tracks 3 valued Demonic Runes")
+    eq(stOn.demonicRuneCopper, 270000, "tracks 27g Demonic Rune portion")
+    eq(#ns.BagActions.ScanMerchant(), 0, "Demonic Runes are never offered to sell at merchant")
+
+    -- Manual left-click (forcedVendor) zeroes out session value and clears tooltip breakdown.
+    local key = ns.Tracker.LootKey(demonicLink, 12662)
+    ns.Tracker.ToggleForceVendorItem(key)
+    local stForced = ns.Tracker.GetStats()
+    eq(stForced.ahEstCopper, 0, "forcedVendor clears Demonic Rune AH estimate")
+    eq(stForced.demonicRuneCount, 0, "forcedVendor removes rune from breakdown")
+    eq(stForced.demonicRuneCopper, 0, "forcedVendor zeroes rune copper")
+    ns.Tracker.ToggleForceVendorItem(key)
+    eq(ns.Tracker.GetStats().demonicRuneCopper, 270000, "restoring estimate brings back rune breakdown")
+
+    -- Toggling setting back OFF live-revalues session back to 0g.
+    ns.db.prices.demonicRuneAsDarkRune = false
+    ns.Prices.InvalidateCache()
+    ns.Emit("PRICES_UPDATED")
+    local stBackOff = ns.Tracker.GetStats()
+    eq(stBackOff.ahEstCopper, 0, "turning toggle off revalues session runes to 0g")
+    eq(stBackOff.demonicRuneCount, 0, "turning toggle off clears demonicRuneCount")
+    eq(stBackOff.demonicRuneCopper, 0, "turning toggle off clears demonicRuneCopper")
+
+    -- Turning back ON live-revalues existing session runes immediately.
+    ns.db.prices.demonicRuneAsDarkRune = true
+    ns.Prices.InvalidateCache()
+    ns.Emit("PRICES_UPDATED")
+    eq(ns.Tracker.GetStats().demonicRuneCopper, 270000, "turning toggle back on restores live value")
+
+    -- No AH price for Dark Rune -> clean fallback to 0g / VND.
+    env.Auctionator = nil
+    ns.Prices.InvalidateCache()
+    ns.Emit("PRICES_UPDATED")
+    local vMiss, srcMiss, isAHMiss = ns.Prices.Evaluate(demonicLink, 12662)
+    eq(vMiss, 0, "missing Dark Rune AH price falls back to 0c")
+    eq(srcMiss, "VND", "missing Dark Rune AH price falls back to VND")
+    eq(isAHMiss, false, "missing Dark Rune AH price is not AH")
+    eq(ns.Tracker.GetStats().demonicRuneCount, 0, "fallback clears demonicRuneCount")
+end)
+
+test("Demonic Rune async item load bypasses minQuality and resolves deferred run/cold Dark Rune link", function()
+    local env, ns = boot()
+    local demonicLink = "|cffffffff|Hitem:12662::::::::60:::::::|h[Demonic Rune]|h|r"
+    local darkLink = "|cffffffff|Hitem:20520::::::::60:::::::|h[Dark Rune]|h|r"
+    -- Link-only source (Auctioneer) needs Dark Rune link once loaded.
+    env.AucAdvanced = {
+        API = {
+            GetMarketValue = function(link)
+                if link == darkLink then return 80000 end
+            end,
+        },
+    }
+    ns.db.prices.demonicRuneAsDarkRune = true
+    ns.db.prices.minQuality = 3 -- Rare+
+    ns.Prices.InvalidateCache()
+    ns.Tracker.StartSession()
+
+    -- Neither 12662 nor 20520 is cached yet when looted.
+    env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. demonicLink .. " x2.")
+    eq(ns.Tracker.GetStats().pendingCount, 2, "uncached Demonic Rune waits for item metadata")
+
+    -- First Demonic Rune metadata arrives (quality 1 < minQuality 3, still kept because proxy is on).
+    env.state.items[12662] = {
+        id = 12662, name = "Demonic Rune", link = demonicLink,
+        quality = 1, sellPrice = 0, classID = 0, subClassID = 0, bindType = 1,
+    }
+    env.FireEvent("ITEM_DATA_LOAD_RESULT", 12662, true)
+    eq(ns.Tracker.GetStats().pendingCount, 0, "Demonic Rune resolved and kept despite Rare+ filter")
+    eq(ns.Tracker.GetStats().ahEstCopper, 0, "link-only source still 0g before Dark Rune link loads")
+
+    -- Dark Rune metadata arrives -> triggers proxy refresh and values the 2 Demonic Runes at 16g.
+    env.state.items[20520] = {
+        id = 20520, name = "Dark Rune", link = darkLink,
+        quality = 1, sellPrice = 0, classID = 0, subClassID = 0, bindType = 0,
+    }
+    env.FireEvent("ITEM_DATA_LOAD_RESULT", 20520, true)
+    local st = ns.Tracker.GetStats()
+    eq(st.ahEstCopper, 160000, "Dark Rune cache load triggers revalue for link-only AH source")
+    eq(st.demonicRuneCount, 2, "counts both Demonic Runes after Dark Rune load")
+    eq(st.demonicRuneCopper, 160000, "tracks 16g Demonic Rune value")
+end)
+
 dofile("tests/bag_safety.lua")(test, eq, boot)
 dofile("tests/run_values.lua")(test, eq, boot)
 dofile("tests/presentation.lua")(test, eq, boot)

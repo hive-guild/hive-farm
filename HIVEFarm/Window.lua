@@ -219,7 +219,8 @@ local function buildSessionTab(parent)
             box.unit = UI.Text(box, 13, C.text3, "strong")
             box.unit:SetPoint("BOTTOMLEFT", box.val, "BOTTOMRIGHT", 2, 2)
             box.unit:SetText(L.GPH_SUFFIX)
-        elseif i == 2 or i == 3 then
+        end
+        if i == 1 or i == 2 or i == 3 then
             box:EnableMouse(true)
             box:SetScript("OnEnter", function(self)
                 local tip = _G.GameTooltip
@@ -231,8 +232,14 @@ local function buildSessionTab(parent)
                 UI.TipRow(tip, L.RAW_GOLD, ns.FormatGold(st.rawCopper), C.text2, C.text)
                 UI.TipRow(tip, L.STATS_TIP_VENDOR_LBL, ns.FormatGold(st.vendorCopper), C.text2, C.text)
                 UI.TipRow(tip, L.STATS_CONFIRMED, ns.FormatGold(st.confirmed), C.text2, C.okText)
-                if i == 2 then
-                    if st.ahEstCopper > 0 then UI.TipRow(tip, L.STATS_AH_EST, ns.FormatGold(st.ahEstCopper), C.text2, C.goldCoin) end
+                if i ~= 3 then
+                    if st.ahEstCopper > 0 then
+                        UI.TipRow(tip, L.STATS_AH_EST, ns.FormatGold(st.ahEstCopper), C.text2, C.goldCoin)
+                        if (st.demonicRuneCopper or 0) > 0 then
+                            UI.TipRow(tip, L.TIP_DEMONIC_RUNE_INCL:format(st.demonicRuneCount or 0),
+                                ns.FormatGold(st.demonicRuneCopper), C.text3, C.goldCoin)
+                        end
+                    end
                     local cfg = ns.db.prices
                     if cfg.deductRepairs and st.repairCopper > 0 then
                         UI.TipRow(tip, L.REPAIRS, ns.FormatGold(-st.repairCopper), C.text2, C.amber)
@@ -435,6 +442,9 @@ local function buildSessionTab(parent)
                 end
                 UI.TipSpacer(tip)
                 UI.TipHeader(tip, L.TIP_VALUATION, C.gold, self._tipSrc or self._badgeTxt or L.SRC_CHIP_VND, self._badgeCol or C.text3)
+                if self._isRuneProxy then
+                    tip:AddLine(L.TIP_DEMONIC_RUNE_PROXY, C.text2[1], C.text2[2], C.text2[3], true)
+                end
                 local character = ns.Tracker.LootCharacter(it)
                 if character then UI.TipRow(tip, L.LOOTED_BY, character) end
                 if (it.soldCount or 0) > 0 then
@@ -1168,6 +1178,7 @@ local function buildSessionTab(parent)
                     local vndChip = L.SRC_CHIP_VND or "Vendor"
                     -- Unified frameless flat-chip grammar for ALL sources (plain player-facing labels, full addon in tooltip)
                     r.srcBorder:SetColor(C.edge, 0)
+                    r._isRuneProxy = false
                     if it.pendingQualityCheck then
                         r._badgeTxt, r._tipSrc, r._badgeCol = "…", L.PRICE_PENDING, C.amber
                         UI.SetColor(r.srcBg, C.stone2, 0.45)
@@ -1192,7 +1203,11 @@ local function buildSessionTab(parent)
                         r.srcBorder:SetColor(C.gold, 0.65)
                         r.src:SetTextColor(C.gold[1], C.gold[2], C.gold[3], 1)
                     elseif it.stale then
-                        r._badgeTxt, r._tipSrc, r._badgeCol = ahChip .. "!", (fullSrcMap[rawSrc] or ahChip) .. "!", C.amber
+                        local isRuneProxy = it.id == ns.Prices.DEMONIC_RUNE_ID and rawSrc ~= "VND"
+                        r._isRuneProxy = isRuneProxy
+                        local srcTip = (fullSrcMap[rawSrc] or ahChip) .. "!"
+                        if isRuneProxy then srcTip = L.DARK_RUNE_NAME .. " · " .. srcTip end
+                        r._badgeTxt, r._tipSrc, r._badgeCol = ahChip .. "!", srcTip, C.amber
                         UI.SetColor(r.srcBg, C.amberBg, 0.95)
                         r.src:SetTextColor(C.amber[1], C.amber[2], C.amber[3], 1)
                     elseif rawSrc == "VND" then
@@ -1200,7 +1215,11 @@ local function buildSessionTab(parent)
                         UI.SetColor(r.srcBg, C.stone2, 0.45)
                         r.src:SetTextColor(C.text3[1], C.text3[2], C.text3[3], 1)
                     else
-                        r._badgeTxt, r._tipSrc, r._badgeCol = ahChip, fullSrcMap[rawSrc] or ahChip, C.text2
+                        local isRuneProxy = it.id == ns.Prices.DEMONIC_RUNE_ID
+                        r._isRuneProxy = isRuneProxy
+                        local srcTip = fullSrcMap[rawSrc] or ahChip
+                        if isRuneProxy then srcTip = L.DARK_RUNE_NAME .. " · " .. srcTip end
+                        r._badgeTxt, r._tipSrc, r._badgeCol = ahChip, srcTip, C.text2
                         UI.SetColor(r.srcBg, C.stone2, 0.92)
                         r.src:SetTextColor(C.text2[1], C.text2[2], C.text2[3], 1)
                     end
@@ -2238,16 +2257,16 @@ local function buildPricesTab(parent)
             ns.db.prices.deductAHCut = v
             ns.Prices.InvalidateCache()
             ns.Emit("PRICES_UPDATED")
-        end, 44)
-    p.tAH:SetPoint("TOPLEFT", RX, -41)
+        end, 38)
+    p.tAH:SetPoint("TOPLEFT", RX, -40)
 
     p.tRep = UI.Toggle(p, RW, L.OPT_REPAIRS, L.OPT_REPAIRS_SUB,
         function() return ns.db.prices.deductRepairs end,
         function(v)
             ns.db.prices.deductRepairs = v
             ns.Emit("TRACKER_UPDATED")
-        end, 44)
-    p.tRep:SetPoint("TOPLEFT", RX, -91)
+        end, 38)
+    p.tRep:SetPoint("TOPLEFT", RX, -84)
 
     p.tCons = UI.Toggle(p, RW, L.OPT_CONSUMABLES, L.OPT_CONSUMABLES_SUB,
         function() return ns.db.prices.deductConsumables end,
@@ -2257,12 +2276,12 @@ local function buildPricesTab(parent)
                 ns.Tracker.SnapshotConsumables()
             end
             ns.Emit("TRACKER_UPDATED")
-        end, 44)
-    p.tCons:SetPoint("TOPLEFT", RX, -141)
+        end, 38)
+    p.tCons:SetPoint("TOPLEFT", RX, -128)
 
-    addGroupRule(p, RX, -194, RW)
+    addGroupRule(p, RX, -176, RW)
 
-    groupHeading(p, RX, -209, L.SEC_VALUATION_FILTER, "disenchant", C.gold)
+    groupHeading(p, RX, -190, L.SEC_VALUATION_FILTER, "disenchant", C.gold)
 
     p.tBoP = UI.Toggle(p, RW, L.OPT_BOP_DE, L.OPT_BOP_DE_SUB,
         function() return ns.db.prices.bopUseDisenchant end,
@@ -2270,8 +2289,8 @@ local function buildPricesTab(parent)
             ns.db.prices.bopUseDisenchant = v
             ns.Prices.InvalidateCache()
             ns.Emit("PRICES_UPDATED")
-        end, 44)
-    p.tBoP:SetPoint("TOPLEFT", RX, -237)
+        end, 38)
+    p.tBoP:SetPoint("TOPLEFT", RX, -216)
 
     p.tTrashBoE = UI.Toggle(p, RW, L.OPT_TRASH_BOE, L.OPT_TRASH_BOE_SUB,
         function() return ns.db.prices.protectTrashBoE ~= false end,
@@ -2279,11 +2298,20 @@ local function buildPricesTab(parent)
             ns.db.prices.protectTrashBoE = v
             ns.Prices.InvalidateCache()
             ns.Emit("PRICES_UPDATED")
-        end, 44)
-    p.tTrashBoE:SetPoint("TOPLEFT", RX, -287)
+        end, 38)
+    p.tTrashBoE:SetPoint("TOPLEFT", RX, -260)
+
+    p.tDemonicRune = UI.Toggle(p, RW, L.OPT_DEMONIC_RUNE, L.OPT_DEMONIC_RUNE_SUB,
+        function() return ns.db.prices.demonicRuneAsDarkRune == true end,
+        function(v)
+            ns.db.prices.demonicRuneAsDarkRune = v
+            ns.Prices.InvalidateCache()
+            ns.Emit("PRICES_UPDATED")
+        end, 38)
+    p.tDemonicRune:SetPoint("TOPLEFT", RX, -304)
 
     local profitLbl = UI.Text(p, 13, C.text2, "strong")
-    profitLbl:SetPoint("TOPLEFT", RX, -340)
+    profitLbl:SetPoint("TOPLEFT", RX, -355)
     profitLbl:SetText(L.OPT_MIN_PROFIT)
 
     local margins = {
@@ -2298,7 +2326,7 @@ local function buildPricesTab(parent)
         ns.Prices.InvalidateCache()
         ns.Emit("PRICES_UPDATED")
     end, "stone")
-    p.profitSeg:SetPoint("TOPLEFT", RX, -360)
+    p.profitSeg:SetPoint("TOPLEFT", RX, -374)
     for i, button in ipairs(p.profitSeg.buttons) do
         local option = margins[i]
         button:HookScript("OnEnter", function(self)
@@ -2318,7 +2346,7 @@ local function buildPricesTab(parent)
     end
 
     local qLbl = UI.Text(p, 13, C.text2, "strong")
-    qLbl:SetPoint("TOPLEFT", RX, -404)
+    qLbl:SetPoint("TOPLEFT", RX, -412)
     qLbl:SetText(L.OPT_MIN_QUALITY)
 
     p.qSeg = UI.Segmented(p, RW, 26, {
@@ -2329,7 +2357,7 @@ local function buildPricesTab(parent)
     }, function() return ns.db.prices.minQuality end, function(v)
         ns.db.prices.minQuality = v
     end, "stone")
-    p.qSeg:SetPoint("TOPLEFT", RX, -424)
+    p.qSeg:SetPoint("TOPLEFT", RX, -431)
 
     function p:Refresh()
         local prio = ns.db.prices.priority
@@ -2431,6 +2459,7 @@ local function buildPricesTab(parent)
         p.tCons:Sync()
         p.tBoP:Sync()
         p.tTrashBoE:Sync()
+        p.tDemonicRune:Sync()
         p.profitSeg:Sync()
         p.qSeg:Sync()
     end
@@ -2791,6 +2820,9 @@ local function build()
             st and st.running and C.okText or (isPaused and C.amber or C.text3))
         if st and st.hasData then
             UI.TipRow(tip, st.deductedCosts > 0 and L.KPI_NET or L.KPI_SESSION, ns.FormatGold(st.net, true), C.text2, UI.MoneyColor(st.net, false))
+            if (st.demonicRuneCopper or 0) > 0 then
+                UI.TipRow(tip, L.TIP_DEMONIC_RUNE_INCL:format(st.demonicRuneCount or 0), ns.FormatGold(st.demonicRuneCopper, true), C.text3, C.goldCoin)
+            end
             UI.TipRow(tip, L.KPI_TIME, ns.FormatDuration(st.elapsed, true), C.text2, C.text)
             UI.TipSpacer(tip)
         end

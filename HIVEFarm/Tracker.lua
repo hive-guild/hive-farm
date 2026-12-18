@@ -520,6 +520,8 @@ local function newSession(startRunning, now)
         itemCopper = 0,
         vendorCopper = 0,
         ahEstCopper = 0,
+        demonicRuneCount = 0,
+        demonicRuneCopper = 0,
         pendingCount = 0,
         repairCopper = 0,
         consumableCopper = 0,
@@ -814,8 +816,23 @@ local function commitSessionToLifetime(s, now)
     accumulateSessionInto(ensureLifetime(), s, now, true)
 end
 
+local function meetsQualityFilter(itemID, quality, minQ)
+    if (quality or 0) >= (minQ or 0) then return true end
+    return ns.Prices and ns.Prices.IsDemonicRuneProxy and ns.Prices.IsDemonicRuneProxy(itemID)
+end
+
+local function demonicRunePart(entry, est)
+    if entry.id == ns.Prices.DEMONIC_RUNE_ID and not entry.pendingQualityCheck
+        and not entry.forcedVendor and not ns.Prices.HasEntryRule(entry)
+        and entry.source and entry.source ~= "VND" and est > 0 then
+        local count = math.max(0, (entry.count or 0) - (entry.soldCount or 0))
+        if count > 0 then return count, est end
+    end
+    return 0, 0
+end
+
 local function recomputeItemTotal(s)
-    local vendor, estimate, pending = 0, 0, 0
+    local vendor, estimate, pending, runeCount, runeCopper = 0, 0, 0, 0, 0
     for _, entry in pairs(s.items) do
         if entry.pendingQualityCheck then
             pending = pending + (entry.count or 0)
@@ -823,6 +840,8 @@ local function recomputeItemTotal(s)
             local fixed, est = splitValue(entry, entry.count or 0, entry.soldCount, entry.soldCopper)
             entry.totalValue = fixed + est
             vendor, estimate = vendor + fixed, estimate + est
+            local rc, rv = demonicRunePart(entry, est)
+            runeCount, runeCopper = runeCount + rc, runeCopper + rv
         end
     end
     if ns.db.run then ns.db.run.liveItems = nil end
@@ -831,6 +850,7 @@ local function recomputeItemTotal(s)
     end
     s.itemCopper = vendor + estimate
     s.vendorCopper, s.ahEstCopper, s.pendingCount = vendor, estimate, pending
+    s.demonicRuneCount, s.demonicRuneCopper = runeCount, runeCopper
 end
 
 -- ---------------------------------------------------------------------------
@@ -1853,7 +1873,7 @@ local function resolveDeferred(dst, itemID)
             local unit, source, _, _, _, meta = ns.Prices.Evaluate(p.link, p.id, false, nil, p.canDisenchant, p.ambiguousVariant)
             if meta then
                 if p.forcedVendor then unit, source = meta.sellPrice, "VND" end
-                local value = meta.quality >= p.minQuality and unit * p.count or 0
+                local value = meetsQualityFilter(p.id, meta.quality, p.minQuality) and unit * p.count or 0
                 local vendor = source == "VND" and value or 0
                 if dst.zones then
                     local field = source == "VND" and "vendorCopper" or "ahEstCopper"
@@ -1920,7 +1940,7 @@ function Tracker.RevalueAllItems(pendingOnly, itemID)
                 entry.name, entry.quality, entry.icon = meta.name, meta.quality, meta.icon
                 entry.unitValue, entry.source, entry.stale, entry.saleRate = unitVal, src, stale, saleRate
                 if quote then ns.Prices.RememberQuotes(entry, quote) end
-                if entry.pendingQualityCheck and meta.quality < minQ then
+                if entry.pendingQualityCheck and not meetsQualityFilter(entry.id, meta.quality, minQ) then
                     toRemove[#toRemove + 1] = key
                 else
                     entry.pendingQualityCheck = nil
@@ -2134,7 +2154,7 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed)
     -- A quest reward can arrive via PUSHED anywhere. Keep the session
     -- value, but it proves neither a dungeon visit nor permission to sell.
     local serial = followup and followup.run or (activeRun and runSerial(s, activeRun))
-    if meta and meta.quality < minQ then
+    if meta and not meetsQualityFilter(itemID, meta.quality, minQ) then
         entry.filteredCount = (entry.filteredCount or 0) + qty
         if entry.count == 0 then
             entry.quality, entry.unitValue, entry.source, entry.stale = meta.quality, unitVal, src, stale
@@ -2150,12 +2170,13 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed)
         if entry.zoneKey and entry.count > 0 then entry.zoneCounts[entry.zoneKey] = entry.count end
     end
     if zk then entry.zoneCounts[zk] = (entry.zoneCounts[zk] or 0) + qty end
-    local oldFixed, oldEst, oldPending = 0, 0, 0
+    local oldFixed, oldEst, oldPending, oldRuneCount, oldRuneCopper = 0, 0, 0, 0, 0
     if existing and (entry.count or 0) > 0 then
         if entry.pendingQualityCheck then
             oldPending = entry.count
         else
             oldFixed, oldEst = splitValue(entry, entry.count, entry.soldCount, entry.soldCopper)
+            oldRuneCount, oldRuneCopper = demonicRunePart(entry, oldEst)
         end
     end
     if not meta and itemID then
@@ -2188,17 +2209,21 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed)
         table.remove(s.recent)
     end
 
-    if ns.PlainNum(s.vendorCopper) and ns.PlainNum(s.ahEstCopper) and ns.PlainNum(s.pendingCount) then
-        local newFixed, newEst, newPending = 0, 0, 0
+    if ns.PlainNum(s.vendorCopper) and ns.PlainNum(s.ahEstCopper) and ns.PlainNum(s.pendingCount)
+        and ns.PlainNum(s.demonicRuneCount) and ns.PlainNum(s.demonicRuneCopper) then
+        local newFixed, newEst, newPending, newRuneCount, newRuneCopper = 0, 0, 0, 0, 0
         if entry.pendingQualityCheck then
             newPending = entry.count
             entry.totalValue = entry.unitValue * entry.count
         else
             newFixed, newEst = splitValue(entry, entry.count, entry.soldCount, entry.soldCopper)
             entry.totalValue = newFixed + newEst
+            newRuneCount, newRuneCopper = demonicRunePart(entry, newEst)
         end
         s.vendorCopper = s.vendorCopper + (newFixed - oldFixed)
         s.ahEstCopper = s.ahEstCopper + (newEst - oldEst)
+        s.demonicRuneCount = s.demonicRuneCount + (newRuneCount - oldRuneCount)
+        s.demonicRuneCopper = s.demonicRuneCopper + (newRuneCopper - oldRuneCopper)
         s.itemCopper = s.vendorCopper + s.ahEstCopper
         s.pendingCount = s.pendingCount + (newPending - oldPending)
         if ns.db.run then ns.db.run.liveItems = nil end
@@ -2330,7 +2355,7 @@ local function evaluateStandaloneDropAlert(itemLink, itemID, qty)
         return
     end
     local minQ = (ns.db and ns.db.prices and ns.db.prices.minQuality) or 0
-    if meta.quality < minQ then return end
+    if not meetsQualityFilter(itemID, meta.quality, minQ) then return end
     maybeEmitBigDrop(meta.name, meta.quality, meta.icon, qty, unitVal * qty, src)
 end
 
@@ -2574,9 +2599,26 @@ function Tracker.OnItemDataLoaded(itemID, success)
     if not success then return end
     local waiting = pendingItemLoads[itemID]
     local standalone = pendingStandaloneAlerts[itemID]
-    if not waiting and not standalone then return end
+    local darkProxyRefresh = false
+    if itemID == ns.Prices.DARK_RUNE_ID and ns.db and ns.db.prices and ns.db.prices.demonicRuneAsDarkRune == true then
+        local s = ns.db.session
+        if type(s) == "table" and type(s.items) == "table" then
+            for _, entry in pairs(s.items) do
+                if entry.id == ns.Prices.DEMONIC_RUNE_ID and (entry.count or 0) > 0
+                    and (not entry.source or entry.source == "VND")
+                    and not entry.forcedVendor and not ns.Prices.HasEntryRule(entry) then
+                    darkProxyRefresh = true
+                    break
+                end
+            end
+        end
+    end
+    if not waiting and not standalone and not darkProxyRefresh then return end
     ns.Prices.InvalidateCache()
-    if waiting then
+    if darkProxyRefresh then
+        pendingItemLoads[itemID] = nil
+        Tracker.RevalueAllItems(false)
+    elseif waiting then
         pendingItemLoads[itemID] = nil
         Tracker.RevalueAllItems(true, itemID)
     end
@@ -2590,7 +2632,7 @@ function Tracker.OnItemDataLoaded(itemID, success)
             pendingStandaloneAlerts[itemID] = nil
             local isVndOverride = ns.Prices.IsVendorOverride(itemID, Tracker.ItemKey(standalone.link, itemID))
             local minQ = (ns.db and ns.db.prices and ns.db.prices.minQuality) or 0
-            if not isVndOverride and meta.quality >= minQ then
+            if not isVndOverride and meetsQualityFilter(itemID, meta.quality, minQ) then
                 maybeEmitBigDrop(meta.name, meta.quality, meta.icon, standalone.qty, unitVal * standalone.qty, src)
             end
         end
@@ -2652,6 +2694,8 @@ function Tracker.GetStats(now)
         itemCopper = s.itemCopper or 0,
         vendorCopper = s.vendorCopper or 0,
         ahEstCopper = ahEst,
+        demonicRuneCount = s.demonicRuneCount or 0,
+        demonicRuneCopper = s.demonicRuneCopper or 0,
         pendingCount = s.pendingCount or 0,
         confirmed = (s.rawCopper or 0) + (s.vendorCopper or 0),
         repairCopper = s.repairCopper or 0,

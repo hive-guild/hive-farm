@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.0
+
+### English
+
+- **Count Demonic Runes at Dark Rune value (optional).** Under **Prices → Valuation & filter**, turn on **Demonic Runes as Dark Runes** (off by default) to value soulbound Demonic Runes at the current Dark Rune auction price from your active price sources. Because you save yourself buying Dark Runes, the full buy price counts without the 5% seller cut.
+- **Always tracked when enabled.** While the option is on, Demonic Runes still count even if your minimum stats quality is set to **Uncommon+** or **Rare+**. Toggling the switch immediately recalculates Demonic Runes already tracked in your session.
+- **Clear breakdown on hover.** Whenever a session includes valued Demonic Runes, hovering your session gold or gold per hour in the HUD, Session tab or window status pill shows how many runes and how much value come from them, and the loot tooltip names the Dark Rune source directly.
+
+### Deutsch
+
+- **Dämonische Runen optional wie Dunkle Runen bewerten.** Unter **Preise → Bewertung & Filter** gibt es neu den Schalter **Dämonische wie Dunkle Runen** (standardmäßig aus). Ist er an, zählt HIVE Farm für seelengebundene Dämonische Runen den aktuellen AH-Preis der Dunklen Rune aus deiner Preisquellen-Kaskade — zum vollen Kaufpreis ohne 5 % Verkaufsgebühr, weil du dir den Kauf sparst.
+- **Immer mitgezählt, wenn aktiv.** Solange der Schalter an ist, zählen Dämonische Runen auch dann mit, wenn die Mindestqualität für die Statistik auf **Grün+** oder **Blau+** steht. Beim Umschalten werden bereits erfasste Dämonische Runen in einer laufenden Session sofort neu berechnet.
+- **Klarer Hinweis im Mouseover.** Stecken bewertete Dämonische Runen in der Session, zeigt der Tooltip am erwirtschafteten Gold (HUD, Session-KPIs und Fenster-Statusleiste) direkt an, wie viel davon aus Dämonischen Runen stammt; im Beute-Tooltip steht zudem direkt die Dunkle Rune als Preisquelle.
+
 ## 1.0.0
 
 ### English

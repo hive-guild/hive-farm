@@ -6,6 +6,8 @@ local Prices = {}
 ns.Prices = Prices
 
 local CALLER_ID = "HIVEFarm"
+Prices.DEMONIC_RUNE_ID = 12662
+Prices.DARK_RUNE_ID = 20520
 local DEFAULT_PRIORITY = { "tsm", "auctionator", "naowh", "goldwright", "auctioneer", "aux", "vendor" }
 local cache, otherProfession = {}, {}
 local priceRevision = 0
@@ -209,6 +211,11 @@ function Prices.IsVendorOverride(itemID, key)
         return false
     end
     return overrides[overrideKey(id, key)] == true
+end
+
+function Prices.IsDemonicRuneProxy(itemID)
+    return itemID == Prices.DEMONIC_RUNE_ID
+        and ns.db ~= nil and ns.db.prices ~= nil and ns.db.prices.demonicRuneAsDarkRune == true
 end
 
 -- A base-item key alone cannot tell an incomplete loot row from a
@@ -891,6 +898,20 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreR
     local itemKey = (id and (equipment or hasOverrides)) and ns.Tracker.ItemKey(itemLink or meta.link, id) or nil
     if id and hasOverrides and not ignoreRule and (not equipment or ns.Tracker.HasGearVariant(itemLink))
         and Prices.IsVendorOverride(id, itemKey) then
+        quotes[key] = q
+        return q
+    end
+    -- Optional replacement valuation: price soulbound Demonic Runes at the full
+    -- Dark Rune AH buy price (no 5% seller cut) while keeping saleValue at vendor.
+    if id == Prices.DEMONIC_RUNE_ID and db.demonicRuneAsDarkRune == true then
+        local darkMeta = getItemInfoSafe(nil, Prices.DARK_RUNE_ID)
+        local gross, src, stale, rate = queryAuction(darkMeta and darkMeta.link or nil, Prices.DARK_RUNE_ID, db)
+        if gross and gross > vendor then
+            q.value, q.source, q.isAH = gross, src, true
+            q.stale, q.saleRate = stale == true, rate
+            q.hasQuote = not q.stale
+            q.proxyItemID = Prices.DARK_RUNE_ID
+        end
         quotes[key] = q
         return q
     end

@@ -1780,4 +1780,90 @@ return function(test, eq, boot)
         eq(statsPage.rows[1]._zone.name, "Zul'Farrak", "Stats automatically re-sorts on live GPH inversion")
         eq(statsPage.rows[2]._zone.name, "Feralas", "active spot drops to #2 after GPH inversion")
     end)
+
+    test("Prices tab Demonic Rune toggle and gold/loot tooltips reflect Dark Rune proxy valuation in DE and EN", function()
+        for _, loc in ipairs({ "deDE", "enUS" }) do
+            local e, n = boot({ locale = loc })
+            local demonicLink = "|cffffffff|Hitem:12662::::::::60:::::::|h[Demonic Rune]|h|r"
+            local darkLink = "|cffffffff|Hitem:20520::::::::60:::::::|h[Dark Rune]|h|r"
+            e.state.items[12662] = {
+                id = 12662, name = loc == "deDE" and "Dämonische Rune" or "Demonic Rune", link = demonicLink,
+                quality = 1, sellPrice = 0, classID = 0, subClassID = 0, bindType = 1,
+            }
+            e.state.items[20520] = {
+                id = 20520, name = loc == "deDE" and "Dunkle Rune" or "Dark Rune", link = darkLink,
+                quality = 1, sellPrice = 0, classID = 0, subClassID = 0, bindType = 0,
+            }
+            e.Auctionator = {
+                API = {
+                    v1 = {
+                        GetAuctionPriceByItemLink = function(_, link) if link == darkLink then return 90000 end end,
+                        GetAuctionPriceByItemID = function(_, id) if id == 20520 then return 90000 end end,
+                        GetAuctionAgeByItemLink = function() return 0 end,
+                        GetAuctionAgeByItemID = function() return 0 end,
+                    },
+                },
+            }
+            n.Prices.InvalidateCache()
+            n.HUD.SetShown(true)
+            n.Window.Show("prices")
+            local pricesPage = find(e, "tDemonicRune")
+            assert(pricesPage and pricesPage.tDemonicRune, loc .. ": Prices tab exposes tDemonicRune toggle")
+            eq(n.db.prices.demonicRuneAsDarkRune, false, loc .. ": toggle starts OFF")
+
+            -- Right column bottom stays aligned with left column (both end at y = -457).
+            local qPt, tsmPt = pricesPage.qSeg._points[1], pricesPage.tsmSeg._points[1]
+            local qY = type(qPt[5]) == "number" and qPt[5] or qPt[3]
+            local tsmY = type(tsmPt[5]) == "number" and tsmPt[5] or tsmPt[3]
+            eq(qY - pricesPage.qSeg:GetHeight(), tsmY - pricesPage.tsmSeg:GetHeight(),
+                loc .. ": right and left columns stay bottom-aligned")
+
+            -- Start session, loot gold + 4x Demonic Rune while toggle is OFF -> no rune note in tooltips.
+            n.Tracker.StartSession()
+            e.FireEvent("CHAT_MSG_MONEY", loc == "deDE" and "Ihr plündert 5 Gold." or "You loot 5 Gold")
+            e.FireEvent("CHAT_MSG_LOOT", loc == "deDE"
+                and ("Ihr erhaltet Beute: " .. demonicLink .. " x4.")
+                or ("You receive loot: " .. demonicLink .. "x4."))
+
+            local compact = find(e, "gphBlock")
+            compact.gphBlock._scripts.OnEnter(compact.gphBlock)
+            local hudOffTip = table.concat(e.GameTooltip.lines, "\n")
+            local expectedIncl = n.L.TIP_DEMONIC_RUNE_INCL:format(4)
+            assert(not hudOffTip:find(expectedIncl, 1, true), loc .. ": HUD tooltip omits rune breakdown when OFF")
+
+            -- Click the UI toggle ON -> live revalues runes and shows breakdown across HUD, KPIs, status pill and loot row.
+            pricesPage.tDemonicRune:Click()
+            eq(n.db.prices.demonicRuneAsDarkRune, true, loc .. ": clicking toggle enables proxy valuation")
+
+            compact.gphBlock._scripts.OnEnter(compact.gphBlock)
+            local hudOnTip = table.concat(e.GameTooltip.lines, "\n")
+            assert(hudOnTip:find(expectedIncl, 1, true), loc .. ": HUD tooltip shows Demonic Rune inclusion")
+            assert(hudOnTip:find("36g", 1, true), loc .. ": HUD tooltip shows 36g Demonic Rune value")
+
+            -- Status pill tooltip on non-session tab also mentions Demonic Runes.
+            local win = find(e, "statusPill")
+            win.statusPill._scripts.OnEnter(win.statusPill)
+            local pillTip = table.concat(e.GameTooltip.lines, "\n")
+            assert(pillTip:find(expectedIncl, 1, true), loc .. ": status pill tooltip shows Demonic Rune inclusion")
+
+            -- Session tab KPIs: KPI 1 (GPH) and KPI 2 (Session value) include Demonic Runes; KPI 3 (Safe) does not.
+            n.Window.Show("session")
+            local sessPage = find(e, "slotRows")
+            sessPage.kpis[1]._scripts.OnEnter(sessPage.kpis[1])
+            assert(table.concat(e.GameTooltip.lines, "\n"):find(expectedIncl, 1, true),
+                loc .. ": KPI 1 (GPH) tooltip shows Demonic Rune inclusion")
+            sessPage.kpis[2]._scripts.OnEnter(sessPage.kpis[2])
+            assert(table.concat(e.GameTooltip.lines, "\n"):find(expectedIncl, 1, true),
+                loc .. ": KPI 2 (Session value) tooltip shows Demonic Rune inclusion")
+            sessPage.kpis[3]._scripts.OnEnter(sessPage.kpis[3])
+            assert(not table.concat(e.GameTooltip.lines, "\n"):find(expectedIncl, 1, true),
+                loc .. ": KPI 3 (Safe gold) tooltip excludes Demonic Rune estimate")
+
+            -- Loot row tooltip names Dark Rune + source and explains no-5%-cut proxy valuation.
+            sessPage.lootRows[1]:ShowLootTip()
+            local lootTip = table.concat(e.GameTooltip.lines, "\n")
+            assert(lootTip:find(n.L.DARK_RUNE_NAME, 1, true), loc .. ": loot tooltip names Dark Rune")
+            assert(lootTip:find(n.L.TIP_DEMONIC_RUNE_PROXY, 1, true), loc .. ": loot tooltip explains proxy rule")
+        end
+    end)
 end

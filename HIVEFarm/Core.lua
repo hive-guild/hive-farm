@@ -4,7 +4,7 @@ local ADDON_NAME, ns = ...
 
 ns.NAME = ADDON_NAME or "HIVEFarm"
 ns.TITLE = "HIVE Farm"
-ns.VERSION = "1.0.0"
+ns.VERSION = "1.1.0"
 ns.FOREVER_CAP = 5
 ns.LOCKOUT_WINDOW = 3600
 ns.DEFAULT_MIN_PROFIT_PCT = 5
@@ -258,6 +258,7 @@ local DEFAULTS = {
         deductConsumables = false,
         bopUseDisenchant = true,
         protectTrashBoE = true,
+        demonicRuneAsDarkRune = false,
         -- Reuse the saved disenchant setting for both comparisons, including a deliberate 0%.
         deMinMarginPct = ns.DEFAULT_MIN_PROFIT_PCT,
         vendorOverrides = {},
@@ -349,6 +350,7 @@ function ns.InitDB()
     if HIVEFarmDB.prices.protectTrashBoE == nil then
         HIVEFarmDB.prices.protectTrashBoE = true
     end
+    HIVEFarmDB.prices.demonicRuneAsDarkRune = HIVEFarmDB.prices.demonicRuneAsDarkRune == true
     local margin = tonumber(HIVEFarmDB.prices.deMinMarginPct)
     if not ns.PlainNum(margin) then margin = ns.DEFAULT_MIN_PROFIT_PCT end
     HIVEFarmDB.prices.deMinMarginPct = max(0, math.min(100, floor(margin + 0.5)))
