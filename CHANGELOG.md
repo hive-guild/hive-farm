@@ -4,11 +4,11 @@
 
 ### English
 
-- **Reset on your alt at 4/5 without a warning.** If your farm character logged out in the dungeon, their re-login takes the fifth entry, so a reset at 4/5 is safe. HIVE Farm now only warns at **5/5**, when your farm character would really be sent to their hearthstone location.
+- **Reset on your alt at 4/5 without a warning.** If your farm character logged out in the dungeon, their re-login takes the fifth entry, so by HIVE Farm’s count a reset at 4/5 is safe. HIVE Farm now only warns at **5/5**, when your farm character would really be sent to their hearthstone location.
 
 ### Deutsch
 
-- **Bei 4/5 ohne Warnung auf dem Alt zurücksetzen.** Ist dein Farmchar im Dungeon ausgeloggt, bekommt er beim Einloggen den fünften Eintritt. Ein Reset bei 4/5 ist also sicher. HIVE Farm warnt jetzt erst bei **5/5**, wenn dein Farmchar wirklich am Ruhesteinort landen würde.
+- **Bei 4/5 ohne Warnung auf dem Alt zurücksetzen.** Ist dein Farmchar im Dungeon ausgeloggt, bekommt er beim Einloggen den fünften Eintritt. Nach HIVE Farms Zählung ist ein Reset bei 4/5 also sicher. HIVE Farm warnt jetzt erst bei **5/5**, wenn dein Farmchar wirklich am Ruhesteinort landen würde.
 
 ## 1.1.0
 
