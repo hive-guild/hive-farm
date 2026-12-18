@@ -795,7 +795,8 @@ test("instance run timer, personal best comparison and group logout-reset", func
     env.FireEvent("PLAYER_LOGOUT")
     local savedDB = env.HIVEFarmDB
 
-    local _, ns2 = boot({ now = 1700000950, savedDB = savedDB })
+    local env2, ns2 = boot({ now = 1700000950, savedDB = savedDB })
+    env2.FireEvent("LOADING_SCREEN_DISABLED")
     local bests2 = ns2.Tracker.GetBestRuns()
     eq(bests2[1].bestSec, 420, "new PB 420s recorded cleanly without offline time")
     eq(bests2[1].count, 2, "2 runs completed")
@@ -2615,7 +2616,12 @@ test("Context Bag Action priority (Junk > DE > Open), safety guards and combat-l
     env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. lockbox2 .. ".")
     env.FireEvent("BAG_UPDATE_DELAYED")
     eq(ns.BagActions.GetHudAction().kind, "open", "unlocked-looking lockbox queued before click")
+    -- The earlier clam never produced a loot window. A fresh click must
+    -- work again after the three-second window for that attempt expires.
+    env.state.now = env.state.now + 4
+    local clicks = #env.state.secureClicks
     secBtn:Click("LeftButton")
+    eq(#env.state.secureClicks, clicks + 1, "the lockbox can be tried after a missing window")
     env.FireEvent("UI_ERROR_MESSAGE", 1, "Gegenstand ist verschlossen.")
     eq(ns.db.session.skipOpen[ns.Tracker.ItemKey(lockbox2, 30008)], true, "UI_ERROR_MESSAGE auto-skips locked lockbox")
     eq(ns.BagActions.GetHudAction(), nil, "auto-skipped lockbox cleared from HUD slot")

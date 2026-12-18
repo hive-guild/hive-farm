@@ -1003,18 +1003,18 @@ return function(test, eq, boot)
         end
     end)
 
-    test("An outside reading on the first frame of a dungeon reload needs confirmation", function()
-        for _, mode in ipairs({ "reload", "eventOnly", "hookOnly", "ticker", "map", "city", "outside", "other" }) do
+    test("An outside reading on the first frame of a dungeon reload or reconnect needs confirmation", function()
+        local function check(mode, reconnect)
             local e, n = boot({ locale = "enUS", now = 1700000000 })
             n.Tracker.StartSession()
             visit(e, 209, "Zul'Farrak")
             e.FireEvent("CHAT_MSG_MONEY", "You loot 1 Gold.")
             e.state.now = e.state.now + 150
-            if mode ~= "eventOnly" then e.C_UI.Reload() end
+            if not reconnect and mode ~= "eventOnly" then e.C_UI.Reload() end
             e.FireEvent("PLAYER_LOGOUT")
             e, n = boot({ locale = "enUS", now = e.state.now + 10, savedDB = n.db, skipWorld = true })
             e.state.resting = mode == "city"
-            e.FireEvent("PLAYER_ENTERING_WORLD", false, mode ~= "hookOnly")
+            e.FireEvent("PLAYER_ENTERING_WORLD", reconnect, not reconnect and mode ~= "hookOnly")
             eq(#n.Tracker.GetRunHistory(), 0, mode)
             eq(n.Tracker.waitingForMap, true, mode)
             eq(n.Lockouts.CanReset(), false, mode)
@@ -1052,6 +1052,12 @@ return function(test, eq, boot)
                 eq(n.db.session.zoneElapsed["inst:209"], 300, mode)
                 eq(#n.Lockouts.GetSlots(), 1, mode)
             end
+        end
+        check("hookOnly", false)
+        check("eventOnly", false)
+        for _, mode in ipairs({ "same", "ticker", "map", "city", "outside", "other" }) do
+            check(mode, false)
+            check(mode, true)
         end
     end)
 
@@ -1114,6 +1120,7 @@ return function(test, eq, boot)
                 else f.FireEvent(event) end
             end
             if event == "outside" then
+                f.FireEvent("LOADING_SCREEN_DISABLED")
                 visit(f, 209, "Zul'Farrak")
                 assert(m.db.run.continuation)
             else

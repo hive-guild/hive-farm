@@ -46,6 +46,7 @@ local openQueue = {}
 local openCount = 0
 local lastHudSig = ""
 local pendingOpen, pendingDrop
+local opened = {}
 local scanTooltip = nil
 
 local function inCombat()
@@ -1413,6 +1414,9 @@ function BA.ScanOpenables()
 end
 
 function BA.CanOpen(item, info)
+    -- LOOT_OPENED identifies an item window but carries no item GUID.
+    -- Keep the first click until that window arrives or its claim expires.
+    if pendingOpen and ns.Now() - pendingOpen.at <= 3 then return false end
     return openQueue[1] and openQueue[1].guid == item.guid and not ID.Loading(item.guid) and info.hasLoot == true
         and not isContainerLocked(item.bag, item.slot)
 end
@@ -1574,6 +1578,9 @@ end
 
 local function onDataChanged()
     if pendingOpen and pendingOpen.session ~= ns.db.session then pendingOpen = nil end
+    for guid, receipt in pairs(opened) do
+        if receipt.session ~= ns.db.session then opened[guid] = nil end
+    end
     if pendingDrop and pendingDrop.session ~= ns.db.session then pendingDrop = nil end
     BA.ScanHudActions(true)
     if merchantOpen then
@@ -1603,16 +1610,20 @@ ns.On("LOGIN_DATA", function()
         BA.ScanHudActions()
     end)
     ns.RegisterEvent("LOOT_OPENED", function(_, _, fromItem)
-        if pendingOpen and not pendingOpen.opened and ns.Plain(fromItem) and fromItem == true
-            and ns.Tracker.ContainerOpened(pendingOpen) then
-            pendingOpen.opened = true
-            pendingOpen.success = true
-            pendingOpen = finishConsumption(pendingOpen, 1)
+        if pendingOpen and ns.Plain(fromItem) and fromItem == true and ns.Tracker.ContainerOpened(pendingOpen) then
+            -- A second container can be opened while the first is still
+            -- locked. Its loot window and the earlier bag update are independent.
+            local receipt = pendingOpen
+            pendingOpen = nil
+            receipt.success = true
+            opened[receipt.item.guid] = finishConsumption(receipt, 1)
         end
     end)
     ns.RegisterEvent("BAG_UPDATE_DELAYED", function()
         if awaitingSale then settleSales(false) end
-        if pendingOpen then pendingOpen = finishConsumption(pendingOpen, 1) end
+        for guid, receipt in pairs(opened) do
+            opened[guid] = finishConsumption(receipt, 1)
+        end
         if pendingDrop then pendingDrop = finishConsumption(pendingDrop, pendingDrop.item.stackCount) end
         BA.PrunePendingVendor()
         BA.ScanHudActions()

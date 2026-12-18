@@ -571,7 +571,8 @@ return function(test, eq, boot)
                     eq(#x.Tracker.GetSortedItems(), 2)
                 end
                 a.FireEvent("PLAYER_LOGOUT")
-                local _, y = loginWithBoots(enchanter, "Farm", x.db)
+                local f, y = loginWithBoots(enchanter, "Farm", x.db)
+                f.FireEvent("LOADING_SCREEN_DISABLED")
                 if not unknown then eq(y.Tracker.GetRunHistory()[1].copper, value, when) end
                 eq(#y.BagActions.ScanMerchant(), 0)
                 eq(#y.Disenchant.GetQueue(), 0)
@@ -704,7 +705,8 @@ return function(test, eq, boot)
                 end
             end
             a.FireEvent("PLAYER_LOGOUT")
-            local _, y = setup(false, x.db, "Farm")
+            local f, y = setup(false, x.db, "Farm")
+            f.FireEvent("LOADING_SCREEN_DISABLED")
             eq(y.Tracker.GetRunHistory()[1].copper, qty * 8000, mode)
         end
     end)
@@ -1140,7 +1142,9 @@ return function(test, eq, boot)
                 eq(#x.Disenchant.GetQueue(), farmer and 0 or 1)
                 eq(#x.BagActions.ScanMerchant(), farmer and 1 or 0)
                 a.FireEvent("PLAYER_LOGOUT")
-                local _, y = loginWithBoots(farmer, "Farm", x.db, b)
+                local f, y = loginWithBoots(farmer, "Farm", x.db, b)
+                eq(#y.Tracker.GetRunHistory(), 0, "an initial outside reading still needs confirmation")
+                f.FireEvent("LOADING_SCREEN_DISABLED")
                 eq(y.Tracker.GetStats().gross, 55500)
                 eq(y.Tracker.GetRunHistory()[1].copper, wanted)
                 eq(#y.Disenchant.GetQueue(), farmer and 1 or 0)
@@ -2953,6 +2957,50 @@ return function(test, eq, boot)
         end
     end)
 
+    test("Two quick HUD opens respect both consumption receipts when the first shell stays locked", function()
+        for _, mode in ipairs({ "active", "resting", "reverse", "error", "next", "moved", "early" }) do
+            local e, n, b, btn = setup(false)
+            n.Tracker.StartSession()
+            b[1], b[2] = shell(e), shell(e)
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(clam))
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(clam))
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            if mode == "resting" then
+                e.state.resting = true
+                e.FireEvent("PLAYER_ENTERING_WORLD")
+            end
+            eq(n.Tracker.GetStats().gross, 92, mode)
+            local function open(index)
+                eq(n.BagActions.GetHudAction().item.slot, index)
+                btn:Click()
+                eq(#e.state.secureClicks, index)
+                b[index].isLocked = true
+                if mode == "early" and index == 1 then
+                    e.FireEvent("BAG_UPDATE_DELAYED")
+                    eq(n.BagActions.GetHudAction().item.slot, 2)
+                    btn:Click()
+                    eq(#e.state.secureClicks, 1)
+                end
+                e.FireEvent("LOOT_OPENED", true, true)
+                e.FireEvent("CHAT_MSG_MONEY", "You loot 2 Silver.")
+                e.FireEvent("LOOT_CLOSED")
+                e.FireEvent("BAG_UPDATE_DELAYED")
+            end
+            open(1)
+            open(2)
+            if mode == "next" then n.Tracker.ResetSession(false) end
+            if mode == "error" then e.FireEvent("UI_ERROR_MESSAGE", 0, e.ERR_CHEST_LOCKED or "Locked") end
+            if mode == "moved" then b[4] = b[1] end
+            b[mode == "reverse" and 2 or 1] = nil
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            b[1], b[2] = nil, nil
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(n.Tracker.GetStats().gross, mode == "next" and 0 or mode == "moved" and 446 or 400, mode)
+            eq(n.db.session.running, mode ~= "resting" and mode ~= "next")
+        end
+    end)
+
     test("A HUD click cannot credit a second item loot window to the first container", function()
         local e, n, b, btn = setup(false)
         n.Tracker.StartSession()
@@ -4556,6 +4604,54 @@ return function(test, eq, boot)
             e.FireEvent("BAG_UPDATE_DELAYED")
             eq(n.LootIdentity.HasCurrentBagScan(), false, why)
             eq(n.Disenchant.GetQueue()[1].slot, 2)
+        end
+    end)
+
+    test("Temporary holes in a potion stack do not turn an entire stack into expenses", function()
+        local function check(fault, remaining)
+            local e, n, b = setup(true)
+            local l = "|cffffffff|Hitem:13444::::::::60:::::::|h[Major Mana Potion]|h|r"
+            e.state.items[13444] = { id = 13444, name = "Major Mana Potion", link = l, quality = 1,
+                sellPrice = 500, bindType = 0, classID = 0 }
+            b[1] = { itemID = 13444, stackCount = 10, hyperlink = l, guid = "potions" }
+            n.db.prices.deductConsumables = true
+            n.Tracker.StartSession()
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            local getInfo = e.C_Container.GetContainerItemInfo
+            local getClass = e.C_Item.GetItemInfoInstant
+            local hidden = {}
+            e.state.secretValues[hidden] = true
+            if fault == "meta" then e.C_Item.GetItemInfoInstant = function() return nil end end
+            if fault == "fallback" then b[1].guid = false end
+            e.C_Container.GetContainerItemInfo = function(bag, slot)
+                local info = getInfo(bag, slot)
+                if bag == 0 and slot == 1 then
+                    info = { itemID = info.itemID, stackCount = info.stackCount, hyperlink = info.hyperlink }
+                    if fault == "zero" then info.stackCount = 0
+                    elseif fault == "fallback" then info.stackCount = nil
+                    elseif fault == "secret" then info.stackCount = hidden
+                    elseif fault == "error" then error("not ready")
+                    elseif fault == "id" then info.itemID = hidden
+                    elseif fault == "missing" then return nil
+                    elseif fault == "link" then info.hyperlink = hidden
+                    elseif fault == "bound" then info.isBound = hidden
+                    elseif fault == "lock" then info.isLocked = hidden end
+                end
+                return info
+            end
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(n.Tracker.GetStats().consumableCopper, 0, fault)
+            e.C_Container.GetContainerItemInfo, e.C_Item.GetItemInfoInstant = getInfo, getClass
+            b[1].stackCount = remaining
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(n.Tracker.GetStats().consumableCopper, (10 - remaining) * 500, fault)
+            b[1] = nil
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(n.Tracker.GetStats().consumableCopper, 5000, fault)
+        end
+        for _, fault in ipairs({ "zero", "secret", "error", "id", "meta", "missing", "link", "bound", "lock", "fallback" }) do
+            check(fault, 10)
+            check(fault, 9)
         end
     end)
 

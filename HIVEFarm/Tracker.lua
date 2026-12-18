@@ -442,12 +442,13 @@ local function rememberPriceData(s, entry, meta)
 end
 
 local function addConsumableSlot(snap, info)
-    if not info or not ns.LootIdentity.Readable(info) or info.hasLoot then return end
+    if not ns.LootIdentity.Readable(info) or info.itemID <= 0 then return false end
+    if info.hasLoot then return true end
     local link = ns.PlainStr(info.hyperlink) and info.hyperlink or nil
     local cid = getItemClassID(link, info.itemID)
-    if cid and CONSUMABLE_CLASS[cid] then
-        local id = info.itemID
-        local stack = ns.PlainNum(info.stackCount) and info.stackCount or 1
+    if not cid then return false end
+    if CONSUMABLE_CLASS[cid] then
+        local id, stack = info.itemID, info.stackCount
         local rec = snap[id]
         if not rec then
             snap[id] = {
@@ -462,32 +463,37 @@ local function addConsumableSlot(snap, info)
             if info.isBound then rec.isBound = true end
         end
     end
+    return true
 end
 
+-- Keep the last count on an incomplete scan (nil). A complete empty
+-- table confirms that even the last potion is gone.
 local function scanConsumables()
     local snap = {}
-    if not C_Container or type(C_Container.GetContainerNumSlots) ~= "function" then
-        return snap
-    end
+    if not C_Container or type(C_Container.GetContainerNumSlots) ~= "function" then return end
     local maxBag = tonumber(NUM_BAG_SLOTS) or 4
     local idMod = ns.LootIdentity
     if idMod and idMod.IsSnapshotFresh and idMod.IsSnapshotFresh() and (idMod.LastBag or 4) >= maxBag then
         for _, row in pairs(idMod.BagRows()) do
-            if idMod.IsRowFresh(row) and row.bag and row.bag <= maxBag then
-                addConsumableSlot(snap, row.info)
+            if idMod.IsRowFresh(row) and row.bag and row.bag <= maxBag and not addConsumableSlot(snap, row.info) then
+                return
             end
         end
         return snap
     end
     for bag = 0, maxBag do
         local okN, numSlots = pcall(C_Container.GetContainerNumSlots, bag)
-        if okN and ns.PlainNum(numSlots) and numSlots > 0 then
+        if not okN or not ns.PlainNum(numSlots) or numSlots < 0 or (bag == 0 and numSlots == 0) then return end
+        if numSlots > 0 then
+            local empty = 0
             for slot = 1, numSlots do
                 local okI, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
-                if okI and info then
-                    addConsumableSlot(snap, info)
-                end
+                if not okI or ns.IsSecret(info) then return end
+                if not info then empty = empty + 1
+                elseif not addConsumableSlot(snap, info) then return end
             end
+            local ok, free = pcall(C_Container.GetContainerNumFreeSlots, bag)
+            if not ok or not ns.PlainNum(free) or free ~= empty then return end
         end
     end
     return snap
@@ -2234,6 +2240,7 @@ local function checkConsumablesDiff()
     -- alone still permit the live slot fallback in scanConsumables.
     if not ns.LootIdentity.HasCurrentBagScan() then return false end
     local cur = scanConsumables()
+    if not cur then return false end
     local added = 0
     for id, prev in pairs(consumableSnap) do
         local curRec = cur[id]
@@ -3234,20 +3241,20 @@ end
 -- PLAYER_LOGIN can still report the loading screen as outside the dungeon.
 -- Resume or finish a saved run only when the character enters the world.
 local firstWorld = true
-function Tracker.ReconcileLoginRun(now, reloading)
+function Tracker.ReconcileLoginRun(now, checkExit)
     -- Some portals report "party" before the map has loaded. Keep the
     -- saved timer intact until our normal zone checks can identify it.
     Tracker.waitingForMap = true
     local isFarmInst = isInFarmInstance()
     if isFarmInst == nil then return end
-    -- A reload can briefly report the player outside their saved dungeon.
-    -- Wait for the next map event before committing the run to history.
-    if reloading and not isFarmInst then return end
-    local instID, name
+    -- Reloads and reconnects can briefly report the player outside.
+    -- Confirm the exit on the next map check before closing a saved visit.
+    if checkExit and not isFarmInst then return end
+    local instID
     if isFarmInst then
-        local got, zone, _, _, _, _, _, _, id = pcall(GetInstanceInfo)
+        local got, _, _, _, _, _, _, _, id = pcall(GetInstanceInfo)
         if not got or not ns.PlainNum(id) or id <= 0 then return end
-        instID, name = id, ns.PlainStr(zone) and zone or "Instance"
+        instID = id
         resumeLegacyVisit(instID)
     end
     Tracker.waitingForMap = nil
@@ -3262,8 +3269,9 @@ function Tracker.ReconcileLoginRun(now, reloading)
             local visit = ns.db.activeInstances[ns.CharKey()]
             local resetOnAlt = visit and visit.instanceID == r.instanceID and visit.resetOffline
             if instID ~= r.instanceID or resetOnAlt then
+                -- The zone check decides whether the destination is a
+                -- fresh copy or a return to a different, still-open run.
                 Tracker.FinishRun(r.loggedOutAt or now)
-                Tracker.StartRun(instID, name, now)
             else
                 if not r.sessionPaused and not r.corpsePaused then
                     r.resumedAt = now
@@ -3324,7 +3332,7 @@ ns.On("PRICES_UPDATED", function()
 end)
 
 ns.On("LOGIN_DATA", function()
-    ns.RegisterEvent("PLAYER_ENTERING_WORLD", function(_, _, reload)
+    ns.RegisterEvent("PLAYER_ENTERING_WORLD", function()
         if type(GetMoney) == "function" then
             local ok, m = pcall(GetMoney)
             if ok and ns.PlainNum(m) then lastMoney = m end
@@ -3333,8 +3341,7 @@ ns.On("LOGIN_DATA", function()
         if firstWorld then
             firstWorld = false
             local visit = ns.Lockouts.GetCurrentInstance()
-            local reloading = visit and not visit.resetOffline and (visit.wasReload or (ns.Plain(reload) and reload == true))
-            Tracker.ReconcileLoginRun(now, reloading)
+            Tracker.ReconcileLoginRun(now, visit and not visit.resetOffline and not visit.refused)
         end
         switchActiveZone(ensureSession(), now)
         finishStaleRunOutside(now, true)

@@ -962,7 +962,7 @@ ns.On("LOGIN", function()
     end
     ns.RegisterEvent("PLAYER_ENTERING_WORLD", function(_, initial, reload)
         lootingItem = nil
-        -- The tracker already checked this frame. A pending reload needs
+        -- The tracker already checked this frame. A saved visit needs
         -- a separate zone signal or the scheduled check to confirm an exit.
         if not ns.Tracker.waitingForMap then
             Lockouts.OnZoneCheck()
