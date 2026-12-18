@@ -204,6 +204,33 @@ return function(test, eq, boot)
         end
     end
 
+    test("A cancelled open click refreshes the queue without using a different target", function()
+        for _, mode in ipairs({ "lock", "tooltip", "changed", "transient", "combat" }) do
+            local e, n, b, btn = setup(false)
+            n.Tracker.StartSession()
+            b[1], b[2] = shell(e), shell(e)
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(clam))
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(clam))
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(n.BagActions.GetHudAction().item.slot, 1)
+            btn._scripts.OnMouseDown(btn, "LeftButton")
+            if mode == "tooltip" then b[1].tooltipLocked = true else b[1].isLocked = true end
+            if mode == "changed" then e.FireEvent("BAG_UPDATE_DELAYED") end
+            btn:Click()
+            eq(#e.state.secureClicks, 0, mode)
+            if mode == "transient" then b[1].isLocked = false end
+            if mode == "combat" then e.state.combat = true; e.FireEvent("PLAYER_REGEN_DISABLED") end
+            for _, t in ipairs(e.state.timers) do if t.delay == 0 then t.cb() end end
+            if mode == "combat" then e.state.combat = false; e.FireEvent("PLAYER_REGEN_ENABLED") end
+            local slot = mode == "transient" and 1 or 2
+            eq(n.BagActions.GetHudAction().item.slot, slot, mode)
+            eq(#e.state.secureClicks, 0, mode)
+            btn:Click()
+            eq(#e.state.secureClicks, 1, mode)
+            eq(e.state.secureClicks[1].macro, "/use 0 " .. slot, mode)
+        end
+    end)
+
     test("The HUD waits for a stable bag view before opening a clam after a portal", function()
         for _, order in ipairs({ "chat", "bag", "old", "late" }) do
             local e, n, b, btn = setup(false)
@@ -2191,6 +2218,64 @@ return function(test, eq, boot)
         end
     end)
 
+    test("A delayed potion sale is never a drink after closing the merchant", function()
+        local l = "|cffffffff|Hitem:13444::::::::60:::::::|h[Major Mana Potion]|h|r"
+        for _, when in ipairs({ "slow", "grace", "unlock", "rejected", "same", "other",
+            "soldBeforeClose", "location", "missingGuid", "multiple" }) do
+            local e, n, b = setup(false)
+            e.state.items[13444] = { id = 13444, name = "Major Mana Potion", link = l, quality = 1,
+                sellPrice = 500, bindType = 0, classID = 0 }
+            e.Auctionator.API.v1.GetAuctionPriceByItemLink = function(_, k) if k == l then return 300 end end
+            n.db.prices.deductConsumables = true
+            b[2] = { itemID = 13444, stackCount = 8, hyperlink = l, guid = "old" }
+            n.Tracker.StartSession()
+            b[1] = { itemID = 13444, stackCount = 5, hyperlink = l, guid = "new" }
+            if when == "multiple" then b[3] = { itemID = 13444, stackCount = 2, hyperlink = l, guid = "more" } end
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF_MULTIPLE:format(l, when == "multiple" and 7 or 5))
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            local entry = n.Tracker.GetSortedItems()[1]
+            e.FireEvent("MERCHANT_SHOW")
+            local calls = 0
+            e.C_Container.UseContainerItem = function(_, slot)
+                calls = calls + 1
+                b[slot].isLocked = true
+            end
+            e.HIVEFarmMerchantSellBtn:Click()
+            eq(calls, when == "multiple" and 2 or 1, when)
+            e.FireEvent("ITEM_LOCKED", 0, 1)
+            if when == "soldBeforeClose" then b[1] = nil end
+            if when == "missingGuid" then b[1].guid = false end
+            e.FireEvent("MERCHANT_CLOSED")
+            e.state.now = e.state.now + (when == "grace" and 1 or 2)
+            if when ~= "grace" and when ~= "soldBeforeClose" then
+                for _, t in ipairs(e.state.timers) do if t.delay == 1.5 then t.cb() end end
+            end
+            local drink = when == "same" or when == "soldBeforeClose" or when == "other" or when == "multiple"
+            if drink then b[2].stackCount = 7 end
+            if when == "other" then e.FireEvent("BAG_UPDATE_DELAYED") end
+            if when == "rejected" then b[1].isLocked = false else b[1] = nil end
+            if when == "location" then
+                local loc = e.C_Item.GetItemLocation
+                e.C_Item.GetItemLocation = function() error("stale") end
+                e.FireEvent("BAG_UPDATE_DELAYED")
+                eq(n.Tracker.GetStats().consumableCopper, 0)
+                e.C_Item.GetItemLocation = loc
+            elseif when == "unlock" then
+                e.FireEvent("ITEM_UNLOCKED", 0, 1)
+                e.state.timers[#e.state.timers].cb()
+            end
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            b[3] = nil
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(entry.soldCopper or 0, when == "rejected" and 0 or when == "multiple" and 3500 or 2500, when)
+            eq(n.Tracker.GetStats().consumableCopper, drink and 500 or 0, when)
+            e.state.now = e.state.now + 2
+            b[2].stackCount = b[2].stackCount - 1
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(n.Tracker.GetStats().consumableCopper, drink and 1000 or 500, when)
+        end
+    end)
+
     test("Merchant lag keeps only locked stacks pending, even after closing the merchant", function()
         for _, when in ipairs({ "late", "closed", "reject", "mixed", "moved", "transfer" }) do
             local e, n, b = setup(false)
@@ -2954,6 +3039,59 @@ return function(test, eq, boot)
         for _, first in ipairs({ true, false }) do
             check(first, true)
             check(first, false)
+        end
+    end)
+
+    test("Keep an open clam's receipt through manual loot and a pause after its contents arrive", function()
+        local function check(mode, town)
+            local e, n, b, btn = setup(false)
+            n.Tracker.StartSession()
+            b[1] = shell(e)
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(clam))
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            if town then
+                e.state.resting = true
+                e.FireEvent("PLAYER_ENTERING_WORLD")
+            end
+            btn:Click()
+            eq(#e.state.secureClicks, 1)
+            b[1].isLocked = true
+            e.FireEvent("LOOT_OPENED", mode == "auto" or mode == "early", true)
+            if mode == "early" then e.FireEvent("CHAT_MSG_MONEY", "You loot 2 Silver.") end
+            e.state.now = e.state.now + (mode == "auto" and 12 or 65)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            if mode == "before" then n.Tracker.PauseSession() end
+            if mode == "gear" then
+                b[2] = gear()
+                receipt(e)
+            elseif mode ~= "early" then
+                e.FireEvent("CHAT_MSG_MONEY", "You loot 2 Silver.")
+            end
+            if mode == "after" or mode == "gear" then n.Tracker.PauseSession() end
+            if mode == "afk" then n.Tracker.PauseSession("afk") end
+            if mode == "next" then n.Tracker.ResetSession(false) end
+            if mode == "moved" then b[3] = b[1] end
+            if mode == "removed" then
+                n.Tracker.RemoveItem(n.Tracker.ItemKey(clam))
+                n.Tracker.StartSession()
+                b[3] = shell(e)
+                e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(clam))
+            end
+            if mode == "bag" then b[1] = nil; e.FireEvent("BAG_UPDATE_DELAYED") end
+            e.FireEvent("LOOT_CLOSED")
+            e.state.now = e.state.now + 3
+            b[1] = nil
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            local expected = mode == "next" and 0 or mode == "before" and 46 or mode == "gear" and 8000
+                or (mode == "moved" or mode == "removed") and 246 or 200
+            eq(n.Tracker.GetStats().gross, expected, mode)
+            if town and mode ~= "removed" then eq(n.Tracker.GetElapsed(), 0, mode) end
+        end
+        for _, mode in ipairs({ "auto", "manual", "bag", "early", "before", "after", "gear", "afk",
+            "moved", "removed", "next" }) do
+            check(mode, false)
+            check(mode, true)
         end
     end)
 
@@ -4605,6 +4743,61 @@ return function(test, eq, boot)
             eq(n.LootIdentity.HasCurrentBagScan(), false, why)
             eq(n.Disenchant.GetQueue()[1].slot, 2)
         end
+    end)
+
+    test("A reagent bag is part of the same consumable inventory", function()
+        local l = "|cffffffff|Hitem:21177::::::::60:::::::|h[Symbol of Kings]|h|r"
+        for _, mode in ipairs({ "move", "noGUID", "loading", "fallback" }) do
+            local e, n, b = setup(false)
+            e.state.items[21177] = { id = 21177, name = "Symbol of Kings", link = l, quality = 1,
+                sellPrice = 75, classID = 5, bindType = 0 }
+            local reagent = { itemID = 21177, stackCount = 20, hyperlink = l, guid = "reagent" }
+            local bag = { slots = 8, items = {}, bagType = 1 }
+            e.state.bags[5], b[1] = bag, reagent
+            n.db.prices.deductConsumables = true
+            n.Tracker.StartSession()
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            if mode == "noGUID" then reagent.guid = false end
+            b[1], bag.items[1] = nil, reagent
+            if mode == "loading" then
+                e.C_Container.ContainerIDToInventoryID = function(id) return 30 + id end
+                e.GetInventoryItemID = function(_, slot) if slot == 35 then return 12345 end end
+                bag.slots = 0
+            end
+            if mode == "fallback" then
+                b[2] = gear()
+                b[2].guid = false
+            end
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(n.Tracker.GetStats().consumableCopper, 0, mode)
+            bag.slots, reagent.stackCount = 8, 15
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(n.Tracker.GetStats().consumableCopper, 375, mode)
+            b[1], bag.items[1] = reagent, nil
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(n.Tracker.GetStats().consumableCopper, 375, mode)
+        end
+    end)
+
+    test("A transfer with an unreadable last bag event invalidates the potion baseline", function()
+        local e, n, b = setup(false)
+        local l = "|cffffffff|Hitem:13444::::::::60:::::::|h[Major Mana Potion]|h|r"
+        e.state.items[13444] = { id = 13444, name = "Major Mana Potion", link = l, quality = 1,
+            sellPrice = 500, bindType = 0, classID = 0 }
+        b[1] = { itemID = 13444, stackCount = 10, hyperlink = l }
+        n.db.prices.deductConsumables = true
+        n.Tracker.StartSession()
+        e.FireEvent("BANKFRAME_OPENED")
+        e.FireEvent("BANKFRAME_CLOSED")
+        -- The deposit arrives in the grace period. Quantities are not readable yet.
+        b[1].stackCount = nil
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        e.state.now, b[1].stackCount = e.state.now + 3, 5
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        eq(n.Tracker.GetStats().consumableCopper, 0, "deposit")
+        b[1].stackCount = 4
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        eq(n.Tracker.GetStats().consumableCopper, 500, "first proven drink")
     end)
 
     test("Temporary holes in a potion stack do not turn an entire stack into expenses", function()

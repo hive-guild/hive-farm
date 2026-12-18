@@ -380,23 +380,32 @@ local function reconcile(key, now)
     return true
 end
 
+-- Shared by the receipt scan and the consumables fallback. Zero slots
+-- on an equipped bag means loading (nil), an unsafe read returns false.
+function ID.BagSize(bag)
+    local slots = C_Container.GetContainerNumSlots(bag)
+    if not ns.PlainNum(slots) or slots < 0 then return false end
+    if slots > 0 then return slots end
+    if bag == 0 then return nil end
+    if C_Container.ContainerIDToInventoryID and GetInventoryItemID then
+        local slot = C_Container.ContainerIDToInventoryID(bag)
+        if ns.IsSecret(slot) then return false end
+        if ns.PlainNum(slot) then
+            local equipped = GetInventoryItemID("player", slot)
+            if ns.IsSecret(equipped) then return false end
+            if equipped and equipped ~= 0 then return nil end
+        end
+    end
+    return 0
+end
+
 -- Read the whole snapshot before admitting anything. In particular a duplicate
 -- or unreadable copy can occur *after* a perfectly readable one in another bag.
--- nil denotes a temporarily incomplete bag. false denotes an unsafe read.
 local function snapshot(current, gaps, seq)
     local growing
     for bag = 0, ID.LastBag do
-        local slots = C_Container.GetContainerNumSlots(bag)
-        if not ns.PlainNum(slots) or slots < 0 then return false end
-        if bag == 0 and slots == 0 then return nil end
-        if slots == 0 and C_Container.ContainerIDToInventoryID and GetInventoryItemID then
-            local slot = C_Container.ContainerIDToInventoryID(bag)
-            if ns.PlainNum(slot) then
-                local equipped = GetInventoryItemID("player", slot)
-                if ns.IsSecret(equipped) then return false end
-                if equipped and equipped ~= 0 then return nil end
-            end
-        end
+        local slots = ID.BagSize(bag)
+        if not slots then return slots end
         local empty = 0
         for slot = 1, slots do
             local ok, info = pcall(C_Container.GetContainerItemInfo, bag, slot)

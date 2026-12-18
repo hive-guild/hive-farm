@@ -1012,6 +1012,11 @@ local function saleRejected(item)
     elseif item.sawLock then return true end
 end
 
+-- Only the cost comparison needs to see outstanding stack identities.
+function BA.GetPendingSales()
+    return awaitingSale
+end
+
 local function settleSales(recovery)
     if not awaitingSale then return end
     local changed
@@ -1226,9 +1231,14 @@ function BA.ScanJunk()
 end
 
 local function finishConsumption(pending, amount)
-    if not pending or pending.session ~= ns.db.session or ns.Now() - pending.at > 10 then return nil end
+    if not pending or pending.session ~= ns.db.session then return end
+    local now = ns.Now()
+    if pending.closedAt and now - pending.closedAt > 10 then return end
+    if pending.expires and not pending.credited and (pending.closedAt or now) > pending.expires then return end
+    if pending.entry and pending.entry ~= pending.session.items[pending.item.key] then return end
     if not pending.success or ID.CursorBusy() or not ID.Consumed(pending.item, amount) then return pending end
-    if pending.origin and ((pending.running and pending.session.running)
+    -- A pause after receiving the contents cannot make the empty shell valuable again.
+    if pending.origin and (pending.credited or (pending.running and pending.session.running)
         or pending.session.autoPauseReason == "resting") then
         ns.Tracker.DecrementItem(pending.item.key, amount, pending.origin)
     end
@@ -1283,7 +1293,7 @@ function BA.DropJunk(cand)
     if okD then
         local s = ns.db.session
         pendingDrop = finishConsumption({
-            item = target, at = ns.Now(), session = s, running = s and s.running,
+            item = target, closedAt = ns.Now(), session = s, running = s and s.running,
             success = true, origin = origin,
         }, target.stackCount)
     end
@@ -1476,7 +1486,7 @@ local function hudSignature(lowBags)
     )
 end
 
-function BA.ScanHudActions(openablesOnly)
+function BA.ScanHudActions(openablesOnly, forceRefresh)
     local free = freeSlots()
     local lowBags = (free ~= nil and free <= LOW_BAG_THRESHOLD)
     if not openablesOnly then
@@ -1494,7 +1504,7 @@ function BA.ScanHudActions(openablesOnly)
     BA.ScanOpenables()
 
     local sig = hudSignature(lowBags)
-    if sig ~= lastHudSig then
+    if forceRefresh or sig ~= lastHudSig then
         lastHudSig = sig
         ns.Emit("BAG_ACTIONS_UPDATED")
     end
@@ -1504,7 +1514,8 @@ local function onOpenLeftClick(btn)
     local item = (btn and btn._target) or openQueue[1]
     if not item then return end
     local s = ns.db.session
-    pendingOpen = { item = item, at = ns.Now(), session = s, running = s.running, origin = ID.Origin(item) }
+    pendingOpen = { item = item, at = ns.Now(), session = s, running = s.running,
+        entry = s.items[item.key], origin = ID.Origin(item) }
 end
 
 local junkAct = { kind = "junk" }
@@ -1609,8 +1620,8 @@ ns.On("LOGIN_DATA", function()
         BA.PrunePendingVendor()
         BA.ScanHudActions()
     end)
-    ns.RegisterEvent("LOOT_OPENED", function(_, _, fromItem)
-        if pendingOpen and ns.Plain(fromItem) and fromItem == true and ns.Tracker.ContainerOpened(pendingOpen) then
+    ns.RegisterEvent("LOOT_OPENED", function(_, autoLoot, fromItem)
+        if pendingOpen and ns.Plain(fromItem) and fromItem == true and ns.Tracker.ContainerOpened(pendingOpen, autoLoot) then
             -- A second container can be opened while the first is still
             -- locked. Its loot window and the earlier bag update are independent.
             local receipt = pendingOpen

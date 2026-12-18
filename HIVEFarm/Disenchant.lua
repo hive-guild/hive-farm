@@ -911,25 +911,28 @@ function DE.CreateSecureButton(name, width, height)
         local _, de, alt = quote(item.link, item.id, info.isBound, ID.Origin(item), true)
         return de == item.deValue and alt == item.altValue
     end
+    local function cancelClick(self)
+        local opening = self._mode == "open"
+        self._cancelClick = true
+        DE.HideSecureOverlay(self)
+        -- Refresh the relevant queue after the cancelled hardware event.
+        -- Even an unchanged target needs its hidden overlay back.
+        C_Timer.After(0, function()
+            if opening then
+                ns.BagActions.ScanHudActions(true, true)
+            else
+                DE.Scan()
+                ns.Emit("DISENCHANT_UPDATED")
+            end
+        end)
+    end
     btn:SetScript("PreClick", function(self, mouseBtn)
         if inCombat() then return end
-        if not targetUnchanged(self) then
-            self._cancelClick = true
-            DE.HideSecureOverlay(self)
-            C_Timer.After(0, function() ns.Emit("DISENCHANT_UPDATED") end)
-            return
-        end
+        if not targetUnchanged(self) then return cancelClick(self) end
         self._cancelClick = nil
         if mouseBtn ~= "LeftButton" then return end
         local ok, valid = pcall(validTarget, self)
-        if not ok or not valid then
-            DE.HideSecureOverlay(self)
-            C_Timer.After(0, function()
-                DE.Scan()
-                ns.Emit("DISENCHANT_UPDATED")
-            end)
-            return
-        end
+        if not ok or not valid then return cancelClick(self) end
         if self._onLeftClick then
             self._onLeftClick(self)
         else

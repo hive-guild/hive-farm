@@ -441,7 +441,7 @@ local function rememberPriceData(s, entry, meta)
     entry.looter, entry.canDisenchant = nil, nil
 end
 
-local function addConsumableSlot(snap, info)
+local function addConsumableSlot(snap, info, sales, guid, bag, slot)
     if not ns.LootIdentity.Readable(info) or info.itemID <= 0 then return false end
     if info.hasLoot then return true end
     local link = ns.PlainStr(info.hyperlink) and info.hyperlink or nil
@@ -451,16 +451,23 @@ local function addConsumableSlot(snap, info)
         local id, stack = info.itemID, info.stackCount
         local rec = snap[id]
         if not rec then
-            snap[id] = {
-                id = id,
-                link = link,
-                count = stack,
-                isBound = info.isBound and true or false,
-            }
+            rec = { id = id, link = link, count = stack, isBound = info.isBound and true or false }
+            snap[id] = rec
         else
             rec.count = rec.count + stack
             if link and not rec.link then rec.link = link end
             if info.isBound then rec.isBound = true end
+        end
+        -- Cost tracking normally needs only totals. Record individual
+        -- stacks only for outstanding merchant clicks.
+        if sales then
+            guid = guid or ns.LootIdentity.GUID(bag, slot)
+            if not guid then
+                rec.unknown = true
+            elseif sales[guid] then
+                rec.sales = rec.sales or {}
+                rec.sales[guid] = stack
+            end
         end
     end
     return true
@@ -471,26 +478,23 @@ end
 local function scanConsumables()
     local snap = {}
     if not C_Container or type(C_Container.GetContainerNumSlots) ~= "function" then return end
-    local maxBag = tonumber(NUM_BAG_SLOTS) or 4
-    local idMod = ns.LootIdentity
-    if idMod and idMod.IsSnapshotFresh and idMod.IsSnapshotFresh() and (idMod.LastBag or 4) >= maxBag then
-        for _, row in pairs(idMod.BagRows()) do
-            if idMod.IsRowFresh(row) and row.bag and row.bag <= maxBag and not addConsumableSlot(snap, row.info) then
-                return
-            end
+    local idMod, sales = ns.LootIdentity, ns.BagActions.GetPendingSales()
+    if idMod.IsSnapshotFresh() then
+        for guid, row in pairs(idMod.BagRows()) do
+            if not idMod.IsRowFresh(row) or not addConsumableSlot(snap, row.info, sales, guid) then return end
         end
         return snap
     end
-    for bag = 0, maxBag do
-        local okN, numSlots = pcall(C_Container.GetContainerNumSlots, bag)
-        if not okN or not ns.PlainNum(numSlots) or numSlots < 0 or (bag == 0 and numSlots == 0) then return end
+    for bag = 0, idMod.LastBag do
+        local okN, numSlots = pcall(idMod.BagSize, bag)
+        if not okN or not numSlots then return end
         if numSlots > 0 then
             local empty = 0
             for slot = 1, numSlots do
                 local okI, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
                 if not okI or ns.IsSecret(info) then return end
                 if not info then empty = empty + 1
-                elseif not addConsumableSlot(snap, info) then return end
+                elseif not addConsumableSlot(snap, info, sales, nil, bag, slot) then return end
             end
             local ok, free = pcall(C_Container.GetContainerNumFreeSlots, bag)
             if not ok or not ns.PlainNum(free) or free ~= empty then return end
@@ -1569,6 +1573,18 @@ end
 -- result. Older grey items, previous sessions and unproven copies don't
 -- contribute new gold. Finished runs retain their value at the exit.
 function Tracker.ConfirmSale(item)
+    -- The merchant may close before the stack leaves the bag. Only
+    -- subtract it from a baseline that still included this exact sale.
+    local prev = consumableSnap and consumableSnap[item.id]
+    if prev then
+        if prev.sales and prev.sales[item.guid] == item.stackCount then
+            prev.count = prev.count - item.stackCount
+            prev.sales[item.guid] = nil
+        elseif prev.unknown then
+            -- Indistinguishable from an earlier departure. Rebase this type only.
+            consumableSnap[item.id] = nil
+        end
+    end
     local s, origin = ns.db.session, item.origin
     local entry = s and s.items[item.key]
     if not entry or entry ~= item.entry then return false end
@@ -2088,6 +2104,7 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed)
     end
     local now = ns.Now()
     local zk, activeRun = lootDestination(s, followup, isPushed)
+    if followup and followup == openLoot then followup.credited = true end
     local entry = existing
     if not entry then
         entry = {
@@ -2229,6 +2246,8 @@ local function checkConsumablesDiff()
         return false
     end
     if isNonFarmUIActive() then
+        -- Transfers can change the whole inventory. A partial read must
+        -- invalidate this baseline, or a deposit can look like a drink.
         consumableSnap = scanConsumables()
         return false
     end
@@ -2241,6 +2260,17 @@ local function checkConsumablesDiff()
     if not ns.LootIdentity.HasCurrentBagScan() then return false end
     local cur = scanConsumables()
     if not cur then return false end
+    -- A slot can disappear before WoW confirms the item's location.
+    -- Wait for that particular sale without suppressing other costs.
+    local sales = ns.BagActions.GetPendingSales()
+    if sales then
+        for guid, item in pairs(sales) do
+            local prev, rec = consumableSnap[item.id], cur[item.id]
+            if prev and prev.sales and prev.sales[guid] and not (rec and rec.sales and rec.sales[guid]) then
+                cur[item.id] = prev
+            end
+        end
+    end
     local added = 0
     for id, prev in pairs(consumableSnap) do
         local curRec = cur[id]
@@ -2307,13 +2337,24 @@ end
 -- The clock stays paused in town. Only a container opened from this
 -- session's verified HUD target or an actual outstanding dungeon roll may
 -- finish there. A time window on its own is never evidence of a drop.
-function Tracker.ContainerOpened(pending)
+function Tracker.ContainerOpened(pending, autoLoot)
     local s, now = ns.db.session, ns.Now()
     if pending and pending.session == s and pending.origin and now >= pending.at and now - pending.at <= 3
         and (s.running or s.autoPauseReason == "resting") and not ns.LootIdentity.Blocked() then
-        openLoot = { session = s, zone = pending.origin.zone, run = pending.origin.run, expires = now + 30 }
+        -- Keep a single receipt for the chat and the bag update. Manual
+        -- loot stays open until the player closes or replaces that window.
+        pending.zone, pending.run = pending.origin.zone, pending.origin.run
+        pending.expires = ns.Plain(autoLoot) and autoLoot == false and math.huge or now + 30
+        openLoot = pending
         return true
     end
+end
+
+local function closeContainer()
+    if not openLoot then return end
+    -- The bag can still be locked when the loot window disappears.
+    openLoot.closedAt = ns.Now()
+    openLoot = nil
 end
 
 local function liveContainer(s, now)
@@ -2456,6 +2497,7 @@ function Tracker.OnChatMoney(msg)
         if not s.running then return end
     end
     local zk, run = lootDestination(s, container)
+    if container then container.credited = true end
     s.rawCopper = s.rawCopper + copper
     if zk then s.zoneRaw[zk] = (s.zoneRaw[zk] or 0) + copper end
     if run then run.rawCopper = (run.rawCopper or 0) + copper end
@@ -3373,9 +3415,12 @@ ns.On("LOGIN_DATA", function()
         Tracker.CheckIdleAutoPause()
     end)
     ns.RegisterEvent("CHAT_MSG_LOOT", function(_, msg) Tracker.OnChatLoot(msg) end)
-    ns.RegisterEvent("LOOT_OPENED", function() openLoot = nil end)
-    ns.RegisterEvent("LOOT_CLOSED", function() openLoot = nil end)
-    ns.RegisterEvent("PLAYER_LEAVING_WORLD", function() openLoot, pendingMap = nil, nil end)
+    ns.RegisterEvent("LOOT_OPENED", closeContainer)
+    ns.RegisterEvent("LOOT_CLOSED", closeContainer)
+    ns.RegisterEvent("PLAYER_LEAVING_WORLD", function()
+        closeContainer()
+        pendingMap = nil
+    end)
     ns.RegisterEvent("START_LOOT_ROLL", watchRoll)
     ns.RegisterEvent("LOOT_ITEM_ROLL_WON", rollWon)
     ns.RegisterEvent("LOOT_ROLLS_COMPLETE", rollsComplete)

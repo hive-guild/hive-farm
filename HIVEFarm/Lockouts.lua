@@ -14,7 +14,7 @@ local slotTimerGen = 0
 local scheduledForTime = nil
 local reconcileGen = 0
 local latestTransfer, lootingItem, currentVisit, warnedAlt
-local awaitingZone
+local awaitingZone, loadingVisit
 
 local function escapeGlobalPattern(globalStr)
     if not ns.PlainStr(globalStr) or globalStr == "" then return nil end
@@ -300,10 +300,16 @@ function Lockouts.ReconcileZone(inFarm)
     end
     if Lockouts.NeedsZoneCheck() or inFarm ~= trackedInside
         or (inFarm and cur.instanceID ~= instID) then
-        Lockouts.OnZoneCheck()
-        return true
+        return Lockouts.OnZoneCheck()
     end
     return false
+end
+
+-- Zone changes and even the HUD tick can arrive in the same loading
+-- frame. Only the end of loading or our delayed check confirms an exit.
+local function confirmZone()
+    loadingVisit = nil
+    Lockouts.ReconcileZone()
 end
 
 local function scheduleZoneReconcile(portal)
@@ -313,7 +319,7 @@ local function scheduleZoneReconcile(portal)
     local gen = reconcileGen
     C_Timer.After(1.0, function()
         if gen ~= reconcileGen then return end
-        Lockouts.ReconcileZone()
+        confirmZone()
     end)
 end
 
@@ -434,8 +440,9 @@ function Lockouts.OnZoneCheck()
     local started = inFarm and pending or now
     local wasWaiting = ns.Tracker.waitingForMap
     if wasWaiting then
-        ns.Tracker.ReconcileLoginRun(started)
+        ns.Tracker.ReconcileLoginRun(started, loadingVisit)
         if ns.Tracker.waitingForMap then return waitForZone() end
+        loadingVisit = nil
     end
     local cur = getActive()
 
@@ -533,6 +540,7 @@ function Lockouts.OnZoneCheck()
         warnBeforeReset()
     end
     ns.Emit("LOCKOUTS_CHANGED")
+    return true
 end
 
 function Lockouts.IsItemLoot()
@@ -962,15 +970,17 @@ ns.On("LOGIN", function()
     end
     ns.RegisterEvent("PLAYER_ENTERING_WORLD", function(_, initial, reload)
         lootingItem = nil
-        -- The tracker already checked this frame. A saved visit needs
-        -- a separate zone signal or the scheduled check to confirm an exit.
-        if not ns.Tracker.waitingForMap then
+        -- A positive map ID can resume a saved visit immediately.
+        if ns.Tracker.waitingForMap then
+            local visit = Lockouts.GetCurrentInstance()
+            loadingVisit = visit and not visit.resetOffline and not visit.refused
+        else
             Lockouts.OnZoneCheck()
             warnBeforeReset()
         end
         scheduleZoneReconcile(not ns.IsSecret(initial) and not ns.IsSecret(reload) and initial == false and reload == false)
     end)
-    ns.RegisterEvent("LOADING_SCREEN_DISABLED", function() Lockouts.ReconcileZone() end)
+    ns.RegisterEvent("LOADING_SCREEN_DISABLED", confirmZone)
     ns.RegisterEvent("ZONE_CHANGED_NEW_AREA", function() Lockouts.OnZoneCheck() end)
     ns.RegisterEvent("ZONE_CHANGED", function() Lockouts.ReconcileZone() end)
     ns.RegisterEvent("ZONE_CHANGED_INDOORS", function() Lockouts.ReconcileZone() end)

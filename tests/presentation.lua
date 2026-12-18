@@ -1019,12 +1019,23 @@ return function(test, eq, boot)
             eq(n.Tracker.waitingForMap, true, mode)
             eq(n.Lockouts.CanReset(), false, mode)
             eq(n.Lockouts.CanReset(true), false, mode)
+            -- None of these guarantees the loading screen is over.
+            e.FireEvent("ZONE_CHANGED")
+            e.FireEvent("ZONE_CHANGED_INDOORS")
+            e.FireEvent("ZONE_CHANGED_NEW_AREA")
+            e.FireEvent("LOOT_READY")
+            for _, t in ipairs(e.state.tickers) do t.cb() end
+            eq(#n.Tracker.GetRunHistory(), 0, mode)
+            eq(n.Lockouts.CanReset(true), false, mode)
             if mode ~= "city" and mode ~= "outside" then
                 e.state.inInstance, e.state.instanceType = true, "party"
                 e.state.instanceID = mode == "map" and 0 or mode == "other" and 349 or 209
                 e.state.instanceName = mode == "other" and "Maraudon" or "Zul'Farrak"
             end
-            if mode == "ticker" or mode == "outside" then
+            if mode == "outside" then
+                e.state.now = e.state.now + 1
+                for _, t in ipairs(e.state.timers) do if t.delay == 1 then t.cb() end end
+            elseif mode == "ticker" then
                 for _, t in ipairs(e.state.tickers) do t.cb() end
             else
                 e.FireEvent("LOADING_SCREEN_DISABLED")
