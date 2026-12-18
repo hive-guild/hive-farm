@@ -887,10 +887,10 @@ function Lockouts.TriggerReset(allowCapOverride)
             ns.Print(L.MSG_RESET_BLOCKED_LEADER)
         elseif reason == "capped" and not nextIn then
             ns.Print(L.TIP_LOCKOUT_SERVER .. (altAtRisk(CAP) and " " .. L.MSG_ALT_RESET_RISK or ""))
-        elseif reason == "capped" and altAtRisk(CAP) then
-            ns.Print(L.MSG_ALT_RESET_RISK .. " " .. L.MSG_RESET_OVERRIDE)
         elseif reason == "capped" then
-            ns.Print(L.MSG_RESET_BLOCKED_CAPPED:format(ns.FormatDuration(nextIn)))
+            -- Name the wait in chat too, not only in the tooltip.
+            local wait = L.MSG_RESET_BLOCKED_CAPPED:format(ns.FormatDuration(nextIn))
+            ns.Print(altAtRisk(CAP) and L.MSG_ALT_RESET_RISK .. " " .. wait or wait)
         end
         return false, reason
     end

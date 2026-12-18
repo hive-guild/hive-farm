@@ -104,7 +104,6 @@ local EN = {
     VISITS_EMPTY = "Each visit counts until an hour after you leave or log out inside.",
     VISIT_ACTIVE = "Inside",
     MSG_ALT_RESET_RISK = "Wait before resetting. Your farm character would be sent to their hearthstone location on login.",
-    MSG_RESET_OVERRIDE = "Shift-click Reset to try anyway.",
     NO_RUNS_YET = "Run an instance to save your first best time.",
     BTN_NEW_SESSION = "New session",
 
@@ -522,7 +521,6 @@ local DE = {
     VISITS_EMPTY = "Jeder Besuch zählt bis eine Stunde nach dem Verlassen oder Ausloggen in der Instanz.",
     VISIT_ACTIVE = "Im Run",
     MSG_ALT_RESET_RISK = "Warte mit dem Reset. Dein Farmchar landet sonst beim Einloggen am Ruhesteinort.",
-    MSG_RESET_OVERRIDE = "Mit Umschalt-Klick auf Reset trotzdem versuchen.",
     NO_RUNS_YET = "Nach deinem ersten Instanz-Run steht hier deine Bestzeit.",
     BTN_NEW_SESSION = "Neue Session",
 

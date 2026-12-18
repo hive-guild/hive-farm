@@ -8,7 +8,7 @@
 
 ### Deutsch
 
-- **Bei 4/5 ohne Warnung auf dem Alt zurücksetzen.** Ist dein Farmchar im Dungeon ausgeloggt, bekommt er beim Einloggen den fünften Eintritt. Ein Reset bei 4/5 ist also sicher. HIVE Farm warnt jetzt erst bei **5/5**, wenn dein Farmchar wirklich am Ruhesteinort landen würde, und sagt das auch klar.
+- **Bei 4/5 ohne Warnung auf dem Alt zurücksetzen.** Ist dein Farmchar im Dungeon ausgeloggt, bekommt er beim Einloggen den fünften Eintritt. Ein Reset bei 4/5 ist also sicher. HIVE Farm warnt jetzt erst bei **5/5**, wenn dein Farmchar wirklich am Ruhesteinort landen würde.
 
 ## 1.1.0
 

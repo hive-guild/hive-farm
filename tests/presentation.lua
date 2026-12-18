@@ -852,9 +852,12 @@ return function(test, eq, boot)
                     eq(a.state.resetCalls, 0)
                     local msg = a.state.chat[#a.state.chat]
                     local warning = assert(msg:find(x.L.MSG_ALT_RESET_RISK, 1, true))
+                    local wait = x.L.MSG_RESET_BLOCKED_CAPPED:match("^[^%%]+")
                     if mode == "denied" then
                         assert(msg:find(x.L.TIP_LOCKOUT_SERVER, 1, true) < warning)
-                        assert(not msg:find(x.L.MSG_RESET_OVERRIDE, 1, true))
+                        assert(not msg:find(wait, 1, true))
+                    else
+                        assert(msg:find(wait, 1, true) > warning, "the chat names the wait")
                     end
                 end
                 check(hud.resetBtn)
