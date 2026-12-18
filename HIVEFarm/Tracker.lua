@@ -405,8 +405,12 @@ local function upgradeLegacyGear(s)
             -- first copy could have hidden a different bonus on the next.
             local single = (entry.count or 0) == 1
             if not single and (bonus or key:match(":0$")) then entry.ambiguousVariant = true end
-            if bonus and not s.items[exact] then
-                changed[key] = entry.ambiguousVariant and (key .. "@legacy") or exact
+            -- A known owner cannot disambiguate a combined row. Free
+            -- the exact key for a new receipt before restoring owners.
+            if entry.ambiguousVariant then
+                changed[key] = key .. "@legacy"
+            elseif bonus and not s.items[exact] then
+                changed[key] = exact
             end
         end
     end
@@ -642,15 +646,22 @@ local function switchActiveZone(s, now, zk, zName, zInst)
     if type(s) ~= "table" then return end
     local t = now or ns.Now()
     flushActiveZoneTime(s, t)
-    if not s.running then return end
-    if not zk then
-        -- ResolveMap owns the interval from the first uncertain activity.
-        if pendingMap then return end
-        zk, zName, zInst = currentFarmZone()
-    end
+    -- ResolveMap owns the interval from the first uncertain activity,
+    -- including any start or resume before the map has settled.
+    if not s.running or pendingMap then return end
+    if not zk then zk, zName, zInst = currentFarmZone() end
     recordZoneMeta(s, zk, zName, zInst)
     s.activeZoneKey = zk
     s.activeZoneSince = t
+end
+
+-- A quiet reload can resume a saved run without emitting a new entry
+-- event. The spot may still be missing if the first map ID was zero.
+function Tracker.ResumeSpot(id, name, now)
+    local s = ns.db.session
+    if s.running and not s.activeZoneKey then
+        switchActiveZone(s, now, "inst:" .. id, name, true)
+    end
 end
 
 -- Keep only unpriced drops across snapshot boundaries. Resolved prices never change afterwards.
@@ -1942,6 +1953,7 @@ function Tracker.HoldMapActivity()
         -- active. Close it once before timing the unresolved interval.
         pendingMap = {
             previousZone = s.activeZoneKey, since = now, items = {}, rawCopper = 0, measured = s.running,
+            sessionElapsed = Tracker.GetElapsed(now),
             -- A saved clock has not resumed yet. An active clock already
             -- includes the interval before the player's first quiet pause.
             countingRun = ns.db.run and ns.db.run.resumedAt and ns.db.run,
@@ -1968,12 +1980,14 @@ end
 local function resolveMapTime(s, pending, zone, name, run)
     local now = ns.Now()
     local elapsed = math.max(0, (pending.pausedAt or now) - pending.since - (pending.pausedSec or 0))
+    -- Ready can already time the run. Only intervals measured by the
+    -- gold session count towards the spot, including a start mid-load.
+    local active = math.max(0, Tracker.GetElapsed(now) - pending.sessionElapsed)
     if s.running then
-        switchActiveZone(s, pending.since, zone, name, run ~= nil)
-        s.activeZoneSince = now - elapsed
-    elseif elapsed > 0 then
+        switchActiveZone(s, now - active, zone, name, run ~= nil)
+    elseif active > 0 then
         recordZoneMeta(s, zone, name, run ~= nil)
-        s.zoneElapsed[zone] = (s.zoneElapsed[zone] or 0) + elapsed
+        s.zoneElapsed[zone] = (s.zoneElapsed[zone] or 0) + active
     end
     if not run then return end
     if run.resumedAt == pending.since then

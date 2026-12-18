@@ -96,9 +96,14 @@ local function earlier(a, b)
     return stamp(a) < stamp(b)
 end
 
+local function isInAnyGroup()
+    return type(IsInGroup) == "function" and IsInGroup() and true or false
+end
+
 local function closeVisit(now)
     if not currentVisit then return end
     currentVisit.lastAt = math.max(currentVisit.time, now)
+    currentVisit.wasInGroup = isInAnyGroup()
     currentVisit = nil
 end
 
@@ -326,10 +331,6 @@ local function scheduleZoneReconcile(portal)
     end)
 end
 
-local function isInAnyGroup()
-    return type(IsInGroup) == "function" and IsInGroup() and true or false
-end
-
 -- Keep other still-open dungeons identifiable when alternating between maps.
 -- A successful reset invalidates the copy, never its place in the rolling hour.
 local function previousEntry(id, owner)
@@ -352,7 +353,7 @@ end
 
 local function offlineVisit(other, cur, owner, now)
     return other ~= owner and cur.wasInGroup and not cur.wasReload
-        and not cur.resetOffline and cur.counted and not cur.refused
+        and cur.counted and not cur.refused
         and ns.PlainNum(cur.loggedOutAt) and now >= cur.loggedOutAt
 end
 
@@ -378,7 +379,7 @@ local otherGroup = {}
 local function loggedOutFarmer(now, displayOnly)
     local owner = ns.CharKey()
     for other, cur in pairs(ns.db.activeInstances) do
-        if cur.inside and offlineVisit(other, cur, owner, now) and now - cur.loggedOutAt < WINDOW then
+        if cur.inside and not cur.resetOffline and offlineVisit(other, cur, owner, now) and now - cur.loggedOutAt < WINDOW then
             local row = previousEntry(cur.instanceID, other)
             if row and row.time == cur.enteredAt and now - stamp(row) < WINDOW then
                 if not displayOnly or otherGroup[other] == nil then
@@ -393,29 +394,34 @@ end
 local function markOfflineReset(id, now)
     if not id or id <= 0 or not isInAnyGroup() then return end
     local db, owner = ns.db, ns.CharKey()
+    -- A single click can confirm several maps in either order. Retire
+    -- each copy, but only its own confirmation can end the parked timer.
+    local function confirm(cur, row)
+        if cur.instanceID == id then cur.resetOffline = true end
+        if row then row.reset = true end
+    end
     local latest, latestRow, matched
     for other, cur in pairs(db.activeInstances) do
-        if cur.instanceID == id and offlineVisit(other, cur, owner, now) then
+        local same = cur.instanceID == id
+        if offlineVisit(other, cur, owner, now) and not (same and cur.resetOffline) then
             local row = previousEntry(id, other)
-            if row and row.time ~= cur.enteredAt then row = nil end
-            local run = db.parkedRuns and db.parkedRuns[other]
-            -- A farmer outside can re-enter a counted copy. A farmer
-            -- inside can still own a parked timer long after its slot aged out.
+            if row and ((same and row.time ~= cur.enteredAt) or (not same and row.wasInGroup == false)) then
+                row = nil
+            end
+            -- The parked timer can outlive the last hourly row.
+            local run = same and db.parkedRuns and db.parkedRuns[other]
             if row or (run and run.instanceID == id and run.loggedOutAt) then
                 local member = inResetGroup(other)
                 if member then
-                    matched, cur.resetOffline = true, true
-                    if row then row.reset = true end
+                    matched = true
+                    confirm(cur, row)
                 elseif member == nil and (not latest or cur.loggedOutAt > latest.loggedOutAt) then
                     latest, latestRow = cur, row
                 end
             end
         end
     end
-    if not matched and latest then
-        latest.resetOffline = true
-        if latestRow then latestRow.reset = true end
-    end
+    if not matched and latest then confirm(latest, latestRow) end
 end
 
 local function altAtRisk(count, displayOnly)
@@ -491,6 +497,8 @@ function Lockouts.OnZoneCheck()
             -- Recover tracking without spending a second lockout slot.
             if wasOutside or not ns.db.run then
                 ns.Emit("INSTANCE_REENTERED", instID, name, started, wasOutside and cur.dirty)
+            elseif not pending then
+                ns.Tracker.ResumeSpot(instID, name, now)
             end
         else
             setActive({

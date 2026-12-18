@@ -441,11 +441,9 @@ local function carryOffer(s, owner, guid, row)
     local variant = ns.Tracker.ItemKey(entry.link, entry.id)
     if not variant or variant ~= (entry.variantKey or row.key) then return end
     local manual = ns.Prices.IsVendorOverride(entry.id, variant)
-    if not manual then
-        local offered = row.vendorOffer
-        if offered == nil then offered = entry.source == "VND" and not entry.stale end
-        if not offered then return end
-    end
+    -- Either a live offer or an updated vendor valuation can preserve
+    -- the receipt. Only fresh prices on the owner can release it for sale.
+    if not manual and not row.vendorOffer and (entry.forcedVendor or entry.source ~= "VND" or entry.stale) then return end
     getPendingVendor(true, owner)[guid] = {
         guid = guid, key = variant, id = entry.id, stackCount = row.count, manual = manual,
         hadQuote = row.hadQuote or entry.hadQuote, hadDE = row.hadDE or entry.hadDE,

@@ -1,6 +1,6 @@
 # HIVE Farm 1.0 · Produktcheck und Spieltest
 
-Stand 18.12.2026 · WoW Forever 1.60.1 · Lokaler Kandidat `1.0.0-rc.8`
+Stand 18.12.2026 · WoW Forever 1.60.1 · Lokaler Kandidat `1.0.0-rc.9`
 
 ## Wann lohnt sich noch ein Run?
 
@@ -50,7 +50,7 @@ HIVE Farm zählt die beobachteten Eintritte vorsichtshalber über alle Dungeons 
 
 Steht ein Gruppencharakter noch ausgeloggt im Dungeon, warnt HIVE Farm auf dem Gruppen-Alt ab 4/5 vor einem möglichen Rückport zum Ruhesteinort. Der Hinweis erscheint einmal im Chat und beim Überfahren des Resetknopfs. Er gilt, solange der Besuch noch zählt, auch nach einer längeren Pause in der Charakterauswahl. Ein normaler Klick hält an. Umschalt-Klick und WoWs eigenes Menü bleiben bedienbar. Beim Solo-Reset oder mit einer vollständig erkannten anderen Gruppe entfällt dieser Hinweis bei 4/5. Solange WoW noch Gruppenmitglieder lädt, bleibt die Warnung vorsichtshalber aktiv.
 
-Ein bestätigter Reset derselben Instanz schließt die alte Kopie ab. Das gilt auch, wenn der Farmchar kurz vor dem Ausloggen schon durchs Portal gegangen ist oder der Besuch während der Pause aus dem Stundenzähler fällt. Bei einer unvollständigen Gruppenliste orientiert sich HIVE Farm am letzten passenden Gruppenbesuch. Der nächste Besuch zählt erst beim Eintritt. Eine Rückkehr direkt in die Stadt verbraucht keinen zusätzlichen Platz. Nach einer kurzen Trennung oder einem Charakterwechsel allein läuft dieselbe Runde weiter. Bei noch fehlender Karte wartet der Abgleich auf eine gültige Instanznummer. Die Nummer bezeichnet den Dungeon. Frühe Beute zählt sofort zur Session. Sobald die Karte feststeht, erhält der richtige Run seinen Anteil. Setzt ein anderer Gruppenleiter in deiner Abwesenheit zurück und HIVE Farm bekommt davon keine Bestätigung, lässt sich die neue Kopie nicht sicher erkennen.
+Ein bestätigter Reset schließt die alte Kopie ab. Warst du mit der Gruppe in mehreren Dungeons, zählt jede Bestätigung für den genannten Dungeon. Die Reihenfolge spielt dabei keine Rolle. Das gilt auch, wenn der Farmchar kurz vor dem Ausloggen schon durchs Portal gegangen ist oder der Besuch während der Pause aus dem Stundenzähler fällt. Bei einer unvollständigen Gruppenliste orientiert sich HIVE Farm am letzten passenden Gruppenbesuch. Der nächste Besuch zählt erst beim Eintritt. Eine Rückkehr direkt in die Stadt verbraucht keinen zusätzlichen Platz. Nach einer kurzen Trennung oder einem Charakterwechsel allein läuft dieselbe Runde weiter. Bei noch fehlender Karte wartet der Abgleich auf eine gültige Instanznummer. Die Nummer bezeichnet den Dungeon. Frühe Beute zählt sofort zur Session. Sobald die Karte feststeht, erhält der richtige Run seinen Anteil. Für Gold pro Stunde am Farmspot zählt nur die Zeit ab **Start** ohne Pausen. Wechselst du vor der Zuordnung schon wieder die Zone, kann ein Fund ohne eindeutige Karte nur in der Session stehen. Setzt ein anderer Gruppenleiter in deiner Abwesenheit zurück und HIVE Farm bekommt davon keine Bestätigung, lässt sich die neue Kopie nicht sicher erkennen.
 
 Der [gemeinsame Test für Portal und Verkauf](../tests/bag_safety.lua) wechselt fünfmal zwischen zwei simulierten Charakteren mit demselben Anzeigenamen und leerem Realm. Der erste Eintritt liegt beim letzten Login bereits über eine Stunde zurück. Der Zähler bleibt bei fünf. Der Händler bietet fünfmal drei neue, gebundene Stücke in zwei Schritten an. Zwei alte Kopien bleiben liegen, die Muschel lässt sich weiter öffnen. Die [Zeitprüfungen](../tests/presentation.lua) decken auch den genauen Ablauf nach dem Verlassen, langsamen Zonenaufbau und den Wechsel aus älteren Spielständen ab.
 
@@ -99,7 +99,7 @@ Im [Autoren-Dashboard](https://blog.curseforge.com/new-author-dashboard/) eindeu
 
 Im [lokalen Test](../tests/measure.lua) fielen zehn verschiedene Gegenstände auf einmal. Ein Verzauberer hatte 84 Taschenplätze, davon waren 64 belegt. Der Test zählt jeden Aufruf von `GetContainerItemInfo` für einen einzelnen Platz, einschließlich der kurzen Nachprüfungen. Alle drei Stände erkannten dieselben zehn Gegenstände und schlugen dieselben drei Stücke zum Entzaubern vor.
 
-| Reihenfolge beim Plündern | 0.9.7 | 1.0 vor der letzten Optimierung | 1.0 RC 8 |
+| Reihenfolge beim Plündern | 0.9.7 | 1.0 vor der letzten Optimierung | 1.0 RC 9 |
 | --- | ---: | ---: | ---: |
 | Beutemeldungen zuerst | 2.184 | 252 | 84 |
 | Taschenänderung zuerst | 2.016 | 252 | 87 |
@@ -108,7 +108,7 @@ Für die [Projektseite](curseforge/description-draft.md) zählt die kleinere der
 
 Der zweite Messlauf verwendet das deutsche Addon mit Tour und danach 80 verschiedenen Beuteeinträgen. Nach drei Aufwärmtakten folgen 600 Takte im Leerlauf und je 120 Takte im aktiven HUD und mit geöffneten Reitern. Die automatische Speicherbereinigung pausiert während jeder Messung. Die KiB-Werte zeigen den neu angelegten Lua-Speicher pro Sekundentakt inklusive simulierter UI-Aufrufe. Daraus lassen sich weder der dauerhaft belegte Arbeitsspeicher noch die Bildrate in WoW ableiten.
 
-| Beobachtung | 0.9.7 | 1.0 vor der letzten Optimierung | 1.0 RC 8 |
+| Beobachtung | 0.9.7 | 1.0 vor der letzten Optimierung | 1.0 RC 9 |
 | --- | ---: | ---: | ---: |
 | Erzeugte Frames nach Login mit Tour | 102 | 87 | 87 |
 | Erzeugte Frames nach erstem Öffnen der Session | 308 | 149 | 149 |

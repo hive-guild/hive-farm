@@ -4,7 +4,7 @@ Track **gold per hour, loot and dungeon runs in World of Warcraft: Forever** (1.
 
 [Download on CurseForge](https://www.curseforge.com/wow/addons/hive-farm) · [Changelog](CHANGELOG.md) · [Deutsch](#einstieg)
 
-**Local test build 1.0.0-rc.8.** Type `/hf status` to see which version is running. The public download may be an earlier version. These screenshots use sample runs.
+**Local test build 1.0.0-rc.9.** Type `/hf status` to see which version is running. The public download may be an earlier version. These screenshots use sample runs.
 
 ![Live gold per hour, session value and time on the compact HUD](docs/curseforge/art/gallery-farms-en.png)
 

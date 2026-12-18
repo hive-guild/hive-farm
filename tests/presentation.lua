@@ -637,6 +637,32 @@ return function(test, eq, boot)
         eq(select(2, x.Lockouts.CanReset()), "alt")
     end)
 
+    test("Early combat in Ready starts the run but spot time starts with gold tracking", function()
+        for _, mode in ipairs({ "after", "during", "never", "pause", "resume" }) do
+            local e, n = boot({ locale = "enUS", now = 1700000000 })
+            visit(e, 0)
+            e.FireEvent("PLAYER_REGEN_DISABLED")
+            e.state.now = e.state.now + 4
+            if mode ~= "after" and mode ~= "never" then n.Tracker.StartSession() end
+            e.state.now = e.state.now + 2
+            if mode == "pause" or mode == "resume" then n.Tracker.PauseSession() end
+            e.state.now = e.state.now + 2
+            if mode == "resume" then n.Tracker.StartSession() end
+            e.state.now = e.state.now + 2
+            visit(e, 209, "Zul'Farrak")
+            if mode == "after" or mode == "pause" then n.Tracker.StartSession() end
+            e.FireEvent("CHAT_MSG_MONEY", "You loot 1 Gold.")
+            e.state.now = e.state.now + 90
+            visit(e)
+            local last = n.Tracker.GetRunHistory()[1]
+            local elapsed = n.Tracker.GetElapsed()
+            eq(last.duration, mode == "pause" and 96 or mode == "resume" and 98 or 100, mode)
+            eq(n.db.session.zoneElapsed["inst:209"] or 0, elapsed, mode)
+            eq(elapsed, mode == "never" and 0 or mode == "after" and 90 or last.duration - 4, mode)
+            eq(n.db.session.zoneRaw["inst:209"] or 0, mode == "never" and 0 or 10000, mode)
+        end
+    end)
+
     test("Ready retries a delayed map after the one-shot timer and returns to idle after resolution", function()
         for _, mode in ipairs({ "combat", "quiet", "unreadable", "outside" }) do
             local e, n = boot({ skipWorld = mode == "combat" })
@@ -822,6 +848,59 @@ return function(test, eq, boot)
         end
     end)
 
+    test("Group reset confirmations close each dungeon separately and keep the fourth visit guarded", function()
+        local farmer, alt = "Player-1-123F", "Player-1-123A"
+        for _, mode in ipairs({ "olderFirst", "currentFirst", "partial", "olderOnly", "otherGroup", "failed", "solo" }) do
+            local e, n = boot({ playerGUID = farmer, locale = "enUS", now = 1700000000 })
+            n.Tracker.StartSession()
+            for _, map in ipairs({ { 349, "Maraudon" }, { 229, "Blackrock Spire" }, { 230, "Blackrock Depths" } }) do
+                e.state.inGroup = mode ~= "solo" or map[1] ~= 229
+                visit(e, map[1], map[2])
+                e.FireEvent("CHAT_MSG_MONEY", "You loot 1 Gold.")
+                e.state.now = e.state.now + 150
+                if map[1] ~= 230 then visit(e) end
+            end
+            e.FireEvent("PLAYER_LOGOUT")
+            local function onAlt(saved, now)
+                local a, x = boot({ playerGUID = alt, locale = "enUS", skipWorld = true, savedDB = saved, now = now })
+                a.state.inGroup, a.state.isLeader = true, true
+                a.GetNumGroupMembers = function() return 2 end
+                a.state.partyUnits.party1 = { name = "Farmer", guid = farmer }
+                if mode == "otherGroup" then a.state.partyUnits.party1.guid = "Player-1-BEEF" end
+                if mode == "partial" then a.state.partyUnits.party1.guid = nil end
+                a.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+                return a, x
+            end
+            local a, x = onAlt(n.db, e.state.now + 30)
+            local success = a.INSTANCE_RESET_SUCCESS
+            local current = success:format("Blackrock Depths")
+            local older = (mode == "failed" and a.INSTANCE_RESET_FAILED or success):format("Blackrock Spire")
+            if mode == "currentFirst" or mode == "partial" then a.FireEvent("CHAT_MSG_SYSTEM", current) end
+            a.FireEvent("CHAT_MSG_SYSTEM", older)
+            a.FireEvent("CHAT_MSG_SYSTEM", older)
+            if mode == "olderFirst" then a.FireEvent("CHAT_MSG_SYSTEM", current) end
+            local reset = mode ~= "otherGroup" and mode ~= "failed" and mode ~= "solo"
+            local rows = x.Lockouts.GetSlots()
+            eq(#rows, 3, mode)
+            eq(rows[1].reset, nil, mode)
+            eq(rows[2].reset == true, reset, mode)
+            eq(rows[3].reset == true, reset and mode ~= "olderOnly", mode)
+            eq(x.db.activeInstances[farmer].resetOffline, rows[3].reset, mode)
+            a.FireEvent("PLAYER_LOGOUT")
+            local f, y = boot({ playerGUID = farmer, locale = "enUS", now = a.state.now + 20, savedDB = x.db })
+            f.state.inGroup = true
+            visit(f, 229, "Blackrock Spire")
+            f.FireEvent("CHAT_MSG_MONEY", "You loot 2 Gold.")
+            eq(#y.Lockouts.GetSlots(), reset and 4 or 3, mode)
+            eq(y.db.run.continuation == true, not reset, mode)
+            f.state.now = f.state.now + 120
+            f.FireEvent("PLAYER_LOGOUT")
+            a, x = onAlt(y.db, f.state.now + 20)
+            eq(select(2, x.Lockouts.TriggerReset()), reset and "alt" or "ok", mode)
+            eq(a.state.resetCalls, reset and 0 or 1, mode)
+        end
+    end)
+
     test("Confirmed group resets separate copies after an exit and outlive an expired hourly row", function()
         for _, mode in ipairs({ "exit", "parked", "otherGroup", "failed", "solo", "leader" }) do
             local farmer, alt = "Player-1-123F", "Player-1-123A"
@@ -873,6 +952,37 @@ return function(test, eq, boot)
                 eq(history[1].copper, 10000)
                 eq(history[1].duration, 130)
             end
+        end
+    end)
+
+    test("A delayed map restarts the spot on a quiet reload without an extra visit", function()
+        for _, event in ipairs({ "LOADING_SCREEN_DISABLED", "ZONE_CHANGED", "ticker", "transfer" }) do
+            local e, n = boot({ locale = "enUS", now = 1700000000 })
+            n.Tracker.StartSession()
+            visit(e, 209, "Zul'Farrak")
+            e.FireEvent("CHAT_MSG_MONEY", "You loot 1 Gold.")
+            e.state.now = e.state.now + 150
+            if event ~= "transfer" then
+                e.C_UI.Reload()
+                e.FireEvent("PLAYER_LOGOUT")
+                e, n = boot({ locale = "enUS", now = e.state.now + 15, savedDB = n.db, skipWorld = true })
+            end
+            e.state.inInstance, e.state.instanceType, e.state.instanceID, e.state.instanceName = true, "party", 0, ""
+            e.FireEvent("PLAYER_ENTERING_WORLD", false, event ~= "transfer")
+            e.state.instanceID, e.state.instanceName = 209, "Zul'Farrak"
+            if event == "ticker" then
+                for _, t in ipairs(e.state.tickers) do t.cb() end
+            else
+                e.FireEvent(event == "transfer" and "LOADING_SCREEN_DISABLED" or event)
+            end
+            e.state.now = e.state.now + 150
+            e.FireEvent("CHAT_MSG_MONEY", "You loot 1 Gold.")
+            visit(e)
+            local last = n.Tracker.GetRunHistory()[1]
+            eq(last.duration, 300, event)
+            eq(n.db.session.zoneElapsed["inst:209"], 300, event)
+            eq(n.db.session.zoneRaw["inst:209"], 20000, event)
+            eq(#n.Lockouts.GetSlots(), 1, event)
         end
     end)
 

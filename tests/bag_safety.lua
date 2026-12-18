@@ -664,15 +664,21 @@ return function(test, eq, boot)
     end)
 
     test("An exact sale rule never reprices a combined 0.9.7 gear row", function()
-        for _, mode in ipairs({ "base", "bonus", "alt", "already" }) do
+        for _, mode in ipairs({ "base", "bonus", "alt", "already", "knownOwner" }) do
             local base = "|cnIQ2:|Hitem:10002::::::::14:1485::1::1:28:5239:::::|h[Boots]|h|r"
             local eagle = "|cnIQ2:|Hitem:10002::::::::14:1485::1:1:12718:1:28:5239:::::|h[Boots of the Eagle]|h|r"
-            local item = mode == "base" and base or eagle
+            local item = (mode == "base" or mode == "knownOwner") and base or eagle
             local key = "item:10002:0"
             local entry = { key = key, id = 10002, link = item, count = 2, name = "Boots", quality = 2,
                 source = "ATR", unitValue = 95000, totalValue = 190000, lastAt = 1700000100, zoneCounts = {} }
             local db = { schema = 3, session = { running = true, startedAt = 1700000000, elapsed = 150,
                 items = { [key] = entry }, recent = { { key = key, link = item, qty = 2 } } } }
+            if mode == "knownOwner" then
+                db.run = { char = "Farm", name = "Zul'Farrak", key = "209", instanceID = 209,
+                    loggedOutAt = 1700000150, elapsed = 150, hadActivity = true, items = { [key] = 2 } }
+                db.activeInstances = { ["Farm-ForeverEU"] = { instanceID = 209, name = "Zul'Farrak", inside = true,
+                    enteredAt = 1700000000, loggedOutAt = 1700000150, counted = true, dirty = true } }
+            end
             local e, n, b = setup(false, db, "Farm")
             local function prices(env, source)
                 env.Auctionator.Utilities.DBKeyFromLink = function(_, callback) callback({ "gr:10002:5", "10002" }) end
@@ -697,6 +703,8 @@ return function(test, eq, boot)
             local oldRow = n.db.session.items[key .. "@legacy"]
             local current = n.db.session.items[exact]
             eq(oldRow.ambiguousVariant, true)
+            eq(oldRow.count, 2, mode)
+            eq(current.count, 1, mode)
             eq(current.unitValue, 8000, mode)
             eq(n.Prices.IsVendorOverride(10002, oldRow.key), false)
             eq(oldRow.source, "ATR", mode)
@@ -911,6 +919,44 @@ return function(test, eq, boot)
             eq(count, want, mode)
             eq(y.BagActions.SellBatch(), want, mode)
             if want > 0 then eq(y.db.pendingVendor[owner].VerifiedSale, nil) end
+        end
+    end)
+
+    test("A new quote on the alt can make a previously expensive item eligible", function()
+        for _, when in ipairs({ "cheaper", "still expensive", "lost", "disabled", "stale",
+            "unchanged", "on farm", "unlisted", "rebound" }) do
+            local e, n, b = setup(false, nil, "Farm")
+            n.Tracker.StartSession()
+            b[1] = gear()
+            b[1].guid = "VerifiedSale"
+            e.Auctionator.API.v1.GetAuctionPriceByItemLink = function() return 100000 end
+            receipt(e)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.FireEvent("MERCHANT_SHOW")
+            eq(#n.BagActions.GetMerchantQueue(), 0)
+            e.FireEvent("MERCHANT_CLOSED")
+            if when == "on farm" then
+                e.Auctionator.API.v1.GetAuctionPriceByItemLink = function() return 3000 end
+                e.FireEvent("AUCTION_HOUSE_CLOSED")
+            end
+            e.FireEvent("PLAYER_LOGOUT")
+            local a, x = setup(false, n.db, "Bank")
+            if when == "still expensive" then a.Auctionator.API.v1.GetAuctionPriceByItemLink = function() return 100000 end end
+            if when == "disabled" then a.Auctionator = nil end
+            if when == "unlisted" then a.Auctionator.API.v1.GetAuctionPriceByItemLink = function() end end
+            if when == "stale" then a.Auctionator.API.v1.GetAuctionAgeByItemLink = function() return 500 end end
+            if when ~= "unchanged" and when ~= "on farm" then a.FireEvent("AUCTION_HOUSE_CLOSED") end
+            x.Tracker.ResetSession(false)
+            a.FireEvent("PLAYER_LOGOUT")
+            local f, y = setup(false, x.db, "Farm", b)
+            if when == "lost" or when == "disabled" or when == "unlisted" then f.Auctionator = nil end
+            if when == "rebound" then f.Auctionator.API.v1.GetAuctionPriceByItemLink = function() return 100000 end end
+            finishLoad(f)
+            f.FireEvent("MERCHANT_SHOW")
+            local count = #y.BagActions.GetMerchantQueue()
+            local expected = (when == "cheaper" or when == "on farm") and 1 or 0
+            eq(count, expected, when)
+            eq(y.BagActions.SellBatch(), expected, when)
         end
     end)
 
