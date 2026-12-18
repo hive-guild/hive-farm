@@ -1,6 +1,6 @@
 # HIVE Farm 1.0 · Produktcheck und Spieltest
 
-Stand 18.12.2026 · WoW Forever 1.60.1 · Lokaler Kandidat `1.0.0-rc.12`
+Stand 18.12.2026 · WoW Forever 1.60.1 · Release `1.0.0`
 
 ## Wann lohnt sich noch ein Run?
 

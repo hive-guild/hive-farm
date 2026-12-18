@@ -1520,7 +1520,9 @@ return function(test, eq, boot)
         for i = 1, 5 do run(e, i, 150) end
         local micro = find(e, "runFs")
         eq(micro.lockTxt:GetText(), "5/5")
-        eq(n.Lockouts.StartText(5, 3600 - 750), n.L.LOCKOUTS_FULL)
+        eq(n.Lockouts.StartText(5, 3600 - 750), n.L.LOCKOUTS_FULL_IN:format(n.FormatDuration(3600 - 750)))
+        eq(n.Lockouts.StartText(5, 0), n.L.LOCKOUTS_FULL)
+        eq(n.Lockouts.StartText(5, nil), n.L.START_DENIED)
         n.Window.Show("session")
         local session = find(e, "slotRows")
         local requested
@@ -1531,6 +1533,37 @@ return function(test, eq, boot)
         session.pbRows[1]:Click()
         eq(requested, n.db.runHistory[1])
         eq(session.pbRows[1].gold:GetText(), "5g 00s")
+    end)
+
+    test("Capped lockouts show and tick the estimated time until the next free slot in EN and deDE", function()
+        for _, locale in ipairs({ "enUS", "deDE" }) do
+            local e, n = boot({ locale = locale })
+            n.HUD.SetShown(true)
+            n.HUD.SetMode("compact")
+            n.Window.Show("session")
+            for i = 1, 5 do
+                n.Lockouts.RecordSlot("Zul'Farrak", 209, e.state.now - (3600 - (1076 + (i - 1) * 600)))
+            end
+            n.HUD.Refresh()
+            n.Window.Refresh()
+            local hud = find(e, "lockMeta")
+            local session = find(e, "slotRows")
+            local expected1 = locale == "deDE" and "Limit · frei ~17:56" or "Limit · free ~17:56"
+            local expected2 = locale == "deDE" and "Limit · frei ~17:55" or "Limit · free ~17:55"
+            eq(hud.lockMeta:GetText(), expected1)
+            eq(session.lockCount:GetText(), expected1)
+            n.Lockouts.ShowLockoutTooltip(hud)
+            assert(table.concat(e.GameTooltip.lines):find(expected1, 1, true))
+            e.state.now = e.state.now + 1
+            n.HUD.Refresh(true, e.state.now)
+            n.Window.Refresh(true, e.state.now)
+            eq(hud.lockMeta:GetText(), expected2)
+            eq(session.lockCount:GetText(), expected2)
+            -- Server refusal without observed countdown keeps Entry denied untouched
+            n.db.entryDeniedUntil = e.state.now + 1800
+            n.HUD.Refresh()
+            eq(hud.lockMeta:GetText(), n.L.START_DENIED)
+        end
     end)
 
     test("Stats ranks a first-second drop and breaks exact hourly ties like the full view", function()

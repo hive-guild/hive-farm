@@ -2607,10 +2607,17 @@ local function tickHUD(now)
             end
             hudCache.runElapsed = runElapsed
         end
-        if hudCache.showInst and cfg.showResetBtn then
-            local canR = ns.Lockouts.CanReset(false, lockCount, nextFreeIn)
-            if canR ~= hudCache.canReset then
-                hudCache.canReset = styleResetButton(compactBox.resetBtn, false, fl, lockCount, nextFreeIn)
+        if hudCache.showInst then
+            local nextSec = (lockCount >= CAP and ns.PlainNum(nextFreeIn)) and math.floor(nextFreeIn + 0.5) or nil
+            if nextSec ~= hudCache.lockNextSec then
+                hudCache.lockNextSec = nextSec
+                compactBox.lockMeta:SetText(ns.Lockouts.StartText(lockCount, nextFreeIn))
+            end
+            if cfg.showResetBtn then
+                local canR = ns.Lockouts.CanReset(false, lockCount, nextFreeIn)
+                if canR ~= hudCache.canReset then
+                    hudCache.canReset = styleResetButton(compactBox.resetBtn, false, fl, lockCount, nextFreeIn)
+                end
             end
         end
     end
@@ -2674,6 +2681,7 @@ function HUD.Refresh(clockOnly, now)
     hudCache.ahEst = stats.ahEstCopper
     hudCache.lockCount = lockCount
     hudCache.lockLen = #lockSlots
+    hudCache.lockNextSec = (lockCount >= CAP and ns.PlainNum(nextFreeIn)) and math.floor(nextFreeIn + 0.5) or nil
     hudCache.denied = denied
     hudCache.unreset = ns.Lockouts.HasUnresetInstance(t)
     hudCache.runActive = run.active

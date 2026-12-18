@@ -4,7 +4,7 @@ Track **gold per hour, loot and dungeon runs in World of Warcraft: Forever** (1.
 
 [Download on CurseForge](https://www.curseforge.com/wow/addons/hive-farm) · [Changelog](CHANGELOG.md) · [Deutsch](#einstieg)
 
-**Local test build 1.0.0-rc.12.** Type `/hf status` to see which version is running. The public download may be an earlier version. These screenshots use sample runs.
+Screenshots use sample runs. Type `/hf status` in game to check your installed version.
 
 ![Live gold per hour, session value and time on the compact HUD](docs/curseforge/art/gallery-farms-en.png)
 
@@ -29,7 +29,7 @@ Die ersten 60 Sekunden beruhigen die Hochrechnung. Deine Session bleibt beim Neu
 
 **Wie typisch war der Run?** Nach dem Verlassen erscheint kurz der letzte Durchgang. Unter **Session → Letzte** stehen die letzten 20 Runs. In **Statistik** siehst du ab drei vollständigen Messungen den Median aus bis zu fünf Runs pro Instanz. Der Tooltip zeigt die Spanne. Ein einzelner Glückstreffer fällt dadurch weniger ins Gewicht. Bei einer Rückkehr in dieselbe erkannte Kopie zählt die Fortsetzung nicht als zweiter vollständiger Run.
 
-**Was zählt der Timer?** Jede neue Instanz zählt sofort. Solange du drin bist, steht beim Besuch **Im Run**. Nach dem Verlassen oder Ausloggen in der Instanz zählt der Besuch vorsichtshalber noch eine Stunde. Das sind lokale Zeiten. Bei **4/5** steht **Fast am Limit**. WoW kann dich bereits abweisen. Bei fünf gezählten Besuchen zeigt die Kachel **Limit voll**, die Leiste **5/5**. Ein Reset gibt keinen Platz zurück. Dieselbe erkannte Kopie zählt beim Wiedereintritt nur einmal.
+**Was zählt der Timer?** Jede neue Instanz zählt sofort. Solange du drin bist, steht beim Besuch **Im Run**. Nach dem Verlassen oder Ausloggen in der Instanz zählt der Besuch vorsichtshalber noch eine Stunde. Das sind lokale Zeiten. Bei **4/5** steht **Fast am Limit**. WoW kann dich bereits abweisen. Bei fünf gezählten Besuchen zeigt die Kachel das Limit samt geschätzter Restzeit bis zum nächsten freien Platz, die Leiste **5/5**. Ein Reset gibt keinen Platz zurück. Dieselbe erkannte Kopie zählt beim Wiedereintritt nur einmal.
 
 **Reset auf dem Alt?** Wenn dein Farmchar in einer Gruppe im Dungeon ausgeloggt ist, kann ihn WoW nach einem Reset beim Einloggen zum Ruhesteinort schicken. Deshalb warnt dich HIVE Farm auf dem Gruppen-Alt schon **ab 4/5** im Chat und am Resetknopf, solange der Besuch noch zählt. Ein normaler Klick hält an. Mit **Umschalt-Klick** kannst du den Reset trotzdem versuchen. WoWs eigenes Menü bleibt bedienbar. Beim normalen Solo-Reset außerhalb des Dungeons genügt bei 4/5 ein Klick.
 

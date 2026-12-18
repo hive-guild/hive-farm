@@ -915,6 +915,11 @@ local function buildSessionTab(parent)
                         end
                     end
                 end
+                local nextSec = (lockCount >= CAP and ns.PlainNum(nextIn)) and math.floor(nextIn + 0.5) or nil
+                if nextSec ~= sc.lockNextSec then
+                    sc.lockNextSec = nextSec
+                    p.lockCount:SetText(ns.Lockouts.StartText(lockCount, nextIn))
+                end
                 local canR = ns.Lockouts.CanReset(false, lockCount, nextIn)
                 if canR ~= sc.canReset then
                     sc.canReset = canR
@@ -1058,6 +1063,7 @@ local function buildSessionTab(parent)
         sc.elapsed, sc.gross, sc.net, sc.ahEst = stats.elapsed, stats.gross, stats.net, stats.ahEstCopper
         sc.shownGph, sc.gphStr, sc.gphCol = shownGph, gphStr, gphCol
         sc.lockCount, sc.lockLen, sc.denied, sc.canReset = lockCount, #slots, denied, canR
+        sc.lockNextSec = (lockCount >= CAP and ns.PlainNum(nextIn)) and math.floor(nextIn + 0.5) or nil
 
         if p.goalInput and not (p.goalInput.HasFocus and p.goalInput:HasFocus()) then
             p.goalInput:SetText(gg > 0 and tostring(gg) or "")

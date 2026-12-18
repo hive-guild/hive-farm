@@ -207,7 +207,13 @@ function Lockouts.StartText(count, nextIn, short)
     -- The hour belongs to observed visits. Only WoW can confirm admission.
     if count >= CAP and not nextIn then return short and L.DENIED_BRIEF or L.START_DENIED end
     if short then return ("%d/%d"):format(count, CAP) end
-    if count >= CAP then return L.LOCKOUTS_FULL end
+    if count >= CAP then
+        local secs = ns.PlainNum(nextIn) and math.floor(nextIn + 0.5) or 0
+        if secs > 0 and L.LOCKOUTS_FULL_IN then
+            return L.LOCKOUTS_FULL_IN:format(ns.FormatDuration(secs))
+        end
+        return L.LOCKOUTS_FULL
+    end
     if count == 0 then return L.NO_VISITS end
     if count == CAP - 1 then return L.START_LAST end
     return L.PAST_HOUR
