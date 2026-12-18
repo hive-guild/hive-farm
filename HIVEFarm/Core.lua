@@ -4,7 +4,7 @@ local ADDON_NAME, ns = ...
 
 ns.NAME = ADDON_NAME or "HIVEFarm"
 ns.TITLE = "HIVE Farm"
-ns.VERSION = "1.0.0-rc.9"
+ns.VERSION = "1.0.0-rc.10"
 ns.FOREVER_CAP = 5
 ns.LOCKOUT_WINDOW = 3600
 ns.DEFAULT_MIN_PROFIT_PCT = 5
@@ -80,7 +80,6 @@ local function bindCharacter()
         if type(t) == "table" and t[legacy] and not t[guid] then t[guid], t[legacy] = t[legacy], nil end
     end
     move(db.activeInstances)
-    move(db.lastResetAtByChar)
     move(db.parkedRuns)
     move(db.pendingVendor)
     if s then move(s.lootGuids); move(s.lootReview); move(s.carried); move(s.upgradeReview); move(s.looters) end
@@ -274,7 +273,6 @@ local DEFAULTS = {
     lockouts = nil,
     lockoutWasCapped = false,
     activeInstances = nil,
-    lastResetAtByChar = nil,
     pendingVendor = nil,
     run = nil,
     bestRuns = nil,
@@ -372,10 +370,10 @@ function ns.InitDB()
     HIVEFarmDB.hud.goldGoal = max(0, math.min(100000, floor(gg + 0.5)))
     if type(HIVEFarmDB.lockouts) ~= "table" then HIVEFarmDB.lockouts = {} end
     if type(HIVEFarmDB.activeInstances) ~= "table" then HIVEFarmDB.activeInstances = {} end
-    if type(HIVEFarmDB.lastResetAtByChar) ~= "table" then HIVEFarmDB.lastResetAtByChar = {} end
     if type(HIVEFarmDB.pendingVendor) ~= "table" then HIVEFarmDB.pendingVendor = {} end
     HIVEFarmDB.activeInstance = nil
     HIVEFarmDB.lastResetAt = nil
+    HIVEFarmDB.lastResetAtByChar = nil
     if type(HIVEFarmDB.bestRuns) ~= "table" then HIVEFarmDB.bestRuns = {} end
     if type(HIVEFarmDB.runHistory) ~= "table" then HIVEFarmDB.runHistory = {} end
     if type(HIVEFarmDB.lifetime) ~= "table" then

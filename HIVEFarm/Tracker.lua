@@ -648,7 +648,7 @@ local function switchActiveZone(s, now, zk, zName, zInst)
     flushActiveZoneTime(s, t)
     -- ResolveMap owns the interval from the first uncertain activity,
     -- including any start or resume before the map has settled.
-    if not s.running or pendingMap then return end
+    if not s.running or pendingMap or (Tracker.waitingForMap and ns.Lockouts.GetCurrentInstance()) then return end
     if not zk then zk, zName, zInst = currentFarmZone() end
     recordZoneMeta(s, zk, zName, zInst)
     s.activeZoneKey = zk
@@ -1602,6 +1602,7 @@ function Tracker.ForceVendorItem(key)
     if not entry then return end
     local meta = ns.Prices.GetItemMeta(entry.link, entry.id)
     rememberPriceData(s, entry, meta)
+    if not entry.forcedVendor then entry.autoVendor = entry.source == "VND" and not entry.stale end
     entry.forcedVendor = true
     if entry.vendorPrice ~= nil then
         entry.unitValue = entry.vendorPrice
@@ -1623,7 +1624,7 @@ function Tracker.ToggleForceVendorItem(key)
     local entry = key and s.items[key]
     if not entry then return end
     if entry.forcedVendor then
-        entry.forcedVendor = nil
+        entry.forcedVendor, entry.autoVendor = nil, nil
         entry.source = nil
         Tracker.RevalueAllItems()
         ns.Emit("SESSION_ITEMS_CHANGED")
@@ -1641,7 +1642,7 @@ function Tracker.ToggleVendorOverride(key, itemID)
         id = tonumber(entry.link:match("item:(%d+)"))
     end
     if not ns.PlainNum(id) then return false end
-    if entry and ns.Prices.IsVendorOverride(id, key) then entry.forcedVendor = nil end
+    if entry and ns.Prices.IsVendorOverride(id, key) then entry.forcedVendor, entry.autoVendor = nil, nil end
     return ns.Prices.ToggleVendorOverride(id, key)
 end
 
@@ -1864,6 +1865,18 @@ local function resolveSnapshots(itemID)
     for _, r in ipairs(ns.db.runHistory) do resolveDeferred(r, itemID) end
 end
 
+-- A left click changes the displayed estimate only. Keep the automatic
+-- decision current for a later session reset on a different character.
+local function sessionPrice(entry, link, id, scan, canDE)
+    local value, source, _, stale, rate, meta, quote =
+        ns.Prices.Evaluate(link, id, false, scan, canDE, entry and entry.ambiguousVariant)
+    if entry and entry.forcedVendor and meta then
+        entry.autoVendor = source == "VND" and not stale
+        return meta.sellPrice or 0, "VND", false, nil, meta, quote
+    end
+    return value, source, stale, rate, meta, quote
+end
+
 function Tracker.RevalueAllItems(pendingOnly, itemID)
     local s = ensureSession()
     local looter = s.looters and s.looters[ns.CharKey()]
@@ -1876,16 +1889,9 @@ function Tracker.RevalueAllItems(pendingOnly, itemID)
         -- Filtered drops stay out of the totals but still need evidence
         -- of earlier prices before the merchant can review them.
         if ns.LootIdentity.LootedCount(entry) > 0 and (not pendingOnly or (waiting and (not itemID or entry.id == itemID))) then
-            local unitVal, src, stale, saleRate, meta, quote
             if looter and entry.looter == looter then entry.canDisenchant = ns.Disenchant.IsEnchanter() end
-            if entry.forcedVendor then
-                meta = ns.Prices.GetItemMeta(entry.link, entry.id)
-                unitVal, src, stale = meta and meta.sellPrice or 0, "VND", false
-            else
-                local _
-                unitVal, src, _, stale, saleRate, meta, quote =
-                    ns.Prices.Evaluate(entry.link, entry.id, false, scan, entry.canDisenchant, entry.ambiguousVariant)
-            end
+            local unitVal, src, stale, saleRate, meta, quote =
+                sessionPrice(entry, entry.link, entry.id, scan, entry.canDisenchant)
             rememberPriceData(s, entry, meta)
             if meta then
                 changed = true
@@ -2065,16 +2071,7 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed)
         moveLegacyRow(s, existing, key .. "@legacy")
         existing = nil
     end
-    local unitVal, src, stale, saleRate, meta, quote
-    if existing and existing.forcedVendor then
-        meta = ns.Prices.GetItemMeta(itemLink, itemID)
-        unitVal = (meta and meta.sellPrice) or existing.unitValue or 0
-        src, stale, saleRate = "VND", false, nil
-    else
-        local _
-        unitVal, src, _, stale, saleRate, meta, quote =
-            ns.Prices.Evaluate(itemLink, itemID, false, nil, nil, existing and existing.ambiguousVariant)
-    end
+    local unitVal, src, stale, saleRate, meta, quote = sessionPrice(existing, itemLink, itemID)
 
     local minQ = (ns.db and ns.db.prices and ns.db.prices.minQuality) or 0
     if existing and existing.pendingQualityCheck and meta then
@@ -3237,12 +3234,15 @@ end
 -- PLAYER_LOGIN can still report the loading screen as outside the dungeon.
 -- Resume or finish a saved run only when the character enters the world.
 local firstWorld = true
-function Tracker.ReconcileLoginRun(now)
+function Tracker.ReconcileLoginRun(now, reloading)
     -- Some portals report "party" before the map has loaded. Keep the
     -- saved timer intact until our normal zone checks can identify it.
     Tracker.waitingForMap = true
     local isFarmInst = isInFarmInstance()
     if isFarmInst == nil then return end
+    -- A reload can briefly report the player outside their saved dungeon.
+    -- Wait for the next map event before committing the run to history.
+    if reloading and not isFarmInst then return end
     local instID, name
     if isFarmInst then
         local got, zone, _, _, _, _, _, _, id = pcall(GetInstanceInfo)
@@ -3324,7 +3324,7 @@ ns.On("PRICES_UPDATED", function()
 end)
 
 ns.On("LOGIN_DATA", function()
-    ns.RegisterEvent("PLAYER_ENTERING_WORLD", function()
+    ns.RegisterEvent("PLAYER_ENTERING_WORLD", function(_, _, reload)
         if type(GetMoney) == "function" then
             local ok, m = pcall(GetMoney)
             if ok and ns.PlainNum(m) then lastMoney = m end
@@ -3332,7 +3332,9 @@ ns.On("LOGIN_DATA", function()
         local now = ns.Now()
         if firstWorld then
             firstWorld = false
-            Tracker.ReconcileLoginRun(now)
+            local visit = ns.Lockouts.GetCurrentInstance()
+            local reloading = visit and not visit.resetOffline and (visit.wasReload or (ns.Plain(reload) and reload == true))
+            Tracker.ReconcileLoginRun(now, reloading)
         end
         switchActiveZone(ensureSession(), now)
         finishStaleRunOutside(now, true)

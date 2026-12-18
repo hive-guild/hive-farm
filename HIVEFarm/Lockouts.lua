@@ -66,20 +66,6 @@ local function setActive(val)
     ns.db.activeInstances[ck] = val
 end
 
-local function getLastResetAt()
-    if not ns.db or type(ns.db.lastResetAtByChar) ~= "table" then return 0 end
-    local ck = ns.CharKey()
-    local t = ns.db.lastResetAtByChar[ck]
-    return ns.PlainNum(t) and t or 0
-end
-
-local function setLastResetAt(now)
-    if not ns.db then return end
-    if type(ns.db.lastResetAtByChar) ~= "table" then ns.db.lastResetAtByChar = {} end
-    local ck = ns.CharKey()
-    ns.db.lastResetAtByChar[ck] = now
-end
-
 -- A visit counts immediately. Until the player actually leaves, no part of
 -- its conservative 60-minute window has elapsed. Keep the original entry
 -- time for copy identity and run attribution. A reset never moves the clock.
@@ -452,7 +438,6 @@ function Lockouts.OnZoneCheck()
         if ns.Tracker.waitingForMap then return waitForZone() end
     end
     local cur = getActive()
-    local resetAt = getLastResetAt()
 
     if inFarm then
         local instID, name = getInstanceMeta()
@@ -465,13 +450,12 @@ function Lockouts.OnZoneCheck()
                 cur = { enteredAt = prior.time, exitedAt = stamp(prior), instanceID = instID,
                     counted = true, dirty = prior.dirty }
                 setActive(cur)
-                resetAt = 0
             end
         end
-        -- Group membership and time offline cannot distinguish a reset
-        -- from a disconnect. Only a confirmed reset retires the copy.
+        -- A single click can succeed for one dungeon and fail for another.
+        -- Only a confirmation for this copy retires it, even after a reload.
         local isSameUnreset = cur and cur.instanceID == instID
-            and ns.PlainNum(cur.enteredAt) and cur.enteredAt >= resetAt
+            and ns.PlainNum(cur.enteredAt)
             and (cur.inside or now - (cur.exitedAt or cur.enteredAt) < WINDOW)
             and not cur.resetOffline
 
@@ -601,7 +585,6 @@ end
 local function applyResetSuccess(now)
     if ns.db then
         latestTransfer = nil
-        setLastResetAt(now)
         local cur = getActive()
         if cur then markReset(cur.instanceID) end
         closeVisit(now)
@@ -783,7 +766,8 @@ function Lockouts.CanReset(allowCapOverride, knownCount, knownNextIn)
         return false, "combat", nil
     end
     local known, inside = pcall(IsInInstance)
-    if not known or ns.IsSecret(inside) or inside ~= false then return false, "inside", nil end
+    if not known or ns.IsSecret(inside) or inside ~= false
+        or (ns.Tracker.waitingForMap and Lockouts.GetCurrentInstance()) then return false, "inside", nil end
     if type(IsInGroup) == "function" and IsInGroup() then
         if type(UnitIsGroupLeader) ~= "function" or not UnitIsGroupLeader("player") then
             return false, "leader", nil
@@ -924,7 +908,6 @@ function Lockouts.ClearAll()
     ns.db.entryDeniedUntil, lastDenial = nil, nil
     latestTransfer = nil
     ns.db.activeInstances = {}
-    ns.db.lastResetAtByChar = {}
     ns.Emit("LOCKOUTS_CHANGED")
 end
 
@@ -979,8 +962,12 @@ ns.On("LOGIN", function()
     end
     ns.RegisterEvent("PLAYER_ENTERING_WORLD", function(_, initial, reload)
         lootingItem = nil
-        Lockouts.OnZoneCheck()
-        warnBeforeReset()
+        -- The tracker already checked this frame. A pending reload needs
+        -- a separate zone signal or the scheduled check to confirm an exit.
+        if not ns.Tracker.waitingForMap then
+            Lockouts.OnZoneCheck()
+            warnBeforeReset()
+        end
         scheduleZoneReconcile(not ns.IsSecret(initial) and not ns.IsSecret(reload) and initial == false and reload == false)
     end)
     ns.RegisterEvent("LOADING_SCREEN_DISABLED", function() Lockouts.ReconcileZone() end)

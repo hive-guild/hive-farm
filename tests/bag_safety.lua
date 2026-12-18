@@ -204,6 +204,52 @@ return function(test, eq, boot)
         end
     end
 
+    test("The HUD waits for a stable bag view before opening a clam after a portal", function()
+        for _, order in ipairs({ "chat", "bag", "old", "late" }) do
+            local e, n, b, btn = setup(false)
+            local meat = "|cffffffff|Hitem:7974::::::::60:::::::|h[Zesty Clam Meat]|h|r"
+            e.state.items[7974] = { id = 7974, name = "Zesty Clam Meat", link = meat, quality = 1, sellPrice = 50, classID = 7 }
+            e.Auctionator.API.v1.GetAuctionPriceByItemLink = function(_, l) if l == meat then return 30 end end
+            local function piece()
+                return { itemID = 7974, stackCount = 1, hyperlink = meat }
+            end
+            if order == "old" then b[3] = piece() end
+            n.Tracker.StartSession()
+            b[1] = shell(e)
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(clam))
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(n.BagActions.GetHudAction().item.slot, 1)
+            e.FireEvent("PLAYER_LEAVING_WORLD")
+            e.state.resting = true
+            e.FireEvent("PLAYER_ENTERING_WORLD", false, false)
+            e.FireEvent("LOADING_SCREEN_DISABLED")
+            eq(n.db.session.autoPauseReason, "resting")
+            eq(n.BagActions.GetHudAction(), nil, order)
+            btn:Click()
+            eq(#e.state.secureClicks, 0)
+            if order == "late" then e.state.bags[0].items = {} end
+            finishLoad(e)
+            if order == "late" then
+                eq(n.BagActions.GetHudAction(), nil)
+                e.state.bags[0].items = b
+                e.FireEvent("BAG_UPDATE_DELAYED")
+            end
+            eq(n.BagActions.GetHudAction().item.slot, 1)
+            btn:Click()
+            eq(#e.state.secureClicks, 1)
+            e.FireEvent("LOOT_OPENED", true, true)
+            b[1], b[2] = nil, piece()
+            if order == "bag" then e.FireEvent("BAG_UPDATE_DELAYED") end
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(meat))
+            e.FireEvent("LOOT_CLOSED")
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(n.Tracker.GetStats().itemCopper, 50)
+            e.FireEvent("MERCHANT_SHOW")
+            eq(#n.BagActions.GetMerchantQueue(), 1)
+            eq(n.BagActions.GetMerchantQueue()[1].slot, 2)
+        end
+    end)
+
     test("Keep verified singles through slow empty bags, zero slots, missing GUIDs and late suffix links", function()
         for _, fault in ipairs({ "empty", "bag", "guid", "link", "count", "pending" }) do
             local e, n, b = zulFarrak(5)
@@ -957,6 +1003,44 @@ return function(test, eq, boot)
             local expected = (when == "cheaper" or when == "on farm") and 1 or 0
             eq(count, expected, when)
             eq(y.BagActions.SellBatch(), expected, when)
+        end
+    end)
+
+    test("A left click changes only the estimate, including after New on an alt", function()
+        for _, mode in ipairs({ "vendor", "expensive", "cheaper", "rebound", "lost", "alreadyOffered", "noSource", "twice" }) do
+            local e, n, b = setup(false, nil, "Farm")
+            n.Tracker.StartSession()
+            local key = n.Tracker.ItemKey(link)
+            if mode == "expensive" or mode == "cheaper" then
+                e.Auctionator.API.v1.GetAuctionPriceByItemLink = function() return 100000 end
+            end
+            b[1] = gear()
+            receipt(e)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            if mode == "alreadyOffered" then
+                e.FireEvent("MERCHANT_SHOW")
+                eq(#n.BagActions.GetMerchantQueue(), 1)
+                e.FireEvent("MERCHANT_CLOSED")
+            end
+            n.Tracker.ToggleForceVendorItem(key)
+            eq(n.Tracker.GetStats().itemCopper, 8000, mode)
+            if mode == "twice" then n.Tracker.ToggleForceVendorItem(key) end
+            e.FireEvent("PLAYER_LOGOUT")
+            local a, x = setup(false, n.db, "Bank")
+            if mode == "cheaper" then a.FireEvent("AUCTION_HOUSE_CLOSED") end
+            if mode == "noSource" then a.Auctionator = nil; a.FireEvent("AUCTION_HOUSE_CLOSED") end
+            eq(x.Tracker.GetStats().itemCopper, 8000, mode)
+            x.Tracker.ResetSession(false)
+            a.FireEvent("PLAYER_LOGOUT")
+            local f, y = setup(false, x.db, "Farm", b)
+            if mode == "rebound" then f.Auctionator.API.v1.GetAuctionPriceByItemLink = function() return 100000 end end
+            if mode == "lost" or mode == "noSource" then f.Auctionator = nil end
+            finishLoad(f)
+            f.FireEvent("MERCHANT_SHOW")
+            local want = mode == "vendor" or mode == "cheaper" or mode == "alreadyOffered" or mode == "twice"
+            eq(#y.BagActions.GetMerchantQueue(), want and 1 or 0, mode)
+            eq(y.BagActions.SellBatch(), want and 1 or 0, mode)
+            eq(y.Prices.IsVendorOverride(10002, key), false)
         end
     end)
 

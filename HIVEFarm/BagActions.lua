@@ -443,7 +443,9 @@ local function carryOffer(s, owner, guid, row)
     local manual = ns.Prices.IsVendorOverride(entry.id, variant)
     -- Either a live offer or an updated vendor valuation can preserve
     -- the receipt. Only fresh prices on the owner can release it for sale.
-    if not manual and not row.vendorOffer and (entry.forcedVendor or entry.source ~= "VND" or entry.stale) then return end
+    local eligible = entry.source == "VND" and not entry.stale
+    if entry.forcedVendor then eligible = entry.autoVendor end
+    if not manual and not row.vendorOffer and not eligible then return end
     getPendingVendor(true, owner)[guid] = {
         guid = guid, key = variant, id = entry.id, stackCount = row.count, manual = manual,
         hadQuote = row.hadQuote or entry.hadQuote, hadDE = row.hadDE or entry.hadDE,
@@ -1344,7 +1346,8 @@ function BA.ScanOpenables()
         if row and row.bag and info and not ns.IsSecret(info.hasLoot) and info.hasLoot == true then
             local key = row.key
             local sessEntry = key and sessionItems[key]
-            if sessEntry and not skips[key] and ID.Owns(guid, key, row.count) then
+            -- A visible clam can return before the bags can match its contents.
+            if sessEntry and not skips[key] and not ID.Loading(guid) and ID.Owns(guid, key, row.count) then
                 candidates[#candidates + 1] = row
             end
         end
@@ -1410,7 +1413,7 @@ function BA.ScanOpenables()
 end
 
 function BA.CanOpen(item, info)
-    return openQueue[1] and openQueue[1].guid == item.guid and info.hasLoot == true
+    return openQueue[1] and openQueue[1].guid == item.guid and not ID.Loading(item.guid) and info.hasLoot == true
         and not isContainerLocked(item.bag, item.slot)
 end
 

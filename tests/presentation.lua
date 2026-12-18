@@ -848,6 +848,54 @@ return function(test, eq, boot)
         end
     end)
 
+    test("A partial reset never turns the untouched dungeon into a fresh copy on a later zone check", function()
+        for _, when in ipairs({ "reload", "zone", "denied", "leader", "failedLast" }) do
+            local e, n = boot({ locale = "enUS", now = 1700000000 })
+            n.Tracker.StartSession()
+            for _, map in ipairs({ { 349, "Maraudon" }, { 209, "Zul'Farrak" } }) do
+                visit(e, map[1], map[2])
+                e.FireEvent("CHAT_MSG_MONEY", "You loot 1 Gold.")
+                e.state.now = e.state.now + 150
+                visit(e)
+            end
+            local failure = e.INSTANCE_RESET_FAILED:format("Maraudon")
+            if when ~= "failedLast" then e.FireEvent("CHAT_MSG_SYSTEM", failure) end
+            if when == "leader" then
+                e.state.inGroup = true
+                e.state.partyUnits.party1 = { name = "Lead", guid = "Player-1-A100", isLeader = true }
+                e.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", "RESET:209:Zul'Farrak", "PARTY", "Lead")
+            else
+                e.FireEvent("CHAT_MSG_SYSTEM", e.INSTANCE_RESET_SUCCESS:format("Zul'Farrak"))
+            end
+            if when == "failedLast" then e.FireEvent("CHAT_MSG_SYSTEM", failure) end
+            if when == "denied" then e.FireEvent("UI_ERROR_MESSAGE", 1, e.ERR_TOO_MANY_INSTANCES) end
+            local denied = n.db.entryDeniedUntil
+            visit(e, 349, "Maraudon")
+            eq(#n.Lockouts.GetSlots(), 2, when)
+            eq(n.db.run.continuation, true)
+            if when == "reload" or when == "denied" then
+                e.C_UI.Reload()
+                e.FireEvent("PLAYER_LOGOUT")
+                e, n = boot({ locale = "enUS", now = e.state.now + 10, savedDB = n.db, skipWorld = true })
+                e.state.inInstance, e.state.instanceType, e.state.instanceID, e.state.instanceName = true, "party", 349, "Maraudon"
+                e.FireEvent("PLAYER_ENTERING_WORLD", false, true)
+            end
+            for _ = 1, 2 do e.FireEvent("ZONE_CHANGED_NEW_AREA") end
+            e.FireEvent("PLAYER_REGEN_DISABLED")
+            eq(#n.Lockouts.GetSlots(), 2, when)
+            eq(n.db.entryDeniedUntil, denied, when)
+            eq(n.db.run.continuation, true, when)
+            e.state.now = e.state.now + 120
+            visit(e)
+            eq(#n.Tracker.GetRunHistory(), 2, when)
+            visit(e, 209, "Zul'Farrak")
+            e.FireEvent("PLAYER_REGEN_DISABLED")
+            eq(#n.Lockouts.GetSlots(), 3, when)
+            eq(n.db.entryDeniedUntil, nil, when)
+            eq(n.db.run.continuation, nil, when)
+        end
+    end)
+
     test("Group reset confirmations close each dungeon separately and keep the fourth visit guarded", function()
         local farmer, alt = "Player-1-123F", "Player-1-123A"
         for _, mode in ipairs({ "olderFirst", "currentFirst", "partial", "olderOnly", "otherGroup", "failed", "solo" }) do
@@ -951,6 +999,58 @@ return function(test, eq, boot)
             if reset then
                 eq(history[1].copper, 10000)
                 eq(history[1].duration, 130)
+            end
+        end
+    end)
+
+    test("An outside reading on the first frame of a dungeon reload needs confirmation", function()
+        for _, mode in ipairs({ "reload", "eventOnly", "hookOnly", "ticker", "map", "city", "outside", "other" }) do
+            local e, n = boot({ locale = "enUS", now = 1700000000 })
+            n.Tracker.StartSession()
+            visit(e, 209, "Zul'Farrak")
+            e.FireEvent("CHAT_MSG_MONEY", "You loot 1 Gold.")
+            e.state.now = e.state.now + 150
+            if mode ~= "eventOnly" then e.C_UI.Reload() end
+            e.FireEvent("PLAYER_LOGOUT")
+            e, n = boot({ locale = "enUS", now = e.state.now + 10, savedDB = n.db, skipWorld = true })
+            e.state.resting = mode == "city"
+            e.FireEvent("PLAYER_ENTERING_WORLD", false, mode ~= "hookOnly")
+            eq(#n.Tracker.GetRunHistory(), 0, mode)
+            eq(n.Tracker.waitingForMap, true, mode)
+            eq(n.Lockouts.CanReset(), false, mode)
+            eq(n.Lockouts.CanReset(true), false, mode)
+            if mode ~= "city" and mode ~= "outside" then
+                e.state.inInstance, e.state.instanceType = true, "party"
+                e.state.instanceID = mode == "map" and 0 or mode == "other" and 349 or 209
+                e.state.instanceName = mode == "other" and "Maraudon" or "Zul'Farrak"
+            end
+            if mode == "ticker" or mode == "outside" then
+                for _, t in ipairs(e.state.tickers) do t.cb() end
+            else
+                e.FireEvent("LOADING_SCREEN_DISABLED")
+            end
+            if mode == "map" then
+                eq(#n.Tracker.GetRunHistory(), 0)
+                e.state.instanceID = 209
+                e.FireEvent("ZONE_CHANGED")
+            end
+            assert(not n.Lockouts.NeedsZoneCheck(), mode)
+            if mode == "city" or mode == "outside" or mode == "other" then
+                local last = n.Tracker.GetRunHistory()[1]
+                eq(last.duration, 150, mode)
+                eq(last.copper, 10000, mode)
+                if mode == "other" then eq(n.db.run.instanceID, 349) else eq(n.db.run, nil) end
+                if mode == "city" then eq(n.db.session.autoPauseReason, "resting") end
+            else
+                eq(#n.Tracker.GetRunHistory(), 0, mode)
+                e.state.now = e.state.now + 150
+                e.FireEvent("CHAT_MSG_MONEY", "You loot 1 Gold.")
+                visit(e)
+                local last = n.Tracker.GetRunHistory()[1]
+                eq(last.duration, 300, mode)
+                eq(last.copper, 20000, mode)
+                eq(n.db.session.zoneElapsed["inst:209"], 300, mode)
+                eq(#n.Lockouts.GetSlots(), 1, mode)
             end
         end
     end)
