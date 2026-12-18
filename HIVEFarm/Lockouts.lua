@@ -371,19 +371,15 @@ local function inResetGroup(owner)
     if complete then return false end
 end
 
--- Avoid walking the party every second for the HUD. A click and a reset
--- confirmation always read the live roster, including offline members.
-local otherGroup = {}
-local function loggedOutFarmer(now, displayOnly)
+-- Reads the live roster, including offline members. Only reached at the
+-- hourly limit, so the per-second HUD refresh never walks the party.
+local function loggedOutFarmer(now)
     local owner = ns.CharKey()
     for other, cur in pairs(ns.db.activeInstances) do
         if cur.inside and not cur.resetOffline and offlineVisit(other, cur, owner, now) and now - cur.loggedOutAt < WINDOW then
             local row = previousEntry(cur.instanceID, other)
             if row and row.time == cur.enteredAt and now - stamp(row) < WINDOW then
-                if not displayOnly or otherGroup[other] == nil then
-                    otherGroup[other] = inResetGroup(other) == false
-                end
-                if not otherGroup[other] then return other end
+                if inResetGroup(other) ~= false then return other end
             end
         end
     end
@@ -422,12 +418,14 @@ local function markOfflineReset(id, now)
     if not matched and latest then confirm(latest, latestRow) end
 end
 
-local function altAtRisk(count, displayOnly)
-    return count >= CAP - 1 and isInAnyGroup() and loggedOutFarmer(ns.Now(), displayOnly) ~= nil
+-- The parked farmer's re-login opens a fresh copy. With 4/5 counted that
+-- copy still fits as the fifth entry; only at the limit WoW refuses it and
+-- sends the farmer to their hearthstone location.
+local function altAtRisk(count)
+    return count >= CAP and isInAnyGroup() and loggedOutFarmer(ns.Now()) ~= nil
 end
 
 local function warnBeforeReset(event)
-    for owner in pairs(otherGroup) do otherGroup[owner] = nil end
     if warnedAlt or isFarmInstance() ~= false or not isInAnyGroup() then return end
     local _, count, _, _, denied = Lockouts.GetSlots()
     if not altAtRisk(count) then return end
@@ -794,7 +792,6 @@ function Lockouts.CanReset(allowCapOverride, knownCount, knownNextIn)
     end
     if not allowCapOverride then
         if count >= CAP then return false, "capped", nextIn end
-        if altAtRisk(count, knownCount ~= nil) then return false, "alt", nextIn end
     end
     return true, "ok", nextIn
 end
@@ -855,9 +852,6 @@ function Lockouts.ResetTooltip(owner)
             body = L.TIP_RESET_INSIDE
         elseif reason == "leader" then
             body = L.TIP_RESET_LEADER
-        elseif reason == "alt" then
-            title, titleCol = L.START_LAST, C.amber
-            body, bodyCol = L.MSG_ALT_RESET_RISK, C.amber
         elseif reason == "capped" then
             title = nextIn and L.LOCKOUTS_FULL or L.START_DENIED
             titleCol = C.emberRim
@@ -872,7 +866,7 @@ function Lockouts.ResetTooltip(owner)
     if reason == "capped" and altAtRisk(count) then
         tip:AddLine(L.MSG_ALT_RESET_RISK, C.amber[1], C.amber[2], C.amber[3], true)
     end
-    if reason == "capped" or reason == "alt" then
+    if reason == "capped" then
         UI.TipSpacer(tip)
         UI.TipHint(tip, L.TIP_SHIFT_FORCE_KEY or "Shift-click", L.TIP_SHIFT_FORCE_ACT or "Try anyway")
     end
@@ -893,7 +887,7 @@ function Lockouts.TriggerReset(allowCapOverride)
             ns.Print(L.MSG_RESET_BLOCKED_LEADER)
         elseif reason == "capped" and not nextIn then
             ns.Print(L.TIP_LOCKOUT_SERVER .. (altAtRisk(CAP) and " " .. L.MSG_ALT_RESET_RISK or ""))
-        elseif reason == "alt" or (reason == "capped" and altAtRisk(CAP)) then
+        elseif reason == "capped" and altAtRisk(CAP) then
             ns.Print(L.MSG_ALT_RESET_RISK .. " " .. L.MSG_RESET_OVERRIDE)
         elseif reason == "capped" then
             ns.Print(L.MSG_RESET_BLOCKED_CAPPED:format(ns.FormatDuration(nextIn)))

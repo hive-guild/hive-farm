@@ -574,13 +574,18 @@ return function(test, eq, boot)
             for _, msg in ipairs(a.state.chat) do
                 if msg:find(x.L.MSG_ALT_RESET_RISK, 1, true) then warnings = warnings + 1 end
             end
-            eq(warnings, i >= 4 and 1 or 0)
-            eq(x.Lockouts.CanReset(), i < 4)
+            eq(warnings, i >= 5 and 1 or 0, "the farmer's re-login still fits at 4/5")
+            eq(x.Lockouts.CanReset(), i < 5)
             if i == 4 then
-                eq(x.Lockouts.TriggerReset(), false)
-                eq(a.state.resetCalls, 0)
+                eq(x.Lockouts.TriggerReset(), true, "4/5 leaves the fifth entry for the farmer")
+                eq(a.state.resetCalls, 1)
             end
             if i == 5 then
+                local line
+                for _, msg in ipairs(a.state.chat) do
+                    if msg:find(x.L.MSG_ALT_RESET_RISK, 1, true) then line = msg end
+                end
+                assert(line:find("5/5", 1, true), "the chat warning names the full limit")
                 eq(select(4, x.Lockouts.GetSlots()), 570, "use last logout, not entry")
                 eq(x.Lockouts.TriggerReset(), false)
                 eq(a.state.resetCalls, 0)
@@ -604,7 +609,7 @@ return function(test, eq, boot)
     test("A complete roster excludes an unrelated group from the alt reset warning", function()
         local e, n = boot({ playerGUID = "Player-1-A5001", now = 1700000000 })
         e.state.inGroup = true
-        for i = 1, 2 do n.Lockouts.RecordSlot("Maraudon", 349, e.state.now - 120 * i) end
+        for i = 1, 3 do n.Lockouts.RecordSlot("Maraudon", 349, e.state.now - 120 * i) end
         visit(e, 209, "Zul'Farrak")
         e.FireEvent("PLAYER_REGEN_DISABLED")
         e.FireEvent("PLAYER_LOGOUT")
@@ -613,28 +618,38 @@ return function(test, eq, boot)
         visit(f, 349, "Maraudon")
         f.FireEvent("PLAYER_REGEN_DISABLED")
         f.FireEvent("PLAYER_LOGOUT")
-        eq(#y.Lockouts.GetSlots(), 4)
+        eq(#y.Lockouts.GetSlots(), 5)
         local a, x = boot({ playerGUID = "Player-1-A5002", savedDB = n.db, now = e.state.now + 30, skipWorld = true })
         a.state.inGroup, a.state.isLeader = true, true
         local reads = 0
         a.GetNumGroupMembers = function() reads = reads + 1; return 2 end
         a.state.partyUnits.party1 = { name = "Other", guid = "Player-1-1234" }
         a.FireEvent("PLAYER_ENTERING_WORLD", true, false)
-        eq(x.Lockouts.CanReset(), true)
-        for _, line in ipairs(a.state.chat) do assert(not line:find(x.L.MSG_ALT_RESET_RISK, 1, true)) end
+        local function risk()
+            local tip = find(a, "lockMeta")
+            x.Lockouts.ResetTooltip(tip)
+            return table.concat(a.GameTooltip.lines):find(x.L.MSG_ALT_RESET_RISK, 1, true) ~= nil
+        end
+        local function warned()
+            for _, line in ipairs(a.state.chat) do
+                if line:find(x.L.MSG_ALT_RESET_RISK, 1, true) then return true end
+            end
+            return false
+        end
+        eq(select(2, x.Lockouts.CanReset()), "capped")
+        eq(warned(), false)
+        eq(risk(), false)
         local before = reads
-        for _ = 1, 60 do eq(x.Lockouts.CanReset(false, 4), true) end
+        for _ = 1, 60 do eq(select(2, x.Lockouts.CanReset(false, 5)), "capped") end
         eq(reads, before, "the HUD does not walk the roster every second")
         a.state.partyUnits.party1.guid = nil
         a.FireEvent("GROUP_ROSTER_UPDATE")
-        eq(x.Lockouts.CanReset(false, 4), false, "unknown party membership keeps the safety check")
-        eq(select(2, x.Lockouts.CanReset()), "alt")
+        eq(warned(), true, "unknown party membership keeps the safety check")
+        eq(risk(), true)
         a.state.partyUnits.party1.guid = "Player-1-1234"
-        eq(x.Lockouts.CanReset(), true, "the click always checks live")
+        eq(risk(), false, "the tooltip always checks live")
         a.state.partyUnits.party1.guid = "Player-1-A5001"
-        a.FireEvent("GROUP_ROSTER_UPDATE")
-        eq(x.Lockouts.CanReset(false, 4), false)
-        eq(select(2, x.Lockouts.CanReset()), "alt")
+        eq(risk(), true)
     end)
 
     test("Early combat in Ready starts the run but spot time starts with gold tracking", function()
@@ -769,11 +784,11 @@ return function(test, eq, boot)
     end)
 
     test("Reset alt warning follows the still-counted visit, late party roster and both HUD buttons", function()
-        for _, mode in ipairs({ "late", "capped", "denied", "expired", "reload", "solo", "unrelated" }) do
+        for _, mode in ipairs({ "late", "capped", "denied", "four", "expired", "reload", "solo", "unrelated" }) do
             local now = 1700000000
             local e, n = boot({ charName = "Farmer", now = now })
             e.state.inGroup = mode ~= "solo"
-            for i = 1, mode == "capped" and 4 or 3 do
+            for i = 1, (mode == "capped" or mode == "late") and 4 or 3 do
                 n.Lockouts.RecordSlot("Maraudon", 349, now - 60 * i)
             end
             visit(e, 209, "Zul'Farrak")
@@ -802,6 +817,18 @@ return function(test, eq, boot)
             local risk = mode == "late" or mode == "capped" or mode == "denied"
             eq(warnings(), risk and 1 or 0, mode)
             eq(x.Lockouts.CanReset(), not risk, mode)
+            if mode == "four" then
+                -- The farmer's re-login takes the fifth entry, so 4/5 stays quiet.
+                local hud = find(a, "lockMeta")
+                x.Lockouts.ShowLockoutTooltip(hud)
+                assert(not table.concat(a.GameTooltip.lines):find(x.L.MSG_ALT_RESET_RISK, 1, true))
+                x.Lockouts.ResetTooltip(hud.resetBtn)
+                local text = table.concat(a.GameTooltip.lines)
+                assert(text:find("4/5", 1, true) and text:find(x.L.TIP_RESET_OK, 1, true))
+                eq(hud.resetBtn._disabled, false)
+                hud.resetBtn:Click()
+                eq(a.state.resetCalls, 1, "one click resets at 4/5")
+            end
             if risk then
                 local hud, session = find(a, "lockMeta"), find(a, "slotRows")
                 x.Lockouts.ShowLockoutTooltip(hud)
@@ -813,7 +840,7 @@ return function(test, eq, boot)
                     assert(text:find(x.L.MSG_ALT_RESET_RISK, 1, true))
                     assert(text:find(x.L.TIP_SHIFT_FORCE_KEY, 1, true))
                     assert(not text:find(x.L.TIP_RESET_OK, 1, true))
-                    if mode == "late" then assert(text:find("4/5", 1, true) and not text:find("5/5", 1, true)) end
+                    if mode == "late" then assert(text:find("5/5", 1, true) and not text:find("4/5", 1, true)) end
                     if mode == "denied" then assert(text:find(x.L.TIP_LOCKOUT_SERVER, 1, true)) end
                     button:Click()
                     eq(a.state.resetCalls, 0)
@@ -896,7 +923,7 @@ return function(test, eq, boot)
         end
     end)
 
-    test("Group reset confirmations close each dungeon separately and keep the fourth visit guarded", function()
+    test("Group reset confirmations close each dungeon separately and leave the fourth visit resettable", function()
         local farmer, alt = "Player-1-123F", "Player-1-123A"
         for _, mode in ipairs({ "olderFirst", "currentFirst", "partial", "olderOnly", "otherGroup", "failed", "solo" }) do
             local e, n = boot({ playerGUID = farmer, locale = "enUS", now = 1700000000 })
@@ -944,8 +971,10 @@ return function(test, eq, boot)
             f.state.now = f.state.now + 120
             f.FireEvent("PLAYER_LOGOUT")
             a, x = onAlt(y.db, f.state.now + 20)
-            eq(select(2, x.Lockouts.TriggerReset()), reset and "alt" or "ok", mode)
-            eq(a.state.resetCalls, reset and 0 or 1, mode)
+            -- At 4/5 the farmer's re-login still fits as the fifth entry.
+            for _, line in ipairs(a.state.chat) do assert(not line:find(x.L.MSG_ALT_RESET_RISK, 1, true), mode) end
+            eq(select(2, x.Lockouts.TriggerReset()), "ok", mode)
+            eq(a.state.resetCalls, 1, mode)
         end
     end)
 
