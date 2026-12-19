@@ -250,6 +250,8 @@ function M.CreateEnv(opts)
         stateDrivers = {},
         bags = {},          -- bags[bag] = { slots = N, items = { [slot] = { itemID, stackCount, hyperlink, isBound, isLocked, hasLoot } } }
         equipment = {},
+        equipCooldowns = {},
+        playerLevel = opts.level or 60,
         secureClicks = {},
         items = {},         -- items[itemID or link] = { name, link, quality, icon, sellPrice, bindType, classID }
         soldItems = {},
@@ -316,6 +318,8 @@ function M.CreateEnv(opts)
         env.LOOT_ITEM_PUSHED_SELF_MULTIPLE = "Ihr erhaltet Gegenstand: %s x%d."
         env.LOOT_ITEM_BONUS_ROLL_SELF = "Ihr erhaltet Bonusbeute: %s."
         env.LOOT_ITEM_BONUS_ROLL_SELF_MULTIPLE = "Ihr erhaltet Bonusbeute: %s x%d."
+        env.LOOT_ITEM_CREATED_SELF = "Ihr stellt her: %s."
+        env.LOOT_ITEM_CREATED_SELF_MULTIPLE = "Ihr stellt her: %s x%d."
         env.GOLD_AMOUNT = "%d Gold"
         env.SILVER_AMOUNT = "%d Silber"
         env.COPPER_AMOUNT = "%d Kupfer"
@@ -326,6 +330,8 @@ function M.CreateEnv(opts)
         env.LOOT_ITEM_PUSHED_SELF_MULTIPLE = "You receive item: %sx%d."
         env.LOOT_ITEM_BONUS_ROLL_SELF = "You receive bonus loot: %s."
         env.LOOT_ITEM_BONUS_ROLL_SELF_MULTIPLE = "You receive bonus loot: %sx%d."
+        env.LOOT_ITEM_CREATED_SELF = "You create: %s."
+        env.LOOT_ITEM_CREATED_SELF_MULTIPLE = "You create: %sx%d."
         env.GOLD_AMOUNT = "%d Gold"
         env.SILVER_AMOUNT = "%d Silver"
         env.COPPER_AMOUNT = "%d Copper"
@@ -368,6 +374,18 @@ function M.CreateEnv(opts)
         end
     end
     env.UnitClass = function() return "Mage", opts.class or "MAGE" end
+    env.UnitLevel = function() return state.playerLevel or 60 end
+    env.GetInventoryItemID = function(unit, slot)
+        if unit ~= "player" then return nil end
+        local it = state.equipment[slot]
+        return it and it.itemID or nil
+    end
+    env.GetInventoryItemCooldown = function(unit, slot)
+        if unit ~= "player" then return 0, 0, 1 end
+        local cd = state.equipCooldowns[slot]
+        if cd then return cd.start or 0, cd.duration or 0, 1 end
+        return 0, 0, 1
+    end
     env.GetMoney = function() return state.money end
     env.InCombatLockdown = function() return state.combat end
     env.UnitIsDeadOrGhost = function() return state.deadOrGhost end
@@ -631,7 +649,7 @@ function M.CreateEnv(opts)
             if not rec then return nil end
             local cid = rec.classID or 7
             local scid = rec.subClassID or 0
-            return rec.name, rec.link, rec.quality, 60, 0, "Trade Goods", "", 20, "", rec.icon, rec.sellPrice, cid, scid, rec.bindType or 0
+            return rec.name, rec.link, rec.quality, 60, rec.minLevel or 0, "Trade Goods", "", 20, "", rec.icon, rec.sellPrice, cid, scid, rec.bindType or 0
         end,
         GetItemInfoInstant = function(query)
             local rec = lookupItem(query)

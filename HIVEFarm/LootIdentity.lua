@@ -897,7 +897,7 @@ function ID.OnLoot(s, key, qty, zone, run, filtered, followup)
     if session ~= s or restoring or ID.Blocked(roll) or ID.CursorBusy() or uncertain[itemType(key)] then return end
     if (leavingWorld or settling or (not ready and not canResumeSnapshot(GetTime())))
         and not (roll and transferReady) then return end
-    if not s.running and s.autoPauseReason ~= "resting" and not (followup and followup.disenchant) then return end
+    if not s.running and s.autoPauseReason ~= "resting" and not (followup and (followup.disenchant or followup.combine)) then return end
     local now = GetTime()
     local prev = receipts[key]
     if prev and now - prev.at <= MATCH_SECONDS then

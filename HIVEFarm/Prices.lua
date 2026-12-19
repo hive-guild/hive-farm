@@ -255,9 +255,9 @@ end
 local function getItemInfoSafe(itemLink, itemID)
     local fn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
     if type(fn) ~= "function" then return nil end
-    local ok, name, link, quality, ilvl, _, _, _, _, _, icon, sellPrice, classID, subClassID, bindType = pcall(fn, itemLink or itemID)
+    local ok, name, link, quality, ilvl, minLevel, _, _, _, _, icon, sellPrice, classID, subClassID, bindType = pcall(fn, itemLink or itemID)
     if (not ok or not ns.PlainStr(name)) and itemLink and ns.PlainNum(itemID) and itemID > 0 then
-        ok, name, link, quality, ilvl, _, _, _, _, _, icon, sellPrice, classID, subClassID, bindType = pcall(fn, itemID)
+        ok, name, link, quality, ilvl, minLevel, _, _, _, _, icon, sellPrice, classID, subClassID, bindType = pcall(fn, itemID)
     end
     if not ok or not ns.PlainStr(name) then
         local reqID = resolveItemID(itemLink, itemID)
@@ -293,6 +293,7 @@ local function getItemInfoSafe(itemLink, itemID)
         link = ns.PlainStr(link) and link or itemLink,
         quality = ns.PlainNum(quality) and quality or 1,
         itemLevel = itemLevel,
+        minLevel = (ns.PlainNum(minLevel) and minLevel > 0) and math.floor(minLevel) or 0,
         icon = ns.Plain(icon) and icon or nil,
         sellPrice = safeNum(sellPrice) or 0,
         saleDataReady = ns.PlainNum(quality) and quality >= 0 and ns.PlainNum(bindType) and cid ~= nil

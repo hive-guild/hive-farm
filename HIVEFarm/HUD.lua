@@ -1782,7 +1782,7 @@ local function syncHudActionButton(f, hudAct, frameless)
             ns.Disenchant.SyncSecureOverlay(deBtn, f.deSlot, true, "MEDIUM",
                 L.DE_BTN_NAME or "Disenchant", gainStr, UI.MoneyColor(hudAct.gain or 0, true), frameless, countStr)
         end
-    elseif hudAct and hudAct.kind == "open" then
+    elseif hudAct and (hudAct.kind == "open" or hudAct.kind == "combine") then
         f.junkBtn:Hide()
         if deBtn then
             if hudAct.spec then hudAct.spec.frameless = frameless and true or false end
@@ -2535,6 +2535,8 @@ local function tickHUD(now)
         and not inCombat and now >= (activeBox.junkBtn._junkUntil or 0) then
         return false
     end
+    local combineSig = ns.BagActions and ns.BagActions.GetCombineTickSig and ns.BagActions.GetCombineTickSig() or ""
+    if combineSig ~= hudCache.combineSig then return false end
 
     local running, elapsed, gph, netGph, gross, net, hasData, ahEst, autoPause = ns.Tracker.GetLiveRates(now)
     if running ~= hudCache.running or hasData ~= hudCache.hasData or autoPause ~= hudCache.autoPause
@@ -2698,6 +2700,7 @@ function HUD.Refresh(clockOnly, now)
     hudCache.runKey = run.key
     hudCache.runPb = run.pb
     hudCache.pbFlash = run.pbFlash
+    hudCache.combineSig = ns.BagActions and ns.BagActions.GetCombineTickSig and ns.BagActions.GetCombineTickSig() or ""
     if not isTopAnchor(cfg.point, cfg.relPoint) then
         normalizeRootAnchor(true, false)
     end
@@ -2768,7 +2771,8 @@ local function build()
             local hasLocks = db.entryDeniedUntil or (type(locks) == "table" and #locks > 0)
             local hasPB = (ns.Tracker and ns.Tracker.HasPBFlash and ns.Tracker.HasPBFlash()) or false
             local hasConfirm = (confirmResetUntil > 0)
-            if not (running or hasRun or hasLocks or hasPB or hasConfirm) then
+            local hasCombineCD = ns.BagActions and ns.BagActions.HasCombineCooldown and ns.BagActions.HasCombineCooldown() or false
+            if not (running or hasRun or hasLocks or hasPB or hasConfirm or hasCombineCD) then
                 if ns.Lockouts.NeedsZoneCheck() then ns.Lockouts.ReconcileZone() end
                 return
             end

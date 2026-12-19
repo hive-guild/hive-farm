@@ -13,6 +13,30 @@ local LOW_BAG_THRESHOLD = 2
 local MERCHANT_ICON_FALLBACK = "Interface\\Icons\\INV_Misc_Coin_01"
 local OPEN_ICON_FALLBACK = "Interface\\Icons\\INV_Box_01"
 local JUNK_ICON_FALLBACK = "Interface\\Icons\\INV_Misc_Bag_08"
+local COMBINE_ICON_FALLBACK = "Interface\\Icons\\INV_Sword_18"
+
+local SWORD_CLASSES = {
+    WARRIOR = true,
+    PALADIN = true,
+    HUNTER = true,
+    ROGUE = true,
+    MAGE = true,
+    WARLOCK = true,
+}
+
+local COMBINE_THEME = {
+    bg = { 0.165, 0.125, 0.047 },      -- warm obsidian gold tint
+    bgAlpha = 0.56,
+    hoverBg = { 0.220, 0.165, 0.063 },
+    border = { 1.000, 0.812, 0.329 },  -- #ffcf54 (HIVE gold, hover only)
+    borderAlpha = 0,
+    hoverBorder = { 1.000, 0.863, 0.490 },
+    hoverBorderAlpha = 0.78,
+    accentBar = { 1.000, 0.812, 0.329 },
+    blizzIcon = COMBINE_ICON_FALLBACK,
+    icoCol = { 1.000, 0.812, 0.329 },
+    textCol = { 0.933, 0.941, 0.953 }, -- #eef0f3
+}
 
 local OPEN_THEME = {
     bg = { 0.071, 0.129, 0.188 },      -- #122130 (skyBg, subtle flat tint without boxed border)
@@ -44,6 +68,8 @@ local cheapestJunk = nil
 local scannedLowBags = false
 local openQueue = {}
 local openCount = 0
+local combineCand = nil
+local waitingCombineItems = {}
 local lastHudSig = ""
 local pendingOpen, pendingDrop
 local opened = {}
@@ -73,6 +99,14 @@ local function getSkipOpenMap()
         ns.db.session.skipOpen = {}
     end
     return ns.db.session.skipOpen
+end
+
+local function getSkipCombineMap()
+    if not ns.db or type(ns.db.session) ~= "table" then return nil end
+    if type(ns.db.session.skipCombine) ~= "table" then
+        ns.db.session.skipCombine = {}
+    end
+    return ns.db.session.skipCombine
 end
 
 local function isSafeGray(meta, classID)
@@ -293,7 +327,7 @@ local function reviewable(info, meta, entry, key, guid)
     return candidate and (recoveredRun or matchesRun(entry, key))
 end
 
-local function checkSlot(bag, slot, info, session, saved, used, copies, refreshedQuotes)
+local function checkSlot(bag, slot, info, session, saved, used, copies, refreshedQuotes, combineHold)
     local link, id = info.hyperlink, info.itemID
     local key = itemKey(link, id)
     local entry = session.items and session.items[key]
@@ -335,6 +369,7 @@ local function checkSlot(bag, slot, info, session, saved, used, copies, refreshe
         local manual = ns.Prices.IsVendorOverride(id, pending and pending.key or key)
         if not manual or manualReview then
             if pending and pending.manual then return nil, "protected" end
+            if not pending and combineHold and combineHold[id] then return nil, "better" end
             local reason = holdForValue(link, id, meta, bound, pending or owned or entry, owned and entry, refreshedQuotes)
             -- The owner's last comparison may be newer than the shared
             -- session price. A review pick applies to this visit only.
@@ -371,6 +406,16 @@ function BA.ScanMerchant()
     local saved = getPendingVendor(false)
     if saved and not next(saved) then saved = nil end
     if C_Container and session then
+        local combineHold = nil
+        if ns.Tracker and ns.Tracker.CanProcessLoot and ns.Tracker.CanProcessLoot() then
+            local comb = BA.ScanCombine()
+            if comb and comb.recipe and type(comb.recipe.inputs) == "table" then
+                combineHold = {}
+                for i = 1, #comb.recipe.inputs do
+                    combineHold[comb.recipe.inputs[i].id] = true
+                end
+            end
+        end
         local refreshedQuotes = {}
         for bag = 0, ID.LastBag do
             local ok, slots = pcall(C_Container.GetContainerNumSlots, bag)
@@ -378,7 +423,7 @@ function BA.ScanMerchant()
                 for slot = 1, slots do
                     local got, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
                     if got and ID.Readable(info) then
-                        local candidate, reason = checkSlot(bag, slot, info, session, saved, used, copies, refreshedQuotes)
+                        local candidate, reason = checkSlot(bag, slot, info, session, saved, used, copies, refreshedQuotes, combineHold)
                         if candidate and candidate.manualReview then
                             possible[#possible + 1] = candidate
                         elseif candidate then
@@ -1475,13 +1520,351 @@ function BA.ShowOpenTooltip(owner)
     tip:Show()
 end
 
+local function getEquipCooldownRem(equipSlot)
+    if not ns.PlainNum(equipSlot) or type(GetInventoryItemCooldown) ~= "function" then return 0 end
+    local ok, startTime, duration = pcall(GetInventoryItemCooldown, "player", equipSlot)
+    if not ok or not ns.PlainNum(startTime) or not ns.PlainNum(duration) or startTime <= 0 or duration <= 0 then
+        return 0
+    end
+    local now = type(GetTime) == "function" and GetTime() or nil
+    if not ns.PlainNum(now) then return 0 end
+    local rem = (startTime + duration) - now
+    if rem <= 0.05 then return 0 end
+    return math.ceil(rem)
+end
+
+local function hasInventoryItem(itemID)
+    if not ns.PlainNum(itemID) then return false end
+    if C_Container and type(C_Container.GetContainerItemInfo) == "function" then
+        for bag = 0, ID.LastBag do
+            local slots = ID.BagSize(bag)
+            if not ns.PlainNum(slots) then return nil end
+            for slot = 1, slots do
+                local okI, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
+                if not okI or ns.IsSecret(info) then return nil end
+                if info then
+                    if not ID.Readable(info) then
+                        local okID, cid = pcall(C_Container.GetContainerItemID, bag, slot)
+                        if not okID or not ns.PlainNum(cid) or cid == itemID then return nil end
+                    elseif info.itemID == itemID then
+                        return true
+                    end
+                end
+            end
+        end
+    end
+    if type(GetInventoryItemID) == "function" then
+        local firstSlot = tonumber(INVSLOT_FIRST_EQUIPPED) or 1
+        local lastSlot = tonumber(INVSLOT_LAST_EQUIPPED) or 19
+        for slot = firstSlot, lastSlot do
+            local okE, eqID = pcall(GetInventoryItemID, "player", slot)
+            if not okE or ns.IsSecret(eqID) then return nil end
+            if eqID == itemID then return true end
+        end
+    end
+    return false
+end
+
+local function findEquippedItem(itemID, slots)
+    if type(GetInventoryItemID) ~= "function" or type(slots) ~= "table" then return nil, nil end
+    for i = 1, #slots do
+        local slot = slots[i]
+        local okE, eqID = pcall(GetInventoryItemID, "player", slot)
+        if okE and eqID == itemID then
+            local guid = ID.GUID(nil, slot)
+            if guid then return slot, guid end
+        end
+    end
+    return nil, nil
+end
+
+local function findApprovedBagItem(itemID)
+    if not ID.HasApproved() or not C_Container or type(C_Container.GetContainerItemInfo) ~= "function" then return nil end
+    local approvedMap, bagRows = ID.ApprovedRows()
+    local best
+    for guid in pairs(approvedMap) do
+        local row = bagRows[guid]
+        if row and row.bag and row.id == itemID and row.count == 1 and not ID.Loading(guid)
+            and ID.Owns(guid, row.key, 1) then
+            if not best or byBagSlot(row, best) then best = row end
+        end
+    end
+    if not best then return nil end
+    local info
+    if ID.IsRowFresh(best) then
+        info = best.info
+    else
+        local okI, liveInfo = pcall(C_Container.GetContainerItemInfo, best.bag, best.slot)
+        if okI and ID.GUID(best.bag, best.slot) == best.guid then info = liveInfo end
+    end
+    if not info or not ID.Readable(info) or info.isLocked or info.hasLoot
+        or info.itemID ~= itemID or stackOf(info) ~= 1
+        or ID.QuestProtected(best.bag, best.slot)
+        or ID.GearProtected(best.bag, best.slot, info.hyperlink) then
+        return nil
+    end
+    return {
+        guid = best.guid,
+        bag = best.bag,
+        slot = best.slot,
+        key = best.key,
+        link = info.hyperlink,
+        id = itemID,
+        stackCount = 1,
+    }
+end
+
+local function combineEligible(recipe)
+    if not recipe or not recipe.useItemID or not recipe.resultID then return false end
+    if recipe.swordClasses and not SWORD_CLASSES[ns.PlayerClass()] then return false end
+    local useMeta = ns.Prices and ns.Prices.GetItemMeta and ns.Prices.GetItemMeta(nil, recipe.useItemID)
+    local reqLvl = (useMeta and useMeta.minLevel and useMeta.minLevel > 0) and useMeta.minLevel or (recipe.minLevel or 0)
+    if reqLvl > 0 and type(UnitLevel) == "function" then
+        local okL, lvl = pcall(UnitLevel, "player")
+        if okL and ns.PlainNum(lvl) and lvl > 0 and lvl < reqLvl then return false end
+    end
+    return true
+end
+
+function BA.ScanCombine()
+    local session = ns.db and ns.db.session
+    local recipes = ns.Tracker and ns.Tracker.GetCombineRecipes and ns.Tracker.GetCombineRecipes()
+    if type(session) ~= "table" or type(session.items) ~= "table" or not next(session.items)
+        or not ns.Tracker.CanProcessLoot() or not recipes then
+        combineCand = nil
+        waitingCombineItems = {}
+        return nil
+    end
+
+    local skips = session.skipCombine
+    local isEnchanter = ns.Disenchant and ns.Disenchant.IsEnchanter and ns.Disenchant.IsEnchanter() or false
+    local best = nil
+    waitingCombineItems = {}
+
+    for resultID, recipe in pairs(recipes) do
+        if (not skips or not skips[resultID]) and combineEligible(recipe) then
+            local matches = ns.Tracker.MatchCombineSessionInputs(recipe)
+            if matches then
+                local sulMeta = ns.Prices.GetItemMeta(nil, resultID)
+                if not sulMeta or not sulMeta.saleDataReady then
+                    waitingCombineItems[resultID] = true
+                else
+                    local alreadyHas = recipe.uniqueResult and hasInventoryItem(resultID)
+                    if alreadyHas == false or not recipe.uniqueResult then
+                        local sulVal = ns.Prices.Evaluate(sulMeta.link, resultID)
+                        local partsVal, missingMeta = 0, false
+                        local allPresent = true
+                        for i = 1, #matches do
+                            local m = matches[i]
+                            local entry = session.items[m.key]
+                            local q = ns.Prices.GetQuote(entry and entry.link or nil, m.id)
+                            if not q or not q.meta or not q.meta.saleDataReady then
+                                waitingCombineItems[m.id] = true
+                                missingMeta = true
+                                break
+                            end
+                            local single = q.value or 0
+                            if isEnchanter and q.deValue and q.deStatus ~= "stale" and q.deValue > single then
+                                single = q.deValue
+                            end
+                            partsVal = partsVal + single * (m.qty or 1)
+                            if m.id ~= recipe.useItemID then
+                                local present = hasInventoryItem(m.id)
+                                if present ~= true then
+                                    allPresent = false
+                                    break
+                                end
+                            end
+                        end
+                        local gain = sulVal - partsVal
+                        if not missingMeta and allPresent and gain > 0 then
+                            local eqSlot, eqGuid = findEquippedItem(recipe.useItemID, recipe.equipSlots)
+                            local cand = nil
+                            if eqSlot and eqGuid then
+                                local cdRem = getEquipCooldownRem(eqSlot)
+                                cand = {
+                                    recipe = recipe,
+                                    resultID = resultID,
+                                    name = sulMeta.name or ("Item #" .. tostring(resultID)),
+                                    quality = sulMeta.quality or 4,
+                                    icon = sulMeta.icon or COMBINE_ICON_FALLBACK,
+                                    gain = gain,
+                                    resultValue = sulVal,
+                                    partsValue = partsVal,
+                                    stage = (cdRem > 0) and "cooldown" or "ready",
+                                    cooldownRem = cdRem,
+                                    id = recipe.useItemID,
+                                    guid = eqGuid,
+                                    key = "equip:" .. tostring(recipe.useItemID) .. ":" .. tostring(eqSlot),
+                                    bag = nil,
+                                    slot = eqSlot,
+                                    equipSlot = eqSlot,
+                                    stackCount = 1,
+                                }
+                            else
+                                local bagItem = findApprovedBagItem(recipe.useItemID)
+                                if bagItem then
+                                    cand = {
+                                        recipe = recipe,
+                                        resultID = resultID,
+                                        name = sulMeta.name or ("Item #" .. tostring(resultID)),
+                                        quality = sulMeta.quality or 4,
+                                        icon = sulMeta.icon or COMBINE_ICON_FALLBACK,
+                                        gain = gain,
+                                        resultValue = sulVal,
+                                        partsValue = partsVal,
+                                        stage = "equip",
+                                        cooldownRem = 0,
+                                        id = bagItem.id,
+                                        guid = bagItem.guid,
+                                        key = bagItem.key,
+                                        link = bagItem.link,
+                                        bag = bagItem.bag,
+                                        slot = bagItem.slot,
+                                        equipSlot = nil,
+                                        stackCount = 1,
+                                    }
+                                end
+                            end
+                            if cand and (not best or cand.gain > best.gain
+                                or (cand.gain == best.gain and cand.resultID < best.resultID)) then
+                                best = cand
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    combineCand = best
+    return best
+end
+
+function BA.CanCombine(item)
+    if not item or not combineCand or item.guid ~= combineCand.guid or item.stage ~= combineCand.stage then
+        return false
+    end
+    if item.stage == "cooldown" then return false end
+    local recipe = item.recipe
+    if not recipe or not ns.Tracker.MatchCombineSessionInputs(recipe) then return false end
+    if recipe.uniqueResult and hasInventoryItem(recipe.resultID) ~= false then return false end
+    for i = 1, #recipe.inputs do
+        local compID = recipe.inputs[i].id
+        if compID ~= recipe.useItemID and hasInventoryItem(compID) ~= true then return false end
+    end
+    if item.stage == "equip" then
+        if not ID.Owns(item.guid, item.key, 1) then return false end
+        local info = ID.Live(item)
+        if not info or info.hasLoot or ID.QuestProtected(item.bag, item.slot)
+            or ID.GearProtected(item.bag, item.slot, info.hyperlink) then
+            return false
+        end
+        return true
+    end
+    if item.stage == "ready" then
+        if not ns.PlainNum(item.equipSlot) or type(GetInventoryItemID) ~= "function" then return false end
+        local okE, eqID = pcall(GetInventoryItemID, "player", item.equipSlot)
+        if not okE or eqID ~= item.id or ID.GUID(nil, item.equipSlot) ~= item.guid then return false end
+        return getEquipCooldownRem(item.equipSlot) <= 0
+    end
+    return false
+end
+
+function BA.SkipCombine(resultID)
+    local id = resultID or (combineCand and combineCand.resultID)
+    if not id then return end
+    local skips = getSkipCombineMap()
+    if skips then
+        skips[id] = true
+        BA.ScanHudActions(true, true)
+    end
+end
+
+function BA.HasCombineCooldown()
+    return combineCand ~= nil and combineCand.stage == "cooldown"
+end
+
+function BA.GetCombineTickSig()
+    if not combineCand then return "" end
+    if combineCand.equipSlot then
+        local rem = getEquipCooldownRem(combineCand.equipSlot)
+        combineCand.cooldownRem = rem
+        combineCand.stage = (rem > 0) and "cooldown" or "ready"
+    end
+    return combineCand.stage .. ":" .. tostring(combineCand.cooldownRem or 0)
+end
+
+function BA.ShowCombineTooltip(owner)
+    local tip = _G.GameTooltip
+    local L = ns.L
+    local UI = ns.UI
+    local C = UI and UI.COLOR
+    local cand = combineCand
+    if not tip or not owner or not L or not C then return end
+    local ico = (cand and cand.icon) or COMBINE_ICON_FALLBACK
+    local rightTag = (cand and cand.gain and cand.gain > 0) and ("+" .. ns.FormatGold(cand.gain, true)) or nil
+    local anchor = UI.TipAnchor(owner)
+    tip:SetOwner(owner, anchor, 0, (anchor == "ANCHOR_BOTTOM") and -4 or 4)
+    tip:ClearLines()
+    UI.TipHeader(tip, L.COMBINE_TIP_TITLE or "Combine for more gold", C.gold, rightTag, UI.MoneyColor(cand and cand.gain or 0, true), ico, true)
+    if inCombat() then
+        tip:AddLine(L.COMBINE_TIP_COMBAT or "Finish combat before combining.", C.amber[1], C.amber[2], C.amber[3], true)
+    elseif cand then
+        local qr, qg, qb = UI.QualityTextColor(cand.quality or 4)
+        UI.TipRow(tip, UI.TipIcon(ico, true) .. (cand.name or "Item"), ns.FormatGold(cand.resultValue or 0, true), { qr, qg, qb }, C.gold)
+        UI.TipRow(tip, L.COMBINE_TIP_PARTS or "Individual parts", ns.FormatGold(cand.partsValue or 0, true), C.text2, C.text2)
+        UI.TipSpacer(tip)
+        if cand.stage == "equip" then
+            tip:AddLine(L.COMBINE_TIP_EQUIP, C.text2[1], C.text2[2], C.text2[3], true)
+            UI.TipSpacer(tip)
+            UI.TipHint(tip, L.TIP_KEY_LCLICK or "Left-click", L.COMBINE_ACT_EQUIP or "Equip sword")
+        elseif cand.stage == "cooldown" then
+            local sec = cand.cooldownRem or 0
+            tip:AddLine((L.COMBINE_TIP_COOLDOWN or "Equip cooldown: %ds left. Click again once ready."):format(sec), C.amber[1], C.amber[2], C.amber[3], true)
+            UI.TipSpacer(tip)
+            UI.TipHint(tip, L.COMBINE_KEY_WAIT or "Cooldown", (L.COMBINE_ACT_WAIT or "Ready in %ds"):format(sec))
+        else
+            tip:AddLine(L.COMBINE_TIP_READY, C.okText[1], C.okText[2], C.okText[3], true)
+            UI.TipSpacer(tip)
+            UI.TipHint(tip, L.TIP_KEY_LCLICK or "Left-click", L.COMBINE_ACT_COMBINE or "Combine swords")
+        end
+        UI.TipHint(tip, L.TIP_KEY_SKIP_DE or "× / Right-click", L.TIP_ACT_SKIP or "Skip item")
+    end
+    tip:Show()
+end
+
+function BA.ShowCombineSkipTooltip(owner)
+    local tip = _G.GameTooltip
+    local L = ns.L
+    local UI = ns.UI
+    local C = UI and UI.COLOR
+    local cand = combineCand
+    if not tip or not owner or not L or not C then return end
+    local anchor = UI.TipAnchor(owner)
+    tip:SetOwner(owner, anchor, 0, (anchor == "ANCHOR_BOTTOM") and -4 or 4)
+    tip:ClearLines()
+    UI.TipHeader(tip, L.COMBINE_SKIP_TIP_TITLE or "Skip combine", C.emberRim)
+    if cand then
+        local qr, qg, qb = UI.QualityTextColor(cand.quality or 4)
+        UI.TipRow(tip, UI.TipIcon(cand.icon or COMBINE_ICON_FALLBACK, true) .. (cand.name or "Item"),
+            "+" .. ns.FormatGold(cand.gain or 0, true), { qr, qg, qb }, UI.MoneyColor(cand.gain or 0, true))
+    end
+    tip:AddLine(L.COMBINE_SKIP_TIP_BODY or "Hides this combine prompt for this session and releases the swords for vendor sell.",
+        C.text2[1], C.text2[2], C.text2[3], true)
+    tip:Show()
+end
+
 local function hudSignature(lowBags)
     local j = lowBags and cheapestJunk or nil
+    local c = combineCand
     local o = openQueue[1]
-    if not j and not o then return "" end
-    return ("%s|%d:%d:%d:%s|%d:%s:%d:%d:%s"):format(
+    if not j and not c and not o then return "" end
+    return ("%s|%d:%d:%d:%s|%d:%s:%d:%s:%d:%d|%d:%s:%d:%d:%s"):format(
         lowBags and "1" or "0",
         j and j.bag or -1, j and j.slot or -1, j and j.totalValue or -1, tostring(j and j.guid or ""),
+        c and c.resultID or -1, c and c.stage or "", c and c.cooldownRem or -1,
+        tostring(c and c.guid or ""), c and c.bag or -1, c and c.slot or -1,
         openCount, o and o.guid or "", o and o.bag or -1, o and o.slot or -1, tostring(o and o.icon or "")
     )
 end
@@ -1501,6 +1884,7 @@ function BA.ScanHudActions(openablesOnly, forceRefresh)
         cheapestJunk = nil
         scannedLowBags = false
     end
+    BA.ScanCombine()
     BA.ScanOpenables()
 
     local sig = hudSignature(lowBags)
@@ -1520,6 +1904,16 @@ end
 
 local junkAct = { kind = "junk" }
 local deAct = { kind = "disenchant" }
+local combineSpec = {
+    mode = "combine",
+    theme = COMBINE_THEME,
+    onLeftClick = function() end,
+    onRightClick = function() BA.SkipCombine() end,
+    onSkip = function() BA.SkipCombine() end,
+    onTooltip = BA.ShowCombineTooltip,
+    onSkipTooltip = BA.ShowCombineSkipTooltip,
+}
+local combineAct = { kind = "combine", spec = combineSpec }
 local openSpec = {
     mode = "open",
     theme = OPEN_THEME,
@@ -1552,7 +1946,46 @@ function BA.GetHudAction()
     end
 
     if not ns.Tracker.CanProcessLoot() then return nil end
-    -- Priority 2: 1-Click Disenchant (Enchanter with profitable session gear)
+
+    -- Priority 2: Combine session drops into a higher-value item (e.g. Sul'thraze: Equip -> 30s CD -> Combine)
+    if allowBagActions and combineCand then
+        local cand = combineCand
+        if cand.equipSlot then
+            local rem = getEquipCooldownRem(cand.equipSlot)
+            cand.cooldownRem = rem
+            cand.stage = (rem > 0) and "cooldown" or "ready"
+        end
+        local L = ns.L
+        local UI = ns.UI
+        local C = UI and UI.COLOR
+        combineSpec.target = cand
+        combineSpec.icon = cand.icon or COMBINE_ICON_FALLBACK
+        combineSpec.frameless = hudCfg and hudCfg.frameless and true or false
+        combineSpec.countText = nil
+        if cand.stage == "equip" then
+            combineSpec.label = L.HUD_COMBINE_EQUIP or "Equip sword"
+            combineSpec.valText = "+" .. ns.FormatGold(cand.gain or 0, true)
+            combineSpec.valCol = UI and UI.MoneyColor(cand.gain or 0, true) or nil
+            combineSpec.macro = ("/use %d %d"):format(cand.bag, cand.slot)
+            combineSpec.disabled = false
+        elseif cand.stage == "cooldown" then
+            combineSpec.label = L.HUD_COMBINE_NAME or "Combine"
+            combineSpec.valText = ("%ds"):format(cand.cooldownRem or 0)
+            combineSpec.valCol = C and C.amber or nil
+            combineSpec.macro = nil
+            combineSpec.disabled = true
+        else
+            combineSpec.label = L.HUD_COMBINE_NAME or "Combine"
+            combineSpec.valText = "+" .. ns.FormatGold(cand.gain or 0, true)
+            combineSpec.valCol = UI and UI.MoneyColor(cand.gain or 0, true) or nil
+            combineSpec.macro = ("/use %d"):format(cand.equipSlot)
+            combineSpec.disabled = false
+        end
+        combineAct.item = cand
+        return combineAct
+    end
+
+    -- Priority 3: 1-Click Disenchant (Enchanter with profitable session gear)
     if allowDE and ns.Disenchant and ns.Disenchant.GetQueue then
         local deQ, deGain = ns.Disenchant.GetQueue()
         if #deQ > 0 then
@@ -1601,6 +2034,19 @@ end
 
 ns.On("SESSION_ITEMS_CHANGED", onDataChanged)
 ns.On("PRICES_UPDATED", function()
+    if combineCand then
+        BA.ScanHudActions(true)
+    elseif hasSessionContext() and ns.Tracker and ns.Tracker.CanProcessLoot and ns.Tracker.CanProcessLoot() then
+        local recipes = ns.Tracker.GetCombineRecipes and ns.Tracker.GetCombineRecipes()
+        if recipes then
+            for _, recipe in pairs(recipes) do
+                if ns.Tracker.MatchCombineSessionInputs(recipe) then
+                    BA.ScanHudActions(true)
+                    break
+                end
+            end
+        end
+    end
     if merchantOpen then BA.RefreshMerchantButton() end
 end)
 -- The HUD reads the DE queue directly. A changed queue does not change
@@ -1671,8 +2117,24 @@ ns.On("LOGIN_DATA", function()
         if item and item.bag == bag and item.slot == slot then item.sawLock = true end
     end)
     ns.RegisterEvent("ITEM_UNLOCKED", queueRefresh)
+    ns.RegisterEvent("PLAYER_EQUIPMENT_CHANGED", function()
+        if hasSessionContext() then
+            BA.ScanHudActions(true)
+            if merchantOpen then BA.RefreshMerchantButton() end
+        end
+    end)
+    ns.RegisterEvent("BAG_UPDATE_COOLDOWN", function()
+        if combineCand then
+            BA.ScanHudActions(true)
+        end
+    end)
     local function itemData(_, id, success)
         if not ns.PlainNum(id) or not ns.Plain(success) or not success then return end
+        if waitingCombineItems[id] then
+            waitingCombineItems[id] = nil
+            queueRefresh()
+            return
+        end
         if merchantOpen then
             if ID.WaitingFor(id) and hasSessionContext() then
                 queueRefresh()

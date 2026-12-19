@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.2
+
+### English
+
+- **Track and guide combining Sul’thraze the Lasher in Zul’Farrak.** Once you loot both **Sang’thraze the Deflector** and **Jang’thraze the Protector** in your session, HIVE Farm now offers a guided HUD action (when combining pays more than vendor or disenchanting and your character can equip swords): first click equips **Jang’thraze**, then the button shows the 30-second equip cooldown countdown, and a second click combines both swords into **Sul’thraze the Lasher**.
+- **Accurate session & run totals plus vendor safety.** Forging **Sul’thraze the Lasher** automatically removes the two rare swords and credits the epic sword at its higher vendor value — both mid-run in Zul’Farrak and while paused in town, without pulling pre-existing gear into your gold per hour. While the combine prompt is active (and not skipped), the merchant button also holds the two swords back so you don’t sell them individually by mistake.
+
+### Deutsch
+
+- **Sul’thraze der Peitscher direkt im HUD anbieten und richtig anrechnen.** Sobald du in Zul’Farrak **Sang’thraze der Deflektor** und **Jang’thraze der Beschützer** in deiner Session gelootet hast, bietet HIVE Farm (sofern Kombinieren mehr Gold bringt und dein Charakter Schwerter anlegen kann) eine geführte HUD-Aktion an: erster Klick legt **Jang’thraze** an, danach zählt der Button den 30-Sekunden-Ausrüst-Cooldown runter, und der zweite Klick kombiniert beide Schwerter zu **Sul’thraze der Peitscher**.
+- **Exakter Session- & Run-Wert plus Händler-Schutz.** Beim Schmieden nimmt HIVE Farm die beiden blauen Einzelschwerter automatisch aus der Session raus und rechnet stattdessen das epische Schwert mit seinem höheren Händlerwert an — direkt im Run genauso wie pausiert in der Stadt, ohne Altbestand aus den Taschen einzuschleusen. Solange der Kombinieren-Hinweis aktiv (und nicht übersprungen) ist, hält der Händler-Knopf die beiden Schwerter zurück, damit sie nicht aus Versehen einzeln verkauft werden.
+
 ## 1.1.1
 
 ### English

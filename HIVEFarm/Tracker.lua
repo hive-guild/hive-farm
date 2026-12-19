@@ -27,12 +27,38 @@ local pendingItemLoads = {}
 local pendingStandaloneAlerts = {}
 local openLoot, rolls = nil, {}
 local pendingMap
+local pendingCombine, recentCombine = nil, nil
 local pbFlashUntil = 0
 local consumableSnap = nil
 local lastShareSentAt = -1000
 local SHARE_COOLDOWN_SEC = 5
 
 local CONSUMABLE_CLASS = { [0] = true, [5] = true, [6] = true }
+
+-- Known in-bag item-combine recipes that replace farmed components with a higher-value item.
+-- Only these recipes are accepted from LOOT_ITEM_CREATED_SELF (ordinary crafting is ignored).
+local COMBINE_RECIPES = {
+    [9372] = { -- Sul'thraze the Lasher (Zul'Farrak)
+        resultID = 9372,
+        spellID = 11654,   -- Call of Sul'thraze
+        useItemID = 11086, -- Jang'thraze the Protector (must be equipped, 30s equip cooldown)
+        equipSlots = { 16, 17 }, -- Main Hand / Off Hand
+        minLevel = 45,
+        uniqueResult = true,
+        swordClasses = true,
+        inputs = {
+            { id = 9379, qty = 1 },  -- Sang'thraze the Deflector
+            { id = 11086, qty = 1 }, -- Jang'thraze the Protector
+        },
+    },
+}
+local COMBINE_SPELLS = {
+    [11654] = 9372,
+}
+
+function Tracker.GetCombineRecipes()
+    return COMBINE_RECIPES
+end
 
 local lootPatterns = nil
 local moneyPatterns = nil
@@ -244,12 +270,14 @@ local function ensureLootPatterns()
     if lootPatterns then return lootPatterns end
     lootPatterns = {}
     local defs = {
-        { fmt = LOOT_ITEM_SELF_MULTIPLE,            multi = true,  pushed = false },
-        { fmt = LOOT_ITEM_PUSHED_SELF_MULTIPLE,     multi = true,  pushed = true  },
-        { fmt = LOOT_ITEM_BONUS_ROLL_SELF_MULTIPLE, multi = true,  pushed = false },
-        { fmt = LOOT_ITEM_SELF,                     multi = false, pushed = false },
-        { fmt = LOOT_ITEM_PUSHED_SELF,              multi = false, pushed = true  },
-        { fmt = LOOT_ITEM_BONUS_ROLL_SELF,          multi = false, pushed = false },
+        { fmt = LOOT_ITEM_SELF_MULTIPLE,            multi = true,  pushed = false, created = false },
+        { fmt = LOOT_ITEM_PUSHED_SELF_MULTIPLE,     multi = true,  pushed = true,  created = false },
+        { fmt = LOOT_ITEM_BONUS_ROLL_SELF_MULTIPLE, multi = true,  pushed = false, created = false },
+        { fmt = LOOT_ITEM_CREATED_SELF_MULTIPLE,    multi = true,  pushed = false, created = true  },
+        { fmt = LOOT_ITEM_SELF,                     multi = false, pushed = false, created = false },
+        { fmt = LOOT_ITEM_PUSHED_SELF,              multi = false, pushed = true,  created = false },
+        { fmt = LOOT_ITEM_BONUS_ROLL_SELF,          multi = false, pushed = false, created = false },
+        { fmt = LOOT_ITEM_CREATED_SELF,             multi = false, pushed = false, created = true  },
     }
     for i = 1, #defs do
         local p, qtyFirst = buildGlobalPattern(defs[i].fmt, true, defs[i].multi)
@@ -258,6 +286,7 @@ local function ensureLootPatterns()
                 pat = p,
                 multi = defs[i].multi,
                 pushed = defs[i].pushed,
+                created = defs[i].created,
                 qtyFirst = qtyFirst,
             }
         end
@@ -290,7 +319,7 @@ function Tracker.ResetPatterns()
 end
 
 function Tracker.ParseSelfLoot(msg)
-    if not ns.PlainStr(msg) then return nil, nil, nil, false end
+    if not ns.PlainStr(msg) then return nil, nil, nil, false, false end
     local pats = ensureLootPatterns()
     for i = 1, #pats do
         local entry = pats[i]
@@ -301,7 +330,7 @@ function Tracker.ParseSelfLoot(msg)
                 if entry.qtyFirst then rawLink, qtyStr = b, a end
                 local link, id = extractItemFromCapture(rawLink)
                 if link and id then
-                    return link, id, tonumber(qtyStr) or 1, entry.pushed
+                    return link, id, tonumber(qtyStr) or 1, entry.pushed, entry.created
                 end
             end
         else
@@ -309,12 +338,12 @@ function Tracker.ParseSelfLoot(msg)
             if rawLink then
                 local link, id = extractItemFromCapture(rawLink)
                 if link and id then
-                    return link, id, 1, entry.pushed
+                    return link, id, 1, entry.pushed, entry.created
                 end
             end
         end
     end
-    return nil, nil, nil, false
+    return nil, nil, nil, false, false
 end
 
 function Tracker.ParseLootMoney(msg)
@@ -1189,6 +1218,7 @@ function Tracker.ResetSession(startImmediately)
         end
     end
     openLoot, rolls, pendingMap = nil, {}, nil
+    pendingCombine, recentCombine = nil, nil
     ns.db.session = newSession(startImmediately and true or false, now)
     ns.LootIdentity.Start(ns.db.session)
     if startImmediately then
@@ -2101,7 +2131,7 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed)
     if not ns.PlainNum(qty) or qty <= 0 then return end
     local s = ensureSession()
     if followup and followup.session ~= s then return end
-    if not s.running and not (followup and (s.autoPauseReason == "resting" or followup.disenchant)) then return end
+    if not s.running and not (followup and (s.autoPauseReason == "resting" or followup.disenchant or followup.combine)) then return end
 
     local key = Tracker.LootKey(itemLink, itemID)
     if not key then return end
@@ -2447,6 +2477,10 @@ end
 
 function Tracker.AwaitingLoot(s, key, rollOnly)
     if not rollOnly and ns.Disenchant.AwaitingMaterial(s, key) then return true end
+    if not rollOnly and pendingCombine and pendingCombine.session == s and monoNow() <= pendingCombine.expires
+        and (not key or tonumber(key:match("^item:(%d+)")) == pendingCombine.resultID) then
+        return true
+    end
     if not s.running and s.autoPauseReason ~= "resting" then return false end
     local now = ns.Now()
     if not rollOnly and liveContainer(s, now) then return true end
@@ -2455,6 +2489,313 @@ function Tracker.AwaitingLoot(s, key, rollOnly)
         elseif roll.session == s and (not key or key == roll.key) then return true end
     end
     return false
+end
+
+local function scanInventoryItem(itemID)
+    if not C_Container or type(C_Container.GetContainerItemInfo) ~= "function" then return nil, nil end
+    local count, foundLink = 0, nil
+    local lastBag = (ns.LootIdentity and ns.LootIdentity.LastBag) or tonumber(NUM_BAG_SLOTS) or 4
+    for bag = 0, lastBag do
+        local slots = ns.LootIdentity and ns.LootIdentity.BagSize and ns.LootIdentity.BagSize(bag)
+        if not ns.PlainNum(slots) then return nil, nil end
+        local empty = 0
+        for slot = 1, slots do
+            local okI, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
+            if not okI or ns.IsSecret(info) then return nil, nil end
+            if info then
+                if not ns.LootIdentity.Readable(info) then
+                    local okID, cid = pcall(C_Container.GetContainerItemID, bag, slot)
+                    if not okID or not ns.PlainNum(cid) or cid == itemID then return nil, nil end
+                elseif info.itemID == itemID then
+                    count = count + (info.stackCount or 1)
+                    if not foundLink and ns.PlainStr(info.hyperlink) then foundLink = info.hyperlink end
+                end
+            else
+                empty = empty + 1
+            end
+        end
+        if slots > 0 and type(C_Container.GetContainerNumFreeSlots) == "function" then
+            local okF, free = pcall(C_Container.GetContainerNumFreeSlots, bag)
+            if not okF or not ns.PlainNum(free) or free ~= empty then return nil, nil end
+        end
+    end
+    if type(GetInventoryItemID) == "function" then
+        local firstSlot = tonumber(INVSLOT_FIRST_EQUIPPED) or 1
+        local lastSlot = tonumber(INVSLOT_LAST_EQUIPPED) or 19
+        for slot = firstSlot, lastSlot do
+            local okE, eqID = pcall(GetInventoryItemID, "player", slot)
+            if not okE or ns.IsSecret(eqID) then return nil, nil end
+            if eqID == itemID then count = count + 1 end
+        end
+    end
+    return count, foundLink
+end
+
+local function reconstructItemOrigin(s, key, entry, need)
+    for i = 1, #s.recent do
+        local row = s.recent[i]
+        if row.key == key and (row.qty or 1) > (row.soldCount or 0) then
+            return { zone = row.zone, run = row.run }
+        end
+    end
+    local activeRun = ns.db and ns.db.run
+    if activeRun and activeRun.items and (activeRun.items[key] or 0) >= need then
+        return { zone = activeRun.key and ("inst:" .. activeRun.key) or nil, run = activeRun.lootSerial }
+    end
+    if pendingMap and pendingMap.items and (pendingMap.items[key] or 0) >= need then
+        return { zone = nil, run = pendingMap.lootSerial }
+    end
+    if type(entry.zoneCounts) == "table" then
+        local bestZone
+        for zk, cnt in pairs(entry.zoneCounts) do
+            if cnt and cnt > 0 then
+                local bestInst = bestZone and bestZone:match("^inst:") ~= nil
+                local curInst = zk:match("^inst:") ~= nil
+                if not bestZone or (curInst and not bestInst) or (curInst == bestInst and zk < bestZone) then
+                    bestZone = zk
+                end
+            end
+        end
+        if bestZone then return { zone = bestZone } end
+    end
+    if (entry.filteredCount or 0) >= need and (entry.count or 0) == 0 then
+        return { filtered = need }
+    end
+    return nil
+end
+
+local function matchCombineInputs(s, recipe, qty, preferSnapshot)
+    if not s or not recipe or type(recipe.inputs) ~= "table" or not ns.PlainNum(qty) or qty <= 0 then return nil end
+    if preferSnapshot and qty == 1 and #preferSnapshot == #recipe.inputs then
+        local reserved, ok = {}, true
+        for i = 1, #preferSnapshot do
+            local m = preferSnapshot[i]
+            local entry = m and m.key and s.items[m.key]
+            local avail = entry and (ns.LootIdentity.LootedCount(entry) - (reserved[m.key] or 0)) or 0
+            if not entry or entry.id ~= m.id or avail < m.qty then
+                ok = false
+                break
+            end
+            reserved[m.key] = (reserved[m.key] or 0) + m.qty
+        end
+        if ok then return preferSnapshot end
+    end
+
+    local char = ns.CharKey()
+    local myLooter = s.looters and s.looters[char]
+    local approved = s.lootGuids and s.lootGuids[char]
+    local activeRun = ns.db and ns.db.run
+    local activeSerial = activeRun and activeRun.lootSerial
+    local reserved, matches = {}, {}
+
+    for i = 1, #recipe.inputs do
+        local inp = recipe.inputs[i]
+        local compID = inp.id
+        local need = (inp.qty or 1) * qty
+        local chosen = nil
+
+        if type(approved) == "table" then
+            local bestGuid, bestRec
+            for guid, rec in pairs(approved) do
+                if type(rec) == "table" and rec.key and (rec.count or 0) >= need then
+                    local entry = s.items[rec.key]
+                    local avail = entry and (ns.LootIdentity.LootedCount(entry) - (reserved[rec.key] or 0)) or 0
+                    if entry and entry.id == compID and avail >= need then
+                        local bestActive = bestRec and activeSerial and bestRec.run == activeSerial
+                        local curActive = activeSerial and rec.run == activeSerial
+                        if not bestRec or (curActive and not bestActive)
+                            or (curActive == bestActive and tostring(guid) < tostring(bestGuid)) then
+                            bestGuid, bestRec = guid, rec
+                        end
+                    end
+                end
+            end
+            if bestRec then
+                chosen = {
+                    id = compID,
+                    key = bestRec.key,
+                    qty = need,
+                    origin = {
+                        zone = bestRec.zone,
+                        run = bestRec.run,
+                        trimmed = bestRec.trimmed,
+                        filtered = bestRec.filtered,
+                        parts = bestRec.parts,
+                    },
+                }
+            end
+        end
+
+        if not chosen then
+            local bestKey, bestEntry
+            for key, entry in pairs(s.items) do
+                if type(entry) == "table" and entry.id == compID
+                    and (entry.looter == nil or (myLooter ~= nil and entry.looter == myLooter)) then
+                    local avail = ns.LootIdentity.LootedCount(entry) - (reserved[key] or 0)
+                    if avail >= need then
+                        local bestActive = bestKey and activeRun and activeRun.items and (activeRun.items[bestKey] or 0) > 0
+                        local curActive = activeRun and activeRun.items and (activeRun.items[key] or 0) > 0
+                        if not bestKey or (curActive and not bestActive) or (curActive == bestActive and key < bestKey) then
+                            bestKey, bestEntry = key, entry
+                        end
+                    end
+                end
+            end
+            if bestKey then
+                chosen = {
+                    id = compID,
+                    key = bestKey,
+                    qty = need,
+                    origin = reconstructItemOrigin(s, bestKey, bestEntry, need),
+                }
+            end
+        end
+
+        if not chosen then return nil end
+        reserved[chosen.key] = (reserved[chosen.key] or 0) + need
+        matches[#matches + 1] = chosen
+    end
+
+    return matches
+end
+
+function Tracker.MatchCombineSessionInputs(recipe)
+    local s = ns.db and ns.db.session
+    if not s or (not s.running and not s.startedAt) then return nil end
+    return matchCombineInputs(s, recipe, 1)
+end
+
+local function combineDestination(matches)
+    local activeRun = ns.db and ns.db.run
+    local activeSerial = activeRun and activeRun.lootSerial
+    local activeZone = activeRun and activeRun.key and ("inst:" .. activeRun.key) or nil
+    local pendingSerial = pendingMap and pendingMap.lootSerial
+    local bestZone, bestRun = nil, nil
+    for i = 1, #matches do
+        local origin = matches[i].origin
+        local oz = origin and origin.zone or nil
+        local orun = origin and origin.run or nil
+        if pendingSerial and orun == pendingSerial then
+            return nil, pendingSerial
+        end
+        if activeSerial and orun == activeSerial and (not activeZone or oz == activeZone) then
+            return oz or activeZone, orun
+        end
+        if orun and (not bestRun or orun > bestRun) then
+            bestZone, bestRun = oz, orun
+        elseif not bestZone and oz then
+            bestZone, bestRun = oz, orun
+        elseif bestZone and oz and not bestZone:match("^inst:") and oz:match("^inst:") and not bestRun then
+            bestZone, bestRun = oz, orun
+        end
+    end
+    return bestZone, bestRun
+end
+
+local function applyCombine(s, link, id, qty, matches)
+    local destZone, destRun = combineDestination(matches)
+    for i = 1, #matches do
+        local m = matches[i]
+        Tracker.DecrementItem(m.key, m.qty, m.origin)
+    end
+    Tracker.AddLootedItem(link, id, qty, {
+        session = s,
+        zone = destZone,
+        run = destRun,
+        combine = true,
+    }, false)
+    pendingCombine = nil
+    recentCombine = { session = s, id = id, expires = monoNow() + 3 }
+    return true
+end
+
+local function handleCombinedItem(s, link, id, qty)
+    local recipe = COMBINE_RECIPES[id]
+    if not recipe then return false end
+    local now = monoNow()
+    if recentCombine and recentCombine.session == s and recentCombine.id == id and now <= recentCombine.expires then
+        recentCombine = nil
+        return true
+    end
+    if not s or (not s.running and not s.startedAt) then return false end
+    local snap = (pendingCombine and pendingCombine.session == s and pendingCombine.resultID == id
+        and now <= pendingCombine.expires) and pendingCombine.matches or nil
+    local matches = matchCombineInputs(s, recipe, qty, snap)
+    if not matches then
+        if pendingCombine and pendingCombine.resultID == id then pendingCombine = nil end
+        return false
+    end
+    return applyCombine(s, link, id, qty, matches)
+end
+
+local function tryFinishPendingCombine()
+    local cast = pendingCombine
+    if not cast then return end
+    local s = ensureSession()
+    if cast.session ~= s or monoNow() > cast.expires then
+        pendingCombine = nil
+        return
+    end
+    if not cast.succeeded or not ns.PlainNum(cast.beforeResult) or type(cast.beforeInputs) ~= "table" then return end
+    local recipe = COMBINE_RECIPES[cast.resultID]
+    if not recipe then pendingCombine = nil; return end
+    local resCount, resLink = scanInventoryItem(cast.resultID)
+    if not resCount or not resLink or resCount <= cast.beforeResult then return end
+    for i = 1, #recipe.inputs do
+        local inp = recipe.inputs[i]
+        local before = cast.beforeInputs[inp.id]
+        local cur = scanInventoryItem(inp.id)
+        if not ns.PlainNum(before) or not cur or cur > before - (inp.qty or 1) then return end
+    end
+    local matches = matchCombineInputs(s, recipe, 1, cast.matches)
+    if not matches then
+        pendingCombine = nil
+        return
+    end
+    applyCombine(s, resLink, cast.resultID, 1, matches)
+end
+
+local function onCombineSpell(event, unit, castGUID, spellID)
+    if not ns.PlainStr(unit) or unit ~= "player" or not ns.PlainNum(spellID) then return end
+    local resultID = COMBINE_SPELLS[spellID]
+    if not resultID then return end
+    local guid = ns.PlainStr(castGUID) and castGUID ~= "" and castGUID or nil
+    if event == "UNIT_SPELLCAST_SENT" or event == "UNIT_SPELLCAST_START" then
+        if pendingCombine and guid and pendingCombine.guid == guid then return end
+        local s = ensureSession()
+        if not s or (not s.running and not s.startedAt) then return end
+        local recipe = COMBINE_RECIPES[resultID]
+        local matches = matchCombineInputs(s, recipe, 1)
+        if not matches then return end
+        local beforeResult = scanInventoryItem(resultID)
+        local beforeInputs = {}
+        for i = 1, #recipe.inputs do
+            local compID = recipe.inputs[i].id
+            beforeInputs[compID] = scanInventoryItem(compID)
+        end
+        pendingCombine = {
+            session = s,
+            resultID = resultID,
+            spellID = spellID,
+            guid = guid,
+            matches = matches,
+            beforeResult = beforeResult,
+            beforeInputs = beforeInputs,
+            expires = monoNow() + 15,
+        }
+    elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
+        local cast = pendingCombine
+        if not cast or cast.spellID ~= spellID or (cast.guid and guid and cast.guid ~= guid) then return end
+        if cast.session ~= ensureSession() then pendingCombine = nil; return end
+        cast.succeeded = true
+        cast.expires = monoNow() + 4
+        tryFinishPendingCombine()
+    else
+        local cast = pendingCombine
+        if cast and not cast.succeeded and cast.spellID == spellID and (not cast.guid or not guid or cast.guid == guid) then
+            pendingCombine = nil
+        end
+    end
 end
 
 local function lootSource(s, link, id, qty)
@@ -2481,10 +2822,21 @@ function Tracker.OnChatLoot(msg)
     local s = ensureSession()
     local wantAlert = (ns.db and ns.db.hud and ns.db.hud.dropAlert == true) or false
     local canResume = (not s.running) and canAutoResumeOnLoot(s) or false
+    local canCombine = (s.running or s.startedAt ~= nil) and next(s.items) ~= nil
     if not s.running and not canResume and not wantAlert and not ns.db.run and not isInFarmInstance()
-        and not Tracker.AwaitingLoot(s) then return end
-    local link, id, qty, isPushed = Tracker.ParseSelfLoot(msg)
+        and not Tracker.AwaitingLoot(s) and not canCombine then return end
+    local link, id, qty, isPushed, isCreated = Tracker.ParseSelfLoot(msg)
     if not link or not qty or qty <= 0 then return end
+    if isCreated then
+        if COMBINE_RECIPES[id] then
+            handleCombinedItem(s, link, id, qty)
+        end
+        return
+    end
+    if isPushed and COMBINE_RECIPES[id] then
+        handleCombinedItem(s, link, id, qty)
+        return
+    end
     if isPushed and isNonFarmUIActive() then return end
     local followup, captured
     if not isPushed then
@@ -3464,7 +3816,16 @@ ns.On("LOGIN_DATA", function()
     ns.RegisterEvent("PLAYER_LEAVING_WORLD", function()
         closeContainer()
         pendingMap = nil
+        pendingCombine = nil
     end)
+    ns.RegisterEvent("UNIT_SPELLCAST_SENT", function(event, unit, _, castGUID, spellID)
+        onCombineSpell(event, unit, castGUID, spellID)
+    end)
+    ns.RegisterEvent("UNIT_SPELLCAST_START", onCombineSpell)
+    ns.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", onCombineSpell)
+    ns.RegisterEvent("UNIT_SPELLCAST_FAILED", onCombineSpell)
+    ns.RegisterEvent("UNIT_SPELLCAST_FAILED_QUIET", onCombineSpell)
+    ns.RegisterEvent("UNIT_SPELLCAST_INTERRUPTED", onCombineSpell)
     ns.RegisterEvent("START_LOOT_ROLL", watchRoll)
     ns.RegisterEvent("LOOT_ITEM_ROLL_WON", rollWon)
     ns.RegisterEvent("LOOT_ROLLS_COMPLETE", rollsComplete)
@@ -3472,6 +3833,7 @@ ns.On("LOGIN_DATA", function()
     ns.RegisterEvent("CANCEL_ALL_LOOT_ROLLS", function() rolls = {} end)
     ns.RegisterEvent("CHAT_MSG_MONEY", function(_, msg) Tracker.OnChatMoney(msg) end)
     ns.RegisterEvent("BAG_UPDATE_DELAYED", function()
+        tryFinishPendingCombine()
         if Tracker.RefreshBagSpace() then
             ns.Emit("TRACKER_UPDATED")
         end

@@ -343,7 +343,7 @@ function DE.HideSecureOverlay(btn)
         btn:SetAttribute("target-slot1", nil)
     end
     btn._targetKey, btn._target, btn._onLeftClick = nil, nil, nil
-    btn._mode = nil
+    btn._mode, btn._actionMode, btn._lastMacro, btn._lastDisabled = nil, nil, nil, nil
     btn._onRightClick = nil
     btn._onTooltip = nil
     btn._onSkip = nil
@@ -479,20 +479,33 @@ function DE.SyncSecureMacro(btn, slot, visible, strata, spec)
     end
 
     local item = spec.target
+    local disabled = spec.disabled and true or false
     local changed = not btn._target or btn._target.guid ~= item.guid or btn._target.bag ~= item.bag
         or btn._target.slot ~= item.slot or btn._target.stackCount ~= item.stackCount or btn._actionMode ~= spec.mode
+        or btn._lastMacro ~= spec.macro or btn._lastDisabled ~= disabled
     local refreshTip = changed or btn._target.gain ~= item.gain or btn._target.altValue ~= item.altValue
+        or btn._target.cooldownRem ~= item.cooldownRem or btn._target.stage ~= item.stage
         or btn._lastCount ~= spec.countText or btn._lastValue ~= spec.valText
     if changed then
         -- SecureTemplates targets the bag slot only while an item-targeting spell is active.
         -- Never follow a failed /cast with an unconditional /use on equipment.
         local de = spec.mode == "disenchant"
-        btn:SetAttribute("type1", de and "spell" or "macro")
-        btn:SetAttribute("spell1", de and DISENCHANT_SPELL_ID or nil)
-        btn:SetAttribute("target-bag1", de and item.bag or nil)
-        btn:SetAttribute("target-slot1", de and item.slot or nil)
-        btn:SetAttribute("macrotext1", spec.macro)
+        if disabled then
+            btn:SetAttribute("type1", nil)
+            btn:SetAttribute("spell1", nil)
+            btn:SetAttribute("target-bag1", nil)
+            btn:SetAttribute("target-slot1", nil)
+            btn:SetAttribute("macrotext1", nil)
+        else
+            btn:SetAttribute("type1", de and "spell" or "macro")
+            btn:SetAttribute("spell1", de and DISENCHANT_SPELL_ID or nil)
+            btn:SetAttribute("target-bag1", de and item.bag or nil)
+            btn:SetAttribute("target-slot1", de and item.slot or nil)
+            btn:SetAttribute("macrotext1", spec.macro)
+        end
         btn._actionMode = spec.mode
+        btn._lastMacro = spec.macro
+        btn._lastDisabled = disabled
     end
     btn._targetKey, btn._target = item.key, item
     btn._lastCount, btn._lastValue = spec.countText, spec.valText
@@ -719,7 +732,8 @@ function DE.CreateSecureButton(name, width, height)
         local before, now = self._pressedItem, btn._target
         self._pressedItem = nil
         return not before or (now and before.guid == now.guid and before.bag == now.bag
-            and before.slot == now.slot and before.stackCount == now.stackCount)
+            and before.slot == now.slot and before.stackCount == now.stackCount
+            and before.stage == now.stage)
     end
     btn:HookScript("OnMouseDown", rememberTarget)
     skipBtn:HookScript("OnMouseDown", rememberTarget)
@@ -897,8 +911,9 @@ function DE.CreateSecureButton(name, width, height)
     -- Validate immediately before the hardware action. A delayed bag event may still be pending.
     local function validTarget(self)
         local item = self._target
-        if not item or not ns.Tracker.CanProcessLoot() or ID.Blocked() or ID.CursorBusy()
-            or not ID.Owns(item.guid, item.key, item.stackCount) then return false end
+        if not item or not ns.Tracker.CanProcessLoot() or ID.Blocked() or ID.CursorBusy() then return false end
+        if self._mode == "combine" then return ns.BagActions.CanCombine(item) end
+        if not ID.Owns(item.guid, item.key, item.stackCount) then return false end
         local info = ID.Live(item)
         if not info then return false end
         if self._mode == "open" then return ns.BagActions.CanOpen(item, info) end
@@ -912,13 +927,13 @@ function DE.CreateSecureButton(name, width, height)
         return de == item.deValue and alt == item.altValue
     end
     local function cancelClick(self)
-        local opening = self._mode == "open"
+        local bagAct = self._mode == "open" or self._mode == "combine"
         self._cancelClick = true
         DE.HideSecureOverlay(self)
         -- Refresh the relevant queue after the cancelled hardware event.
         -- Even an unchanged target needs its hidden overlay back.
         C_Timer.After(0, function()
-            if opening then
+            if bagAct then
                 ns.BagActions.ScanHudActions(true, true)
             else
                 DE.Scan()
@@ -928,6 +943,7 @@ function DE.CreateSecureButton(name, width, height)
     end
     btn:SetScript("PreClick", function(self, mouseBtn)
         if inCombat() then return end
+        if self._lastDisabled and mouseBtn == "LeftButton" then return end
         if not targetUnchanged(self) then return cancelClick(self) end
         self._cancelClick = nil
         if mouseBtn ~= "LeftButton" then return end
