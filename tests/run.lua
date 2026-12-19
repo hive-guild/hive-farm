@@ -6574,6 +6574,204 @@ test("Council R2 regression suite: equipped gear protection, swap-back recovery,
     end
 end)
 
+test("Council R3 regression suite: multi-copy/worn Sang'thraze, bag-before-equip race, cold link, DE waiting/stale, 1s ticker resting transition, ResetSession pendingVendor & frozen run values", function()
+    -- (a) Worn enchanted Sang'thraze OR unapproved 2nd Sang'thraze in bags blocks combine
+    do
+        local env, ns = boot({ now = 1700740000, locale = "enUS", class = "WARRIOR", level = 60 })
+        local sangLink, jangLink = registerSulthrazeItems(env)
+        local enchSang = "|cff0070dd|Hitem:9379:1900:::::::60:::::::|h[Sang'thraze the Deflector]|h|r"
+        env.state.bags[0] = { slots = 16, bagType = 0, items = {} }
+        env.state.equipment[16] = { itemID = 9379, stackCount = 1, hyperlink = enchSang, quality = 3, isBound = true, guid = "Item-worn-sang" }
+        ns.Tracker.StartSession()
+
+        env.state.bags[0].items[1] = { itemID = 9379, stackCount = 1, hyperlink = sangLink, quality = 3, isBound = true, guid = "Item-sess-sang" }
+        env.state.bags[0].items[2] = { itemID = 11086, stackCount = 1, hyperlink = jangLink, quality = 3, isBound = true, guid = "Item-sess-jang" }
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(sangLink))
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(jangLink))
+        env.FireEvent("BAG_UPDATE_DELAYED")
+        eq(ns.BagActions.ScanCombine(), nil, "worn enchanted Sang'thraze blocks combine")
+
+        -- Move worn enchanted Sang'thraze into bags alongside session Sang'thraze -> still blocked
+        env.state.equipment[16] = nil
+        env.state.bags[0].items[4] = { itemID = 9379, stackCount = 1, hyperlink = enchSang, quality = 3, isBound = true, guid = "Item-worn-sang" }
+        env.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, false)
+        env.FireEvent("BAG_UPDATE_DELAYED")
+        eq(ns.BagActions.ScanCombine(), nil, "unapproved/enchanted 2nd Sang'thraze in bags blocks combine")
+
+        -- Remove old Sang'thraze -> clean session pair becomes combinable
+        env.state.bags[0].items[4] = nil
+        env.FireEvent("BAG_UPDATE_DELAYED")
+        assert(ns.BagActions.ScanCombine() ~= nil, "clean session pair becomes combinable once old Sang'thraze is removed")
+    end
+
+    -- (b) BAG_UPDATE_DELAYED arriving BEFORE PLAYER_EQUIPMENT_CHANGED + transient nil GetInventoryItemLink
+    do
+        local env, ns = boot({ now = 1700741000, locale = "deDE", class = "PALADIN", level = 60 })
+        ns.HUD.SetShown(true)
+        local sangLink, jangLink = registerSulthrazeItems(env)
+        env.state.bags[0] = { slots = 16, bagType = 0, items = {} }
+        ns.Tracker.StartSession()
+        env.state.bags[0].items[1] = { itemID = 9379, stackCount = 1, hyperlink = sangLink, quality = 3, isBound = true, guid = "Item-race-sang" }
+        env.state.bags[0].items[2] = { itemID = 11086, stackCount = 1, hyperlink = jangLink, quality = 3, isBound = true, guid = "Item-race-jang" }
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(sangLink))
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(jangLink))
+        env.FireEvent("BAG_UPDATE_DELAYED")
+
+        -- Equip Jang'thraze and fire BAG_UPDATE_DELAYED FIRST (before PLAYER_EQUIPMENT_CHANGED!)
+        env.state.bags[0].items[2] = nil
+        env.state.equipment[16] = { itemID = 11086, stackCount = 1, hyperlink = jangLink, quality = 3, isBound = true, guid = "Item-race-jang" }
+        env.state.equipCooldowns[16] = { start = env.GetTime(), duration = 30 }
+        env.FireEvent("BAG_UPDATE_DELAYED")
+        env.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+
+        local act = ns.BagActions.GetHudAction()
+        assert(act and act.kind == "combine" and act.item.stage == "cooldown", "BAG_UPDATE_DELAYED before PLAYER_EQUIPMENT_CHANGED preserves combineEquipped")
+
+        -- Simulate cold GetInventoryItemLink returning nil on reload/equipment check -> must NOT wipe combineEquipped
+        local origLinkFn = env.GetInventoryItemLink
+        env.GetInventoryItemLink = function() return nil end
+        env.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+        assert(ns.db.session.combineEquipped and ns.db.session.combineEquipped[ns.CharKey()]["Item-race-jang"] ~= nil,
+            "transient nil GetInventoryItemLink does not delete combineEquipped")
+        env.GetInventoryItemLink = origLinkFn
+        env.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+        env.FireEvent("BAG_UPDATE_DELAYED")
+        assert(ns.BagActions.GetHudAction() and ns.BagActions.GetHudAction().kind == "combine",
+            "combine recovers cleanly once GetInventoryItemLink is readable again")
+    end
+
+    -- (c) DE.Scan protects combineWaiting on cold 9372 cache, and stale DE price suppresses combine
+    do
+        local env, ns = boot({ now = 1700742000, locale = "enUS", class = "MAGE", level = 60, enchanter = true })
+        local sangLink, jangLink = registerSulthrazeItems(env)
+        local deAge = 0
+        env.Auctionator = {
+            API = {
+                v1 = {
+                    GetDisenchantPriceByItemID = function(_, id)
+                        if id == 9379 or id == 11086 then return 31000 end
+                    end,
+                    GetAuctionAgeByItemID = function() return deAge end,
+                },
+            },
+        }
+        ns.Prices.InvalidateCache()
+        env.state.bags[0] = { slots = 16, bagType = 0, items = {} }
+        ns.Tracker.StartSession()
+        env.state.bags[0].items[1] = { itemID = 9379, stackCount = 1, hyperlink = sangLink, quality = 3, isBound = true, guid = "Item-dw-s" }
+        env.state.bags[0].items[2] = { itemID = 11086, stackCount = 1, hyperlink = jangLink, quality = 3, isBound = true, guid = "Item-dw-j" }
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(sangLink))
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(jangLink))
+
+        -- Cold 9372 cache: DE.Scan must NOT offer Sang'thraze or Jang'thraze for disenchant
+        local savedSul = env.state.items[9372]
+        env.state.items[9372] = nil
+        ns.Prices.InvalidateCache()
+        env.FireEvent("BAG_UPDATE_DELAYED")
+        eq(#ns.Disenchant.GetQueue(), 0, "DE.Scan holds combine pair out of DE queue while 9372 metadata is cold")
+
+        -- Restore 9372 metadata, make AH scan stale (age = 4 >= staleDays 2) -> suppress combine recommendation
+        env.state.items[9372] = savedSul
+        deAge = 4
+        ns.Prices.InvalidateCache()
+        env.FireEvent("BAG_UPDATE_DELAYED")
+        eq(ns.BagActions.ScanCombine(), nil, "stale DE price suppresses irreversible combine recommendation for enchanters")
+    end
+
+    -- (d) 1s ticker transitions resting HUD button from 1s -> ready without lockouts, then stops checking in ready state
+    do
+        local env, ns = boot({ now = 1700743000, locale = "deDE", class = "PALADIN", level = 60 })
+        ns.HUD.SetShown(true)
+        ns.db.hud.autoPauseIdle = true
+        local sangLink, jangLink = registerSulthrazeItems(env)
+        env.state.bags[0] = { slots = 16, bagType = 0, items = {} }
+        ns.Tracker.StartSession()
+        env.state.bags[0].items[1] = { itemID = 9379, stackCount = 1, hyperlink = sangLink, quality = 3, isBound = true, guid = "Item-tk-s" }
+        env.state.bags[0].items[2] = { itemID = 11086, stackCount = 1, hyperlink = jangLink, quality = 3, isBound = true, guid = "Item-tk-j" }
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(sangLink))
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(jangLink))
+        env.FireEvent("BAG_UPDATE_DELAYED")
+
+        -- Auto-pause in town with 0 lockouts and 0 active runs
+        env.state.resting = true
+        ns.Tracker.CheckIdleAutoPause()
+        eq(ns.db.session.running, false, "resting in town pauses session")
+        eq(#ns.db.lockouts, 0, "no active lockouts")
+
+        -- Equip Jang'thraze with 30s cooldown
+        env.state.bags[0].items[2] = nil
+        env.state.equipment[16] = { itemID = 11086, stackCount = 1, hyperlink = jangLink, quality = 3, isBound = true, guid = "Item-tk-j" }
+        env.state.equipCooldowns[16] = { start = env.GetTime(), duration = 30 }
+        env.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+        env.FireEvent("BAG_UPDATE_DELAYED")
+
+        local ticker = env.state.tickers[#env.state.tickers]
+        assert(ticker and ticker.cb, "HUD 1s ticker registered")
+        local btn = env.HIVEFarmHUDDisenchantBtn
+        env.state.now = env.state.now + 29
+        ticker.cb()
+        eq(btn.valFs:GetText(), "1s", "resting 1s ticker reaches 1s")
+
+        -- Next second (no BAG_UPDATE_COOLDOWN fired): ticker MUST flip button from 1s disabled -> ready /use 16
+        env.state.now = env.state.now + 2
+        ticker.cb()
+        eq(btn:GetAttribute("type1"), "macro", "resting 1s ticker flips button to ready without BAG_UPDATE_COOLDOWN")
+        eq(btn:GetAttribute("macrotext1"), "/use 16", "resting 1s ticker arms /use 16")
+        eq(ns.BagActions.HasCombineCooldown(), false, "HasCombineCooldown returns false once ready")
+    end
+
+    -- (e) ResetSession (New) persists uncombined BoP swords into pendingVendor; frozen combineValues survive DE price change
+    do
+        local env, ns = boot({ now = 1700744000, locale = "enUS", class = "PALADIN", level = 60 })
+        local sangLink, jangLink = registerSulthrazeItems(env)
+        env.state.bags[0] = { slots = 16, bagType = 0, items = {} }
+        ns.Tracker.StartSession()
+        env.state.bags[0].items[1] = { itemID = 9379, stackCount = 1, hyperlink = sangLink, quality = 3, isBound = true, guid = "Item-pv-s" }
+        env.state.bags[0].items[2] = { itemID = 11086, stackCount = 1, hyperlink = jangLink, quality = 3, isBound = true, guid = "Item-pv-j" }
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(sangLink))
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(jangLink))
+        env.FireEvent("BAG_UPDATE_DELAYED")
+
+        -- Clicking New without combining must keep both BoP swords queued in pendingVendor
+        ns.Tracker.ResetSession(false)
+        eq(#ns.BagActions.ScanMerchant(), 2, "ResetSession persists uncombined ZF swords to pendingVendor")
+    end
+
+    do
+        local env, ns = boot({ now = 1700745000, locale = "enUS", class = "MAGE", level = 60, enchanter = true })
+        local sangLink, jangLink, sulLink = registerSulthrazeItems(env)
+        ns.db.prices.bopUseDisenchant = true
+        ns.db.prices.deductAHCut = false
+        local deVal = 29500
+        env.TSM_API = {
+            ToItemString = function(link) return link and link:match("item:%d+") end,
+            GetCustomPriceValue = function(src, itemStr)
+                if src == "Destroy" and itemStr == "item:9379" then return deVal end
+            end,
+        }
+        ns.Prices.InvalidateCache()
+        env.state.inInstance, env.state.instanceType, env.state.instanceID, env.state.instanceName = true, "party", 209, "Zul'Farrak"
+        ns.Tracker.StartSession()
+        ns.Tracker.StartRun(209, "Zul'Farrak", env.state.now)
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(sangLink))
+        env.state.now = env.state.now + 200
+        ns.Tracker.FinishRun(env.state.now)
+        local hist1 = ns.db.runHistory[1]
+        eq(hist1.copper, 29500, "Run #1 froze Sang'thraze at 2g 95s DE value")
+
+        -- DE price shifts down to vendor before combining in Run #2 -> Run #1 still reconciles to exact 0c
+        deVal = 20000
+        ns.Prices.InvalidateCache()
+        ns.Tracker.RevalueAllItems()
+        env.state.now = env.state.now + 20
+        ns.Tracker.StartRun(209, "Zul'Farrak", env.state.now)
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(jangLink))
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_CREATED_SELF:format(sulLink))
+        eq(hist1.copper, 0, "frozen combineValues deducts exact 29500 from Run #1 despite later DE price change")
+        eq(ns.db.lifetime.zones["inst:209"].measuredCopper, 0, "lifetime measuredCopper leaves zero drift after price shift")
+    end
+end)
+
 dofile("tests/bag_safety.lua")(test, eq, boot)
 dofile("tests/run_values.lua")(test, eq, boot)
 dofile("tests/presentation.lua")(test, eq, boot)

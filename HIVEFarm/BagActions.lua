@@ -407,7 +407,7 @@ local function sameOffer(a, b)
         and a.isBoP == b.isBoP
 end
 
-function BA.ScanMerchant()
+function BA.ScanMerchant(ignoreCombineHold)
     local cands, used, copies, possible = {}, {}, {}, {}
     local totalVal, batchVal = 0, 0
     held, waitingItems, forReview = {}, {}, {}
@@ -415,7 +415,10 @@ function BA.ScanMerchant()
     local saved = getPendingVendor(false)
     if saved and not next(saved) then saved = nil end
     if C_Container and session then
-        local combineHold, combineWaiting = BA.GetCombineHold(true)
+        local combineHold, combineWaiting = nil, nil
+        if not ignoreCombineHold then
+            combineHold, combineWaiting = BA.GetCombineHold(true)
+        end
         local refreshedQuotes = {}
         for bag = 0, ID.LastBag do
             local ok, slots = pcall(C_Container.GetContainerNumSlots, bag)
@@ -517,7 +520,7 @@ function BA.PersistSessionVendorLoot()
     persistOfflineOffers(ns.db.session)
     -- Reset may precede the delayed bag event for the final drop.
     ID.WithBagScan(ns.Disenchant.Scan)
-    local cands = BA.ScanMerchant()
+    local cands = BA.ScanMerchant(true)
     local added = 0
     for i = 1, #cands do
         local c = cands[i]
@@ -1629,6 +1632,50 @@ local function findApprovedBagItem(itemID)
     return nil
 end
 
+-- Verify that every physical copy of a non-useItemID combine ingredient across bags and
+-- equipment is an unmodified, session-approved bag copy (so WoW can never consume worn,
+-- enchanted, equipment-set or pre-existing gear alongside a fresh session drop).
+local function allCopiesApproved(itemID, minNeeded)
+    if not ns.PlainNum(itemID) or not C_Container or type(C_Container.GetContainerItemInfo) ~= "function" then
+        return false
+    end
+    if type(GetInventoryItemID) == "function" then
+        local firstSlot = tonumber(INVSLOT_FIRST_EQUIPPED) or 1
+        local lastSlot = tonumber(INVSLOT_LAST_EQUIPPED) or 19
+        for slot = firstSlot, lastSlot do
+            local okE, eqID = pcall(GetInventoryItemID, "player", slot)
+            if not okE or ns.IsSecret(eqID) or eqID == itemID then return false end
+        end
+    end
+    local clean = 0
+    for bag = 0, ID.LastBag do
+        local slots = ID.BagSize(bag)
+        if not ns.PlainNum(slots) then return false end
+        for slot = 1, slots do
+            local okI, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
+            if not okI or ns.IsSecret(info) then return false end
+            if info then
+                if not ID.Readable(info) then
+                    local okID, cid = pcall(C_Container.GetContainerItemID, bag, slot)
+                    if not okID or not ns.PlainNum(cid) or cid == itemID then return false end
+                elseif info.itemID == itemID then
+                    local guid = ID.GUID(bag, slot)
+                    local count = stackOf(info)
+                    local key = itemKey(info.hyperlink, itemID)
+                    if not guid or count ~= 1 or info.isLocked or info.hasLoot or ID.Loading(guid)
+                        or not ID.Owns(guid, key, 1)
+                        or ID.QuestProtected(bag, slot)
+                        or ID.GearProtected(bag, slot, info.hyperlink) then
+                        return false
+                    end
+                    clean = clean + 1
+                end
+            end
+        end
+    end
+    return clean >= (minNeeded or 1)
+end
+
 local function combineEligible(recipe)
     if not recipe or not recipe.useItemID or not recipe.resultID then return false end
     if recipe.swordClasses and not SWORD_CLASSES[ns.PlayerClass()] then return false end
@@ -1672,7 +1719,7 @@ local function evaluateCombine(allowPaused)
                     if allPresent then
                         for i = 1, #matches do
                             local m = matches[i]
-                            if m.id ~= recipe.useItemID and not findApprovedBagItem(m.id) then
+                            if m.id ~= recipe.useItemID and not allCopiesApproved(m.id, m.qty or 1) then
                                 allPresent = false
                                 break
                             end
@@ -1683,7 +1730,7 @@ local function evaluateCombine(allowPaused)
                         local useMeta = ns.Prices.GetItemMeta(bagUse and bagUse.link or nil, recipe.useItemID)
                         local missingMeta = not sulMeta or not sulMeta.saleDataReady
                         if missingMeta then waitingCombineItems[resultID] = true end
-                        local partsVal = 0
+                        local partsVal, unsafeDE = 0, false
                         if not missingMeta then
                             for i = 1, #matches do
                                 local m = matches[i]
@@ -1695,8 +1742,13 @@ local function evaluateCombine(allowPaused)
                                     break
                                 end
                                 local single = q.value or 0
-                                if isEnchanter and q.deValue and q.deStatus ~= "stale" and q.deValue > single then
-                                    single = q.deValue
+                                if isEnchanter then
+                                    if q.deStatus == "stale" or q.deStatus == "missing"
+                                        or (not q.deValue and entry and entry.hadDE) then
+                                        unsafeDE = true
+                                        break
+                                    end
+                                    if q.deValue and q.deValue > single then single = q.deValue end
                                 end
                                 partsVal = partsVal + single * (m.qty or 1)
                             end
@@ -1707,7 +1759,7 @@ local function evaluateCombine(allowPaused)
                                 local m = matches[i]
                                 waitingCounts[m.id] = (waitingCounts[m.id] or 0) + (m.qty or 1)
                             end
-                        else
+                        elseif not unsafeDE then
                             local sulVal = ns.Prices.Evaluate(sulMeta.link, resultID)
                             local gain = sulVal - partsVal
                             if gain > 0 then
@@ -1799,7 +1851,7 @@ function BA.CanCombine(item)
     if recipe.uniqueResult and hasInventoryItem(recipe.resultID) ~= false then return false end
     for i = 1, #recipe.inputs do
         local compID = recipe.inputs[i].id
-        if compID ~= recipe.useItemID and not findApprovedBagItem(compID) then return false end
+        if compID ~= recipe.useItemID and not allCopiesApproved(compID, recipe.inputs[i].qty or 1) then return false end
     end
     if item.stage == "equip" then
         if not ID.Owns(item.guid, item.key, 1) then return false end
@@ -1836,7 +1888,7 @@ function BA.SkipCombine(resultID)
 end
 
 function BA.HasCombineCooldown()
-    if not combineCand then return false end
+    if not combineCand or combineCand.stage ~= "cooldown" then return false end
     if combineCand.equipSlot then
         local rem = getEquipCooldownRem(combineCand.equipSlot)
         combineCand.cooldownRem = rem
@@ -1891,7 +1943,7 @@ function BA.ShowCombineTooltip(owner)
             UI.TipSpacer(tip)
             UI.TipHint(tip, L.TIP_KEY_LCLICK or "Left-click", L.COMBINE_ACT_COMBINE or "Combine swords")
         end
-        UI.TipHint(tip, L.TIP_KEY_SKIP_DE or "× / Right-click", L.TIP_ACT_SKIP or "Skip item")
+        UI.TipHint(tip, L.TIP_KEY_SKIP_DE or "× / Right-click", L.COMBINE_ACT_SKIP or "Skip combine")
     end
     tip:Show()
 end

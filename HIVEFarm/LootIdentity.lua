@@ -339,6 +339,42 @@ local function itemType(key)
     return tonumber(key:match("^item:(%d+)"))
 end
 
+local function equippedLink(slot)
+    if type(GetInventoryItemLink) ~= "function" then return nil end
+    local ok, link = pcall(GetInventoryItemLink, "player", slot)
+    if ok and ns.PlainStr(link) then return link end
+end
+
+local function rememberEquippedCombine(char, guid, rec, slot)
+    local eqLink = equippedLink(slot)
+    if eqLink and ID.LinkEnhanced(eqLink) then return false end
+    if type(session.combineEquipped) ~= "table" then session.combineEquipped = {} end
+    if type(session.combineEquipped[char]) ~= "table" then session.combineEquipped[char] = {} end
+    session.combineEquipped[char][guid] = {
+        key = rec.key, count = rec.count, zone = rec.zone, run = rec.run,
+        trimmed = rec.trimmed, filtered = rec.filtered, parts = rec.parts,
+        hadQuote = rec.hadQuote, hadDE = rec.hadDE,
+    }
+    if not eqLink then
+        local id = itemType(rec.key)
+        if id then wornGaps[id], uncertain[id] = true, true end
+    end
+    return true
+end
+
+local function equippedSlotOf(guid)
+    if not C_Item or type(C_Item.GetItemLocation) ~= "function" then return nil end
+    local ok, loc = pcall(C_Item.GetItemLocation, guid)
+    if not ok or not ns.Plain(loc) then return nil end
+    if loc.IsBagAndSlot and loc:IsBagAndSlot() then return nil end
+    if loc.IsEquipmentSlot and loc:IsEquipmentSlot() then
+        local slot = loc.GetEquipmentSlot and loc:GetEquipmentSlot() or loc.slot
+        if ns.PlainNum(slot) then return slot end
+    elseif ns.PlainNum(loc.slot) then
+        return loc.slot
+    end
+end
+
 -- Most stacks have one origin. Keep a breakdown only if new loot joins
 -- a proven stack from a different run, zone or period of the statistics.
 -- These quantities are for accounting only, never for authorising a sale.
@@ -648,14 +684,15 @@ local function observe()
         if restoredCounts then restoredCounts[key] = (restoredCounts[key] or 0) + count end
         local record = approved[guid]
         if not record and combineMap and combineMap[guid] then
-            local saved = combineMap[guid]
-            combineMap[guid] = nil
-            if type(saved) == "table" and count == 1 and saved.key == key and session.items[key]
-                and not gaps[row.id] and not uncertain[row.id]
-                and not ID.QuestProtected(row.nextBag, row.nextSlot)
-                and not ID.GearProtected(row.nextBag, row.nextSlot, row.nextLink) then
-                approved[guid] = saved
-                record = saved
+            if not gaps[row.id] and not uncertain[row.id] then
+                local saved = combineMap[guid]
+                combineMap[guid] = nil
+                if type(saved) == "table" and count == 1 and saved.key == key and session.items[key]
+                    and not ID.QuestProtected(row.nextBag, row.nextSlot)
+                    and not ID.GearProtected(row.nextBag, row.nextSlot, row.nextLink) then
+                    approved[guid] = saved
+                    record = saved
+                end
             end
         end
         local previous = bags[guid]
@@ -756,9 +793,18 @@ local function observe()
         receipts = {}
     end
     if not busy then
+        local char = ns.CharKey()
         for guid, record in pairs(approved) do
-            local keep = gaps[itemType(record.key)] and (record.count == 1 or ID.Loading(guid))
+            local id = itemType(record.key)
+            local keep = gaps[id] and (record.count == 1 or ID.Loading(guid))
             if not current[guid] and not keep and not ID.SameStack(guid, record.count) then
+                if ns.Tracker and ns.Tracker.IsCombineUseItem and ns.Tracker.IsCombineUseItem(id) then
+                    local eqSlot = equippedSlotOf(guid)
+                    if eqSlot then
+                        rememberEquippedCombine(char, guid, record, eqSlot)
+                        combineMap = session.combineEquipped and session.combineEquipped[char]
+                    end
+                end
                 approved[guid] = nil
             end
         end
@@ -786,12 +832,6 @@ local function wornID(slot)
     return C_Item.GetItemID(ItemLocation:CreateFromEquipmentSlot(slot))
 end
 
-local function equippedLink(slot)
-    if type(GetInventoryItemLink) ~= "function" then return nil end
-    local ok, link = pcall(GetInventoryItemLink, "player", slot)
-    if ok and ns.PlainStr(link) then return link end
-end
-
 local function protectEquipped()
     local char = ns.CharKey()
     local pending = ns.db.pendingVendor[char]
@@ -813,20 +853,14 @@ local function protectEquipped()
         elseif guid then
             local rec = approved and approved[guid]
             if rec and ns.Tracker and ns.Tracker.IsCombineUseItem and ns.Tracker.IsCombineUseItem(itemType(rec.key)) then
-                local eqLink = equippedLink(slot)
-                if eqLink and not ID.LinkEnhanced(eqLink) then
-                    if type(session.combineEquipped) ~= "table" then session.combineEquipped = {} end
-                    if type(session.combineEquipped[char]) ~= "table" then session.combineEquipped[char] = {} end
-                    combineMap = session.combineEquipped[char]
-                    combineMap[guid] = {
-                        key = rec.key, count = rec.count, zone = rec.zone, run = rec.run,
-                        trimmed = rec.trimmed, filtered = rec.filtered, parts = rec.parts,
-                        hadQuote = rec.hadQuote, hadDE = rec.hadDE,
-                    }
-                end
+                rememberEquippedCombine(char, guid, rec, slot)
+                combineMap = session.combineEquipped and session.combineEquipped[char]
             elseif combineMap and combineMap[guid] then
                 local eqLink = equippedLink(slot)
-                if not eqLink or ID.LinkEnhanced(eqLink) then
+                if not eqLink then
+                    local ok, id = pcall(wornID, slot)
+                    if ok and ns.PlainNum(id) and id > 0 then wornGaps[id], uncertain[id] = true, true end
+                elseif ID.LinkEnhanced(eqLink) then
                     combineMap[guid] = nil
                 end
             end

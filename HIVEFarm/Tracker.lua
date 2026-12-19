@@ -58,6 +58,10 @@ local COMBINE_SPELLS = {
 local COMBINE_USE_ITEMS = {
     [11086] = 9372,
 }
+local COMBINE_INPUT_ITEMS = {
+    [9379] = true,
+    [11086] = true,
+}
 
 function Tracker.GetCombineRecipes()
     return COMBINE_RECIPES
@@ -2759,14 +2763,25 @@ local function applyCombine(s, link, id, qty, matches)
         if entry and orun and orun ~= activeSerial then
             local hist = findFinishedRun(s, orun)
             if hist then
-                local fixed, est = 0, 0
-                if not entry.pendingQualityCheck then
-                    fixed, est = splitValue(entry, m.qty)
+                local total, fixed = 0, 0
+                local frozen = hist.combineValues and hist.combineValues[m.key]
+                if frozen and (frozen.count or 0) > 0 then
+                    local take = math.min(m.qty, frozen.count)
+                    total = math.floor((frozen.total * take) / frozen.count + 0.5)
+                    fixed = math.floor((frozen.fixed * take) / frozen.count + 0.5)
+                    frozen.total = math.max(0, frozen.total - total)
+                    frozen.fixed = math.max(0, frozen.fixed - fixed)
+                    frozen.count = frozen.count - take
+                    if frozen.count <= 0 then hist.combineValues[m.key] = nil end
+                    if not next(hist.combineValues) then hist.combineValues = nil end
+                elseif not entry.pendingQualityCheck then
+                    local f, e = splitValue(entry, m.qty)
+                    total, fixed = f + e, f
                 end
                 finishedDeductions[#finishedDeductions + 1] = {
                     hist = hist, entry = entry, qty = m.qty,
-                    pending = entry.pendingQualityCheck == true,
-                    total = fixed + est, fixed = fixed,
+                    pending = (not frozen) and entry.pendingQualityCheck == true,
+                    total = total, fixed = fixed,
                 }
             end
         end
@@ -3292,6 +3307,17 @@ function Tracker.FinishRun(now, forceIfActivity)
 
     local s = ensureSession()
     local serial = run.lootSerial
+    local frozenCombineValues = nil
+    if type(run.items) == "table" and s and type(s.items) == "table" then
+        for key, count in pairs(run.items) do
+            local entry = s.items[key]
+            if entry and count > 0 and COMBINE_INPUT_ITEMS[entry.id] and not entry.pendingQualityCheck then
+                local f, e = splitValue(entry, count)
+                frozenCombineValues = frozenCombineValues or {}
+                frozenCombineValues[key] = { count = count, total = f + e, fixed = f }
+            end
+        end
+    end
     local runCopper, confirmed, pending = runTotals(run, s, true)
     local measured = run.measured == true and not run.missedActivity
     -- A reset alt can put the shared clock on city pause before the
@@ -3349,6 +3375,7 @@ function Tracker.FinishRun(now, forceIfActivity)
         owner = run.owner,
         lootSerial = serial,
         sessionStart = s.startedAt,
+        combineValues = frozenCombineValues,
     })
     if serial then
         for _, roll in pairs(rolls) do

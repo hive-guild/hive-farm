@@ -646,7 +646,14 @@ function M.CreateEnv(opts)
                 end
             end
             for slot, it in pairs(state.equipment) do
-                if itemGuid(it) == guid then return { slot = slot } end
+                if itemGuid(it) == guid then
+                    return {
+                        slot = slot,
+                        IsBagAndSlot = function() return false end,
+                        IsEquipmentSlot = function() return true end,
+                        GetEquipmentSlot = function(self) return self.slot end,
+                    }
+                end
             end
         end,
         GetItemInfo = function(query)
