@@ -720,7 +720,7 @@ end
 local function deferPrice(dst, entry, count, zoneKey)
     if not dst.pendingItems then dst.pendingItems = {} end
     dst.pendingItems[#dst.pendingItems + 1] = {
-        id = entry.id, link = entry.link, count = count, zoneKey = zoneKey,
+        id = entry.id, key = entry.key, link = entry.link, count = count, zoneKey = zoneKey,
         canDisenchant = entry.canDisenchant, ambiguousVariant = entry.ambiguousVariant,
         minQuality = ns.db.prices.minQuality or 0, forcedVendor = entry.forcedVendor,
     }
@@ -1924,6 +1924,17 @@ local function resolveDeferred(dst, itemID)
                 elseif dst.duration then
                     dst.copper = dst.copper + value
                     dst.confirmed = dst.confirmed + vendor
+                    if COMBINE_INPUT_ITEMS[p.id] and p.key and value > 0 then
+                        dst.combineValues = dst.combineValues or {}
+                        local rec = dst.combineValues[p.key]
+                        if rec then
+                            rec.count = rec.count + p.count
+                            rec.total = rec.total + value
+                            rec.fixed = rec.fixed + vendor
+                        else
+                            dst.combineValues[p.key] = { count = p.count, total = value, fixed = vendor }
+                        end
+                    end
                 else
                     dst.frozenItemCopper = dst.frozenItemCopper + value
                     dst.frozenVendorCopper = dst.frozenVendorCopper + vendor
@@ -3312,9 +3323,17 @@ function Tracker.FinishRun(now, forceIfActivity)
         for key, count in pairs(run.items) do
             local entry = s.items[key]
             if entry and count > 0 and COMBINE_INPUT_ITEMS[entry.id] and not entry.pendingQualityCheck then
-                local f, e = splitValue(entry, count)
-                frozenCombineValues = frozenCombineValues or {}
-                frozenCombineValues[key] = { count = count, total = f + e, fixed = f }
+                local sale = run.sold and run.sold[key]
+                local soldCount = (sale and sale.count) or 0
+                local unsold = count - soldCount
+                if unsold > 0 then
+                    local fAll, eAll = splitValue(entry, count, soldCount, sale and sale.copper)
+                    local soldPaid = math.min(count, soldCount) > 0 and ((sale and sale.copper) or 0) or 0
+                    local totalUnsold = math.max(0, (fAll + eAll) - soldPaid)
+                    local fixedUnsold = math.max(0, fAll - soldPaid)
+                    frozenCombineValues = frozenCombineValues or {}
+                    frozenCombineValues[key] = { count = unsold, total = totalUnsold, fixed = fixedUnsold }
+                end
             end
         end
     end

@@ -2701,6 +2701,7 @@ function HUD.Refresh(clockOnly, now)
     hudCache.runPb = run.pb
     hudCache.pbFlash = run.pbFlash
     hudCache.combineSig = ns.BagActions and ns.BagActions.GetCombineTickSig and ns.BagActions.GetCombineTickSig() or ""
+    hudCache.combineCooling = hudCache.combineSig:sub(1, 9) == "cooldown:"
     if not isTopAnchor(cfg.point, cfg.relPoint) then
         normalizeRootAnchor(true, false)
     end
@@ -2772,7 +2773,7 @@ local function build()
             local hasPB = (ns.Tracker and ns.Tracker.HasPBFlash and ns.Tracker.HasPBFlash()) or false
             local hasConfirm = (confirmResetUntil > 0)
             local hasCombineCD = (db.hud and db.hud.shown) and (
-                (hudCache.combineSig and hudCache.combineSig:sub(1, 9) == "cooldown:")
+                hudCache.combineCooling
                 or (ns.BagActions and ns.BagActions.HasCombineCooldown and ns.BagActions.HasCombineCooldown())
             ) or false
             if not (running or hasRun or hasLocks or hasPB or hasConfirm or hasCombineCD) then

@@ -684,7 +684,7 @@ local function observe()
         if restoredCounts then restoredCounts[key] = (restoredCounts[key] or 0) + count end
         local record = approved[guid]
         if not record and combineMap and combineMap[guid] then
-            if not gaps[row.id] and not uncertain[row.id] then
+            if not gaps[row.id] and not deferred[row.id] then
                 local saved = combineMap[guid]
                 combineMap[guid] = nil
                 if type(saved) == "table" and count == 1 and saved.key == key and session.items[key]
@@ -814,8 +814,10 @@ local function observe()
             end
         end
         if combineMap then
-            for guid in pairs(combineMap) do
-                if not current[guid] and not ID.Loading(guid) then
+            for guid, rec in pairs(combineMap) do
+                local id = type(rec) == "table" and rec.key and itemType(rec.key) or nil
+                local waiting = id and (gaps[id] or deferred[id] or uncertain[id])
+                if not current[guid] and not waiting and not ID.Loading(guid) then
                     local okLoc, loc = pcall(C_Item.GetItemLocation, guid)
                     if okLoc and not ns.IsSecret(loc) and (not loc or (loc.IsBagAndSlot and loc:IsBagAndSlot())) then
                         combineMap[guid] = nil

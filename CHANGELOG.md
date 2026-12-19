@@ -9,7 +9,7 @@
 
 ### Deutsch
 
-- **Sul’thraze der Peitscher direkt im HUD anbieten und richtig anrechnen.** Sobald du in Zul’Farrak **Sang’thraze der Deflektor** und **Jang’thraze der Beschützer** in deiner Session gelootet hast, bietet HIVE Farm (sofern Kombinieren mehr Gold bringt und dein Charakter Schwerter anlegen kann) eine geführte HUD-Aktion an: erster Klick legt **Jang’thraze** an, danach zählt der Button den 30-Sekunden-Ausrüst-Cooldown runter, und der zweite Klick kombiniert beide Schwerter zu **Sul’thraze der Peitscher**.
+- **Sul’thraze der Peitscher direkt im HUD anbieten und richtig anrechnen.** Sobald du in Zul’Farrak **Sang’thraze der Schmetterer** und **Jang’thraze der Beschützer** in deiner Session gelootet hast, bietet HIVE Farm (sofern Kombinieren mehr Gold bringt und dein Charakter Schwerter anlegen kann) eine geführte HUD-Aktion an: erster Klick legt **Jang’thraze** an, danach zählt der Button den 30-Sekunden-Ausrüst-Cooldown runter, und der zweite Klick kombiniert beide Schwerter zu **Sul’thraze der Peitscher**.
 - **Exakter Session- & Run-Wert plus Händler-Schutz.** Beim Schmieden nimmt HIVE Farm die beiden blauen Einzelschwerter automatisch aus der Session raus und rechnet stattdessen das epische Schwert mit seinem höheren Händlerwert an — direkt im Run genauso wie pausiert in der Stadt, ohne Altbestand aus den Taschen einzuschleusen. Solange der Kombinieren-Hinweis aktiv (und nicht übersprungen) ist, hält der Händler-Knopf die beiden Schwerter zurück, damit sie nicht aus Versehen einzeln verkauft werden.
 
 ## 1.1.1
