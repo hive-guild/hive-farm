@@ -6375,6 +6375,205 @@ test("HUD combine guards: class/level, off-hand slot 17, Unique Sul'thraze, high
     end
 end)
 
+test("Council R2 regression suite: equipped gear protection, swap-back recovery, cross-run & town runHistory amend, holds, DE exclusion, ticker & zone context reset", function()
+    -- (a) Pre-existing/enchanted equipped Jang'thraze is never consumed; enchanted Sang'thraze is rejected
+    do
+        local env, ns = boot({ now = 1700730000, locale = "enUS", class = "WARRIOR", level = 60 })
+        local sangLink, jangLink = registerSulthrazeItems(env)
+        local enchJang = "|cff0070dd|Hitem:11086:1900:::::::60:::::::|h[Jang'thraze the Protector]|h|r"
+        local enchSang = "|cff0070dd|Hitem:9379:1900:::::::60:::::::|h[Sang'thraze the Deflector]|h|r"
+        env.state.bags[0] = { slots = 16, bagType = 0, items = {} }
+        -- Player already wears an old enchanted Jang'thraze before the session starts
+        env.state.equipment[16] = { itemID = 11086, stackCount = 1, hyperlink = enchJang, quality = 3, isBound = true, guid = "Item-old-worn-jang" }
+        ns.Tracker.StartSession()
+
+        -- Loot a fresh session pair into bags
+        env.state.bags[0].items[1] = { itemID = 9379, stackCount = 1, hyperlink = sangLink, quality = 3, isBound = true, guid = "Item-new-sang" }
+        env.state.bags[0].items[2] = { itemID = 11086, stackCount = 1, hyperlink = jangLink, quality = 3, isBound = true, guid = "Item-new-jang" }
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(sangLink))
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(jangLink))
+        env.FireEvent("BAG_UPDATE_DELAYED")
+
+        local act = ns.BagActions.GetHudAction()
+        assert(act and act.kind == "combine", "offers combine for fresh session pair despite old worn Jang'thraze")
+        eq(act.item.stage, "equip", "never jumps to /use 16 on pre-existing worn Jang'thraze")
+        eq(act.item.guid, "Item-new-jang", "targets only the session-approved bag Jang'thraze")
+
+        -- Enchanting Sang'thraze in bags blocks combine immediately
+        env.state.bags[0].items[1].hyperlink = enchSang
+        env.FireEvent("BAG_UPDATE_DELAYED")
+        eq(ns.BagActions.ScanCombine(), nil, "enchanted Sang'thraze in bags is protected from combine")
+    end
+
+    -- (b) Swapping Jang'thraze back to bags during 30s cooldown restores approval for both combine and merchant
+    do
+        local env, ns = boot({ now = 1700731000, locale = "deDE", class = "PALADIN", level = 60 })
+        ns.HUD.SetShown(false)
+        local sangLink, jangLink = registerSulthrazeItems(env)
+        env.state.bags[0] = { slots = 16, bagType = 0, items = {} }
+        ns.Tracker.StartSession()
+        env.state.bags[0].items[1] = { itemID = 9379, stackCount = 1, hyperlink = sangLink, quality = 3, isBound = true, guid = "Item-sw-sang" }
+        env.state.bags[0].items[2] = { itemID = 11086, stackCount = 1, hyperlink = jangLink, quality = 3, isBound = true, guid = "Item-sw-jang" }
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(sangLink))
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(jangLink))
+        env.FireEvent("BAG_UPDATE_DELAYED")
+
+        -- Equip session Jang'thraze -> 30s cooldown
+        env.state.bags[0].items[2] = nil
+        env.state.equipment[16] = { itemID = 11086, stackCount = 1, hyperlink = jangLink, quality = 3, isBound = true, guid = "Item-sw-jang" }
+        env.state.equipCooldowns[16] = { start = env.GetTime(), duration = 30 }
+        env.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+        env.FireEvent("BAG_UPDATE_DELAYED")
+        eq(ns.BagActions.HasCombineCooldown(), true, "cooldown active after equipping session Jang'thraze")
+
+        -- Even with HUD hidden, HasCombineCooldown live-expires past 30s so idle ticker sleeps cleanly
+        env.state.now = env.state.now + 31
+        eq(ns.BagActions.HasCombineCooldown(), false, "HasCombineCooldown expires live even while HUD is hidden")
+
+        -- Swap Jang'thraze back into bags unmodified -> session ownership is restored
+        env.state.equipment[16] = nil
+        env.state.bags[0].items[2] = { itemID = 11086, stackCount = 1, hyperlink = jangLink, quality = 3, isBound = true, guid = "Item-sw-jang" }
+        env.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, false)
+        env.FireEvent("BAG_UPDATE_DELAYED")
+
+        local backAct = ns.BagActions.GetHudAction()
+        assert(backAct and backAct.kind == "combine" and backAct.item.stage == "equip", "swapped-back Jang'thraze returns to equip stage")
+        ns.BagActions.SkipCombine()
+        eq(#ns.BagActions.ScanMerchant(), 2, "swapped-back Jang'thraze remains sellable at merchant after SkipCombine")
+    end
+
+    -- (c) Cross-run combine amends Run #1 (no double-counting!) and town combine amends finished runHistory/RunReview
+    do
+        local env, ns = boot({ now = 1700732000, locale = "enUS", class = "PALADIN", level = 60 })
+        local sangLink, jangLink, sulLink = registerSulthrazeItems(env)
+        env.state.inInstance, env.state.instanceType, env.state.instanceID, env.state.instanceName = true, "party", 209, "Zul'Farrak"
+        ns.Tracker.StartSession()
+        ns.Tracker.StartRun(209, "Zul'Farrak", env.state.now)
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(sangLink))
+        env.state.now = env.state.now + 200
+        ns.Tracker.FinishRun(env.state.now)
+
+        local hist1 = ns.db.runHistory[1]
+        eq(hist1.copper, 26383, "Run #1 recorded Sang'thraze before combine")
+
+        env.state.now = env.state.now + 20
+        ns.Tracker.StartRun(209, "Zul'Farrak", env.state.now)
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(jangLink))
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_CREATED_SELF:format(sulLink))
+
+        eq(hist1.copper, 0, "cross-run combine deducts consumed Sang'thraze from finished Run #1")
+        eq(ns.Tracker.GetRunState(env.state.now).copper, 63136, "active Run #2 receives Sul'thraze")
+        eq(hist1.copper + ns.Tracker.GetRunState(env.state.now).copper, 63136, "zero double counting across Run #1 + Run #2")
+        eq(ns.db.lifetime.zones["inst:209"].measuredCopper, 0, "lifetime measuredCopper for finished Run #1 amended cleanly")
+    end
+
+    do
+        local env, ns = boot({ now = 1700733000, locale = "deDE", class = "PALADIN", level = 60 })
+        local sangLink, jangLink, sulLink = registerSulthrazeItems(env)
+        env.state.inInstance, env.state.instanceType, env.state.instanceID, env.state.instanceName = true, "party", 209, "Zul'Farrak"
+        ns.Tracker.StartSession()
+        ns.Tracker.StartRun(209, "Zul'Farrak", env.state.now)
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(sangLink))
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(jangLink))
+        env.state.now = env.state.now + 200
+        ns.Tracker.FinishRun(env.state.now)
+
+        -- Combine after leaving ZF -> finished runHistory[1] & lifetime measuredCopper update to Sul'thraze
+        env.state.inInstance, env.state.instanceType, env.state.instanceID = false, "none", 0
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_CREATED_SELF:format(sulLink))
+        eq(ns.db.runHistory[1].copper, 63136, "post-run combine updates finished runHistory[1] to Sul'thraze")
+        eq(ns.db.runHistory[1].confirmed, 63136, "post-run combine updates finished run confirmed gold")
+        eq(ns.db.lifetime.zones["inst:209"].measuredCopper, 63136, "post-run combine updates lifetime measuredCopper")
+    end
+
+    -- (d) Manual pause hold, cold 9372 waiting hold, surplus copy sellable, DE exclusion & non-farm UI push guard
+    do
+        local env, ns = boot({ now = 1700734000, locale = "enUS", class = "MAGE", level = 60, enchanter = true })
+        local sangLink, jangLink, sulLink = registerSulthrazeItems(env)
+        -- DE pays 2g 95s per sword (above single vendor 2g 63s/2g 74s, but 2*2g 95s = 5g 90s < 6g 31s Sul'thraze!)
+        env.TSM_API = {
+            ToItemString = function(link) return link and link:match("item:%d+") end,
+            GetCustomPriceValue = function(src, itemStr)
+                if src == "Destroy" and (itemStr == "item:9379" or itemStr == "item:11086") then return 31053 end
+            end,
+        }
+        ns.Prices.InvalidateCache()
+        env.state.bags[0] = { slots = 16, bagType = 0, items = {} }
+        ns.Tracker.StartSession()
+        env.state.bags[0].items[1] = { itemID = 9379, stackCount = 1, hyperlink = sangLink, quality = 3, isBound = true, guid = "Item-h-s1" }
+        env.state.bags[0].items[2] = { itemID = 9379, stackCount = 1, hyperlink = sangLink, quality = 3, isBound = true, guid = "Item-h-s2" }
+        env.state.bags[0].items[3] = { itemID = 11086, stackCount = 1, hyperlink = jangLink, quality = 3, isBound = true, guid = "Item-h-j1" }
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(sangLink))
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(sangLink))
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(jangLink))
+        env.FireEvent("BAG_UPDATE_DELAYED")
+
+        -- DE.Scan holds 1x Sang'thraze + 1x Jang'thraze out of DE queue; only surplus 2nd Sang'thraze enters DE queue
+        local deQ = ns.Disenchant.GetQueue()
+        eq(#deQ, 1, "DE queue excludes active combine pair and keeps only surplus 2nd Sang'thraze")
+
+        -- Mail open blocks PUSHED Sul'thraze from consuming session swords
+        env.FireEvent("MAIL_SHOW")
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_PUSHED_SELF:format(sulLink))
+        eq(ns.db.session.items[ns.Tracker.LootKey(sulLink, 9372)], nil, "MAIL_SHOW blocks PUSHED Sul'thraze")
+        env.FireEvent("MAIL_CLOSED")
+
+        -- SkipCombine immediately frees the held swords into the DE queue
+        ns.BagActions.SkipCombine()
+        eq(#ns.Disenchant.GetQueue(), 3, "SkipCombine releases held swords into DE queue")
+    end
+
+    -- (d2) Non-enchanter merchant holds: manual pause, cold 9372 waiting hold, and surplus 2nd copy sellable
+    do
+        local env, ns = boot({ now = 1700734500, locale = "enUS", class = "PALADIN", level = 60, enchanter = false })
+        local sangLink, jangLink = registerSulthrazeItems(env)
+        env.state.bags[0] = { slots = 16, bagType = 0, items = {} }
+        ns.Tracker.StartSession()
+        env.state.bags[0].items[1] = { itemID = 9379, stackCount = 1, hyperlink = sangLink, quality = 3, isBound = true, guid = "Item-m-s1" }
+        env.state.bags[0].items[2] = { itemID = 9379, stackCount = 1, hyperlink = sangLink, quality = 3, isBound = true, guid = "Item-m-s2" }
+        env.state.bags[0].items[3] = { itemID = 11086, stackCount = 1, hyperlink = jangLink, quality = 3, isBound = true, guid = "Item-m-j1" }
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(sangLink))
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(sangLink))
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(jangLink))
+        env.FireEvent("BAG_UPDATE_DELAYED")
+
+        ns.Tracker.PauseSession()
+        eq(#ns.BagActions.ScanMerchant(), 1, "manual pause still holds 1 combine pair at merchant and sells only surplus 2nd Sang'thraze")
+
+        local savedSul = env.state.items[9372]
+        env.state.items[9372] = nil
+        ns.Prices.InvalidateCache()
+        eq(#ns.BagActions.ScanMerchant(), 1, "cold 9372 cache holds 1 combine pair as waiting at merchant")
+        env.state.items[9372] = savedSul
+        ns.Prices.InvalidateCache()
+    end
+
+    -- (e) Stuck UI context clears on PLAYER_LEAVING_WORLD so fresh loot (e.g. Big-mouth Clam) is approved after zoning
+    do
+        local env, ns = boot({ now = 1700735000, locale = "enUS", class = "PALADIN", level = 60 })
+        local clamLink = "|cnIQ1:|Hitem:7973::::::::60:1486::1::1:28:5255:::::|h[Big-mouth Clam]|h|r"
+        env.state.items[7973] = { id = 7973, name = "Big-mouth Clam", link = clamLink, quality = 1, icon = 134433, sellPrice = 46, classID = 15 }
+        env.state.bags[0] = { slots = 16, bagType = 0, items = {} }
+        ns.Tracker.StartSession()
+
+        -- Simulate a stuck MERCHANT_SHOW without MERCHANT_CLOSED before zoning into ZF
+        env.FireEvent("MERCHANT_SHOW")
+        eq(ns.LootIdentity.Blocked(), true, "MERCHANT_SHOW sets LootIdentity.Blocked")
+        env.FireEvent("PLAYER_LEAVING_WORLD")
+        env.FireEvent("PLAYER_ENTERING_WORLD")
+        eq(ns.LootIdentity.Blocked(), false, "PLAYER_LEAVING_WORLD clears stale UI context")
+        for i = #env.state.timers, 1, -1 do
+            if env.state.timers[i].delay == 1 then env.state.timers[i].cb(); break end
+        end
+
+        env.state.bags[0].items[1] = { itemID = 7973, stackCount = 1, hyperlink = clamLink, hasLoot = true, iconFileID = 134433, guid = "Item-clam-1" }
+        env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(clamLink))
+        env.FireEvent("BAG_UPDATE_DELAYED")
+        local act = ns.BagActions.GetHudAction()
+        assert(act and act.kind == "open" and act.item.id == 7973, "Big-mouth Clam is approved and offered to open after zoning")
+    end
+end)
+
 dofile("tests/bag_safety.lua")(test, eq, boot)
 dofile("tests/run_values.lua")(test, eq, boot)
 dofile("tests/presentation.lua")(test, eq, boot)

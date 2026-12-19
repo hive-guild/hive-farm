@@ -192,6 +192,7 @@ function DE.Scan(refresh)
 
     if #candidates > 0 then
         local usedPerKey = {}
+        local combineHold = ns.BagActions and ns.BagActions.GetCombineHold and ns.BagActions.GetCombineHold(true) or nil
         local scan = #candidates > 1 and {} or nil
         for i = 1, #candidates do
             local row = candidates[i]
@@ -212,7 +213,10 @@ function DE.Scan(refresh)
                 local allowed = ID.LootedCount(sessEntry)
                 local used = usedPerKey[key] or 0
                 local record = sessEntry and ID.Record(guid, key, 1)
-                if record and allowed > used and not skips[key]
+                local heldCombine = combineHold and combineHold[info.itemID] and combineHold[info.itemID] > 0
+                if heldCombine then
+                    combineHold[info.itemID] = combineHold[info.itemID] - 1
+                elseif record and allowed > used and not skips[key]
                     and not ns.Prices.IsVendorOverride(info.itemID, key) and isEquippableGear(link, info.itemID)
                     and not info.hasLoot and not ID.QuestProtected(bag, slot) and not ID.GearProtected(bag, slot, link) then
                     local qKey = link or info.itemID

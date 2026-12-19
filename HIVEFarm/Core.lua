@@ -82,7 +82,7 @@ local function bindCharacter()
     move(db.activeInstances)
     move(db.parkedRuns)
     move(db.pendingVendor)
-    if s then move(s.lootGuids); move(s.lootReview); move(s.carried); move(s.upgradeReview); move(s.looters) end
+    if s then move(s.lootGuids); move(s.combineEquipped); move(s.lootReview); move(s.carried); move(s.upgradeReview); move(s.looters) end
     local function reassign(run)
         if run and run.owner == legacy then run.owner = guid end
     end

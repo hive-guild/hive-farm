@@ -2771,7 +2771,7 @@ local function build()
             local hasLocks = db.entryDeniedUntil or (type(locks) == "table" and #locks > 0)
             local hasPB = (ns.Tracker and ns.Tracker.HasPBFlash and ns.Tracker.HasPBFlash()) or false
             local hasConfirm = (confirmResetUntil > 0)
-            local hasCombineCD = ns.BagActions and ns.BagActions.HasCombineCooldown and ns.BagActions.HasCombineCooldown() or false
+            local hasCombineCD = (db.hud and db.hud.shown) and ns.BagActions and ns.BagActions.HasCombineCooldown and ns.BagActions.HasCombineCooldown() or false
             if not (running or hasRun or hasLocks or hasPB or hasConfirm or hasCombineCD) then
                 if ns.Lockouts.NeedsZoneCheck() then ns.Lockouts.ReconcileZone() end
                 return

@@ -55,9 +55,16 @@ local COMBINE_RECIPES = {
 local COMBINE_SPELLS = {
     [11654] = 9372,
 }
+local COMBINE_USE_ITEMS = {
+    [11086] = 9372,
+}
 
 function Tracker.GetCombineRecipes()
     return COMBINE_RECIPES
+end
+
+function Tracker.IsCombineUseItem(itemID)
+    return ns.PlainNum(itemID) and COMBINE_USE_ITEMS[itemID] ~= nil
 end
 
 local lootPatterns = nil
@@ -2584,6 +2591,7 @@ local function matchCombineInputs(s, recipe, qty, preferSnapshot)
     local char = ns.CharKey()
     local myLooter = s.looters and s.looters[char]
     local approved = s.lootGuids and s.lootGuids[char]
+    local equippedApproved = s.combineEquipped and s.combineEquipped[char]
     local activeRun = ns.db and ns.db.run
     local activeSerial = activeRun and activeRun.lootSerial
     local reserved, matches = {}, {}
@@ -2594,9 +2602,10 @@ local function matchCombineInputs(s, recipe, qty, preferSnapshot)
         local need = (inp.qty or 1) * qty
         local chosen = nil
 
-        if type(approved) == "table" then
-            local bestGuid, bestRec
-            for guid, rec in pairs(approved) do
+        local bestGuid, bestRec
+        local function scanLedger(ledger)
+            if type(ledger) ~= "table" then return end
+            for guid, rec in pairs(ledger) do
                 if type(rec) == "table" and rec.key and (rec.count or 0) >= need then
                     local entry = s.items[rec.key]
                     local avail = entry and (ns.LootIdentity.LootedCount(entry) - (reserved[rec.key] or 0)) or 0
@@ -2610,20 +2619,22 @@ local function matchCombineInputs(s, recipe, qty, preferSnapshot)
                     end
                 end
             end
-            if bestRec then
-                chosen = {
-                    id = compID,
-                    key = bestRec.key,
-                    qty = need,
-                    origin = {
-                        zone = bestRec.zone,
-                        run = bestRec.run,
-                        trimmed = bestRec.trimmed,
-                        filtered = bestRec.filtered,
-                        parts = bestRec.parts,
-                    },
-                }
-            end
+        end
+        scanLedger(approved)
+        if not bestRec and compID == recipe.useItemID then scanLedger(equippedApproved) end
+        if bestRec then
+            chosen = {
+                id = compID,
+                key = bestRec.key,
+                qty = need,
+                origin = {
+                    zone = bestRec.zone,
+                    run = bestRec.run,
+                    trimmed = bestRec.trimmed,
+                    filtered = bestRec.filtered,
+                    parts = bestRec.parts,
+                },
+            }
         end
 
         if not chosen then
@@ -2692,16 +2703,93 @@ local function combineDestination(matches)
     return bestZone, bestRun
 end
 
+local function findFinishedRun(s, serial)
+    if not s or not serial or not ns.db or type(ns.db.runHistory) ~= "table" then return nil end
+    for i = 1, #ns.db.runHistory do
+        local hist = ns.db.runHistory[i]
+        if hist.lootSerial == serial and (not s.startedAt or hist.sessionStart == s.startedAt) then
+            return hist
+        end
+    end
+    return nil
+end
+
+local function amendFinishedRunDelta(hist, deltaCopper, deltaConfirmed)
+    if not hist then return end
+    if (hist.pendingCount or 0) == 0 then hist.countedCopper = hist.copper end
+    hist.copper = math.max(0, (hist.copper or 0) + deltaCopper)
+    hist.confirmed = math.max(0, math.min(hist.copper, (hist.confirmed or 0) + deltaConfirmed))
+    commitRunValue(hist)
+end
+
+local function removeDeferredInput(hist, entry, qty)
+    if not hist or type(hist.pendingItems) ~= "table" then return false end
+    local rem = qty
+    for i = #hist.pendingItems, 1, -1 do
+        local p = hist.pendingItems[i]
+        if p.id == entry.id and (not p.link or p.link == entry.link) then
+            local take = math.min(rem, p.count or 0)
+            p.count = (p.count or 0) - take
+            hist.pendingCount = math.max(0, (hist.pendingCount or 0) - take)
+            if p.count <= 0 then table.remove(hist.pendingItems, i) end
+            rem = rem - take
+            if rem <= 0 then break end
+        end
+    end
+    if #hist.pendingItems == 0 then
+        hist.pendingItems = nil
+        commitRunValue(hist)
+    end
+    return rem < qty
+end
+
 local function applyCombine(s, link, id, qty, matches)
     local destZone, destRun = combineDestination(matches)
+    local activeRun = ns.db and ns.db.run
+    local activeSerial = activeRun and activeRun.lootSerial
+    local finishedDest = (destRun and destRun ~= activeSerial) and findFinishedRun(s, destRun) or nil
+
+    -- Capture each component's value before decrementing so finished runs in runHistory
+    -- (and lifetime measuredCopper / RunReview) stay exact without cross-run double counting.
+    local finishedDeductions = {}
+    for i = 1, #matches do
+        local m = matches[i]
+        local entry = m.key and s.items[m.key]
+        local orun = m.origin and m.origin.run
+        if entry and orun and orun ~= activeSerial then
+            local hist = findFinishedRun(s, orun)
+            if hist then
+                local fixed, est = 0, 0
+                if not entry.pendingQualityCheck then
+                    fixed, est = splitValue(entry, m.qty)
+                end
+                finishedDeductions[#finishedDeductions + 1] = {
+                    hist = hist, entry = entry, qty = m.qty,
+                    pending = entry.pendingQualityCheck == true,
+                    total = fixed + est, fixed = fixed,
+                }
+            end
+        end
+    end
+
     for i = 1, #matches do
         local m = matches[i]
         Tracker.DecrementItem(m.key, m.qty, m.origin)
     end
+    for i = 1, #finishedDeductions do
+        local d = finishedDeductions[i]
+        if d.pending then
+            removeDeferredInput(d.hist, d.entry, d.qty)
+        elseif d.total > 0 then
+            amendFinishedRunDelta(d.hist, -d.total, -d.fixed)
+        end
+    end
+
     Tracker.AddLootedItem(link, id, qty, {
         session = s,
         zone = destZone,
         run = destRun,
+        finished = finishedDest,
         combine = true,
     }, false)
     pendingCombine = nil
@@ -2833,11 +2921,11 @@ function Tracker.OnChatLoot(msg)
         end
         return
     end
+    if isPushed and isNonFarmUIActive() then return end
     if isPushed and COMBINE_RECIPES[id] then
         handleCombinedItem(s, link, id, qty)
         return
     end
-    if isPushed and isNonFarmUIActive() then return end
     local followup, captured
     if not isPushed then
         followup, captured = lootSource(s, link, id, qty)
@@ -3259,6 +3347,8 @@ function Tracker.FinishRun(now, forceIfActivity)
         at = t,
         char = charName,
         owner = run.owner,
+        lootSerial = serial,
+        sessionStart = s.startedAt,
     })
     if serial then
         for _, roll in pairs(rolls) do
@@ -3817,6 +3907,7 @@ ns.On("LOGIN_DATA", function()
         closeContainer()
         pendingMap = nil
         pendingCombine = nil
+        inMerchant, inTrade, inMail, inBank, inAuction = false, false, false, false, false
     end)
     ns.RegisterEvent("UNIT_SPELLCAST_SENT", function(event, unit, _, castGUID, spellID)
         onCombineSpell(event, unit, castGUID, spellID)

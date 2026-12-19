@@ -14,7 +14,7 @@ files["HIVEFarm"] = {
         "CreateFrame", "UIParent", "GetTime", "GetServerTime", "time",
         "C_Timer", "C_Item", "C_Container", "C_ChatInfo", "C_TooltipInfo",
         "ItemLocation", "INVSLOT_FIRST_EQUIPPED", "INVSLOT_LAST_EQUIPPED", "SpellIsTargeting",
-        "GetInventoryItemID", "GetInventoryItemCooldown", "GetLootRollItemLink", "GetLootRollItemInfo",
+        "GetInventoryItemID", "GetInventoryItemLink", "GetInventoryItemCooldown", "GetLootRollItemLink", "GetLootRollItemInfo",
         "C_Spell", "C_SpellBook", "IsPlayerSpell", "GetSpellInfo",
         "IsInInstance", "GetInstanceInfo", "ResetInstances", "GetRealZoneText", "GetZoneText",
         "GetMoney", "InCombatLockdown", "UnitAffectingCombat", "UnitIsDeadOrGhost", "UnitIsAFK", "IsResting", "UnitName", "UnitGUID", "UnitClass", "UnitLevel", "GetRealmName",

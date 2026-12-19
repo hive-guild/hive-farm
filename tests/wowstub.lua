@@ -380,6 +380,11 @@ function M.CreateEnv(opts)
         local it = state.equipment[slot]
         return it and it.itemID or nil
     end
+    env.GetInventoryItemLink = function(unit, slot)
+        if unit ~= "player" then return nil end
+        local it = state.equipment[slot]
+        return it and it.hyperlink or nil
+    end
     env.GetInventoryItemCooldown = function(unit, slot)
         if unit ~= "player" then return 0, 0, 1 end
         local cd = state.equipCooldowns[slot]

@@ -58,10 +58,14 @@ end
 
 -- A saved outfit or a modification made after looting is an explicit sign
 -- that the player is using this piece, even if its item GUID did not change.
-function ID.GearProtected(bag, slot, link, requireDetails)
+function ID.LinkEnhanced(link, requireDetails)
     if not ns.Tracker.HasGearVariant(link) then return true end
     local upgrades = link:match("|Hitem:%d+:([%d]*:[%d]*:[%d]*:[%d]*:[%d]*):")
-    if (requireDetails and not upgrades) or (upgrades and upgrades:find("[^0:]")) then return true end
+    return (requireDetails and not upgrades) or (upgrades ~= nil and upgrades:find("[^0:]") ~= nil)
+end
+
+function ID.GearProtected(bag, slot, link, requireDetails)
+    if ID.LinkEnhanced(link, requireDetails) then return true end
     local ok, inSet = pcall(C_Container.GetContainerItemEquipmentSetInfo, bag, slot)
     return not ok or ns.IsSecret(inSet) or inSet ~= false
 end
@@ -270,12 +274,24 @@ function ID.CanReview(guid, key, id)
     return candidate == key
 end
 
+function ID.IsCombineEquipped(guid, key)
+    if leavingWorld or not equipmentReady or session ~= ns.db.session or not session or not guid then return false end
+    local map = session.combineEquipped and session.combineEquipped[ns.CharKey()]
+    local rec = map and map[guid]
+    return type(rec) == "table" and (not key or rec.key == key) and session.items and session.items[rec.key] ~= nil
+end
+
 -- Removing a row revokes permission for every copy of that item in this session.
 -- Otherwise looting an identical replacement would reactivate the removed GUID.
 function ID.Revoke(s, key)
     for _, records in pairs(s.lootGuids or {}) do
         for guid, record in pairs(records) do
             if record.key == key then records[guid] = nil end
+        end
+    end
+    for _, records in pairs(s.combineEquipped or {}) do
+        for guid, record in pairs(records) do
+            if type(record) == "table" and record.key == key then records[guid] = nil end
         end
     end
     if s ~= session then return end
@@ -625,11 +641,23 @@ local function observe()
     end
     local upgrade = legacyOwner ~= nil
     if upgrade then recoverLedger(current, gaps) end
+    local combineMap = session.combineEquipped and session.combineEquipped[ns.CharKey()]
     local restoredCounts = restoring and {} or nil
     for guid, row in pairs(current) do
         local count, key = row.nextCount, row.nextKey
         if restoredCounts then restoredCounts[key] = (restoredCounts[key] or 0) + count end
         local record = approved[guid]
+        if not record and combineMap and combineMap[guid] then
+            local saved = combineMap[guid]
+            combineMap[guid] = nil
+            if type(saved) == "table" and count == 1 and saved.key == key and session.items[key]
+                and not gaps[row.id] and not uncertain[row.id]
+                and not ID.QuestProtected(row.nextBag, row.nextSlot)
+                and not ID.GearProtected(row.nextBag, row.nextSlot, row.nextLink) then
+                approved[guid] = saved
+                record = saved
+            end
+        end
         local previous = bags[guid]
         if previous and (previous.key ~= key or previous.count > count) then
             decreased[previous.key] = true
@@ -739,6 +767,16 @@ local function observe()
                 if not current[guid] and not returning[guid] then review[guid] = nil end
             end
         end
+        if combineMap then
+            for guid in pairs(combineMap) do
+                if not current[guid] and not ID.Loading(guid) then
+                    local okLoc, loc = pcall(C_Item.GetItemLocation, guid)
+                    if okLoc and not ns.IsSecret(loc) and (not loc or (loc.IsBagAndSlot and loc:IsBagAndSlot())) then
+                        combineMap[guid] = nil
+                    end
+                end
+            end
+        end
     end
     stableBags = clear
     return true, matched
@@ -748,10 +786,18 @@ local function wornID(slot)
     return C_Item.GetItemID(ItemLocation:CreateFromEquipmentSlot(slot))
 end
 
+local function equippedLink(slot)
+    if type(GetInventoryItemLink) ~= "function" then return nil end
+    local ok, link = pcall(GetInventoryItemLink, "player", slot)
+    if ok and ns.PlainStr(link) then return link end
+end
+
 local function protectEquipped()
-    local pending = ns.db.pendingVendor[ns.CharKey()]
+    local char = ns.CharKey()
+    local pending = ns.db.pendingVendor[char]
+    local combineMap = session and session.combineEquipped and session.combineEquipped[char]
     wornGaps = {}
-    if not approved and not (pending and next(pending)) then return true end
+    if not approved and not (pending and next(pending)) and not (combineMap and next(combineMap)) then return true end
     for slot = INVSLOT_FIRST_EQUIPPED, INVSLOT_LAST_EQUIPPED do
         local guid = ID.GUID(nil, slot)
         if guid == nil then
@@ -765,6 +811,25 @@ local function protectEquipped()
                 if record.id == id then pending[key] = nil end
             end
         elseif guid then
+            local rec = approved and approved[guid]
+            if rec and ns.Tracker and ns.Tracker.IsCombineUseItem and ns.Tracker.IsCombineUseItem(itemType(rec.key)) then
+                local eqLink = equippedLink(slot)
+                if eqLink and not ID.LinkEnhanced(eqLink) then
+                    if type(session.combineEquipped) ~= "table" then session.combineEquipped = {} end
+                    if type(session.combineEquipped[char]) ~= "table" then session.combineEquipped[char] = {} end
+                    combineMap = session.combineEquipped[char]
+                    combineMap[guid] = {
+                        key = rec.key, count = rec.count, zone = rec.zone, run = rec.run,
+                        trimmed = rec.trimmed, filtered = rec.filtered, parts = rec.parts,
+                        hadQuote = rec.hadQuote, hadDE = rec.hadDE,
+                    }
+                end
+            elseif combineMap and combineMap[guid] then
+                local eqLink = equippedLink(slot)
+                if not eqLink or ID.LinkEnhanced(eqLink) then
+                    combineMap[guid] = nil
+                end
+            end
             known[guid], fresh[guid] = true, nil
             review[guid] = nil
             if approved then approved[guid] = nil end
@@ -945,7 +1010,7 @@ local function context(open, active)
     incompleteAt, retryBatch = nil, nil
     if open == "MERCHANT_SHOW" then keepRollMatches() else fresh, receipts = {}, {} end
     if not active then
-        ID.Refresh()
+        pcall(ID.Refresh)
         contexts[open] = nil
     end
     ns.Emit("BAG_CONTEXT_CHANGED")
@@ -967,6 +1032,7 @@ ns.On("LOGIN_DATA", function()
         if next(receipts) then ID.Refresh() end
         transferReady = ready and equipmentReady and not restoring
         leavingWorld = true
+        contexts = {}
         incompleteAt, retryBatch = nil, nil
         if transferReady then keepRollMatches() else fresh, receipts = {}, {} end
     end)
