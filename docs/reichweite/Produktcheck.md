@@ -1,6 +1,6 @@
 # HIVE Farm im Spiel prüfen
 
-**HIVE Farm 1.1.3 für WoW Forever 1.60.1.** Von 1.1.3-rc.2 oder rc.3 aus genügt `/reload`. Beim Update von 1.1.2 oder älter starte WoW einmal neu, damit es die zusätzliche Datei für Händlerverkäufe kennt. Mit `/hf status` prüfst du die geladene Version. Der letzte öffentlich geprüfte GitHub-Download ist 1.1.2.
+**HIVE Farm 1.1.3 für WoW Forever 1.60.1.** Beim Update von 1.1.2 oder älter starte WoW einmal neu, damit es die zusätzliche Datei für Händlerverkäufe kennt. Mit `/hf status` prüfst du die geladene Version.
 
 ## Schrift im HUD vergleichen
 
@@ -19,7 +19,7 @@ Deine aktuelle Session kann weiterlaufen. Lass **Neu** dafür in Ruhe.
 3. Öffne den Händler und merk dir den Preis des neuen Stapels. Verkauf nur diesen per Rechtsklick. Lass das Fenster offen, bis die Tasche aktualisiert ist. Gib noch einmal `/hf gold` ein. Die Zeile **Vom Händler** muss genau um den Verkaufspreis steigen. Der offene Beutewert sinkt entsprechend, sofern der Qualitätsfilter das Stück mitzählt.
 4. Probiere bei Gelegenheit den HIVE-Knopf. Fahr zuerst mit der Maus darüber und verkaufe nur, wenn du alles im Angebot abgeben willst. Auch älterer Plunder kann darin liegen. Sein Erlös fehlt absichtlich unter **Erhalten**.
 5. Prüfe den Betrag nach `/reload`. In der Kompaktansicht weicht er bei sechs oder weniger freien Plätzen der Taschenwarnung. Über dem Goldbetrag und unter **Session → Erhalten** stehen die Einzelbeträge bis aufs Kupfer.
-6. Falls du ohnehin reparierst, verkauf direkt davor einen neuen Stapel. Unter **Erhalten** zählt der volle Verkaufspreis. Die eigene Reparatur geht nur einmal von der Nettosumme ab. Eine Gildenreparatur kostet dich nichts.
+6. Falls du ohnehin reparierst, verkauf direkt davor oder danach einen neuen Stapel. Unter **Erhalten** zählt der volle Verkaufspreis. Bei laufender Uhr geht die eigene Reparatur einmal von der Nettosumme ab, die Gildenreparatur gar nicht. Hast du selbst auf **Pause** gedrückt, zählt der Verkauf der bisherigen Beute weiter. Reparaturen in dieser Pause kosten die Session nichts.
 7. Wenn du das Fenster direkt nach dem Verkauf schließt, kann eine bereits beobachtete Abgabe noch 1,5 Sekunden lang bestätigt werden. Dafür muss die Abgabe vor dem Schließen erkennbar sein. Bei einem manuellen Verkauf muss auch der Rückkaufeintrag passen. Wenn du gleichzeitig reparierst, braucht HIVE Farm dafür einen Hinweis, solange der Händler noch offen ist. Fehlt der Nachweis, bleibt der Wert offen.
 
 **Ein Beispiel.** Bei 2g in Münzen und 3g Beute zum Händlerpreis steht vor dem Verkauf 2g unter **Erhalten** und 3g unter **Offen**. Danach sind es 5g und 0g. Der Sessionwert bleibt in beiden Fällen bei 5g.

@@ -16,13 +16,20 @@ function Receipts.Balance()
     local ok, money = pcall(GetMoney)
     local s = ns.db.session
     if ok and ns.PlainNum(money) and money >= 0 then
-        return { money = money + s.repairCopper, session = s }
+        local repairs, debit = Tracker.ReceiptAdjustments()
+        return { money = money + repairs, repairs = repairs, session = s, debit = debit }
     end
 end
 
 local function restoreRepair(history, balance)
-    if history.prior and balance.money == history.prior
-        and balance.session.repairCopper - history.priorRepairs == history.prior - history.money then
+    if history.debit and history.debit.repaired then
+        -- The debit preceded this snapshot. Move the baseline by exactly
+        -- that repair, even if a sale was paid in the meantime.
+        history.money = history.money + history.debit.amount
+        history.debit = nil
+        history.prior, history.priorAt, history.priorRepairs = nil, nil, nil
+    elseif history.prior and balance.money == history.prior
+        and balance.repairs - history.priorRepairs == history.prior - history.money then
         -- A late durability event identified the previous debit as a repair.
         -- Restoring the baseline is not itself a payment for the next sale.
         history.money = history.prior
@@ -33,10 +40,10 @@ end
 local function reconcile(now, due, delta, sameVisit)
     if delta == due then return true end
     local repair = due - delta
-    if not Tracker.ConfirmVendorRepair(repair, now.money - now.session.repairCopper, delta ~= 0, sameVisit) then
+    if not Tracker.ConfirmVendorRepair(repair, now.money - now.repairs, delta ~= 0, sameVisit) then
         return false
     end
-    now.money = now.money + repair
+    now.money, now.repairs = now.money + repair, now.repairs + repair
     return true
 end
 
@@ -52,7 +59,7 @@ function Receipts.Paid(prev, now, due, sameVisit)
     -- A net-negative payment may have preceded the bag notification.
     if delta == 0 then return reconcile(now, due, priorDelta, sameVisit) end
     -- The HIVE button may have just recorded the very same repair.
-    return now.session.repairCopper > prev.priorRepairs and priorDelta == due
+    return now.repairs > prev.priorRepairs and priorDelta == due
 end
 
 local function account()
@@ -184,11 +191,10 @@ local function accountChanged()
         local balance = Receipts.Balance()
         local history = before.history
         if not balance or balance.session ~= history.session then return end
+        restoreRepair(history, balance)
         if balance.money < history.money then
-            history.priorAt, history.priorRepairs = GetTime(), balance.session.repairCopper
-            history.prior, history.money = history.money, balance.money
-        else
-            restoreRepair(history, balance)
+            history.priorAt, history.priorRepairs = GetTime(), balance.repairs
+            history.prior, history.money, history.debit = history.money, balance.money, balance.debit
         end
     end
 end

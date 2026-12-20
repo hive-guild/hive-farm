@@ -15,8 +15,9 @@ local lastMoney = nil
 local lastRepairEstimate = 0
 local pendingRepairAmount = 0
 local pendingRepairAt = 0
-local lastMerchantSpend = 0
-local lastMerchantSpendAt = 0
+local lastMerchantSpend
+local repairAllQuote, receiptRepairs = 0, 0
+local earlyRepair
 local inMerchant = false
 local repairGraceUntil
 local inTrade = false
@@ -1196,6 +1197,14 @@ function Tracker.CanProcessLoot()
     return s and (s.running or s.autoPauseReason == "resting")
 end
 
+-- Selling an existing drop can complete its receipt even on manual pause.
+function Tracker.HasSessionContext()
+    local s = ns.db and ns.db.session
+    if type(s) ~= "table" then return false end
+    if s.running == true or s.startedAt ~= nil then return true end
+    return type(s.items) == "table" and next(s.items) ~= nil
+end
+
 -- The HUD reads this every second. Rebuild only after loot or a price change.
 local function runTotals(run, s, freeze)
     if not run.liveItems or freeze then
@@ -1275,6 +1284,8 @@ function Tracker.ResetSession(startImmediately)
     openLoot, rolls, pendingMap = nil, {}, nil
     pendingCombine, recentCombine = nil, nil
     combineRows = {}
+    pendingRepairAmount, repairAllQuote, lastMerchantSpend, repairGraceUntil = 0, 0, nil, nil
+    receiptRepairs, earlyRepair = 0, nil
     ns.db.session = newSession(startImmediately and true or false, now)
     ns.LootIdentity.Start(ns.db.session)
     if startImmediately then
@@ -3063,13 +3074,55 @@ end
 -- Repair All already moved the quote to pending. A money or durability
 -- notification can still report the original quote while the server catches up.
 local function staleRepairQuote(cost, now)
-    return lastRepairEstimate == 0 and cost > 0 and cost == pendingRepairAmount and now - pendingRepairAt <= 3
+    return lastRepairEstimate == 0 and cost > 0 and cost == repairAllQuote and now - pendingRepairAt <= 3
+end
+
+-- A balance taken after a debit can outlive the durability notification
+-- which identifies that exact debit as a repair.
+function Tracker.ReceiptAdjustments()
+    return receiptRepairs, lastMerchantSpend
+end
+
+-- Keep the wallet comparable even while the clock is paused. Only charge
+-- the session for repairs made while tracking or auto-paused in town.
+local function recordVendorRepair(amount)
+    receiptRepairs = receiptRepairs + amount
+    if Tracker.CanProcessLoot() then Tracker.AddRepairCost(amount) end
+end
+
+local function noteRepairAll(useGuild, cost)
+    if not Tracker.HasSessionContext() then return end
+    if cost <= 0 then cost = lastRepairEstimate end
+    if not useGuild then
+        local ok, money = pcall(GetMoney)
+        if cost <= 0 or not ok or not ns.PlainNum(money) then return end
+        -- A post-hook can already see the debit rather than the old balance.
+        if money < cost and not (lastMoney and lastMoney - money == cost) then return end
+    end
+    -- A guild repair can also leave the old quote visible for a frame.
+    -- Remember that quote, but it never offsets a personal payment.
+    pendingRepairAmount = useGuild and 0 or cost
+    pendingRepairAt, repairAllQuote = monoNow(), cost
+    lastRepairEstimate, lastMerchantSpend = 0, nil
+end
+
+local function onRepairAll(useGuild)
+    if ns.IsSecret(useGuild) then return end
+    if inMerchant then
+        noteRepairAll(useGuild, readRepairCost())
+    elseif type(CanMerchantRepair) == "function" then
+        -- An auto-repair addon can receive MERCHANT_SHOW before our listener.
+        local ok, repairs = pcall(CanMerchantRepair)
+        if ok and ns.Plain(repairs) and repairs then
+            earlyRepair = { at = monoNow(), guild = useGuild, cost = readRepairCost() }
+        end
+    end
 end
 
 -- A merchant may send one wallet update for selling loot and repairing gear.
 -- Only a matching, observed repair can explain the shortfall on a proven sale.
 function Tracker.ConfirmVendorRepair(amount, money, walletChanged, sameVisit)
-    if amount <= 0 or not Tracker.CanProcessLoot() then return false end
+    if amount <= 0 or not Tracker.HasSessionContext() then return false end
     local now = monoNow()
     local pending = pendingRepairAmount == amount and now - pendingRepairAt <= 3
     if inMerchant then
@@ -3077,16 +3130,17 @@ function Tracker.ConfirmVendorRepair(amount, money, walletChanged, sameVisit)
         local cost, valid = readRepairCost()
         if not valid then return false end
         -- A quote alone can fall when damaged gear leaves a bag.
-        if not (pending and cost == lastRepairEstimate)
+        local stale = staleRepairQuote(cost, now)
+        if not (pending and (cost == lastRepairEstimate or (stale and walletChanged)))
             and not (walletChanged and lastRepairEstimate - cost == amount) then return false end
-        lastRepairEstimate = cost
+        if not stale then lastRepairEstimate = cost end
     elseif not pending or not repairGraceUntil or now > repairGraceUntil then
         -- After close only a repair witnessed while the merchant was open
         -- can complete an existing receipt. The quote is no longer reliable.
         return false
     end
-    lastMoney, pendingRepairAmount, lastMerchantSpend, repairGraceUntil = money, 0, 0, nil
-    Tracker.AddRepairCost(amount)
+    lastMoney, pendingRepairAmount, lastMerchantSpend, repairGraceUntil = money, 0, nil, nil
+    recordVendorRepair(amount)
     return true
 end
 
@@ -3101,33 +3155,32 @@ function Tracker.OnMoneyChanged()
     local delta = cur - lastMoney
     lastMoney = cur
     if delta < 0 and inMerchant then
-        if not Tracker.CanProcessLoot() then
+        if not Tracker.HasSessionContext() then
             lastRepairEstimate = readRepairCost()
-            pendingRepairAmount, lastMerchantSpend = 0, 0
+            pendingRepairAmount, lastMerchantSpend = 0, nil
         else
             local canRep = type(CanMerchantRepair) ~= "function" or CanMerchantRepair()
-            if canRep then
+            if ns.Plain(canRep) and canRep then
                 local newRep, valid = readRepairCost()
                 if not valid then return end
                 local paidRepair = lastRepairEstimate - newRep
                 local now = monoNow()
                 if paidRepair > 0 and paidRepair <= -delta then
-                    Tracker.AddRepairCost(paidRepair)
+                    recordVendorRepair(paidRepair)
                     lastRepairEstimate = newRep
                     pendingRepairAmount = 0
-                    lastMerchantSpend = 0
+                    lastMerchantSpend = nil
                 elseif pendingRepairAmount > 0 and (now - pendingRepairAt) <= 3 and -delta == pendingRepairAmount then
                     -- Covers both RepairAllItems with delayed GetRepairAllCost and single-item repairs
                     -- where UPDATE_INVENTORY_DURABILITY fired just before PLAYER_MONEY.
-                    Tracker.AddRepairCost(pendingRepairAmount)
+                    recordVendorRepair(pendingRepairAmount)
                     lastRepairEstimate = math.min(newRep, lastRepairEstimate)
                     pendingRepairAmount = 0
-                    lastMerchantSpend = 0
+                    lastMerchantSpend = nil
                 else
                     -- Remember unmatched merchant spend for <= 3s in case single-item repair fires
                     -- PLAYER_MONEY before UPDATE_INVENTORY_DURABILITY / GetRepairAllCost updates.
-                    lastMerchantSpend = -delta
-                    lastMerchantSpendAt = now
+                    lastMerchantSpend = { amount = -delta, at = now }
                     if paidRepair > 0 then
                         pendingRepairAmount, pendingRepairAt = paidRepair, now
                     end
@@ -4056,7 +4109,8 @@ ns.On("LOGIN_DATA", function()
         pendingMap = nil
         pendingCombine = nil
         inMerchant, inTrade, inMail, inBank, inAuction = false, false, false, false, false
-        pendingRepairAmount, repairGraceUntil = 0, nil
+        pendingRepairAmount, repairGraceUntil, lastMerchantSpend, repairAllQuote = 0, nil, nil, 0
+        earlyRepair = nil
     end)
     ns.RegisterEvent("UNIT_SPELLCAST_SENT", function(event, unit, _, castGUID, spellID)
         onCombineSpell(event, unit, castGUID, spellID)
@@ -4092,8 +4146,11 @@ ns.On("LOGIN_DATA", function()
     ns.RegisterEvent("MERCHANT_SHOW", function()
         inMerchant, repairGraceUntil = true, nil
         lastRepairEstimate = readRepairCost()
-        pendingRepairAmount = 0
-        lastMerchantSpend = 0
+        pendingRepairAmount, repairAllQuote, lastMerchantSpend = 0, 0, nil
+        if earlyRepair and earlyRepair.at == monoNow() then
+            noteRepairAll(earlyRepair.guild, earlyRepair.cost)
+        end
+        earlyRepair = nil
         Tracker.SnapshotConsumables()
     end)
     ns.RegisterEvent("MERCHANT_CLOSED", function()
@@ -4101,7 +4158,7 @@ ns.On("LOGIN_DATA", function()
         if inMerchant and pendingRepairAmount > 0 then
             repairGraceUntil = now + ns.VendorReceipts.WINDOW
         end
-        inMerchant, lastRepairEstimate, lastMerchantSpend = false, 0, 0
+        inMerchant, lastRepairEstimate, lastMerchantSpend, earlyRepair = false, 0, nil, nil
         blockPushedUntil = now + 1.5
         Tracker.SnapshotConsumables()
     end)
@@ -4113,11 +4170,12 @@ ns.On("LOGIN_DATA", function()
         if newRep < lastRepairEstimate then
             local drop = lastRepairEstimate - newRep
             lastRepairEstimate = newRep
-            if not Tracker.CanProcessLoot() then
-                pendingRepairAmount, lastMerchantSpend = 0, 0
-            elseif lastMerchantSpend > 0 and (now - lastMerchantSpendAt) <= 3 and drop == lastMerchantSpend then
-                Tracker.AddRepairCost(drop)
-                lastMerchantSpend = 0
+            if not Tracker.HasSessionContext() then
+                pendingRepairAmount, lastMerchantSpend = 0, nil
+            elseif lastMerchantSpend and now - lastMerchantSpend.at <= 3 and drop == lastMerchantSpend.amount then
+                lastMerchantSpend.repaired = true
+                lastMerchantSpend = nil
+                recordVendorRepair(drop)
             else
                 pendingRepairAmount = pendingRepairAmount + drop
                 pendingRepairAt = now
@@ -4136,22 +4194,7 @@ ns.On("LOGIN_DATA", function()
     ns.RegisterEvent("AUCTION_HOUSE_CLOSED", function() inAuction = false; blockPushedUntil = monoNow() + 1.5; Tracker.SnapshotConsumables() end)
 
     if type(hooksecurefunc) == "function" then
-        pcall(hooksecurefunc, "RepairAllItems", function(useGuild)
-            if inMerchant and useGuild then
-                -- A falling quote paid for by the guild never offsets a personal sale.
-                lastRepairEstimate, pendingRepairAmount, lastMerchantSpend = 0, 0, 0
-            elseif inMerchant and Tracker.CanProcessLoot() then
-                local cost = readRepairCost()
-                if cost <= 0 then cost = lastRepairEstimate end
-                local okM, money = true, nil
-                if type(GetMoney) == "function" then okM, money = pcall(GetMoney) end
-                if cost > 0 and (not okM or not ns.PlainNum(money) or money >= cost) then
-                    pendingRepairAmount = cost
-                    pendingRepairAt = monoNow()
-                    lastRepairEstimate = 0
-                end
-            end
-        end)
+        pcall(hooksecurefunc, "RepairAllItems", onRepairAll)
     end
 
     Tracker.OnLogin()

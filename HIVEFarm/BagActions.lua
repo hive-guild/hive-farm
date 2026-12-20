@@ -548,12 +548,7 @@ function BA.GetMerchantQueue()
     return merchantQueue, merchantTotal, merchantBatchCount, merchantBatchValue
 end
 
-local function hasSessionContext()
-    local s = ns.db and ns.db.session
-    if type(s) ~= "table" then return false end
-    if s.running == true or s.startedAt ~= nil then return true end
-    return type(s.items) == "table" and next(s.items) ~= nil
-end
+local hasSessionContext = ns.Tracker.HasSessionContext
 
 local holdLabels = {
     { "better", "MERCHANT_BETTER" }, { "noComparison", "MERCHANT_NO_COMPARISON" },
@@ -1106,7 +1101,7 @@ local function settleSales(recovery, newBatch)
         -- unanswered click or a departure that never got paid.
         local batch = awaitingSale
         saleTimer = batch
-        C_Timer.After(1.5, function()
+        C_Timer.After(ns.VendorReceipts.WINDOW, function()
             if saleTimer ~= batch then return end
             saleTimer = nil
             settleSales(true)

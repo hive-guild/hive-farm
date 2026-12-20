@@ -355,7 +355,7 @@ return function(test, eq, boot)
 
     test("A delayed Repair All quote does not count the same repair twice", function()
         for _, via in ipairs({ "manual", "button" }) do
-            for _, order in ipairs({ "pdbm", "pbmd", "bpdm", "pudbm", "bumpd", "bpucm" }) do
+            for _, order in ipairs({ "pdbm", "pbmd", "bpdm", "pudbm", "bumpd", "bpucm", "bmp", "pbm", "bmpud" }) do
                 local e, n, bags = setup()
                 loot(e, 1)
                 e.state.repairCost = 2000
@@ -420,6 +420,147 @@ return function(test, eq, boot)
                 eq(n.Tracker.GetStats().repairCopper, repair)
             end
         end
+    end)
+
+    test("A repair billed before a bag refresh or a HIVE click never pays for a later sale", function()
+        for _, via in ipairs({ "manual", "button" }) do
+            for _, repair in ipairs({ 300, unit, 2000 }) do
+                for _, order in ipairs({ "dbmp", "bmdp", "dbpm", "pdbm", "bmpd" }) do
+                    local e, n, bags = setup({ history = via == "manual" and {} or false })
+                    loot(e, 1)
+                    e.state.repairCost = repair
+                    e.FireEvent("MERCHANT_SHOW")
+                    e.state.money = e.state.money - repair
+                    e.FireEvent("PLAYER_MONEY")
+                    if via == "manual" then
+                        e.FireEvent("BAG_UPDATE_DELAYED")
+                    else
+                        e.C_Container.UseContainerItem = function() end
+                        e.HIVEFarmMerchantSellBtn:Click()
+                    end
+                    local credited = false
+                    local desc = via .. " " .. order .. " " .. repair
+                    for step in order:gmatch(".") do
+                        if step == "d" then
+                            e.state.repairCost = 0
+                            e.FireEvent("UPDATE_INVENTORY_DURABILITY")
+                        elseif step == "b" then
+                            bags[1] = nil
+                            e.FireEvent("BAG_UPDATE_DELAYED")
+                        elseif step == "m" then
+                            if via == "manual" then buyback(e, 1) end
+                            e.FireEvent("MERCHANT_UPDATE")
+                        else
+                            credited = true
+                            e.state.money = e.state.money + unit
+                            e.FireEvent("PLAYER_MONEY")
+                        end
+                        if not credited then eq(n.Tracker.GetStats().salesCopper, 0, desc) end
+                    end
+                    eq(n.Tracker.GetStats().repairCopper, repair, desc)
+                    eq(n.BagActions.GetPendingSales(), nil, desc)
+                    check(n, 0, unit, 0)
+                end
+            end
+        end
+    end)
+
+    test("A repair hook from the same merchant opening can precede HIVE's listener", function()
+        for _, when in ipairs({ "personal", "guild", "guildStale", "stale", "expired", "closed", "away" }) do
+            local e, n, bags = setup()
+            loot(e, 1)
+            e.CanMerchantRepair = function() return when ~= "away" end
+            e.state.repairCost = 300
+            local guild = when == "guild" or when == "guildStale"
+            if guild then e.state.hooks.RepairAllItems(true)
+            else e.state.hooks.RepairAllItems() end
+            if when == "expired" then e.state.now = e.state.now + 1 end
+            if when == "closed" then e.FireEvent("MERCHANT_CLOSED") end
+            e.FireEvent("MERCHANT_SHOW")
+            if guild then
+                if when == "guildStale" then e.FireEvent("UPDATE_INVENTORY_DURABILITY") end
+                e.state.repairCost = 0
+                e.FireEvent("UPDATE_INVENTORY_DURABILITY")
+                e.state.money = e.state.money - 300
+                e.FireEvent("PLAYER_MONEY")
+                eq(n.Tracker.GetStats().repairCopper, 0, when)
+                manual(e, 1)
+                check(n, 0, unit, 0)
+            else
+                bags[1] = nil
+                e.FireEvent("BAG_UPDATE_DELAYED")
+                if when ~= "stale" then e.FireEvent("MERCHANT_CLOSED") end
+                e.state.money = e.state.money + unit - 300
+                e.FireEvent("PLAYER_MONEY")
+                buyback(e, 1)
+                e.FireEvent("MERCHANT_UPDATE")
+                local paid = when == "personal" or when == "stale"
+                eq(n.Tracker.GetStats().salesCopper, paid and unit or 0, when)
+                eq(n.Tracker.GetStats().repairCopper, paid and 300 or 0, when)
+            end
+        end
+    end)
+
+    test("Pausing keeps vendor receipts but never charges paused repairs to the farm", function()
+        for _, via in ipairs({ "manual", "button" }) do
+            for _, mode in ipairs({ "all", "single", "closed", "first", "guild", "unproven" }) do
+                local e, n, bags = setup({ history = via == "manual" and {} or false })
+                loot(e, 1)
+                loot(e, 2, 2)
+                bags[2].isLocked = true
+                n.Tracker.PauseSession()
+                e.state.repairCost = 300
+                e.FireEvent("MERCHANT_SHOW")
+                if via == "button" then
+                    e.C_Container.UseContainerItem = function() end
+                    e.HIVEFarmMerchantSellBtn:Click()
+                end
+                if mode == "single" or mode == "first" then
+                    e.state.repairCost = 0
+                    e.FireEvent("UPDATE_INVENTORY_DURABILITY")
+                elseif mode ~= "unproven" then
+                    e.state.hooks.RepairAllItems(mode == "guild")
+                    e.state.repairCost = 0
+                end
+                if mode == "first" then
+                    e.state.money = e.state.money - 300
+                    e.FireEvent("PLAYER_MONEY")
+                end
+                bags[1] = nil
+                e.FireEvent("BAG_UPDATE_DELAYED")
+                if via == "manual" then buyback(e, 1) end
+                e.FireEvent("MERCHANT_UPDATE")
+                if mode == "closed" then e.FireEvent("MERCHANT_CLOSED") end
+                e.state.money = e.state.money + unit - ((mode == "first" or mode == "guild") and 0 or 300)
+                e.FireEvent("PLAYER_MONEY")
+                local desc = via .. " " .. mode
+                eq(n.Tracker.GetStats().salesCopper, mode ~= "unproven" and unit or 0, desc)
+                eq(n.Tracker.GetStats().repairCopper, 0, desc)
+                eq(n.Tracker.GetStats().running, false, desc)
+                if via == "manual" and mode ~= "closed" and mode ~= "unproven" then
+                    bags[2].isLocked = false
+                    manual(e, 2, "pmb")
+                    check(n, 0, 3 * unit, 0)
+                end
+            end
+        end
+    end)
+
+    test("The normal Repair All call may already have spent more than half the wallet", function()
+        local e, n, bags = setup()
+        loot(e, 1)
+        e.state.money, e.state.repairCost = 4000, 3000
+        e.FireEvent("PLAYER_MONEY")
+        e.FireEvent("MERCHANT_SHOW")
+        e.RepairAllItems()
+        bags[1] = nil
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        e.FireEvent("MERCHANT_CLOSED")
+        buyback(e, 1)
+        e.state.money = e.state.money + unit
+        e.FireEvent("PLAYER_MONEY")
+        eq(n.Tracker.GetStats().repairCopper, 3000)
+        check(n, 0, unit, 0)
     end)
 
     test("A recent purchase cannot hide a sale whose value exactly covers the repair", function()
