@@ -9,11 +9,13 @@ const FarmHour = (() => {
     return m[1] && value ? -value : value;
   }
 
-  function coins(value) {
+  function coins(value, compact = false) {
     const n = Math.abs(value);
+    const sign = value < 0 ? "−" : "";
+    const g = Math.floor(n / 10000), s = Math.floor(n / 100) % 100, c = n % 100;
+    if (compact) return sign + ([g && g + "g", s && s + "s", c && c + "c"].filter(Boolean).join(" ") || "0g");
     const unit = n => String(n).padStart(2, "0");
-    return (value < 0 ? "−" : "") + Math.floor(n / 10000) + "g " +
-      unit(Math.floor(n / 100) % 100) + "s " + unit(n % 100) + "c";
+    return sign + g + "g " + unit(s) + "s " + unit(c) + "c";
   }
 
   function dateHere(now = new Date()) {
@@ -64,9 +66,13 @@ const FarmHour = (() => {
     const leftover = rest === undefined ? "Unverkaufte Beute habe ich weggelassen." :
       "Der geschätzte Wert der übrigen Beute (" + coins(rest) + ") ist in der Bilanz nicht enthalten.";
     const display = gph === undefined ? "" : " Im HUD standen am Ende " + coins(gph) + " pro Stunde. Das ist die Hochrechnung der Session mit meinen Preiseinstellungen.";
+    const runsEN = runs === "0" ? "I didn’t finish a run" : "I finished " + (runs === "1" ? "one run" : runs + " runs");
+    const waitEN = seconds ? " and spent " + wait + " waiting to get back in." : ". No time lost to lockouts.";
+    const dateEN = date.toLocaleDateString("en-US", {month:"short", day:"numeric", year:"numeric", timeZone:"UTC"});
     const titles = {
       forum:"Eine Stunde Zul’Farrak als " + role + " – wie messt ihr die Wartezeit?",
       press:"Eine Stunde Zul’Farrak als " + role + " in WoW Forever",
+      reddit:"An hour in Zul’Farrak on WoW Forever (" + role + ", " + dateEN + ")",
       creator:"A question about the timer in your Zul’Farrak route"
     };
     const texts = {
@@ -85,6 +91,14 @@ const FarmHour = (() => {
         "In den 60 Minuten vom ersten Eintritt an habe ich " + runsDE + ". " + waiting + " " +
           sold + " " + cost + " Das ergibt " + result + " für die volle Stunde. " + leftover,
         "Ich entwickle HIVE Farm für WoW Forever. Wäre die Aufteilung nach Münzen, Händler und Wartezeit etwas für eine Ergänzung zu eurem Artikel? Das ist eine einzelne Messung auf dieser Route."
+      ].join("\n\n"),
+      reddit:[
+        "I started the clock as soon as I zoned into ZF and let it run for an hour. " + route,
+        runsEN + waitEN,
+        coins(loot, true) + " in coins + " + coins(vendor, true) + " from vendors − " + coins(repairs + supplies, true) +
+          " for repairs and supplies = " + coins(cash, true) + ". I left unsold drops out.",
+        "I work on HIVE Farm. Do you pause the timer when you hit the instance cap?",
+        "We used AI tools for coding, testing and drafting this post."
       ].join("\n\n"),
       creator:[
         "Hi ATD, I work on HIVE Farm for WoW Forever. I’m comparing an hour on the clock with the rate shown during a ZF run.",

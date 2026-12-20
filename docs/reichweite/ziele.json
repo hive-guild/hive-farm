@@ -175,46 +175,70 @@
   },
   {
     "id": "reddit-addon",
-    "group": "Bestehende Beiträge",
+    "group": "Reddit",
     "name": "r/wowaddons",
     "lang": "EN",
-    "when": "Nur im eigenen Beitrag",
+    "when": "Erste Wahl · mit Screenshots",
     "url": "https://www.reddit.com/r/wowaddons/comments/1yib02i/hive_farm_wow_forever_gold_farming_addon/",
-    "place": "Vorhandener HIVE-Farm-Beitrag → Edit post",
-    "guide": "Autor und Bearbeitbarkeit prüfen. Erst offene Fragen beantworten. Prüfe AI Disclaimer, Linkregeln und Eigenwerbung. Übernimm die Offenlegung nach den dortigen Vorgaben. Bei untersagten KI-Texten diesen Entwurf nicht einsetzen.",
+    "place": "Erst den bisherigen Thread prüfen. Der Titel ist für einen zulässigen neuen Beitrag gedacht.",
+    "guide": "Zeig dieselbe Beuteliste vor und nach dem Linksklick. Stoff und grünes Item sollten auf beiden Spielbildern zu sehen sein. Den eigenen Beitrag bei Bedarf ergänzen. Für ein neues Update erst Regeln zu Eigenwerbung, KI und Links prüfen. Die Kennzeichnung „AI Disclaimer“ am Ende stehen lassen.",
     "links": {
-      "Regeln": "https://www.reddit.com/r/wowaddons/about/rules/"
+      "Regeln": "https://www.reddit.com/r/wowaddons/about/rules/",
+      "Hinweis des AutoModerators": "https://www.reddit.com/r/wowaddons/comments/1xopi5f/forever_leveling_bis_update/",
+      "Reddit-Leitfaden und deutsche Fassung": "Reddit.md"
     },
-    "text": "I’m the developer. One detail worth adding about the vendor button is that it can include grey items you had before the run. Hover over the button to see the next 12 stacks or fewer. If you’re trying to keep cloth, check the price shown for that stack first.\n\nhttps://www.curseforge.com/wow/addons/hive-farm\n\nI used AI tools for code, testing and wording, including this edit."
+    "title": "We made HIVE Farm, a gold per hour tracker for WoW Forever",
+    "text": "I’d put the Mageweave on the AH and vendor the green in my bags, even if someone’s asking 40g for it.\n\nIn HIVE Farm you can left-click the green in your loot list to count it at vendor price for this session. Your Mageweave keeps its AH estimate. Click the green again to switch back.\n\nhttps://www.curseforge.com/wow/addons/hive-farm\n\nAI Disclaimer: We used AI tools for coding, testing and drafting this post."
   },
   {
     "id": "reddit-forever",
-    "group": "Bestehende Beiträge",
+    "group": "Reddit",
     "name": "r/wowforever",
     "lang": "EN",
-    "when": "Nur im eigenen Beitrag",
+    "when": "Für Dungeonfarmer · Textbeitrag",
     "url": "https://www.reddit.com/r/wowforever/comments/1yib75i/hive_farm_your_companion_on_the_mission_to_fund/",
-    "place": "Vorhandener Beitrag zum Goldfarmen → Edit post",
-    "guide": "Eigenen Beitrag und Flair prüfen. Falls „Addons, Apps and Websites“ noch angeboten wird, die dortige Zuordnung lesen. Nur ergänzen, wenn die Frage zum Limit im Beitrag noch offen ist. Kein neuer Crosspost.",
+    "place": "Erst den bisherigen Thread prüfen. Für einen neuen Anlass das aktuelle Addon-Flair wählen.",
+    "guide": "Die fünf Runs sind ein Rechenbeispiel. Das ZF-Bild der Mappe zeigt vier andere Runs, also hier weglassen. Keine KI-generierten Bilder. Bei einem Verbot von KI-Texten den Entwurf weglassen. Im eigenen Beitrag nur fehlende Infos ergänzen und den bisherigen Titel behalten.",
     "links": {
-      "Regeln": "https://www.reddit.com/r/wowforever/about/rules/"
+      "Regeln": "https://www.reddit.com/r/wowforever/about/rules/",
+      "Hinweis des AutoModerators": "https://www.reddit.com/r/wowforever/comments/1xrozow/i_got_tired_of_doing_loot_math_after_group_farms/",
+      "Reddit-Leitfaden": "Reddit.md"
     },
-    "text": "I’m the developer. Here’s what happens at 4/5. If you logged out in the dungeon and a group member resets it, logging back in takes another entry. HIVE Farm counts that as your fifth. Resetting doesn’t clear the other four. Visits on a character without the addon can be missing, so the server can still refuse entry.\n\nI used AI tools for code, testing and help writing this update."
+    "title": "HIVE Farm shows what a typical ZF run is worth",
+    "text": "Say the loot from five ZF runs is worth 11g, 12g, 12g, 13g and 52g. That’s 20g a run on average, even though four of the five runs were worth 13g or less.\n\nWe made HIVE Farm for WoW Forever. It tracks gold per hour and shows the median loot value of your last 3 to 5 full runs in each dungeon. Here that’s 12g.\n\nUse /hf start before your first pull and /hf stats after your third run.\n\nhttps://www.curseforge.com/wow/addons/hive-farm\n\nWe used AI tools for coding, testing and drafting this post."
   },
   {
     "id": "reddit-ui",
-    "group": "Bestehende Beiträge",
+    "group": "Reddit",
     "name": "r/WowUI",
     "lang": "EN",
-    "when": "Nur im eigenen Beitrag",
+    "when": "Für die Micro-Leiste · Bildbeitrag",
     "url": "https://www.reddit.com/r/WowUI/comments/1yib4j4/addon_hive_farm_gold_farming_addon_for_wow_forever/",
-    "place": "Eigener [Addon]-Beitrag → Edit post, falls möglich",
-    "guide": "Bei einem reinen Bildbeitrag kann der Beitragstext gesperrt sein. Dann nur auf echte Fragen reagieren. Motiv nur anhängen, falls Bilder aus der Offline-Vorschau erlaubt sind. Kein vorgeblicher Spielmitschnitt.",
+    "place": "Bisherigen Bildbeitrag prüfen. Für neue Beiträge das aktuelle Titel-Tag nachsehen.",
+    "guide": "Die Vorlage passt zum englischen Bild unten. Verwende die Offline-Vorschau nur, wenn sie und KI-Hilfe erlaubt sind. Bei einem eigenen Screenshot Balken, Zahl und Bildhinweis anpassen. Falls der Bildbeitrag nicht bearbeitbar ist, nur auf echte Fragen antworten.",
     "links": {
-      "Regeln": "https://www.reddit.com/r/WowUI/about/rules/"
+      "Regeln": "https://www.reddit.com/r/WowUI/about/rules/",
+      "Reddit-Leitfaden": "Reddit.md"
     },
     "asset": "ui-pace-en.png",
-    "text": "I’m the developer. If the tile takes up too much space, type /hf swap for the micro bar. The clock next to the dungeon icon is your current run time. The five bars show how many visits HIVE Farm has counted. You can hide the background in HUD settings.\n\nI used AI tools for code, testing and help writing this edit."
+    "title": "[Addon] HIVE Farm’s dungeon HUD for WoW Forever",
+    "text": "We made this little bar for HIVE Farm, our WoW Forever addon. Type /hf micro to switch to this layout.\n\nGold per hour goes on top. In dungeons, the run timer sits underneath. The four orange bars mean HIVE Farm has counted four of the five instance entries for the hour.\n\nThe numbers in the preview are examples.\n\nWe used AI tools for coding, testing and drafting this post."
+  },
+  {
+    "id": "reddit-economy",
+    "group": "Reddit",
+    "name": "r/woweconomy",
+    "lang": "EN",
+    "when": "Erst nach einer echten Stunde ZF",
+    "url": "https://www.reddit.com/r/woweconomy/",
+    "place": "Farmbericht zu WoW Forever · ohne Downloadlink",
+    "guide": "Prüfe, ob Forever, eigene Projekte und KI-Hilfe erlaubt sind. Trag Klasse und Route im Stundentest auf Englisch ein. Lass die Uhr bei Resets und am Instanzlimit weiterlaufen. Die Bilanz enthält Münzen und Händlererlöse aus dieser Stunde abzüglich bezahlter Kosten. Einmal nachrechnen, bevor du den Bericht teilst.",
+    "links": {
+      "Regeln": "https://www.reddit.com/r/woweconomy/about/rules/",
+      "Früherer Thread zu Forever": "https://www.reddit.com/r/woweconomy/comments/1woo4f5/new_to_wow_forever_strategy/",
+      "Reddit-Leitfaden": "Reddit.md"
+    },
+    "report": "reddit"
   },
   {
     "id": "mod-de",

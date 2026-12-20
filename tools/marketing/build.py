@@ -191,9 +191,14 @@ def worksheets(root, posts):
         ("", "", "", 60, *[""] * 9)
     ])
 
-def docs(root):
+def docs(root, posts):
     for name in ("Produktcheck.md", "Antworten.md", "stand.json", "medien.json", "ziele.json"):
         shutil.copyfile(DOCS / name, root / name)
+    reddit = [read(DOCS / "Reddit.md").strip()]
+    for post in posts:
+        if post["group"] == "Reddit" and "text" in post:
+            reddit.append(f"## {post['name']}\n\n**{post['title']}**\n\n{post['text']}")
+    write(root / "Reddit.md", "\n\n".join(reddit))
     guide = read(DOCS / "README.md").split("Zum Neubau den")[0]
     guide = guide.replace("../curseforge/vorschau.html", "curseforge/vorschau.html").replace(
         "[Seitenentwurf und Bildfolge](../curseforge/LISTING.md)", "[Projektfelder](curseforge/Projektfelder.txt)")
@@ -208,7 +213,8 @@ Die Zielseiten öffnen sich erst nach einem Klick. Hier wird nichts verschickt.
 Wenn der Browser die Zwischenablage sperrt, markiert die Mappe den Text zum Kopieren.
 
 Beginne mit WoW Forever Addons und prüfe auf eine vorhandene Meldung.
-Unter texte/ liegt jeder fertige Text auch einzeln. Für die drei Messberichte brauchst
+Unter texte/ liegt jeder fertige Text auch einzeln. In Reddit.md findest du die drei
+englischen Posts, eine deutsche Fassung und Tipps zu den Subreddits. Für die Messberichte brauchst
 du eine echte Stunde in Zul’Farrak. Trage die Zahlen unter „Stundentest“ ein und sichere
 den Bericht als Text, bevor du den Tab schließt. Es gibt keine automatische Speicherung.
 Im 30-Tage-Plan kannst du die Projektdownloads pro Tag vergleichen. Halte die Zahlen
@@ -267,7 +273,7 @@ def main(source):
         directory = listing(root)
         media = media_files(source, root)
         posts = prepare_copy(root, directory, media)
-        docs(root)
+        docs(root, posts)
         worksheets(root, posts)
         answers = re.findall(r"^## (.+)\n\n\*\*DE\*\* (.+)\n\n\*\*EN\*\* (.+)$", read(root / "Antworten.md"), re.M)
         require(len(answers) == 8, "Missing reply")

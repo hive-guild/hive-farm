@@ -46,6 +46,10 @@ test("Gold accepts comma or dot to copper accuracy, never rounded floats or ambi
     assert.equal(FarmHour.copper(bad), null);
   }
   assert.equal(FarmHour.coins(-90031), "−9g 00s 31c");
+  assert.equal(FarmHour.coins(-90031, true), "−9g 31c");
+  assert.equal(FarmHour.coins(10000, true), "1g");
+  assert.equal(FarmHour.coins(200, true), "2s");
+  assert.equal(FarmHour.coins(0, true), "0g");
 });
 
 test("Only coins, new vendor receipts, repairs and paid supplies enter the cash total", () => {
@@ -99,13 +103,61 @@ test("Copy stays on the published release and sends readers to the exact destina
     assert.equal([post.text, post.source, post.report].filter(Boolean).length, 1);
     if (post.url) assert.equal(new URL(post.url).protocol, "https:");
     if (post.report) assert.ok(generate({}).texts[post.report]);
-    if (post.id.includes("reddit-")) {
-      assert.match(post.url, /\/comments\/\w+\//);
-      assert.match(post.text, /AI tools/);
-    }
     if (post.id.startsWith("short-")) assert.ok(post.title.length <= 100 && post.asset.endsWith(".mp4"));
     assert.doesNotMatch(post.text || "", /\/hf goal|1\.1\.3|!!|—|\{\{/);
   }
+});
+
+test("Reddit copy keeps the original threads, short posts and disclosure as the last paragraph", () => {
+  const posts = JSON.parse(source("docs/reichweite/ziele.json")).filter(p => p.id.startsWith("reddit-"));
+  const bySub = Object.fromEntries(posts.map(p => [p.name, p]));
+  const existing = {"r/wowaddons":"1yib02i", "r/wowforever":"1yib75i", "r/WowUI":"1yib4j4"};
+  assert.deepEqual(Object.keys(bySub).sort(), [...Object.keys(existing), "r/woweconomy"].sort());
+  for (const post of posts) {
+    const sub = "https://www.reddit.com/" + post.name + "/";
+    assert.equal(post.group, "Reddit");
+    assert.equal(post.links.Regeln, sub + "about/rules/");
+    if (post.name === "r/woweconomy") {
+      assert.equal(post.url, sub);
+      assert.equal(post.report, "reddit");
+    } else {
+      assert.ok(post.url.startsWith(sub + "comments/" + existing[post.name] + "/"));
+      assert.ok(post.title.length <= 90 && post.text.split(/\s+/).length <= 95);
+      assert.match(post.title, /HIVE Farm/);
+    }
+    const body = post.text || generate({}).texts[post.report];
+    assert.match(body, /\n\n(?:AI Disclaimer: )?We used AI tools [^\n]*cod\w*[^\n]*test\w*[^\n]*post\.$/);
+    assert.doesNotMatch(body, /\/hf (?:gold|goal)|1\.1\.3|Auctionator|TradeSkillMaster|Goldwright|NaowhForever|auxForever|Auctioneer/i);
+  }
+  assert.match(bySub["r/wowaddons"].text, /\n\nAI Disclaimer: /);
+  assert.equal(bySub["r/WowUI"].asset, "ui-pace-en.png");
+  assert.match(bySub["r/WowUI"].text, /example|sample/i);
+  const zf = bySub["r/wowforever"];
+  assert.ok(!zf.asset);
+  const gold = [...zf.text.matchAll(/\b(\d+)g\b/g)].map(m => Number(m[1]));
+  const runs = gold.slice(0, 5).sort((a, b) => a - b);
+  assert.equal(gold[5], runs.reduce((a, b) => a + b, 0) / 5);
+  assert.equal(gold.at(-1), runs[2]);
+});
+
+test("The Reddit farm report uses confirmed cash, the actual route and the full hour", () => {
+  const entry = {role:"Fury Warrior", route:"I skipped the graves and ran straight to the bosses."};
+  const result = generate(entry);
+  assert.match(result.titles.reddit, /Fury Warrior, Dec 19, 2026/);
+  assert.ok(result.texts.reddit.includes(entry.route));
+  assert.match(result.texts.reddit, /4 runs/);
+  assert.match(result.texts.reddit, /5 min 06 s/);
+  assert.ok(result.texts.reddit.includes("1g 2s 3c in coins + 2g 20c from vendors − 14c for repairs and supplies = 3g 2s 9c."));
+  assert.doesNotMatch(result.texts.reddit, /500g|64g|https?:|undefined/);
+  assert.equal(result.texts.reddit, generate({...entry, rest:"", gph:""}).texts.reddit);
+  const single = generate({...entry, runs:"1", wait:"0"}).texts.reddit;
+  assert.match(single, /one run/);
+  assert.doesNotMatch(single, /0 min 00 s/);
+  const loss = generate({...entry, runs:"0", wait:"60", loot:"0", vendor:"0"}).texts.reddit;
+  assert.match(loss, /60 min 00 s/);
+  assert.match(loss, /= −14c\./);
+  assert.equal(generate({...entry, confirmed:false}).texts, undefined);
+  assert.match(source("tools/marketing/kit.html"), /<option value="reddit">r\/woweconomy/);
 });
 
 test("Gallery pins still refer to the current artwork and produce public-only portal HTML", () => {
