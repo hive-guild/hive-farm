@@ -58,7 +58,7 @@ Am 20.12.2026 fehlte der Eintrag in [Suche](https://wowforeveraddons.com/search-
 ### Weitere Fundstellen
 
 - [WarcraftMaps](https://warcraftmaps.com/corrections) nimmt Korrekturen zur [Addon-Liste](https://warcraftmaps.com/addons) entgegen. Wähle **Something is missing** und trage `/addons` ein.
-- [WowUp](https://wowup.io/addons/search?q=HIVE%20Farm&game=forever) zeigte am 20.12.2026 keinen Treffer. Das [GitHub-Release](https://github.com/hive-guild/hive-farm/releases/tag/v1.1.2) enthält das Forever-ZIP und die Versionsdaten. Die [Installation über die Projektadresse](https://wowup.io/guide/get-addons/overview) ist der dokumentierte Ausweichweg. Für die Aufnahme im [Hub](https://wowup.io/guide/wowup/hub) einmal nach der Verarbeitung dieses Releases fragen.
+- **WowUp.** Wähle WoW Forever und füge unter [Get Addons → Install from URL](https://wowup.io/guide/get-addons/overview) die Adresse `https://github.com/hive-guild/hive-farm` ein. So kann WowUp auch Updates finden. Das [GitHub-Release 1.1.3](https://github.com/hive-guild/hive-farm/releases/tag/v1.1.3) enthält dasselbe Addon wie CurseForge. Bei der Prüfung am 20.12.2026 fehlte HIVE Farm noch in der [Hub-Suche](https://wowup.io/addons/search?q=HIVE%20Farm&game=forever).
 - Bestehende eigene Beiträge aktualisieren. Auf fremden Servern zuerst die Regeln für Eigenwerbung und KI-Unterstützung lesen. Nutzerfragen direkt beantworten, wenn du etwas beitragen kannst.
 
 ### Nach sieben und vierzehn Tagen

@@ -1,5 +1,5 @@
 {
-  "utc": "2026-12-20T00:08:33+00:00",
+  "utc": "2026-12-20T13:41:06+00:00",
   "sources": {
     "cfwidget": "https://api.cfwidget.com/1863739",
     "repository": "https://api.github.com/repos/hive-guild/hive-farm",
@@ -10,14 +10,23 @@
     "wowup_compact": "https://wowup.io/addons/search?q=hivefarm&game=forever"
   },
   "cfwidget": {
-    "status": "unknown"
+    "file": "HIVEFarm-1.1.3.zip",
+    "uploaded_at": "2026-12-20T11:33:12.583Z",
+    "release_for_forever": true,
+    "downloads_total": 1590,
+    "downloads_file": 1,
+    "title_matches": true,
+    "summary_matches": true,
+    "categories_missing": [],
+    "categories_extra": [],
+    "same_version_as_github": true
   },
   "repository": {
     "homepage_matches": true,
     "topics_missing": []
   },
   "github_release": {
-    "tag": "v1.1.2",
+    "tag": "v1.1.3",
     "zip": true,
     "release_json": true
   },
