@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { checkOrder, mode } from "../tools/curseforge/gallery.mjs";
-import { asset, fileInput, matchGallery, path, publicDescription, readDraft, verifyGallery } from "../tools/curseforge/listing.mjs";
+import { asset, fileInput, matchGallery, path, publicDescription, readDraft, verifiedBytes, verifyGallery } from "../tools/curseforge/listing.mjs";
 import { fingerprint, mode as descriptionMode, syncDescription } from "../tools/curseforge/description.mjs";
 
 const draft = readDraft();
@@ -55,14 +55,31 @@ test("featured picture above the page, only the matching micro bar inside the te
   const source = readFileSync(new URL("../docs/curseforge/vorschau.html", import.meta.url), "utf8");
   const html = source.split('id="description"')[1].split("<aside>")[0];
   assert.equal(html.split(entries[0].file).length, 2);
-  const headline = html.indexOf("New in 1.0");
+  const headline = html.indexOf("Was that a good Zul’Farrak run?");
   assert.ok(html.indexOf(entries[0].file) < headline && headline < html.indexOf("gallery-timer-en.png"));
   const news = html.slice(headline, html.indexOf("gallery-timer-en.png"));
-  assert.match(news, /10 items at once[^.]*fewer bag slot checks.*0\.9\.7/);
-  assert.doesNotMatch(news, /\bin our (test|benchmark|measurement)/i);
+  assert.match(news, /16g 66s\*.*median was 12g 57s\*.*4g 09s/);
+  assert.match(news, /\/hf start.*three complete runs.*\/hf stats.*three to five/);
+  assert.match(news, /31g 67s.*vendor prices.*21g 07s\*.*estimate/);
+  assert.doesNotMatch(news, /bag slot checks|benchmark|\b1\.1\.3\b|\/hf goal/i);
   assert.doesNotMatch(draft.body, /(?<!HIVE )\bFarm\b/);
   assert.match(html, /micro bar[^<]*<\/p>\s*<p><a [^>]+><img src="art\/gallery-timer-en\.png"/i);
   assert.equal(html.match(/<img\b/g).length, 2);
+});
+
+test("the approved ForgeCDN palette images are tied to the exact file, source digest and URL", () => {
+  const pins = JSON.parse(readFileSync(new URL("../docs/curseforge/verified-cdn.json", import.meta.url), "utf8"));
+  assert.equal(pins.length, 6);
+  for (const pin of pins) {
+    const image = { ...entries.find(e => e.file === pin.file), url: pin.url };
+    assert.match(pin.cdn, /^[a-f0-9]{64}$/);
+    assert.notEqual(pin.cdn, image.hash);
+    assert.ok(verifiedBytes(image, pin.cdn));
+    assert.ok(!verifiedBytes({ ...image, url: image.url + "?v=1" }, pin.cdn));
+    assert.ok(!verifiedBytes({ ...image, hash: "other" }, pin.cdn));
+    assert.ok(!verifiedBytes({ ...image, file: "other.png" }, pin.cdn));
+    assert.ok(!verifiedBytes(image, "other"));
+  }
 });
 
 test("a resumed upload reuses only the exact files and preserves unrelated attachments", () => {

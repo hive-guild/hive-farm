@@ -2,8 +2,10 @@
 """Compare the listing with public catalogs on demand. No account or API keys."""
 import argparse
 from datetime import datetime, timezone
+from html import unescape
 import json
 from pathlib import Path
+import re
 import urllib.error
 import urllib.request
 from xml.etree import ElementTree
@@ -18,16 +20,41 @@ SOURCES = {
     "repository": GITHUB,
     "github_release": GITHUB + "/releases/latest",
     "directory": DIRECTORY + "/sitemap.xml",
+    "directory_search": DIRECTORY + "/search-index.json",
+    "wowup": "https://wowup.io/addons/search?q=HIVE%20Farm&game=forever",
+    "wowup_compact": "https://wowup.io/addons/search?q=hivefarm&game=forever",
 }
 
 
 def compare(source, data, draft):
+    if source in ("wowup", "wowup_compact"):
+        query = "HIVE Farm" if source == "wowup" else "hivefarm"
+        html = unescape(data.decode() if isinstance(data, bytes) else data)
+        # A challenge page, another client or a changed layout tells us nothing.
+        empty = f"No WoW Forever addons on the Hub match “{query}”."
+        if re.search(r"<h2\b[^>]*>\s*" + re.escape(empty) + r"\s*</h2>", html):
+            return {"query": query, "status": "empty"}
+        if f"Results for “{query}”" in html and re.search(r"\d+ addons? for WoW Forever,", html):
+            names = re.findall(r'<a\b[^>]*class="result__name"[^>]*>([^<]+)</a>', html)
+            if names:
+                # The public search lists at most 30. A name match is not a verified installation.
+                named = any(re.match(r"^hive\s*farm\b", name.strip(), re.I) for name in names)
+                return {"query": query, "status": "results", "name_match": named, "shown": len(names)}
+        raise ValueError("unrecognized WowUp search")
     if source == "directory":
         urls = {node.text.rstrip("/") for node in ElementTree.fromstring(data).findall("./{*}url/{*}loc") if node.text}
         if not any(url.startswith(DIRECTORY + "/addons/") for url in urls):
             raise ValueError("unrecognized sitemap")
         return {"slug_in_sitemap": DIRECTORY + "/addons/" + draft["slug"] in urls}
     row = json.loads(data)
+    if source == "directory_search":
+        if not isinstance(row, list):
+            raise ValueError("unrecognized directory")
+        addons = [item for item in row if item["type"] == "addon"]
+        if not addons or not all(item["name"] and item["href"].startswith("/addons/") for item in addons):
+            raise ValueError("incomplete directory")
+        return {"slug_in_search": any(e["href"].rstrip("/") == "/addons/" + draft["slug"] for e in addons),
+                "name_in_search": any(re.match(r"^hive\s*farm\b", e["name"], re.I) for e in addons)}
     if source == "cfwidget":
         if row["id"] != PROJECT or row["game"] != "wow" or not row["files"]:
             raise ValueError("wrong project or missing files")
@@ -65,6 +92,9 @@ def snapshot(draft):
             report[source] = {"status": "no_public_release" if absent else "unknown", "http": error.code}
         except (OSError, KeyError, TypeError, ValueError, AttributeError, ElementTree.ParseError):
             report[source] = {"status": "unknown"}
+    mirror, github = report["cfwidget"], report["github_release"]
+    if "file" in mirror and "tag" in github:
+        mirror["same_version_as_github"] = mirror["file"] == "HIVEFarm-" + github["tag"].removeprefix("v") + ".zip"
     return report
 
 

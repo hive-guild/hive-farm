@@ -55,10 +55,7 @@ def main():
     if not submission or url not in submission:
         raise SystemExit("Missing directory submission.")
     files["Forever-Verzeichnis.md"] = ("\n".join(submission) + "\n").encode()
-    files["Veröffentlichungsplan.md"] = launch.replace(
-        "[Suchbegriffe und Filter](../FARM-1.0.md#suchvergleich-nach-freigabe)",
-        "Suchbegriffe und Filter (WoW Forever 1.60.1, gleiche Sprache und Sortierung nach Relevanz)"
-    ).encode()
+    files["Veröffentlichungsplan.md"] = launch.encode()
     files["Projektfelder.txt"] = f"""{url}
 
 Titel
@@ -94,7 +91,7 @@ gallery.json beginnt mit dem Titelbild. Der Text darunter verwendet nur das
 Timerbild. Die öffentliche Adresse dafür kommt nach der Prüfung der Galerie
 in die ausgehende Beschreibung. Die lokale Vorschau behält ihren Bildpfad.
 
-Die Ankündigungen und die beiden Bilder farm-1-0-*.png sind für die Community.
+Für die Community liegen {posts['de']['image']} und {posts['en']['image']} bei.
 Vor einer freigegebenen Ankündigung die sichtbare Version {target} prüfen.
 Für den Beitrag im Forever-Verzeichnis vorher nach einem bestehenden Eintrag suchen.
 

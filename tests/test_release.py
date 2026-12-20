@@ -53,15 +53,33 @@ class VisibilityTests(unittest.TestCase):
     def test_unknown_responses_never_claim_missing_listings(self):
         def absent():
             return urllib.error.HTTPError(v.GITHUB, 404, "", {}, io.BytesIO())
-        replies = [io.BytesIO(b"{}"), absent(), absent(), io.BytesIO(b"<urlset/>")]
+        replies = [io.BytesIO(b"{}"), absent(), absent(), io.BytesIO(b"<urlset/>"), io.BytesIO(b"[]"),
+                   io.BytesIO(b"<html>Cloudflare</html>"), TimeoutError()]
         with patch.object(v.urllib.request, "urlopen", side_effect=replies):
             self.assertTrue(all(row["status"] == "unknown" for row in v.snapshot(self.draft).values()))
         repo = {"full_name": "hive-guild/hive-farm", "private": False, "homepage": None, "topics": ["lua"]}
-        replies = [TimeoutError(), io.BytesIO(json.dumps(repo).encode()), absent(), io.BytesIO(b"<html>")]
+        replies = [TimeoutError(), io.BytesIO(json.dumps(repo).encode()), absent(), io.BytesIO(b"<html>"),
+                   absent(), TimeoutError(), TimeoutError()]
         with patch.object(v.urllib.request, "urlopen", side_effect=replies):
             report = v.snapshot(self.draft)
             self.assertNotIn("lua", report["repository"]["topics_missing"])
             self.assertEqual(report["github_release"]["status"], "no_public_release")
+
+    def test_exact_wowup_query_and_directory_name(self):
+        empty = '<h2 class="empty"> No WoW Forever addons on the Hub match “HIVE Farm”. </h2>'
+        self.assertEqual(v.compare("wowup", empty.encode(), self.draft)["status"], "empty")
+        for changed in ("Retail", "HIVE Combat", "hivefarm"):
+            with self.assertRaises(ValueError):
+                v.compare("wowup", empty.replace("HIVE Farm", changed), self.draft)
+        with self.assertRaises(ValueError):
+            v.compare("wowup", empty.replace("WoW Forever", "Retail"), self.draft)
+        html = 'Results for “HIVE Farm” <p>1 addon for WoW Forever, most downloaded first</p>'
+        html += '<a class="result__name" href="/addons/1">HIVE Farm</a>'
+        self.assertTrue(v.compare("wowup", html, self.draft)["name_match"])
+        self.assertFalse(v.compare("wowup", html.replace(">HIVE Farm<", ">HIVE Farmer<"), self.draft)["name_match"])
+        directory = [{"type": "addon", "href": "/addons/other", "name": "HIVE Farm"}]
+        self.assertEqual(v.compare("directory_search", json.dumps(directory), self.draft),
+                         {"name_in_search": True, "slug_in_search": False})
 
 
 class ListingPerformanceTests(unittest.TestCase):

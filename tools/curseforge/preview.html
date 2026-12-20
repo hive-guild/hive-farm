@@ -94,7 +94,7 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 </head>
 <body>
 <main id="draft">
-<div class="top"><span>Lokaler Entwurf für __VERSION__ · unveröffentlicht</span><button id="theme" aria-pressed="false">Helle Ansicht</button></div>
+<div class="top"><span>Seitenentwurf · Addon __VERSION__</span><button id="theme" aria-pressed="false">Helle Ansicht</button></div>
 <nav aria-label="Vorschau">
 <button data-view="project" aria-pressed="true">CurseForge</button>
 <button data-view="search" aria-pressed="false">Suchtreffer</button>
@@ -144,7 +144,7 @@ __CHANGES__
 <section id="search" hidden>
 <div class="kicker">Mit dem neuen Kurztext · __LENGTH__ Zeichen</div>
 __NEW_RESULT__
-<div class="kicker">Bisher · __PREVIOUS__ · __OLD_LENGTH__ Zeichen</div>
+<div class="kicker">Zum Vergleich · __PREVIOUS__ · __OLD_LENGTH__ Zeichen</div>
 __OLD_RESULT__
 </section>
 <section id="wowup" class="wow" lang="en" hidden>
@@ -159,7 +159,7 @@ __WOWUP_BODY__
 <div id="wowlog" class="file" hidden>__WOWLOG__</div>
 </section>
 <section id="post" class="post" hidden>
-<div class="bar"><div class="selectors"><button data-post="de" aria-pressed="true">Deutsch</button> <button data-post="en" aria-pressed="false">English</button></div><small>Erst nach Veröffentlichung</small></div>
+<div class="bar"><div class="selectors"><button data-post="de" aria-pressed="true">Deutsch</button> <button data-post="en" aria-pressed="false">English</button></div><small>Entwürfe für die Community</small></div>
 __POSTS__
 </section>
 <div class="foot" id="note">Lokaler Nachbau mit Beispieldaten. Die Inhalte sind vorbereitet, das Seitenlayout kann live abweichen.</div>
@@ -176,7 +176,7 @@ function choose(key,value,show) {
 }
 const notes={
   project:byId('note').textContent,
-  search:'Gleicher Titel und Avatar. Der bisherige Text stammt vom 17.12.2026. Die Vorschau zeigt keinen Suchrang.',
+  search:'Gleicher Titel und Avatar. Beide Kurztexte sind Entwürfe. Der Suchrang lässt sich hier nicht ablesen.',
   wowup:'WoWUp-Simulation ohne Inline-Stile. Die tatsächliche Darstellung hängt vom Client ab.',
   post:'Vorlage für einen Community-Post mit geschätzten Beispielwerten. Es wurde nichts versendet.'
 };

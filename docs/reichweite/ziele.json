@@ -1,0 +1,318 @@
+[
+  {
+    "id": "forever",
+    "group": "Einträge",
+    "name": "WoW Forever Addons",
+    "lang": "EN",
+    "when": "Zuerst · 8 Min.",
+    "url": "https://wowforeveraddons.com/forum/new?b=compatibility",
+    "place": "Forum → Compatibility reports → New post",
+    "guide": "Suche im Board nach HIVE Farm. Ist schon eine Meldung offen, ergänze dort nur fehlende Angaben. Sonst Titel und Text getrennt einfügen. Die Seite bittet um die Addon-Version. Poste ohne Bild und prüfe vorab den Download.",
+    "links": {
+      "Board durchsuchen": "https://wowforeveraddons.com/forum/board?b=compatibility",
+      "Kategorie prüfen": "https://wowforeveraddons.com/category/auction",
+      "Gold Maker": "https://wowforeveraddons.com/packs/gold-maker"
+    },
+    "source": "directory"
+  },
+  {
+    "id": "warcraftmaps",
+    "group": "Einträge",
+    "name": "WarcraftMaps",
+    "lang": "EN",
+    "when": "Danach · 5 Min.",
+    "url": "https://warcraftmaps.com/corrections",
+    "place": "Something is missing → Page or record → /addons",
+    "guide": "Prüfe die Liste noch einmal. Fehlt der Eintrag, kommt der Text in „What did you find?“. Die Felder für Nachweise und E-Mail sind optional. Falls das Formular sicher nicht gesendet hat, nennt die About-Seite post@warcraftmaps.com als Kontakt. Nutze nur einen Weg.",
+    "links": {
+      "Addon-Liste": "https://warcraftmaps.com/addons",
+      "Kontakt prüfen": "https://warcraftmaps.com/about"
+    },
+    "text": "I work on HIVE Farm. I couldn’t find it in the WoW Forever addon list when I checked on 20 December 2026. Could you review it for “Made for Forever”?\n\nHIVE Farm 1.1.2 tracks loot, gold per hour and dungeon runs. It’s built for WoW Forever 1.60.1 (Interface 16001). The UI is available in English and German.\n\nDownload\nhttps://www.curseforge.com/wow/addons/hive-farm\n\nRelease with the Forever zip and release.json\nhttps://github.com/hive-guild/hive-farm/releases/tag/v1.1.2"
+  },
+  {
+    "id": "wowup",
+    "group": "Einträge",
+    "name": "WowUp Hub",
+    "lang": "EN",
+    "when": "Bei weiter leerer Suche · 7 Min.",
+    "url": "https://discord.gg/rk4F5aD",
+    "place": "Offizieller WowUp-Discord → vorgesehener Supportbereich",
+    "guide": "Zuerst beide Schreibweisen im Forever-Filter testen. Ist HIVE Farm inzwischen gelistet, genügt ein Installationscheck. Sonst nach einer vorhandenen Supportfrage suchen und nur einmal nachfragen. Der interne Kanalname ist öffentlich nicht belegt.",
+    "links": {
+      "HIVE Farm": "https://wowup.io/addons/search?q=HIVE%20Farm&game=forever",
+      "hivefarm": "https://wowup.io/addons/search?q=hivefarm&game=forever",
+      "Vorgaben": "https://wowup.io/guide/wowup/hub"
+    },
+    "text": "I maintain HIVE Farm for WoW Forever. Searching the Hub website with WoW Forever selected returned no matches for “HIVE Farm” or “hivefarm” on 20 December. Could you check whether the Hub picked up this release?\n\nhttps://github.com/hive-guild/hive-farm/releases/tag/v1.1.2\n\nHIVEFarm-1.1.2-forever.zip has HIVEFarm/HIVEFarm.toc at the top level of the addon folder. The TOC says 16001, and release.json lists flavor “forever” and interface 16001. Is anything else needed on our end?"
+  },
+  {
+    "id": "github",
+    "group": "Einträge",
+    "name": "GitHub-Vorschaubild",
+    "lang": "EN",
+    "when": "Einmalig · 3 Min.",
+    "url": "https://github.com/hive-guild/hive-farm/settings",
+    "place": "Settings → General → Social preview → Edit → Upload an image",
+    "guide": "Als Maintainer das PNG mit 1280 × 640 Pixeln wählen. Prüfe danach, ob das Logo im quadratischen Ausschnitt noch lesbar ist. Der Hub nutzt laut Anleitung dieses Bild als Icon. Bestehende Topics und Homepage stimmen schon. Der englische Satz ist optional für das Feld Description unter About.",
+    "links": {
+      "Dokumentation": "https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repositorys-social-media-preview",
+      "Repository": "https://github.com/hive-guild/hive-farm"
+    },
+    "asset": "github-1280x640.png",
+    "text": "Gold per hour, loot and dungeon runs for WoW Forever. Compare your last run with the median and keep the five-instance limit in view."
+  },
+  {
+    "id": "curseforge",
+    "group": "Einträge",
+    "name": "CurseForge",
+    "lang": "EN",
+    "when": "Nach Sichtprüfung · 10 Min.",
+    "url": "https://www.curseforge.com/wow/addons/hive-farm",
+    "place": "Projekt 1863739 → Autorenansicht → Summary und Description",
+    "guide": "Gleiche die aktuellen Felder im Portal ab. Titel und Slug bleiben. Übernimm zuerst nur den Kurztext. Die englische Beschreibung liegt mit geprüfter Bildadresse und als Klartext bei. Prüfe in der Vorschau, ob der Editor HTML annimmt. Vorhandene Bilder weder doppelt hochladen noch löschen.",
+    "links": {
+      "Seitensimulation": "curseforge/vorschau.html",
+      "Projektfelder": "curseforge/Projektfelder.txt",
+      "Beschreibung als HTML": "curseforge/Portal-HTML.txt",
+      "Ohne Bild": "curseforge/Portal-Text.txt"
+    },
+    "source": "listing"
+  },
+  {
+    "id": "install",
+    "group": "Einträge",
+    "name": "Installationshilfe",
+    "lang": "DE",
+    "when": "Bei Rückfragen",
+    "url": "https://wowup.io/guide/get-addons/overview",
+    "place": "Eigene Anleitung oder Antwort auf eine Frage zur Installation",
+    "guide": "Falls die Suche leer bleibt, gib die Repository-Adresse weiter. Der WowUp-Guide unterscheidet die unterstützte GitHub-Adresse von einem einmaligen ZIP-Import. Die Installation in der App ist lokal noch offen.",
+    "text": "Wähl oben in WowUp zuerst WoW Forever aus. Öffne Get Addons → Install from URL und füge die Adresse des Projekts ein.\n\nhttps://github.com/hive-guild/hive-farm\n\nStarte WoW nach der Installation neu. Mit /hf status siehst du die geladene Version. Vor dem ersten Pull startest du mit /hf start. Für den Anfang reichen Händlerpreise."
+  },
+  {
+    "id": "hive-de",
+    "group": "Eigene Kanäle",
+    "name": "HIVE · Deutsch",
+    "lang": "DE",
+    "when": "Erster eigener Beitrag",
+    "place": "Eigener HIVE-Discord → vorhandener Addon- oder Ankündigungsbereich",
+    "guide": "Nimm die Sprache, die bei euch üblich ist. Titel als erste Zeile, Text samt Link darunter und ein Bild. Am selben Tag Zeit für Rückfragen einplanen. Den englischen Beitrag nur für eine getrennte Leserschaft nutzen.",
+    "source": "de",
+    "asset": "zf-de.png"
+  },
+  {
+    "id": "hive-en",
+    "group": "Eigene Kanäle",
+    "name": "HIVE · English",
+    "lang": "EN",
+    "when": "Alternative zum deutschen Beitrag",
+    "place": "Eigene englische Release-Notizen oder eigener englischer Discord-Bereich",
+    "guide": "Ein Bild anhängen. Wenn Deutsch und Englisch dasselbe Publikum erreichen, genügt eine Fassung. Der Projektlink gehört unter den Text.",
+    "source": "en",
+    "asset": "zf-en.png"
+  },
+  {
+    "id": "combat",
+    "group": "Eigene Kanäle",
+    "name": "HIVE Combat",
+    "lang": "EN",
+    "when": "Einmalig · falls noch kein Link steht",
+    "url": "https://www.curseforge.com/wow/addons/hive-combat",
+    "place": "HIVE Combat → Beschreibung → unter dem letzten Absatz zur Einrichtung",
+    "guide": "Prüfe zuerst den aktuellen Text und deine Bearbeitungsrechte. Falls HIVE Farm noch fehlt, genügt dieser eine Satz mit Projektlink. Beide Addons laufen eigenständig. Der Eintrag von HIVE Combat im Forever-Verzeichnis nennt denselben Autor. Die aktuelle CurseForge-Beschreibung war beim Abruf nicht lesbar.",
+    "links": {
+      "Eintrag im Forever-Verzeichnis": "https://wowforeveraddons.com/addons/hive-combat"
+    },
+    "text": "For dungeon farming, our separate addon HIVE Farm tracks loot, gold per hour and your last few runs in the same instance.\nhttps://www.curseforge.com/wow/addons/hive-farm"
+  },
+  {
+    "id": "wert",
+    "group": "Eigene Kanäle",
+    "name": "Der Stern am Gold",
+    "lang": "DE",
+    "when": "Bei einer Preisfrage oder ab Tag 7",
+    "place": "HIVE → Addon-Hilfe, alternativ ein einzelner Bildbeitrag im eigenen Feed",
+    "guide": "Besonders passend, wenn jemand „Sicher“ mit dem aktuellen Taschenstand verwechselt. Die Zahlen gehören zum Beispielbild. Bei einer Antwort genügt die Erklärung ohne Link.",
+    "asset": "wert-de.png",
+    "title": "Wie viel von den 52g 74s habe ich schon?",
+    "text": "Das siehst du an der Summe allein noch nicht. In unserem Beispiel stehen 31g 67s unter „Sicher“. Da zählen auch Sachen mit, die noch in der Tasche liegen und die ich beim Händler verkaufen könnte.\n\nDie übrigen 21g 07s sind geschätzt. Was davon übrig bleibt, weißt du erst nach dem Verkauf. Deshalb hat die Summe in HIVE Farm einen Stern."
+  },
+  {
+    "id": "short-de",
+    "group": "Eigene Kanäle",
+    "name": "YouTube Short · DE",
+    "lang": "DE",
+    "when": "Ab Tag 4 · nur ein Sprachkanal",
+    "url": "https://studio.youtube.com/",
+    "place": "Eigener Kanal → Erstellen → Videos hochladen",
+    "guide": "16 Sekunden, Hochformat, stumm mit Text im Bild. Wähle den Vergleich der beiden Balken als Titelbild, falls verfügbar. Lege den Projektlink im Kanalprofil ab. URLs im Shorts-Text sind nicht anklickbar. Nutze das Story-Bild am selben Tag nur bei einem passenden eigenen Profil.",
+    "links": {
+      "Hinweis zu Links": "https://support.google.com/youtube/answer/13748639?hl=de",
+      "Untertitel": "medien/zf-de.srt",
+      "Story-Bild": "medien/story-de.png"
+    },
+    "asset": "zf-de.mp4",
+    "title": "Zul’Farrak in 11:50. Was war die Beute wert? | WoW Forever",
+    "text": "16g 66s für den letzten Run. 12g 57s im Median. Beide Werte sind Beispiele mit geschätzten Preisen.\n\nWir entwickeln HIVE Farm für WoW Forever. Vor dem ersten Pull /hf start eingeben, nach drei vollen Runs im selben Dungeon /hf stats. Auf CurseForge findest du uns unter HIVE Farm."
+  },
+  {
+    "id": "short-en",
+    "group": "Eigene Kanäle",
+    "name": "YouTube Short · EN",
+    "lang": "EN",
+    "when": "Alternative zum deutschen Clip",
+    "url": "https://studio.youtube.com/",
+    "place": "Eigener englischer Kanal → Create → Upload videos",
+    "guide": "Hänge die englische SRT-Datei als optionale Untertitel an. Die wichtigsten Informationen stehen im Bild. Der Suchname HIVE Farm bleibt auch ohne anklickbare Beschreibung nutzbar.",
+    "links": {
+      "Untertitel": "medien/zf-en.srt",
+      "Story-Bild": "medien/story-en.png"
+    },
+    "asset": "zf-en.mp4",
+    "title": "Zul’Farrak in 11:50. How did the loot compare? | WoW Forever",
+    "text": "The last run came to 16g 66s. The median for all four was 12g 57s. These are sample runs with estimated prices.\n\nWe make HIVE Farm for WoW Forever. Type /hf start before the first pull, then /hf stats after three full runs of the same dungeon. Search for HIVE Farm on CurseForge."
+  },
+  {
+    "id": "reddit-addon",
+    "group": "Bestehende Beiträge",
+    "name": "r/wowaddons",
+    "lang": "EN",
+    "when": "Nur im eigenen Beitrag",
+    "url": "https://www.reddit.com/r/wowaddons/comments/1yib02i/hive_farm_wow_forever_gold_farming_addon/",
+    "place": "Vorhandener HIVE-Farm-Beitrag → Edit post",
+    "guide": "Autor und Bearbeitbarkeit prüfen. Erst offene Fragen beantworten. Prüfe AI Disclaimer, Linkregeln und Eigenwerbung. Übernimm die Offenlegung nach den dortigen Vorgaben. Bei untersagten KI-Texten diesen Entwurf nicht einsetzen.",
+    "links": {
+      "Regeln": "https://www.reddit.com/r/wowaddons/about/rules/"
+    },
+    "text": "I’m the developer. One detail worth adding about the vendor button is that it can include grey items you had before the run. Hover over the button to see the next 12 stacks or fewer. If you’re trying to keep cloth, check the price shown for that stack first.\n\nhttps://www.curseforge.com/wow/addons/hive-farm\n\nI used AI tools for code, testing and wording, including this edit."
+  },
+  {
+    "id": "reddit-forever",
+    "group": "Bestehende Beiträge",
+    "name": "r/wowforever",
+    "lang": "EN",
+    "when": "Nur im eigenen Beitrag",
+    "url": "https://www.reddit.com/r/wowforever/comments/1yib75i/hive_farm_your_companion_on_the_mission_to_fund/",
+    "place": "Vorhandener Beitrag zum Goldfarmen → Edit post",
+    "guide": "Eigenen Beitrag und Flair prüfen. Falls „Addons, Apps and Websites“ noch angeboten wird, die dortige Zuordnung lesen. Nur ergänzen, wenn die Frage zum Limit im Beitrag noch offen ist. Kein neuer Crosspost.",
+    "links": {
+      "Regeln": "https://www.reddit.com/r/wowforever/about/rules/"
+    },
+    "text": "I’m the developer. Here’s what happens at 4/5. If you logged out in the dungeon and a group member resets it, logging back in takes another entry. HIVE Farm counts that as your fifth. Resetting doesn’t clear the other four. Visits on a character without the addon can be missing, so the server can still refuse entry.\n\nI used AI tools for code, testing and help writing this update."
+  },
+  {
+    "id": "reddit-ui",
+    "group": "Bestehende Beiträge",
+    "name": "r/WowUI",
+    "lang": "EN",
+    "when": "Nur im eigenen Beitrag",
+    "url": "https://www.reddit.com/r/WowUI/comments/1yib4j4/addon_hive_farm_gold_farming_addon_for_wow_forever/",
+    "place": "Eigener [Addon]-Beitrag → Edit post, falls möglich",
+    "guide": "Bei einem reinen Bildbeitrag kann der Beitragstext gesperrt sein. Dann nur auf echte Fragen reagieren. Motiv nur anhängen, falls Bilder aus der Offline-Vorschau erlaubt sind. Kein vorgeblicher Spielmitschnitt.",
+    "links": {
+      "Regeln": "https://www.reddit.com/r/WowUI/about/rules/"
+    },
+    "asset": "ui-pace-en.png",
+    "text": "I’m the developer. If the tile takes up too much space, type /hf swap for the micro bar. The clock next to the dungeon icon is your current run time. The five bars show how many visits HIVE Farm has counted. You can hide the background in HUD settings.\n\nI used AI tools for code, testing and help writing this edit."
+  },
+  {
+    "id": "mod-de",
+    "group": "Community",
+    "name": "Moderation · DE",
+    "lang": "DE",
+    "when": "Vor einem fremden Discord-Post",
+    "url": "https://discord.com/invite/wow-forever-deutsch",
+    "place": "WoW Forever Deutsch → Regeln → dort genannter Kontaktweg",
+    "guide": "Prüfe zuerst die Regeln zu eigenen Projekten, Links, Bildern und KI-Hilfe. Falls unklar, nutze den vorgesehenen Mod-Kontakt. Keine ungefragten Direktnachrichten. Kommt keine Freigabe, lass den Beitrag aus.",
+    "text": "Hallo, ich entwickle HIVE Farm für WoW Forever. Ich würde gern zeigen, wie sich der letzte Zul’Farrak-Run mit den vorherigen vergleichen lässt, und nach einer zweiten Messung fragen. Darf ich dafür eine Addon-Ansicht mit Beispieldaten und den CurseForge-Link posten? Wo passt das bei euch hin? Bei Code, Tests und Texten haben KI-Werkzeuge geholfen."
+  },
+  {
+    "id": "discord-de",
+    "group": "Community",
+    "name": "Routenvergleich · DE",
+    "lang": "DE",
+    "when": "Nur im freigegebenen Bereich",
+    "url": "https://discord.com/invite/wow-forever-deutsch",
+    "place": "WoW Forever Deutsch → von der Moderation genannter Bereich",
+    "guide": "Das ist eine einzelne Bitte um eine Gegenmessung. Für einen reinen Textkanal genügt der Text. Hänge das Motiv und den Link nur bei ausdrücklicher Erlaubnis an. Bleib für Rückfragen da.",
+    "links": {
+      "Optionaler Projektlink": "https://www.curseforge.com/wow/addons/hive-farm"
+    },
+    "asset": "zf-de.png",
+    "text": "Wie vergleicht ihr eure ZF-Runs, wenn bei einem Boss ein richtig teures Teil fällt?\n\nIch entwickle HIVE Farm. In unserer Beispielrunde waren es 16g 66s Beutewert, der Median aus vier Runs lag bei 12g 57s. Da stecken auch Schätzungen drin.\n\nMich interessiert der Vergleich mit reinen Händlerpreisen. Falls jemand gerade ZF läuft, würden mir Klasse, Route und der typische Wert nach drei vollen Runs helfen. In HIVE Farm geht das mit /hf start vor dem ersten Pull und /hf stats nach dem dritten Run. Lasst die Namen auf Screenshots gern weg."
+  },
+  {
+    "id": "mod-en",
+    "group": "Community",
+    "name": "Moderation · EU",
+    "lang": "EN",
+    "when": "Erst nach der deutschen Runde",
+    "url": "https://discord.com/invite/wow-forever-eu-1421907565327024130",
+    "place": "WoW Forever EU → rules → angegebener Mod-Kontakt",
+    "guide": "Prüfe die Regeln für Eigenwerbung und KI-Unterstützung zuerst. Den NA-Server nur als Alternative wählen, wenn du für eine andere Region wirklich eine zweite Stichprobe brauchst.",
+    "links": {
+      "Alternative für NA": "https://discord.com/invite/wowforever"
+    },
+    "text": "Hi, I work on HIVE Farm for WoW Forever. Could I ask here how people count time spent waiting for the next dungeon entry? I have a sample image of our instance counter and a CurseForge link. Are either of those OK to include, and which channel would you recommend? I used AI tools for code, testing and wording."
+  },
+  {
+    "id": "discord-en",
+    "group": "Community",
+    "name": "Instanzlimit · EU",
+    "lang": "EN",
+    "when": "Nur mit passender Freigabe",
+    "url": "https://discord.com/invite/wow-forever-eu-1421907565327024130",
+    "place": "WoW Forever EU → von der Moderation genannter Bereich",
+    "guide": "Ein Bild, eine Frage und nur bei Erlaubnis ein Link. Dieses Beispiel beschäftigt sich mit Wartezeit. Für einen weiteren Server braucht es einen eigenen Anlass.",
+    "links": {
+      "Optionaler Projektlink": "https://www.curseforge.com/wow/addons/hive-farm"
+    },
+    "asset": "limit-en.png",
+    "text": "When you compare gold per hour in ZF, do you keep the clock running while you wait for another entry?\n\nI work on HIVE Farm. It counts visits locally, so 4/5 means the addon has seen four visits. A reset won’t free up a slot, and WoW has the final say. I’d like to know how much time people actually spend waiting. If you track it, how many minutes did you wait in your last hour, and which route did you run?"
+  },
+  {
+    "id": "blizzard",
+    "group": "Nach dem Spieltest",
+    "name": "Blizzard-Forum",
+    "lang": "DE",
+    "when": "Nach einer gemessenen Stunde",
+    "url": "https://eu.forums.blizzard.com/de/wow/c/world-of-warcraft-forever/allgemeine-diskussion-zu-wow-forever/256",
+    "place": "WoW Forever → Allgemeine Diskussion zu WoW Forever",
+    "guide": "Lies die aktuellen Forenregeln und prüfe, ob die Auswertung ins Thema passt. Der Entwurf nennt deine Rolle. Er enthält keinen Werbelink. Verwende nur eigene, überprüfte Zahlen und ergänze bei Bedarf den verlangten KI-Hinweis.",
+    "links": {
+      "Richtlinien": "https://eu.forums.blizzard.com/de/wow/guidelines",
+      "Beitrag zu Addons": "https://eu.forums.blizzard.com/de/wow/t/340754"
+    },
+    "report": "forum"
+  },
+  {
+    "id": "playcentral",
+    "group": "Nach dem Spieltest",
+    "name": "PlayCentral",
+    "lang": "DE",
+    "when": "Nach Datenabgleich",
+    "url": "https://www.playcentral.de/kontakt/",
+    "place": "Kontakt → Anliegen → Themenvorschlag",
+    "guide": "Einmal an die Redaktion, nur wenn die echte Messung den ZF-Artikel ergänzt. Den Betreff und die Nachricht getrennt einfügen. Die Redaktion kann bei Interesse anonymisierte Originale bekommen. Kein Beispielbild als Beleg verwenden.",
+    "links": {
+      "Artikel vom 14. Dezember": "https://www.playcentral.de/wow-forever-zulfarrak-solo-goldfarm-55-85-gold/"
+    },
+    "report": "press"
+  },
+  {
+    "id": "creator",
+    "group": "Nach dem Spieltest",
+    "name": "ATD · Krieger in ZF",
+    "lang": "EN",
+    "when": "Eine passende Anfrage",
+    "url": "https://www.youtube.com/@atdwow",
+    "place": "ATD → Kanalinfo → nur ein ausdrücklich angebotener Kontakt für Anfragen",
+    "guide": "Sieh dir den Krieger-Guide an und vergleiche zuerst die Route. Nur falls die Messung passt und ein Kontaktweg gewünscht ist, die konkrete Frage schicken. Keine Werbung in Videokommentaren. Für die Paladinroute stattdessen Itsfred_ttv prüfen und die Frage entsprechend anpassen.",
+    "links": {
+      "ATD · ZF": "https://www.youtube.com/watch?v=cfU7RWfUgSY",
+      "Itsfred_ttv · Paladin": "https://www.youtube.com/watch?v=dc-8rzxN5eQ"
+    },
+    "report": "creator"
+  }
+]

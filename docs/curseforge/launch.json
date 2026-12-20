@@ -1,14 +1,14 @@
 {
   "de": {
-    "title": "HIVE Farm 1.0 ist da",
-    "image": "farm-1-0-de.png",
-    "alt": "Letzter Run in Zul’Farrak. Im HUD stehen 11:50 und ein Beutewert von 16g 66s inklusive Schätzungen.",
-    "text": "Wie viel hat die letzte Runde gebracht? Sobald du den Dungeon verlässt, stehen Zeit und Beutewert direkt im HUD. In der Statistik siehst du, wo du pro Stunde am meisten verdienst.\n\nMit 1.0 kannst du außerdem beim Händler vor jedem Klick die nächste Ladung Beute prüfen und eine gemeinsame Marge für Auktionen und Entzaubern festlegen. Zum Loslegen reichen die Händlerpreise.\n\nFür WoW Forever 1.60.1 auf Deutsch und Englisch. Nach dem Update von 0.9.x bitte WoW einmal neu starten."
+    "title": "Was bringt eine normale Runde ZF?",
+    "image": "farm-run-de.png",
+    "alt": "Beispiel aus Zul’Farrak. In 11 Minuten und 50 Sekunden kamen 16 Gold und 66 Silber an Beutewert zusammen. Der Stern markiert Schätzungen.",
+    "text": "Beim letzten Run auf dem Bild kamen in 11:50 genau 16g 66s an Beutewert zusammen. Das waren 4g 09s mehr als der Median der vier Runden. Der lag bei 12g 57s. Die Zahlen sind Beispiele und enthalten geschätzte Preise.\n\nWir entwickeln HIVE Farm für WoW Forever. Wenn du wissen willst, was auf deiner Route üblich ist, gib vor dem ersten Pull /hf start ein. Nach drei vollen Runs im selben Dungeon siehst du den Median mit /hf stats. Für den Anfang reichen Händlerpreise."
   },
   "en": {
-    "title": "HIVE Farm 1.0 is here",
-    "image": "farm-1-0-en.png",
-    "alt": "Last run in Zul’Farrak. The HUD shows a run time of 11:50 and an estimated loot value of 16g 66s.",
-    "text": "How much did that last run earn you? See your time and loot value on the HUD as you leave the dungeon. Open Stats to see which of your farms pays best per hour.\n\nWith 1.0 you can also preview each batch at the vendor and set one profit margin for auctions and disenchanting. Vendor prices work on their own.\n\nFor WoW Forever 1.60.1 in English and German. Restart WoW once after updating from 0.9.x."
+    "title": "Was that a good ZF run?",
+    "image": "farm-run-en.png",
+    "alt": "Sample Zul’Farrak run. The HUD shows 11 minutes 50 seconds and 16 gold 66 silver in loot value. An asterisk marks estimates.",
+    "text": "The last run in this example took 11:50 and came to 16g 66s. The median for all four ZF runs was 12g 57s. That puts the last run a little over four gold ahead. Both figures include estimates.\n\nWe make HIVE Farm for WoW Forever. To try it on your route, type /hf start before the first pull. After three full runs of the same dungeon, open /hf stats to see your median. Vendor prices work on their own."
   }
 }

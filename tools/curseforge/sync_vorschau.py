@@ -201,7 +201,7 @@ def release_notes(version):
 
 
 def paragraphs(markdown):
-    """The bilingual 1.0 entry uses only lists, paragraphs, bold and code."""
+    """Render the lists, paragraphs, bold and code used in release notes."""
     def inline(text):
         text = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", escape(text))
         return re.sub(r"\x60(.+?)\x60", r"<code>\1</code>", text)

@@ -8,6 +8,14 @@ import { ROOT, readProjectId } from "./_browser.mjs";
 export const PROJECT = 1863739;
 const BASE = join(ROOT, "docs", "curseforge");
 const sha256 = bytes => createHash("sha256").update(bytes).digest("hex");
+// ForgeCDN also serves palette PNGs. Bind each reviewed rendition to the
+// original file and exact attachment URL. No fuzzy match during publication.
+const renditions = JSON.parse(readFileSync(join(BASE, "verified-cdn.json"), "utf8"));
+
+export function verifiedBytes(image, digest) {
+  return digest === image.hash || renditions.some(pin =>
+    pin.file === image.file && pin.original === image.hash && pin.url === image.url && pin.cdn === digest);
+}
 
 export function asset(entry, bytes) {
   if (!/^[a-z0-9-]+\.png$/.test(entry.file) || !entry.title?.trim() || entry.title.length > 128 ||
@@ -74,8 +82,8 @@ export async function verifyGallery(entries, attachments, request = fetch) {
   if (missing.length) throw Error("Noch nicht in der Galerie: " + missing.map(e => e.file).join(", "));
   for (const image of found) {
     const response = await request(image.url, { redirect: "error", credentials: "omit", signal: AbortSignal.timeout(20000) });
-    if (!response.ok || sha256(new Uint8Array(await response.arrayBuffer())) !== image.hash) {
-      throw Error("Originaldatei auf ForgeCDN nicht bestätigt: " + image.file);
+    if (!response.ok || !verifiedBytes(image, sha256(new Uint8Array(await response.arrayBuffer())))) {
+      throw Error("Bild auf ForgeCDN nicht bestätigt: " + image.file);
     }
   }
   return found;

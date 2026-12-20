@@ -1,0 +1,39 @@
+{
+  "utc": "2026-12-20T00:08:33+00:00",
+  "sources": {
+    "cfwidget": "https://api.cfwidget.com/1863739",
+    "repository": "https://api.github.com/repos/hive-guild/hive-farm",
+    "github_release": "https://api.github.com/repos/hive-guild/hive-farm/releases/latest",
+    "directory": "https://wowforeveraddons.com/sitemap.xml",
+    "directory_search": "https://wowforeveraddons.com/search-index.json",
+    "wowup": "https://wowup.io/addons/search?q=HIVE%20Farm&game=forever",
+    "wowup_compact": "https://wowup.io/addons/search?q=hivefarm&game=forever"
+  },
+  "cfwidget": {
+    "status": "unknown"
+  },
+  "repository": {
+    "homepage_matches": true,
+    "topics_missing": []
+  },
+  "github_release": {
+    "tag": "v1.1.2",
+    "zip": true,
+    "release_json": true
+  },
+  "directory": {
+    "slug_in_sitemap": false
+  },
+  "directory_search": {
+    "slug_in_search": false,
+    "name_in_search": false
+  },
+  "wowup": {
+    "query": "HIVE Farm",
+    "status": "empty"
+  },
+  "wowup_compact": {
+    "query": "hivefarm",
+    "status": "empty"
+  }
+}

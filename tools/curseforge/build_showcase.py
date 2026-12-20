@@ -162,7 +162,7 @@ def fade_scene(scene, width, left, right, opacity, *, shade_title=False):
     return canvas
 
 
-def wordmark(canvas, x, y, launch=False):
+def wordmark(canvas, x, y):
     brand = Path(ROOT) / "HIVEFarm/Media/Brand"
     horse = Image.open(brand / "icon-frameless.tga").convert("RGBA")
     mark = Image.open(brand / "wordmark.tga").convert("RGBA")
@@ -171,8 +171,6 @@ def wordmark(canvas, x, y, launch=False):
                            (x + 71, y - 29))
     draw = ImageDraw.Draw(canvas)
     label(draw, x + 207, y, "FARM", 32, MUTED)
-    if launch:
-        label(draw, x + 313, y, "1.0", 32, GOLD)
 
 
 def visible_labels(preview_dir, name):
@@ -244,7 +242,8 @@ def build_launch(preview_dir, locale):
     hud = crop_exact(preview_dir, panel)
     canvas = fade_scene(journal(608191), 750, 450, 876, .92)
     draw = ImageDraw.Draw(canvas)
-    wordmark(canvas, 55, 96, launch=True)
+    wordmark(canvas, 55, 96)
+    label(draw, 378, 95, "WoW Forever", 29, MUTED, regular=True)
     label(draw, 52, 237, title, 69)
     boss = render.load_texture("Interface/Icons/" + render.FILE_ID_TO_ICON[236406])
     canvas.alpha_composite(boss.convert("RGBA").resize((44, 44), Image.Resampling.LANCZOS), (55, 263))
@@ -259,7 +258,7 @@ def build_launch(preview_dir, locale):
     width = 448
     top = (canvas.height - round(hud.height * width / hud.width)) // 2
     paste_panel(canvas, hud, 704, top, width)
-    save_canvas(canvas, "farm-1-0-de.png" if de else "farm-1-0-en.png")
+    save_canvas(canvas, "farm-run-de.png" if de else "farm-run-en.png")
 
 
 def build_timer(preview_dir):

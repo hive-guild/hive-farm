@@ -1,6 +1,6 @@
 {
   "title": "HIVE Farm – Gold per Hour, Loot & Instance Lockout Tracker",
-  "summary": "Compare solo farms in WoW Forever with live gold per hour (GPH), a loot tracker and a dungeon run timer. Works with vendor prices alone.",
+  "summary": "Track gold per hour (GPH), loot and the five-instance limit in WoW Forever. Compare dungeon runs by median loot value. Includes a run timer. No auction addon required.",
   "author": "flyleaf_",
   "slug": "hive-farm",
   "categories": [
@@ -10,9 +10,9 @@
   ],
   "source": "https://github.com/hive-guild/hive-farm",
   "previous": {
-    "version": "0.9.7",
-    "date": "2026-12-17",
-    "summary": "The dungeon farming HUD for WoW Forever: honest gold per hour (GPH), loot tracker, 5/h instance lockouts, run timer, 1-click reset and disenchant. Works with TSM, Auctionator, NaowhForever, Goldwright, auxForever or vendor prices alone."
+    "version": "Entwurf 1.0",
+    "date": "2026-12-18",
+    "summary": "Compare solo farms in WoW Forever with live gold per hour (GPH), a loot tracker and a dungeon run timer. Works with vendor prices alone."
   },
   "topics": [
     "wow-addon",
@@ -26,5 +26,5 @@
     "wow-enchanting",
     "lua"
   ],
-  "campaign": "1.0.0"
+  "campaign": "1.1.2"
 }
