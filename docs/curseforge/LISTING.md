@@ -2,7 +2,7 @@
 
 [Lokale Vorschau](vorschau.html) · [Plan und Texte](../reichweite/README.md) · [Release 1.1.2](https://github.com/hive-guild/hive-farm/releases/tag/v1.1.2) · [Changelog](../../CHANGELOG.md)
 
-Der Entwurf beschreibt die veröffentlichte Version **1.1.2**. Die Änderungen in **1.1.3-rc.1** bleiben aus der Werbung, bis die neue Datei im Spiel geprüft und öffentlich verfügbar ist. Die Vorschau zeigt Beispielwerte und simuliert das Layout von CurseForge und WowUp.
+Der Entwurf beschreibt die veröffentlichte Version **1.1.2**. Die Änderungen im lokalen Teststand **1.1.3** bleiben aus der Werbung, bis die neue Datei im Spiel geprüft und öffentlich verfügbar ist. Die Vorschau zeigt Beispielwerte und simuliert das Layout von CurseForge und WowUp.
 
 ## Projektfelder
 

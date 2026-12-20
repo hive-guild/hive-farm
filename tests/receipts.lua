@@ -1,0 +1,446 @@
+-- Cash received is a session receipt. Bag contents, price changes, purchases
+-- and other changes to the wallet are deliberately separate.
+return function(test, eq, boot)
+    local link = "|cff9d9d9d|Hitem:4580::::::::60:::::::|h[Sabertooth Fang]|h|r"
+    local other = "|cff9d9d9d|Hitem:4581::::::::60:::::::|h[Patch of Fine Fur]|h|r"
+    local unit = 1234
+    local function stack(guid, qty)
+        return { guid = guid, itemID = 4580, stackCount = qty or 1, hyperlink = link, quality = 0 }
+    end
+    local function setup(opts)
+        opts = opts or {}
+        local e, n = boot({ locale = opts.locale or "enUS", buyback = opts.history, skipWorld = true })
+        e.state.items[4580] = { id = 4580, name = "Sabertooth Fang", link = link,
+            quality = 0, icon = 132892, sellPrice = unit, bindType = 0, classID = 15 }
+        e.state.bags[0] = { slots = 16, bagType = 0, items = opts.initial or {} }
+        e.FireEvent("PLAYER_ENTERING_WORLD")
+        n.HUD.SetShown(true)
+        n.Tracker.StartSession()
+        return e, n, e.state.bags[0].items
+    end
+    local function loot(e, slot, qty)
+        local item = stack("looted-" .. slot, qty)
+        e.state.bags[0].items[slot] = item
+        e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF_MULTIPLE:format(link, item.stackCount))
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        return item
+    end
+    local function buyback(e, qty, soldLink, price)
+        local history = e.state.buyback
+        if #history == 12 then table.remove(history, 1) end
+        history[#history + 1] = { link = soldLink or link, price = price or qty * unit, qty = qty }
+    end
+    local function manual(e, slot, order)
+        local bags = e.state.bags[0].items
+        local qty = bags[slot].stackCount
+        for event in (order or "bmp"):gmatch(".") do
+            if event == "b" then
+                bags[slot] = nil
+                e.FireEvent("BAG_UPDATE_DELAYED")
+            elseif event == "m" then
+                buyback(e, qty)
+                e.FireEvent("MERCHANT_UPDATE")
+            else
+                e.state.money = e.state.money + qty * unit
+                e.FireEvent("PLAYER_MONEY")
+            end
+        end
+    end
+    local function check(n, raw, sales, unsold, excluded)
+        local stats = n.Tracker.GetStats()
+        eq(stats.rawCopper, raw, "looted coins")
+        eq(stats.salesCopper, sales, "vendor income")
+        eq(stats.receivedCopper, raw + sales, "received")
+        eq(stats.unsoldCopper, unsold, "remaining loot")
+        eq(stats.unvaluedSalesCopper, excluded or 0, "sales outside value")
+        eq(stats.gross, raw + sales + unsold - (excluded or 0), "gross")
+    end
+
+    local function find(e, key)
+        for _, f in ipairs(e.state.frames) do
+            if f[key] then return f end
+        end
+        error("missing " .. key)
+    end
+
+    test("Both languages show exact coins in chat and tooltips, with bag warnings first", function()
+        for _, locale in ipairs({ "deDE", "enUS" }) do
+            local e, n = setup({ locale = locale })
+            local de = locale == "deDE"
+            eq(n.FormatCoins(0), "0g")
+            eq(n.FormatCoins(5), "5c")
+            eq(n.FormatCoins(103), "1s 03c")
+            eq(n.FormatCoins(12345678), de and "1.234g 56s 78c" or "1,234g 56s 78c")
+            e.FireEvent("CHAT_MSG_MONEY", de and "Ihr plündert 1 Gold, 2 Silber, 3 Kupfer." or "You loot 1 Gold, 2 Silver, 3 Copper.")
+            loot(e, 1, 2)
+            loot(e, 2)
+            e.FireEvent("MERCHANT_SHOW")
+            manual(e, 1)
+            e.FireEvent("MERCHANT_CLOSED")
+            check(n, 10203, 2468, 1234)
+            n.HandleSlash("gold")
+            local msg = table.concat(e.state.chat, " ")
+            assert(msg:find(n.L.GOLD_SUMMARY:format("1g 26s 71c", "1g 02s 03c", "24s 68c"), 1, true))
+            assert(msg:find(n.L.GOLD_UNSOLD .. " 12s 34c", 1, true))
+            eq(#e.state.addonMessages, 0)
+            local function tooltip(owner)
+                owner._scripts.OnEnter(owner)
+                local tip = table.concat(e.GameTooltip.lines, " ")
+                assert(tip:find(n.L.GOLD_RECEIVED, 1, true) and tip:find("1g 26s 71c", 1, true))
+                assert(tip:find(n.L.GOLD_SALES, 1, true) and tip:find("24s 68c", 1, true))
+                assert(tip:find(n.L.GOLD_COINS, 1, true) and tip:find("1g 02s 03c", 1, true))
+                assert(tip:find(n.L.GOLD_UNSOLD, 1, true) and tip:find("12s 34c", 1, true))
+                assert(tip:find(n.L.TIP_RECEIVED, 1, true))
+                owner._scripts.OnLeave(owner)
+            end
+            local compact = find(e, "gphBlock")
+            eq(compact.received:GetText(), n.L.GOLD_RECEIVED .. " 1g 26s")
+            eq(compact.received:IsShown(), true)
+            tooltip(compact.gphBlock)
+            e.state.bags[0].slots = 6
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(compact.bagWarn:IsShown(), true)
+            eq(compact.received:IsShown(), false)
+            e.state.bags[0].slots = 16
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(compact.received:IsShown(), true)
+            n.db.hud.showSessionTotal = false
+            n.Emit("HUD_CHANGED")
+            eq(compact.received:IsShown(), false)
+            n.HUD.SetMode("micro")
+            tooltip(find(e, "gphHit").gphHit)
+            n.Window.Show("session")
+            local box = find(e, "slotRows").kpis[3]
+            eq(box.lbl:GetText(), de and "Erhalten" or "Received")
+            eq(box.val:GetText(), "1g 26s")
+            eq(box.sub:GetText(), n.L.GOLD_UNSOLD_SHORT:format("12s"))
+            tooltip(box)
+        end
+    end)
+
+    test("Only the new stack counts when HIVE sells old and new copies together", function()
+        local e, n = setup({ initial = { [2] = stack("old", 3) } })
+        e.FireEvent("CHAT_MSG_MONEY", "You loot 1 Gold, 2 Silver, 3 Copper.")
+        loot(e, 1, 2)
+        check(n, 10203, 0, 2 * unit)
+        e.FireEvent("MERCHANT_SHOW")
+        e.HIVEFarmMerchantSellBtn:Click()
+        eq(#e.state.soldItems, 2)
+        check(n, 10203, 2 * unit, 0)
+        eq(#e.state.buyback, 2)
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        e.FireEvent("MERCHANT_UPDATE")
+        e.FireEvent("PLAYER_MONEY")
+        check(n, 10203, 2 * unit, 0)
+        n.db.prices.deductRepairs, n.db.session.repairCopper = true, 5000
+        eq(n.Tracker.GetStats().net, 10203 + 2 * unit - 5000)
+        n.Tracker.RemoveItem(n.Tracker.LootKey(link))
+        check(n, 10203, 2 * unit, 0, 2 * unit)
+        e.FireEvent("PLAYER_LOGOUT")
+        local _, alt = boot({ savedDB = n.db, charName = "Alt" })
+        check(alt, 10203, 2 * unit, 0, 2 * unit)
+        alt.Tracker.ResetSession(false)
+        check(alt, 0, 0, 0)
+    end)
+
+    test("Without buyback APIs a paid HIVE click still counts but wallet increases alone never do", function()
+        local e, n = setup({ history = false })
+        loot(e, 1, 2)
+        e.FireEvent("MERCHANT_SHOW")
+        e.state.money = e.state.money + 12345
+        e.FireEvent("PLAYER_MONEY")
+        check(n, 0, 0, 2 * unit)
+        e.HIVEFarmMerchantSellBtn:Click()
+        check(n, 0, 2 * unit, 0)
+    end)
+
+    test("Only proven consolidation before opening the merchant carries the original receipts", function()
+        for _, when in ipairs({ "before", "atVendor" }) do
+            local e, n, bags = setup()
+            loot(e, 1, 2)
+            loot(e, 2, 3)
+            if when == "atVendor" then e.FireEvent("MERCHANT_SHOW") end
+            bags[1].stackCount, bags[2] = 5, nil
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            check(n, 0, 0, 5 * unit)
+            if when == "before" then e.FireEvent("MERCHANT_SHOW") end
+            manual(e, 1, "bpm")
+            if when == "before" then check(n, 0, 5 * unit, 0)
+            else check(n, 0, 0, 5 * unit) end
+        end
+    end)
+
+    test("Manual sale and HIVE click in one bag update each pay exactly once", function()
+        for _, clicked in ipairs({ 1, 2 }) do
+            local e, n, bags = setup()
+            local manualSlot = 3 - clicked
+            loot(e, 1, 3)
+            loot(e, 2, 2)
+            bags[manualSlot].isLocked = true
+            e.FireEvent("MERCHANT_SHOW")
+            e.HIVEFarmMerchantSellBtn:Click()
+            eq(#e.state.soldItems, 1)
+            eq(e.state.soldItems[1].slot, clicked)
+            bags[manualSlot].isLocked = false
+            manual(e, manualSlot, "mpb")
+            check(n, 0, 5 * unit, 0)
+            e.FireEvent("MERCHANT_UPDATE")
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            check(n, 0, 5 * unit, 0)
+        end
+    end)
+
+    test("The same proof can be used after a rejected click but cannot be spent twice", function()
+        for _, when in ipairs({ "rejected", "timeout", "paid" }) do
+            local e, n, bags = setup()
+            loot(e, 1)
+            loot(e, 2)
+            bags[2].isLocked = true
+            e.FireEvent("MERCHANT_SHOW")
+            if when ~= "paid" then
+                e.C_Container.UseContainerItem = function()
+                    if when == "rejected" then error("rejected") end
+                end
+            end
+            e.HIVEFarmMerchantSellBtn:Click()
+            if when == "paid" then
+                e.FireEvent("BAG_UPDATE_DELAYED")
+                e.FireEvent("MERCHANT_UPDATE")
+                e.FireEvent("PLAYER_MONEY")
+            else
+                for _, t in ipairs(e.state.timers) do if t.delay == 1.5 then t.cb() end end
+                manual(e, 1)
+            end
+            eq(n.Tracker.GetStats().salesCopper, unit, when)
+            eq(n.Tracker.GetStats().unsoldCopper, unit, when)
+        end
+    end)
+
+    test("Manual sales need matching bag, vendor and money changes in any order", function()
+        for _, order in ipairs({ "bmp", "bpm", "mbp", "mpb", "pmb", "pbm" }) do
+            local e, n = setup()
+            loot(e, 1, 3)
+            loot(e, 2)
+            e.FireEvent("MERCHANT_SHOW")
+            manual(e, 1, order)
+            check(n, 0, 3 * unit, unit)
+            manual(e, 2, order)
+            e.FireEvent("MERCHANT_UPDATE")
+            e.FireEvent("PLAYER_MONEY")
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            check(n, 0, 4 * unit, 0)
+            eq(#e.state.soldItems, 0, "observer never sells anything")
+        end
+    end)
+
+    test("Filtered loot pays out without silently changing the value or rate", function()
+        for _, mode in ipairs({ "manual", "button" }) do
+            local e, n = setup()
+            n.db.prices.minQuality = 1
+            loot(e, 1, 2)
+            check(n, 0, 0, 0)
+            n.Tracker.PauseSession()
+            e.FireEvent("MERCHANT_SHOW")
+            if mode == "manual" then manual(e, 1) else e.HIVEFarmMerchantSellBtn:Click() end
+            check(n, 0, 2 * unit, 0, 2 * unit)
+            eq(n.Tracker.GetStats().running, false)
+            eq(n.Tracker.GetStats().hasData, true)
+            eq(n.Tracker.GetStats().gph, 0)
+            eq(n.Tracker.GetSessionDotState(), "paused")
+            n.HandleSlash("gold")
+            assert(e.state.chat[#e.state.chat - 1]:find(n.L.GOLD_EXCLUDED:format(n.FormatCoins(2 * unit)), 1, true))
+        end
+    end)
+
+    test("A previous sale of old junk doesn't swallow the next manual receipt", function()
+        for _, order in ipairs({ "bmp", "bpm", "mbp", "mpb", "pmb", "pbm" }) do
+            local e, n = setup({ initial = { [2] = stack("old", 3) } })
+            loot(e, 1)
+            e.FireEvent("MERCHANT_SHOW")
+            manual(e, 2, order)
+            check(n, 0, 0, unit)
+            manual(e, 1, "mpb")
+            check(n, 0, unit, 0)
+        end
+    end)
+
+    test("A missing stack after a HIVE click needs the actual payment, even on a later event", function()
+        for _, mode in ipairs({ "missing", "paidFirst", "paidLast", "rejected", "wrong", "merged", "unreadable", "timeout" }) do
+            local e, n, bags = setup()
+            loot(e, 1)
+            e.FireEvent("MERCHANT_SHOW")
+            e.C_Container.UseContainerItem = function() end
+            e.HIVEFarmMerchantSellBtn:Click()
+            if mode == "paidFirst" then
+                e.state.money = e.state.money + unit
+                e.FireEvent("PLAYER_MONEY")
+                check(n, 0, 0, unit)
+            end
+            e.FireEvent("MERCHANT_CLOSED")
+            if mode == "merged" then bags[2] = stack("merged", 2) end
+            bags[1] = nil
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            if mode ~= "paidFirst" then check(n, 0, 0, unit) end
+            if mode == "timeout" then
+                for _, t in ipairs(e.state.timers) do if t.delay == 1.5 then t.cb() end end
+            end
+            if mode == "paidLast" or mode == "timeout" then e.state.money = e.state.money + unit end
+            if mode == "wrong" then e.state.money = e.state.money + unit + 1 end
+            if mode == "unreadable" then e.GetMoney = function() error("unavailable") end end
+            if mode == "rejected" then bags[1] = stack("looted-1") end
+            e.FireEvent("PLAYER_MONEY")
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            for _, t in ipairs(e.state.timers) do if t.delay == 1.5 then t.cb() end end
+            local paid = mode == "paidFirst" or mode == "paidLast"
+            eq(n.Tracker.GetStats().receivedCopper, paid and unit or 0, mode)
+            eq(n.BagActions.GetPendingSales(), nil, mode)
+        end
+    end)
+
+    test("A buyback with the original GUID cannot earn new session income", function()
+        local e, n, bags = setup()
+        local item = loot(e, 1, 2)
+        loot(e, 3, 3)
+        e.FireEvent("MERCHANT_SHOW")
+        manual(e, 1)
+        check(n, 0, 2 * unit, 3 * unit)
+        e.state.money = e.state.money - 2 * unit
+        e.state.buyback = {}
+        bags[2] = item
+        e.FireEvent("PLAYER_MONEY")
+        e.FireEvent("MERCHANT_UPDATE")
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        check(n, 0, 2 * unit, 3 * unit)
+        manual(e, 2, "pmb")
+        check(n, 0, 2 * unit, 3 * unit)
+        manual(e, 3)
+        check(n, 0, 5 * unit, 0)
+    end)
+
+    test("A full buyback list needs a visible change, and can roll over several entries", function()
+        for _, change in ipairs({ true, false }) do
+            local history = {}
+            for i = 1, 12 do
+                history[i] = { link = change and other or link, price = unit, qty = 1 }
+            end
+            local e, n, bags = setup({ history = history })
+            loot(e, 1)
+            loot(e, 2)
+            e.FireEvent("MERCHANT_SHOW")
+            bags[1], bags[2] = nil, nil
+            if change then buyback(e, 1); buyback(e, 1) end
+            e.state.money = e.state.money + 2 * unit
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.FireEvent("PLAYER_MONEY")
+            eq(n.Tracker.GetStats().receivedCopper, change and 2 * unit or 0)
+        end
+    end)
+
+    test("Combined receipts are matched by price, variant and stack size, independent of bag order", function()
+        local e, n, bags = setup()
+        loot(e, 5, 2)
+        loot(e, 1, 5)
+        e.FireEvent("MERCHANT_SHOW")
+        bags[1], bags[5] = nil, nil
+        buyback(e, 2)
+        buyback(e, 5)
+        e.state.money = e.state.money + 7 * unit
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        check(n, 0, 7 * unit, 0)
+    end)
+
+    test("A repair or an expired departure cannot swallow the next independent sale", function()
+        for _, mode in ipairs({ "repaired", "expired", "expiredThenUpdate" }) do
+            local e, n, bags = setup()
+            loot(e, 1)
+            loot(e, 2, 3)
+            e.FireEvent("MERCHANT_SHOW")
+            if mode == "repaired" then
+                e.state.money = e.state.money - 4500
+                e.FireEvent("PLAYER_MONEY")
+            else
+                bags[1] = nil
+                e.FireEvent("BAG_UPDATE_DELAYED")
+                e.state.now = e.state.now + 3
+                if mode == "expiredThenUpdate" then e.FireEvent("MERCHANT_UPDATE") end
+            end
+            manual(e, 2, "pmb")
+            eq(n.Tracker.GetStats().salesCopper, 3 * unit, mode)
+        end
+    end)
+
+    test("Old or mixed stacks and sales from the previous session never count", function()
+        for _, mode in ipairs({ "mixed", "split", "old", "new", "late" }) do
+            local e, n, bags = setup({ initial = { [1] = stack("old", 2) } })
+            if mode == "mixed" then
+                bags[1].stackCount = 3
+                e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(link))
+                e.FireEvent("BAG_UPDATE_DELAYED")
+            else
+                loot(e, 2, 2)
+            end
+            if mode == "new" then n.Tracker.ResetSession(true) end
+            e.FireEvent("MERCHANT_SHOW")
+            if mode == "split" then
+                bags[2].stackCount, bags[3] = 1, stack("split")
+                e.FireEvent("BAG_UPDATE_DELAYED")
+                manual(e, 3)
+            elseif mode == "old" then
+                manual(e, 1)
+            elseif mode == "late" then
+                e.C_Container.UseContainerItem = function(_, slot) bags[slot].isLocked = true end
+                e.HIVEFarmMerchantSellBtn:Click()
+                n.Tracker.ResetSession(true)
+                bags[1], bags[2] = nil, nil
+                e.FireEvent("BAG_UPDATE_DELAYED")
+            else
+                e.HIVEFarmMerchantSellBtn:Click()
+            end
+            eq(n.Tracker.GetStats().receivedCopper, 0, mode)
+        end
+    end)
+
+    test("Pre-existing vendor receipts migrate once, without guessing from a price", function()
+        local e, n = setup()
+        loot(e, 1)
+        loot(e, 2)
+        e.FireEvent("MERCHANT_SHOW")
+        manual(e, 1)
+        e.FireEvent("MERCHANT_CLOSED")
+        e.FireEvent("PLAYER_LOGOUT")
+        n.db.session.salesCopper, n.db.session.valuedSalesCopper = nil, nil
+        local _, nn = boot({ savedDB = n.db })
+        check(nn, 0, unit, unit)
+        nn.Tracker.RemoveItem(nn.Tracker.LootKey(link))
+        local _, third = boot({ savedDB = nn.db })
+        check(third, 0, unit, 0, unit)
+    end)
+
+    test("Moves, gaps, resets and unrelated wallet changes do not prove a sale", function()
+        for _, mode in ipairs({ "money", "noMoney", "noHistory", "wrongLink", "wrongQty", "wrongPrice", "extraMoney",
+            "secretLink", "secretMoney", "secretPrice", "unreadable", "moved", "new", "combat", "close", "expired" }) do
+            local e, n, bags = setup()
+            loot(e, 1)
+            e.FireEvent("MERCHANT_SHOW")
+            if mode == "moved" then bags[2] = bags[1] end
+            if mode == "combat" then e.state.combat = true end
+            if mode == "close" then e.FireEvent("MERCHANT_CLOSED") end
+            if mode ~= "money" then bags[1] = nil end
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            if mode == "new" then n.Tracker.ResetSession(true) end
+            if mode == "expired" then e.state.now = e.state.now + 3 end
+            if mode ~= "noHistory" then
+                buyback(e, mode == "wrongQty" and 2 or 1, mode == "wrongLink" and other or link,
+                    mode == "wrongPrice" and 42 or unit)
+            end
+            if mode == "secretLink" then e.state.secretValues[link] = true end
+            if mode == "secretPrice" then e.state.secretValues[unit] = true end
+            if mode == "unreadable" then e.GetBuybackItemInfo = function() error("unavailable") end end
+            if mode ~= "noMoney" then e.state.money = e.state.money + (mode == "extraMoney" and unit + 1 or unit) end
+            if mode == "secretMoney" then e.state.secretValues[e.state.money] = true end
+            e.FireEvent("MERCHANT_UPDATE")
+            e.FireEvent("PLAYER_MONEY")
+            eq(n.Tracker.GetStats().receivedCopper, 0, mode)
+        end
+    end)
+end

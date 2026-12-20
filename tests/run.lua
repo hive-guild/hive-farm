@@ -3441,7 +3441,10 @@ test("visual tuning pass: locale formatting, MoneyColor, Toast DE source, /hf st
         local f = envDE.state.frames[i]
         if f.lootRows and f.slotRows then sessPage = f; break end
     end
-    eq(sessPage.kpis[2].sub:GetText(), "15g 00s geplündert", "Session KPI 2 shows actual looted gold")
+    eq(sessPage.kpis[2].sub:GetText(), "Sicher 15g 00s", "Session value retains the safe amount")
+    eq(sessPage.kpis[3].lbl:GetText(), "Erhalten", "Received has its own column")
+    eq(sessPage.kpis[3].val:GetText(), "15g 00s", "All the looted gold has been received")
+    eq(sessPage.kpis[3].sub:GetText(), "Offen 0g", "No item value left to realise")
     assert(sessPage.kpis[4].sub:GetText() == nsDE.L.STATUS_ACTIVE, "Session KPI 4 shows Active status")
 
     nsDE.Window.Show("hud")
@@ -6970,6 +6973,7 @@ end)
 
 dofile("tests/combine.lua")(test, eq, boot, registerSulthrazeItems)
 dofile("tests/bag_safety.lua")(test, eq, boot)
+dofile("tests/receipts.lua")(test, eq, boot)
 dofile("tests/run_values.lua")(test, eq, boot)
 dofile("tests/transitions.lua")(test, eq, boot)
 dofile("tests/presentation.lua")(test, eq, boot)

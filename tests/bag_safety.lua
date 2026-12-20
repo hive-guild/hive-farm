@@ -2209,6 +2209,7 @@ return function(test, eq, boot)
             else
                 if when == "other" then e.FireEvent("ITEM_UNLOCKED", 0, 1) end
                 b[1] = nil
+                e.state.money = e.state.money + 8000
                 e.FireEvent("BAG_UPDATE_DELAYED")
                 e.FireEvent("BAG_UPDATE_DELAYED")
             end
@@ -2243,7 +2244,7 @@ return function(test, eq, boot)
             e.HIVEFarmMerchantSellBtn:Click()
             eq(calls, when == "multiple" and 2 or 1, when)
             e.FireEvent("ITEM_LOCKED", 0, 1)
-            if when == "soldBeforeClose" then b[1] = nil end
+            if when == "soldBeforeClose" then b[1] = nil; e.state.money = e.state.money + 2500 end
             if when == "missingGuid" then b[1].guid = false end
             e.FireEvent("MERCHANT_CLOSED")
             e.state.now = e.state.now + (when == "grace" and 1 or 2)
@@ -2254,6 +2255,7 @@ return function(test, eq, boot)
             if drink then b[2].stackCount = 7 end
             if when == "other" then e.FireEvent("BAG_UPDATE_DELAYED") end
             if when == "rejected" then b[1].isLocked = false else b[1] = nil end
+            if when ~= "rejected" and when ~= "soldBeforeClose" then e.state.money = e.state.money + 2500 end
             if when == "location" then
                 local loc = e.C_Item.GetItemLocation
                 e.C_Item.GetItemLocation = function() error("stale") end
@@ -2266,6 +2268,7 @@ return function(test, eq, boot)
             end
             e.FireEvent("BAG_UPDATE_DELAYED")
             b[3] = nil
+            if when == "multiple" then e.state.money = e.state.money + 1000 end
             e.FireEvent("BAG_UPDATE_DELAYED")
             eq(entry.soldCopper or 0, when == "rejected" and 0 or when == "multiple" and 3500 or 2500, when)
             eq(n.Tracker.GetStats().consumableCopper, drink and 500 or 0, when)
@@ -2286,7 +2289,7 @@ return function(test, eq, boot)
             local entry, calls, btn = n.Tracker.GetSortedItems()[1], 0, e.HIVEFarmMerchantSellBtn
             e.C_Container.UseContainerItem = function(_, slot)
                 calls = calls + 1
-                if slot == 1 then b[slot] = nil end
+                if slot == 1 then b[slot] = nil; e.state.money = e.state.money + 8000 end
                 if slot == 2 then b[slot].isLocked = true end
             end
             btn:Click()
@@ -2303,6 +2306,7 @@ return function(test, eq, boot)
             if when == "transfer" then e.FireEvent("PLAYER_LEAVING_WORLD") end
             if when == "moved" then b[4] = b[2] end
             if when == "reject" then b[2].isLocked = false else b[2] = nil end
+            if when ~= "reject" and when ~= "moved" and when ~= "transfer" then e.state.money = e.state.money + 8000 end
             e.FireEvent("ITEM_UNLOCKED", 0, 2)
             e.FireEvent("BAG_UPDATE_DELAYED")
             e.FireEvent("BAG_UPDATE_DELAYED")
@@ -2336,6 +2340,7 @@ return function(test, eq, boot)
         button:Click()
         eq(calls, 12, "do not submit the same offer twice")
         for slot = 1, 10 do b[slot] = nil end
+        e.state.money = e.state.money + 80000
         e.FireEvent("BAG_UPDATE_DELAYED")
         eq(button.label:GetText(), "10 sold")
         for slot = 11, 12 do b[slot].isLocked = false end
@@ -2576,6 +2581,7 @@ return function(test, eq, boot)
         btn:Click()
         for _, slot in ipairs({ 8, 1, 2 }) do
             b[slot] = nil
+            if slot <= 2 then e.state.money = e.state.money + m.sellPrice end
             e.FireEvent("ITEM_UNLOCKED", 0, slot)
             local cb = e.state.timers[#e.state.timers]
             eq(cb.delay, 0)
@@ -3978,6 +3984,7 @@ return function(test, eq, boot)
         local e, n, b, btn = recover(2)
         finishLoad(e)
         local before = n.Tracker.GetStats().itemCopper
+        local received = n.Tracker.GetStats().receivedCopper
         btn:Click()
         local p = e.HIVEFarmMerchantReview
         p.rows[1]:Click()
@@ -3986,6 +3993,7 @@ return function(test, eq, boot)
         e.FireEvent("BAG_UPDATE_DELAYED")
         eq(#e.state.soldItems, 1)
         eq(n.Tracker.GetStats().itemCopper, before)
+        eq(n.Tracker.GetStats().receivedCopper, received)
         eq(btn._review, true)
         b[3] = gear(); b[3].isBound = true
         e.FireEvent("BAG_UPDATE_DELAYED")
@@ -5157,6 +5165,8 @@ return function(test, eq, boot)
             for i = 1, 2 do b[i] = gear(); receipt(e) end
             e.FireEvent("BAG_UPDATE_DELAYED")
             eq(t.GetStats().ahEstCopper, 1140000)
+            eq(t.GetStats().receivedCopper, 0)
+            eq(t.GetStats().unsoldCopper, 1140000)
             local entry = t.GetSortedItems()[1]
             if mode == "trim" then t.ResetLifetime() end
             b[2].isLocked = true
@@ -5171,7 +5181,7 @@ return function(test, eq, boot)
             e.HIVEFarmMerchantSellBtn:Click()
             if mode == "async" or mode == "refused" then
                 eq(entry.soldCount, nil)
-                if mode == "async" then b[1] = nil else b[1].isLocked = false end
+                if mode == "async" then b[1] = nil; e.state.money = e.state.money + 8000 else b[1].isLocked = false end
             end
             e.FireEvent("BAG_UPDATE_DELAYED")
             e.FireEvent("MERCHANT_CLOSED")
@@ -5186,6 +5196,8 @@ return function(test, eq, boot)
             eq(t.GetStats().gross, expected, mode)
             eq(t.GetStats().vendorCopper, sold * 8000)
             eq(t.GetStats().ahEstCopper, (2 - sold) * 855000)
+            eq(t.GetStats().receivedCopper, sold * 8000, mode)
+            eq(t.GetStats().unsoldCopper, (2 - sold) * 855000, mode)
             eq(t.GetLifetimeStats().gross, mode == "trim" and 0 or expected)
             eq(n.db.session.recent[2].totalValue, sold == 1 and 8000 or 855000)
             eq(n.db.session.recent[1].totalValue, 855000)
@@ -5202,6 +5214,8 @@ return function(test, eq, boot)
             price = 2000000
             f.FireEvent("AUCTION_HOUSE_CLOSED")
             eq(nn.Tracker.GetStats().vendorCopper, 16000, mode)
+            eq(nn.Tracker.GetStats().receivedCopper, 16000, mode)
+            eq(nn.Tracker.GetStats().unsoldCopper, 0, mode)
             eq(nn.Tracker.GetStats().gross, 16000, mode)
             nn.Window.Show("session")
             local row
@@ -5244,7 +5258,7 @@ return function(test, eq, boot)
             if when == "reopen" then e.FireEvent("MERCHANT_SHOW") end
             if when == "moved" then b[2], b[1] = b[1], nil
             elseif when == "timeout" or when == "rejected" or when == "location" then b[1].isLocked = false
-            else b[1] = nil end
+            else b[1] = nil; e.state.money = e.state.money + 8000 end
             if when ~= "timeout" then e.FireEvent(when == "unlock" and "ITEM_UNLOCKED" or "BAG_UPDATE_DELAYED", 0, 1) end
             for _, timer in ipairs(e.state.timers) do
                 if timer.delay == 0 or timer.delay == 1.5 then timer.cb() end
@@ -5256,6 +5270,7 @@ return function(test, eq, boot)
             end
             local sale = when == "close" or when == "hidden" or when == "reopen" or when == "unlock"
             eq(entry.soldCount or 0, sale and 1 or 0, when)
+            eq(n.Tracker.GetStats().receivedCopper, sale and 8000 or 0, when)
             price = 900000
             e.FireEvent("AUCTION_HOUSE_CLOSED")
             eq(n.Tracker.GetStats().itemCopper, sale and 8000 or 855000, when)

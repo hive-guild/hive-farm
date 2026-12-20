@@ -4,7 +4,7 @@ local ADDON_NAME, ns = ...
 
 ns.NAME = ADDON_NAME or "HIVEFarm"
 ns.TITLE = "HIVE Farm"
-ns.VERSION = "1.1.3-rc.1"
+ns.VERSION = "1.1.3-rc.2"
 ns.FOREVER_CAP = 5
 ns.LOCKOUT_WINDOW = 3600
 ns.DEFAULT_MIN_PROFIT_PCT = 5
@@ -167,6 +167,13 @@ function ns.FormatGold(copper, compact)
     end
     if compact and k == 0 then return "0g" end
     return ("%s%dc"):format(sign, k)
+end
+
+-- A merchant receipt should match the coin change down to the last copper.
+function ns.FormatCoins(copper)
+    if not ns.PlainNum(copper) or copper <= 0 then return "0g" end
+    if copper < 10000 then return ns.FormatGold(copper) end
+    return ("%sg %02ds %02dc"):format(formatGroupedInt(floor(copper / 10000)), floor(copper / 100) % 100, copper % 100)
 end
 
 -- Calm rate readout for HUD/KPIs: whole gold from 10g/h up (no jittering silver digits), else compact.
@@ -506,6 +513,12 @@ function ns.HandleSlash(raw)
         if ns.HUD then ns.HUD.SwapMode() end
     elseif cmd == "start" then
         if ns.Tracker then ns.Tracker.StartSession() end
+    elseif cmd == "gold" then
+        local st = ns.Tracker.GetStats()
+        ns.Print(L.GOLD_SUMMARY:format(ns.FormatCoins(st.receivedCopper), ns.FormatCoins(st.rawCopper), ns.FormatCoins(st.salesCopper)))
+        if st.unvaluedSalesCopper > 0 then printRaw("  " .. L.GOLD_EXCLUDED:format(ns.FormatCoins(st.unvaluedSalesCopper))) end
+        local rest = ns.FormatCoins(st.unsoldCopper) .. (st.ahEstCopper > 0 and "*" or "")
+        printRaw("  " .. L.GOLD_UNSOLD .. " " .. rest .. (st.pendingCount > 0 and " · " .. L.PRICE_PENDING or ""))
     elseif cmd == "goal" then
         local gold = arg1:match("^%d+$") and tonumber(arg1)
         if gold and gold <= 100000 and arg2 == "" then
@@ -605,6 +618,7 @@ function ns.HandleSlash(raw)
             printRaw("  " .. L.SLASH_HELP_4)
         end
         printRaw("  " .. L.SLASH_GOAL_USAGE)
+        printRaw("  " .. L.SLASH_GOLD)
     end
 end
 

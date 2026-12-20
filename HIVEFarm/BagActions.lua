@@ -60,6 +60,7 @@ local merchantBatchCount = 0
 local merchantBatchValue = 0
 local lastMerchantSessionCtx = nil
 local soldThisVisit, awaitingSale, saleClosed = 0, nil, false
+local saleBalance, saleTimer
 local unlockQueued = false
 local forReview, selected, reviewPanel = {}, {}
 
@@ -1063,26 +1064,57 @@ local function saleRejected(item)
     elseif item.sawLock then return true end
 end
 
--- Only the cost comparison needs to see outstanding stack identities.
+-- The cost comparison needs the identities of outstanding stacks.
 function BA.GetPendingSales()
     return awaitingSale
 end
 
-local function settleSales(recovery)
-    if not awaitingSale then return end
-    local changed
+local function settleSales(recovery, newBatch)
+    if not awaitingSale then return 0, 0 end
+    local sold, due, changed = 0, 0
     for guid, item in pairs(awaitingSale) do
-        if ID.Consumed(item, item.stackCount) then
-            ID.Sold(guid)
-            changed = ns.Tracker.ConfirmSale(item) or changed
-            if not saleClosed then soldThisVisit = soldThisVisit + 1 end
-            awaitingSale[guid] = nil
+        item.departed = ID.Consumed(item, item.stackCount)
+        if item.departed then
+            due = due + item.totalValue
         elseif saleRejected(item) or (recovery and not item.sawLock) then
             awaitingSale[guid] = nil
         end
     end
-    if not next(awaitingSale) then awaitingSale = nil end
+    -- A stack can also disappear after a rejected click (e.g. bag sorting).
+    -- Wait for the matching payment, in either event order. Old junk is
+    -- part of the payment, but only confirmed session loot earns credit.
+    local money = due > 0 and ns.VendorReceipts.Money()
+    local paid = money and saleBalance and money - saleBalance == due
+    if due > 0 and (paid or recovery) then
+        for guid, item in pairs(awaitingSale) do
+            if item.departed then
+                ID.Sold(guid)
+                if paid then
+                    changed = ns.Tracker.ConfirmSale(item) or changed
+                    sold = sold + 1
+                end
+                awaitingSale[guid] = nil
+            end
+        end
+        if paid then saleBalance = money end
+        if not saleClosed then soldThisVisit = soldThisVisit + sold end
+    end
+    if not next(awaitingSale) then
+        awaitingSale, saleBalance, saleTimer = nil, nil, nil
+    elseif not saleTimer and not recovery and (newBatch or (due > 0 and not paid)) then
+        -- A locked stack can outlive the merchant. Only time out an
+        -- unanswered click or a departure that never got paid.
+        local batch = awaitingSale
+        saleTimer = batch
+        C_Timer.After(1.5, function()
+            if saleTimer ~= batch then return end
+            saleTimer = nil
+            settleSales(true)
+            if merchantOpen then BA.RefreshMerchantButton() end
+        end)
+    end
     if changed then ns.Tracker.RefreshSales() end
+    return sold, paid and due or 0
 end
 
 function BA.RefreshMerchantButton()
@@ -1166,8 +1198,7 @@ function BA.SellBatch(pressedOffer, pressedCount)
             return 0, 0
         end
     end
-    local sold, soldValue = 0, 0
-    local submitted, changed
+    local submitted, balance = nil, ns.VendorReceipts.Money()
     for i = 1, limit do
         local c = cands[i]
         if not merchantOpen or inCombat() or ID.Blocked(true) or ID.CursorBusy() then break end
@@ -1182,34 +1213,20 @@ function BA.SellBatch(pressedOffer, pressedCount)
             if not c.origin then break end
         end
         local ok = pcall(C_Container.UseContainerItem, c.bag, c.slot)
-        if ok and ID.Consumed(c, c.stackCount) then
-            ID.Sold(c.guid)
-            changed = ns.Tracker.ConfirmSale(c) or changed
-            sold = sold + 1
-            soldValue = soldValue + c.totalValue
-        elseif ok then
+        if ok then
             submitted = submitted or {}
             submitted[c.guid] = c
         end
     end
-    BA.PrunePendingVendor()
-    soldThisVisit = soldThisVisit + sold
-    if submitted and merchantOpen then
-        awaitingSale, saleClosed = submitted, false
-        -- Release unanswered clicks once. A locked stack still belongs to
-        -- the server request, even if the merchant has since closed. Its
-        -- normal bag/unlock events settle it without a second sale.
-        C_Timer.After(1.5, function()
-            if awaitingSale == submitted then
-                settleSales(true)
-                if merchantOpen then BA.RefreshMerchantButton() end
-            end
-        end)
+    local sold, soldValue = 0, 0
+    if submitted then
+        awaitingSale, saleClosed, saleBalance = submitted, not merchantOpen, balance
+        sold, soldValue = settleSales(false, true)
     end
+    BA.PrunePendingVendor()
     if ns.Tracker and ns.Tracker.RefreshBagSpace then
         ns.Tracker.RefreshBagSpace()
     end
-    if changed then ns.Tracker.RefreshSales() end
     BA.RefreshMerchantButton()
     BA.ScanHudActions()
     return sold, soldValue
@@ -2189,7 +2206,12 @@ ns.On("LOGIN_DATA", function()
         BA.RefreshMerchantButton()
     end)
     ns.RegisterEvent("MERCHANT_CLOSED", closeMerchant)
-    ns.RegisterEvent("PLAYER_LEAVING_WORLD", function() awaitingSale = nil end)
+    ns.RegisterEvent("PLAYER_MONEY", function()
+        if not awaitingSale then return end
+        settleSales(false)
+        if merchantOpen and not awaitingSale then BA.RefreshMerchantButton() end
+    end)
+    ns.RegisterEvent("PLAYER_LEAVING_WORLD", function() awaitingSale, saleBalance, saleTimer = nil, nil, nil end)
     ns.RegisterEvent("UI_ERROR_MESSAGE", function(_, errType, errMsg)
         if not pendingOpen then return end
         local msg = ns.PlainStr(errMsg) and errMsg or (ns.PlainStr(errType) and errType or nil)

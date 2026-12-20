@@ -210,7 +210,7 @@ local function buildSessionTab(parent)
     local kpiDefs = {
         { L.KPI_GPH,   C.gold },
         { L.KPI_SESSION, C.text },
-        { L.STATS_CONFIRMED, C.okText },
+        { L.GOLD_RECEIVED, C.okText },
         { L.KPI_TIME,  C.text },
     }
     for i = 1, 4 do
@@ -228,11 +228,11 @@ local function buildSessionTab(parent)
                 local st = ns.Tracker.GetStats()
                 tip:SetOwner(self, UI.TipAnchor(self))
                 tip:ClearLines()
-                UI.TipHeader(tip, i == 3 and L.STATS_CONFIRMED or L.KPI_SESSION, C.gold)
-                UI.TipRow(tip, L.RAW_GOLD, ns.FormatGold(st.rawCopper), C.text2, C.text)
-                UI.TipRow(tip, L.STATS_TIP_VENDOR_LBL, ns.FormatGold(st.vendorCopper), C.text2, C.text)
-                UI.TipRow(tip, L.STATS_CONFIRMED, ns.FormatGold(st.confirmed), C.text2, C.okText)
+                if i ~= 3 then UI.TipHeader(tip, L.KPI_SESSION, C.gold) end
+                UI.AddReceipts(tip, st)
                 if i ~= 3 then
+                    UI.TipSpacer(tip)
+                    UI.TipRow(tip, L.STATS_CONFIRMED, ns.FormatGold(st.confirmed), C.text2, C.okText)
                     if st.ahEstCopper > 0 then
                         UI.TipRow(tip, L.STATS_AH_EST, ns.FormatGold(st.ahEstCopper), C.text2, C.goldCoin)
                         if (st.demonicRuneCopper or 0) > 0 then
@@ -251,7 +251,10 @@ local function buildSessionTab(parent)
                 end
                 if st.pendingCount > 0 then UI.TipRow(tip, L.PRICE_PENDING, tostring(st.pendingCount), C.text2, C.amber) end
                 UI.TipSpacer(tip)
-                tip:AddLine(L.TIP_CONFIRMED, C.text2[1], C.text2[2], C.text2[3], true)
+                tip:AddLine(i == 3 and L.TIP_RECEIVED or L.TIP_CONFIRMED, C.text2[1], C.text2[2], C.text2[3], true)
+                if i == 3 and st.ahEstCopper > 0 then
+                    tip:AddLine(L.STATS_FOOTNOTE, C.text3[1], C.text3[2], C.text3[3], true)
+                end
                 tip:Show()
             end)
             box:SetScript("OnLeave", hideTip)
@@ -973,16 +976,15 @@ local function buildSessionTab(parent)
         if costs > 0 then
             p.kpis[2].sub:SetText(L.KPI_COSTS_SUB:format(ns.FormatGold(costs, true)))
         else
-            p.kpis[2].sub:SetText(L.KPI_RAW_SUB:format(ns.FormatGold(stats.rawCopper, true)))
+            p.kpis[2].sub:SetText(L.STATS_SORT_SAFE .. " " .. ns.FormatGold(stats.confirmed, true))
         end
 
-        p.kpis[3].val:SetText(ns.FormatGold(stats.confirmed, true))
+        p.kpis[3].val:SetText(ns.FormatGold(stats.receivedCopper, true))
         if stats.pendingCount > 0 then
             p.kpis[3].sub:SetText(L.PRICE_PENDING .. " · " .. stats.pendingCount)
-        elseif stats.ahEstCopper > 0 then
-            p.kpis[3].sub:SetText("+" .. ns.FormatGold(stats.ahEstCopper, true) .. " " .. L.HUD_EST)
         else
-            p.kpis[3].sub:SetText(L.STATS_LEGEND_SAFE_SHORT)
+            local mark = stats.ahEstCopper > 0 and "*" or ""
+            p.kpis[3].sub:SetText(L.GOLD_UNSOLD_SHORT:format(ns.FormatGold(stats.unsoldCopper, true)) .. mark)
         end
         local subCol = stats.pendingCount > 0 and C.amber or stats.ahEstCopper > 0 and C.goldCoin or C.text3
         p.kpis[3].sub:SetTextColor(subCol[1], subCol[2], subCol[3], 1)

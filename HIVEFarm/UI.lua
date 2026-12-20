@@ -1216,6 +1216,20 @@ function UI.TipSpacer(tip)
     if tip and tip.AddLine then tip:AddLine(" ") end
 end
 
+function UI.AddReceipts(tip, stats)
+    local L = ns.L
+    UI.TipRow(tip, L.GOLD_RECEIVED, ns.FormatCoins(stats.receivedCopper), COLOR.okText, COLOR.okText)
+    UI.TipRow(tip, L.GOLD_COINS, ns.FormatCoins(stats.rawCopper))
+    UI.TipRow(tip, L.GOLD_SALES, ns.FormatCoins(stats.salesCopper))
+    if stats.unvaluedSalesCopper > 0 then
+        local c = COLOR.amber
+        tip:AddLine(L.GOLD_EXCLUDED:format(ns.FormatCoins(stats.unvaluedSalesCopper)), c[1], c[2], c[3], true)
+    end
+    UI.TipSpacer(tip)
+    local mark = stats.ahEstCopper > 0 and "*" or ""
+    UI.TipRow(tip, L.GOLD_UNSOLD, ns.FormatCoins(stats.unsoldCopper) .. mark, COLOR.text2, COLOR.goldCoin)
+end
+
 function UI.MakeDraggable(frame, isLockedFn, onMoved, onDragStart)
     frame:EnableMouse(true)
     frame:SetMovable(true)

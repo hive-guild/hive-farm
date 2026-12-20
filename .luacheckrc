@@ -19,6 +19,7 @@ files["HIVEFarm"] = {
         "IsInInstance", "GetInstanceInfo", "ResetInstances", "GetRealZoneText", "GetZoneText",
         "GetMoney", "InCombatLockdown", "UnitAffectingCombat", "UnitIsDeadOrGhost", "UnitIsAFK", "IsResting", "UnitName", "UnitGUID", "UnitClass", "UnitLevel", "GetRealmName",
         "CanMerchantRepair", "GetRepairAllCost", "CursorHasItem", "DeleteCursorItem",
+        "GetNumBuybackItems", "GetBuybackItemInfo", "GetBuybackItemLink",
         "IsInGroup", "IsInRaid", "GetNumGroupMembers", "UnitIsGroupLeader", "IsShiftKeyDown",
         "GetLocale", "GetPhysicalScreenSize", "GetCursorPosition", "GetItemInfo", "GetItemInfoInstant",
         "UISpecialFrames",

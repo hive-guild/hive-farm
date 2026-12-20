@@ -392,6 +392,15 @@ function M.CreateEnv(opts)
         return 0, 0, 1
     end
     env.GetMoney = function() return state.money end
+    if opts.buyback ~= false then
+        state.buyback = opts.buyback or {}
+        env.GetNumBuybackItems = function() return #state.buyback end
+        env.GetBuybackItemLink = function(i) return state.buyback[i].link end
+        env.GetBuybackItemInfo = function(i)
+            local row = state.buyback[i]
+            return row.name, row.icon, row.price, row.qty
+        end
+    end
     env.InCombatLockdown = function() return state.combat end
     env.UnitIsDeadOrGhost = function() return state.deadOrGhost end
     env.UnitIsAFK = function() return state.afk end
@@ -560,6 +569,13 @@ function M.CreateEnv(opts)
                 stackCount = it.stackCount or 1,
                 hyperlink = it.hyperlink,
             }
+            local meta = state.items[it.hyperlink] or state.items[it.itemID]
+            local price = (meta and meta.sellPrice or 0) * (it.stackCount or 1)
+            state.money = state.money + price
+            if state.buyback then
+                if #state.buyback == 12 then table.remove(state.buyback, 1) end
+                state.buyback[#state.buyback + 1] = { link = it.hyperlink, price = price, qty = it.stackCount or 1 }
+            end
             b.items[slot] = nil
         end,
         PickupContainerItem = function(bag, slot)

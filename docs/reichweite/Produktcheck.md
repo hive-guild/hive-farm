@@ -1,6 +1,22 @@
 # HIVE Farm im Spiel prüfen
 
-**Lokaler Stand 1.1.3-rc.1 für WoW Forever 1.60.1.** Der vorhandene Link im AddOns-Ordner zeigt auf diesen Checkout. `/hf status` zeigt dir die geladene Version. Der letzte öffentlich geprüfte GitHub-Download ist 1.1.2. Ein Spieltest des neuen Stands steht aus.
+**Lokaler Stand 1.1.3-rc.2 für WoW Forever 1.60.1.** Der AddOns-Ordner ist mit diesem Checkout verknüpft. Falls WoW schon läuft, beende es ganz und starte es neu. Der Teststand bringt eine neue Lua-Datei mit. Mit `/hf status` prüfst du, welche Version geladen ist. Der letzte öffentlich geprüfte GitHub-Download ist 1.1.2.
+
+## „Erhalten“ im Spiel prüfen
+
+Deine aktuelle Session kann weiterlaufen. Lass **Neu** dafür in Ruhe.
+
+1. Starte die Zählung bei Bedarf mit `/hf start`. Schau mit `/hf gold` nach, wie viel du bisher geplündert und vom Händler bekommen hast. Die Ausgabe siehst nur du.
+2. Plündere Münzen und einen neuen grauen Gegenstand. Nimm einen eigenen Stapel, der sich nicht mit älterer Beute vermischt hat. Unter **Erhalten** kommen zunächst nur die Münzen dazu. **Sicher** kann schon den Händlerwert enthalten.
+3. Öffne den Händler und merk dir den Preis des neuen Stapels. Verkauf nur diesen per Rechtsklick. Lass das Fenster offen, bis die Tasche aktualisiert ist. Gib noch einmal `/hf gold` ein. Die Zeile **Vom Händler** muss genau um den Verkaufspreis steigen. Der offene Beutewert sinkt entsprechend, sofern der Qualitätsfilter das Stück mitzählt.
+4. Probiere bei Gelegenheit den HIVE-Knopf. Fahr zuerst mit der Maus darüber und verkaufe nur, wenn du alles im Angebot abgeben willst. Auch älterer Plunder kann darin liegen. Sein Erlös fehlt absichtlich unter **Erhalten**.
+5. Prüfe den Betrag nach `/reload`. In der Kompaktansicht weicht er bei sechs oder weniger freien Plätzen der Taschenwarnung. Über dem Goldbetrag und unter **Session → Erhalten** stehen die Einzelbeträge bis aufs Kupfer.
+
+**Ein Beispiel.** Bei 2g in Münzen und 3g Beute zum Händlerpreis steht vor dem Verkauf 2g unter **Erhalten** und 3g unter **Offen**. Danach sind es 5g und 0g. Der Sessionwert bleibt in beiden Fällen bei 5g.
+
+**Was die Zahl erklärt.** Erhalten sind die Einnahmen vor Ausgaben. Ein Rückkauf zieht den Erlös hier nicht wieder ab. Geht dasselbe Stück erneut zum Händler, zählt es kein zweites Mal. Gefilterte oder später aus der Liste entfernte Beute kann Geld eingebracht haben. `/hf gold` weist diesen Anteil gesondert aus. AH-Auszahlungen und Post zählen nicht.
+
+**Wann ein Verkauf offen bleibt.** Der HIVE-Knopf wartet auf den Abgang der angeklickten Stapel und die passende Zahlung. Bei einem Verkauf von Hand muss zusätzlich die Rückkaufliste den Wechsel zeigen. Bei geteilten oder gemischten Stapeln, einer unverändert vollen Liste mit zwölf identischen Einträgen oder mehreren überlappenden Zahlungen kann der Beleg fehlen. Auch Verkäufe nach **Neu** gehören nicht mehr zur vorherigen Session. Falls etwas fehlt, notier dir den Preis, den Klickweg und die beiden Ausgaben von `/hf gold`.
 
 ## Was sich geändert hat
 
@@ -37,8 +53,5 @@ Wichtig bleiben Hardware-Klicks, echtes Timing bei Taschenereignissen, die Schut
 
 | Reihenfolge | Vorschlag | Warum und wie prüfen | Aufwand |
 | --- | --- | --- | --- |
-| 1 | **„Was habe ich wirklich bekommen?“** im Session-Tooltip | Münzen und bestätigte Verkäufe aus dieser Session getrennt von noch unverkaufter Beute zeigen. Bei Zuordnungslücken keine Beträge raten. Vier Prüffälle sind Altbestand, geteilte Stapel, Rückkauf und ein Verkauf erst nach „Neu“. Wenn der Rückkauf nicht sicher zuordenbar ist, die Zeile ausdrücklich als bestätigte Verkäufe kennzeichnen. | Mittel |
-| 2 | **„Eine Stunde mit Wegen und Pausen“** in der Statistik | Zwei Zeiten auf Abruf gegenüberstellen. Die vorhandene aktive Zeit bleibt erhalten. Für die zweite Zahl müssen Zeitfenster, Logout und Wartepausen eindeutig definiert sein. Zuerst zwei echte Messprotokolle mit dem Stundentest vergleichen. | Mittel |
-| 3 | **Warum liegt das noch in der Tasche?** | Die vorhandenen Gründe für zurückgehaltene Beute um eine konkrete Beispielzeile ergänzen, etwa „Für diesen Zufallsbonus fehlt ein Preis“. Nur bei geöffnetem Händler aufbauen. Erst umsetzen, wenn die jetzige Erklärung wiederholt Fragen auslöst. | Klein bis mittel |
-
-**Meine Wahl für das nächste Update** ist die Trennung von Verkauf und Beutewert. Sie beantwortet genau die Frage, die beim Zeigen des Addons zuerst auftaucht. Dafür reichen der vorhandene Session-Tooltip und die bereits erfassten Verkaufsbestätigungen, sobald die Zuordnung geprüft ist.
+| 1 | **Eine Stunde mit Wegen und Pausen** in der Statistik | Die aktive Zeit neben der tatsächlich vergangenen Zeit zeigen. Vorher zwei echte Messprotokolle mit dem Stundentest vergleichen und festlegen, wie lange Logouts zählen. | Mittel |
+| 2 | **Warum liegt das noch in der Tasche?** | Beim Händler einen konkreten Grund zeigen, etwa „Für diesen Zufallsbonus fehlt ein Preis“. Erst umsetzen, wenn die jetzige Erklärung wiederholt Fragen auslöst. | Klein bis mittel |

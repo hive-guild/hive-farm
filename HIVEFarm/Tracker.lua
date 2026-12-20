@@ -577,6 +577,8 @@ local function newSession(startRunning, now)
         resumedAt = startRunning and t or nil,
         startedAt = startRunning and t or nil,
         rawCopper = 0,
+        salesCopper = 0,
+        valuedSalesCopper = 0,
         itemCopper = 0,
         vendorCopper = 0,
         ahEstCopper = 0,
@@ -622,6 +624,16 @@ local function ensureSession()
     if type(s.zoneElapsed) ~= "table" then s.zoneElapsed = {} end
     if not ns.PlainNum(s.elapsed) then s.elapsed = 0 end
     if not ns.PlainNum(s.rawCopper) then s.rawCopper = 0 end
+    -- Older sessions know the paid amounts on their loot rows only. Migrate
+    -- once, never treating a vendor *price* as money that changed hands.
+    if not ns.PlainNum(s.salesCopper) or s.salesCopper < 0 then
+        s.salesCopper = 0
+        for _, entry in pairs(s.items) do
+            if ns.PlainNum(entry.soldCopper) and entry.soldCopper > 0 and (entry.soldCount or 0) > 0 then
+                s.salesCopper = s.salesCopper + entry.soldCopper
+            end
+        end
+    end
     if not ns.PlainNum(s.itemCopper) then s.itemCopper = 0 end
     if not ns.PlainNum(s.repairCopper) then s.repairCopper = 0 end
     if not ns.PlainNum(s.consumableCopper) then s.consumableCopper = 0 end
@@ -754,8 +766,8 @@ local function splitValue(entry, count, sold, paid)
     local taken = math.min(count, sold)
     local fixed = taken > 0 and math.floor(paid * taken / sold + 0.5) or 0
     local floating = (entry.unitValue or 0) * (count - taken)
-    if entry.source == "VND" then return fixed + floating, 0 end
-    return fixed, floating
+    if entry.source == "VND" then return fixed + floating, 0, fixed end
+    return fixed, floating, fixed
 end
 
 local function accumulateSessionInto(dst, s, now, archive)
@@ -893,13 +905,17 @@ end
 
 local function recomputeItemTotal(s)
     local vendor, estimate, pending, runeCount, runeCopper = 0, 0, 0, 0, 0
+    local valuedSales = 0
     for _, entry in pairs(s.items) do
         if entry.pendingQualityCheck then
             pending = pending + (entry.count or 0)
         else
-            local fixed, est = splitValue(entry, entry.count or 0, entry.soldCount, entry.soldCopper)
+            local fixed, est, received = splitValue(entry, entry.count or 0, entry.soldCount, entry.soldCopper)
             entry.totalValue = fixed + est
             vendor, estimate = vendor + fixed, estimate + est
+            -- Only these sales are part of the current valuation. Removing
+            -- a row or filtering out grey drops can't undo an actual receipt.
+            valuedSales = valuedSales + received
             local rc, rv = demonicRunePart(entry, est)
             runeCount, runeCopper = runeCount + rc, runeCopper + rv
         end
@@ -909,6 +925,7 @@ local function recomputeItemTotal(s)
         for _, run in pairs(ns.db.parkedRuns) do run.liveItems = nil end
     end
     s.itemCopper = vendor + estimate
+    s.valuedSalesCopper = valuedSales
     s.vendorCopper, s.ahEstCopper, s.pendingCount = vendor, estimate, pending
     s.demonicRuneCount, s.demonicRuneCopper = runeCount, runeCopper
 end
@@ -1657,10 +1674,14 @@ local function recordSalePart(s, item, origin, qty)
     end
 end
 
--- Only an observed disappearance following a merchant click fixes the
--- result. Older grey items, previous sessions and unproven copies don't
--- contribute new gold. Finished runs retain their value at the exit.
+-- Both sale paths require a matching payment and a departed stack.
+-- Older grey items, previous sessions and unproven copies don't earn
+-- session gold. Finished runs retain their value at the exit.
 function Tracker.ConfirmSale(item)
+    -- The HIVE click and the buyback observer can see the same payment.
+    -- They have different offer tables but share the original loot record.
+    local receipt = item.origin or item
+    if receipt.saleRecorded then return false end
     -- The merchant may close before the stack leaves the bag. Only
     -- subtract it from a baseline that still included this exact sale.
     local prev = consumableSnap and consumableSnap[item.id]
@@ -1675,17 +1696,21 @@ function Tracker.ConfirmSale(item)
     end
     local s, origin = ns.db.session, item.origin
     local entry = s and s.items[item.key]
-    if not entry or entry ~= item.entry then return false end
+    if not entry or entry ~= item.entry or item.fromPending then return false end
+    receipt.saleRecorded = true
     if item.manualReview == "bound" then
         entry.reviewedSales = (entry.reviewedSales or 0) + item.stackCount
         return false
     end
     if not origin then return false end
-    if origin.filtered then
-        entry.filteredCount = math.max(0, (entry.filteredCount or 0) - origin.filtered)
-    end
-    local qty = math.min(item.stackCount - (origin.filtered or 0), entry.count - (entry.soldCount or 0))
-    if qty <= 0 then return false end
+    local excluded = math.min(item.stackCount, origin.filtered or 0)
+    local filtered = math.min(excluded, entry.filteredCount or 0)
+    local qty = math.max(0, math.min(item.stackCount - excluded, entry.count - (entry.soldCount or 0)))
+    if filtered > 0 then entry.filteredCount = entry.filteredCount - filtered end
+    -- One receipt per proven stack, including units hidden by the quality
+    -- filter. Neither the batch total (old junk) nor PLAYER_MONEY is income.
+    s.salesCopper = s.salesCopper + item.unitPrice * (qty + filtered)
+    if qty == 0 then return filtered > 0 end
     entry.soldCount = (entry.soldCount or 0) + qty
     entry.soldCopper = (entry.soldCopper or 0) + item.unitPrice * qty
     if origin.parts then
@@ -3150,6 +3175,7 @@ end
 
 local function sessionHasData(s, elapsed, gross)
     return (s.pendingCount or 0) > 0 or elapsed > 0 or gross > 0
+        or (s.salesCopper or 0) > 0
         or (s.repairCopper or 0) > 0 or (s.consumableCopper or 0) > 0
 end
 
@@ -3187,6 +3213,10 @@ function Tracker.GetStats(now)
         elapsed = elapsed,
         freeBagSlots = freeBagSlots,
         rawCopper = s.rawCopper or 0,
+        salesCopper = s.salesCopper,
+        receivedCopper = s.rawCopper + s.salesCopper,
+        unvaluedSalesCopper = s.salesCopper - (s.valuedSalesCopper or 0),
+        unsoldCopper = s.itemCopper - (s.valuedSalesCopper or 0),
         itemCopper = s.itemCopper or 0,
         vendorCopper = s.vendorCopper or 0,
         ahEstCopper = ahEst,

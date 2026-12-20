@@ -245,10 +245,14 @@ local function showGphTooltip(owner)
     tip:ClearLines()
     UI.TipHeader(tip, L.SESSION_LABEL, C.gold, stateTag, stateCol)
     UI.TipRow(tip, L.KPI_GPH, ns.FormatGPH(shownGph) .. L.GPH_SUFFIX, C.text2, UI.MoneyColor(shownGph, true))
-    UI.TipRow(tip, L.RAW_GOLD, ns.FormatGold(stats.rawCopper, true), C.text2, UI.MoneyColor(stats.rawCopper, false))
-    UI.TipRow(tip, L.STATS_TIP_VENDOR_LBL, ns.FormatGold(stats.vendorCopper, true), C.text2, UI.MoneyColor(stats.vendorCopper, false))
+    UI.TipSpacer(tip)
+    UI.AddReceipts(tip, stats)
+    local vendorLeft = stats.unsoldCopper - stats.ahEstCopper
+    if vendorLeft > 0 then
+        UI.TipRow(tip, L.STATS_TIP_VENDOR_LBL, ns.FormatCoins(vendorLeft), C.text3, C.text2)
+    end
     if stats.ahEstCopper > 0 then
-        UI.TipRow(tip, L.STATS_AH_EST, ns.FormatGold(stats.ahEstCopper, true), C.text2, C.goldCoin)
+        UI.TipRow(tip, L.STATS_AH_EST, ns.FormatCoins(stats.ahEstCopper), C.text3, C.text2)
         if (stats.demonicRuneCopper or 0) > 0 then
             UI.TipRow(tip, L.TIP_DEMONIC_RUNE_INCL:format(stats.demonicRuneCount or 0),
                 ns.FormatGold(stats.demonicRuneCopper, true), C.text3, C.goldCoin)
@@ -258,6 +262,7 @@ local function showGphTooltip(owner)
     if stats.pendingCount > 0 then
         UI.TipRow(tip, L.PRICE_PENDING, tostring(stats.pendingCount), C.text2, C.amber)
     end
+    tip:AddLine(L.TIP_RECEIVED, C.text3[1], C.text3[2], C.text3[3], true)
 
     local repC = pcfg.deductRepairs and stats.repairCopper or 0
     local consC = pcfg.deductConsumables and stats.consumableCopper or 0
@@ -620,6 +625,8 @@ local function buildCompact(parent)
 
     f.bagWarn = UI.Text(f.gphBlock, 12, C.amber, "strong")
     f.bagWarn:SetPoint("RIGHT", f.gphBlock, "TOPRIGHT", -11, -13)
+    f.received = UI.Text(f.gphBlock, 12, C.okText, "num")
+    f.received:SetPoint("RIGHT", f.gphBlock, "TOPRIGHT", -11, -13)
     f.bagIco = UI.Unsnap(f.gphBlock:CreateTexture(nil, "ARTWORK"))
     f.bagIco:SetSize(12, 12)
     f.bagIco:SetPoint("RIGHT", f.bagWarn, "LEFT", -4, 0)
@@ -1568,6 +1575,7 @@ local function applyFloatingLegibility(frameless)
         UI.SetFloatingLegibility(cf.sub, frameless, 13, "caps")
         UI.SetFloatingLegibility(cf.clock, frameless, 13, "num")
         UI.SetFloatingLegibility(cf.bagWarn, frameless, 13, "strong")
+        UI.SetFloatingLegibility(cf.received, frameless, 13, "num")
         UI.SetFloatingLegibility(cf.gph, frameless, 26, "num")
         UI.SetFloatingLegibility(cf.gphUnit, frameless, 13, "body")
         UI.SetFloatingLegibility(cf.totalVal, frameless, 16, "num")
@@ -1892,6 +1900,15 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
         f.bagWarn:SetTextColor(c[1], c[2], c[3], 1)
         f.bagIco:SetVertexColor(c[1], c[2], c[3], 1)
     end
+
+    -- Reuse the quiet corner opposite the clock. Bag warnings and long
+    -- pause labels always win, without changing the height of the HUD.
+    local showCash = not lowBags and cfg.showSessionTotal and isLiveOrData
+    if showCash then
+        f.received:SetText(L.GOLD_RECEIVED .. " " .. ns.FormatGold(stats.receivedCopper, true))
+        showCash = measureTextW(f.clock) + measureTextW(f.received) <= TILE_W - 46
+    end
+    f.received:SetShown(showCash)
 
     local hint = cfg.showSplit and not isLiveOrData and not stats.autoPauseReason
     local showSplit = cfg.showSplit and not hint

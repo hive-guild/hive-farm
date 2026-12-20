@@ -4,6 +4,7 @@
 
 ### English
 
+- **Received** shows looted coins and confirmed vendor sales of this session’s drops, before expenses. Hover over the gold figure or type `/hf gold` for the breakdown down to the last copper. Older items and auction estimates stay out.
 - Set a gold goal with `/hf goal 150` or click the gold figure on the micro bar. Type `/hf goal` to check it and `/hf goal 0` to turn it off.
 - Hover over a dungeon in Stats to see the last three to five loot values behind the median, newest first.
 - If you enter a dungeon before pressing Start, the HUD tells you the timer is running and loot tracking is still off. The tour and price settings now explain what the asterisk covers.
@@ -14,6 +15,7 @@
 
 ### Deutsch
 
+- Unter **Erhalten** siehst du, wie viel Gold du geplündert und für die Beute dieser Session beim Händler bekommen hast. Fahr über den Goldbetrag oder gib `/hf gold` ein. Die Beträge stehen dort bis aufs Kupfer, vor Abzug der Ausgaben. Altbestand und AH-Schätzungen zählen dabei nicht mit.
 - Mit `/hf goal 150` setzt du dir 150 Gold als Ziel. In der Micro-Leiste geht das auch per Klick auf den Goldbetrag. `/hf goal` zeigt dein Ziel an, `/hf goal 0` schaltet es aus.
 - Fahr in der Statistik mit der Maus über einen Dungeon. Unter dem Median siehst du die letzten drei bis fünf Beutewerte, den neuesten zuerst.
 - Bist du schon im Dungeon, bevor du auf Start klickst? Das HUD zeigt dir jetzt, dass die Uhr läuft und die Beute noch nicht zählt. Die Tour und die Preiseinstellungen erklären den Stern bei Schätzwerten.

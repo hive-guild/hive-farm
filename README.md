@@ -16,7 +16,11 @@
 2. Hover over the gold figure. **Safe** covers coins and loot at vendor prices. The asterisk marks estimates from auctions or disenchanting. Vendor prices work on their own. Repairs and consumables are optional deductions.
 3. At the exit, check the last run and your local instance count. `/hf swap` switches between the compact tile and micro bar. `/hf` opens the menu. **New** asks before clearing the current session.
 
-**In the 1.1.3 test build**, hover over a dungeon in Stats to see the individual values behind the median, newest first. You can click the gold figure on the micro bar to set your first goal or type `/hf goal 150`. Use `/hf goal` to check it, or `/hf goal 0` to turn it off.
+**In the 1.1.3 test build**, type `/hf gold` or hover over **Received** in Session. If you loot 2g and pick up a sword worth 3g at the vendor, you’ve received 2g. Sell it for 3g and you’ve received 5g. The session value already included the sword, so it stays at 5g.
+
+Only looted coins and confirmed vendor sales of this session’s drops count. Sales of older items, mail and auction proceeds stay out. A manual sale needs a matching stack, buyback entry and payment. If the match is unclear, the loot value stays open. **Received** is before expenses, including buybacks. The quality filter can hide a drop from the session value while its sale still earns you gold.
+
+Hover over a dungeon in Stats to see the values behind the median, newest first. Click the gold figure on the micro bar to set your first goal or type `/hf goal 150`. Use `/hf goal` to check it, or `/hf goal 0` to turn it off.
 
 <details>
 <summary>What happens at 4/5 or 5/5?</summary>
@@ -57,6 +61,10 @@ Mit den **Pfeilen neben dem Zahnrad** wechselst du zwischen Kachel und Leiste. �
 Für die Hochrechnung auf eine Stunde rechnet HIVE Farm mit mindestens 60 Sekunden. Deine Session bleibt beim Neuladen, Ausloggen und kurzen Charakterwechseln erhalten. Mit **Neu** und **Sicher?** beginnst du eine neue Session. Bestzeiten und Statistik bleiben dabei erhalten.
 
 **Was ist meine Beute wert?** Unter **Sicher** stehen Münzen und Beute zum Händlerpreis. Ein Teil davon kann also noch in deiner Tasche liegen. Ein Stern markiert geschätzte Auktions- oder Materialwerte. Fehlende Preise kann HIVE Farm später ergänzen. Wenn du Reparaturen und Verbrauch abziehst, siehst du auch, wann dich eine Session mehr gekostet als eingebracht hat. Selbst bezahlte Reparaturen zählen auch während der automatischen Ruhepause.
+
+**Wie viel Gold habe ich schon bekommen?** Im Teststand 1.1.3 zeigt dir das `/hf gold`. Oder fahr in der Session mit der Maus über **Erhalten**. Plünderst du 2g und ein Schwert mit 3g Händlerwert, steht dort erst mal 2g. Verkaufst du es für 3g, sind es 5g. Der Sessionwert bleibt bei 5g, weil das Schwert vorher schon mitgerechnet wurde.
+
+Es zählen geplünderte Münzen und bestätigte Händlerverkäufe aus dieser Session, auch bei ausgeblendeter Beute. Grauer Altbestand, Post und AH-Auszahlungen bleiben draußen. Verkaufst du von Hand, müssen Stapel, Rückkauf und Zahlung zusammenpassen. Fehlt der Nachweis, bleibt der Beutewert offen. **Erhalten** zeigt die Einnahmen vor Ausgaben. Kaufst du ein Stück zurück, bleibt der ursprüngliche Erlös stehen.
 
 **Wie typisch war der Run?** Nach dem Verlassen erscheint kurz der letzte Durchgang. Unter **Session → Letzte** stehen die letzten 20 Runs. In **Statistik** siehst du ab drei vollständigen Messungen den Median aus bis zu fünf Runs pro Instanz. Der Tooltip zeigt die Spanne. Ein einzelner Glückstreffer fällt dadurch weniger ins Gewicht. Bei einer Rückkehr in dieselbe erkannte Kopie zählt die Fortsetzung nicht als zweiter vollständiger Run.
 
@@ -109,6 +117,7 @@ Du kannst TradeSkillMaster, Auctionator, NaowhForever, Goldwright, Auctioneer un
 | **Kurze Tour** unten im Fenster oder **Statistik** oben | `/hf tour` · `/hf stats` |
 | **Start**, **Pause** oder **Neu** in der Session | `/hf start` · `/hf pause` · `/hf new` |
 | Geladene Version, Session und Instanzlimit im Chat lesen | `/hf status` |
+| Münzen, Händlerverkäufe und offenen Beutewert bis aufs Kupfer nachsehen (Teststand 1.1.3) | `/hf gold` |
 | **Reset** außerhalb der Instanz und des Kampfes, solo oder als Gruppenleiter | `/hf reset` führt zum Knopf |
 | Linksklick auf das Minimap-Symbol blendet das HUD ein oder aus | `/hf show` · `/hf hide` · `/hf toggle` |
 | Pfeile neben dem Zahnrad oder Shift-Klick auf das Minimap-Symbol | `/hf swap` · `/hf compact` · `/hf micro` |
