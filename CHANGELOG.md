@@ -5,6 +5,7 @@
 ### English
 
 - **Received** shows looted coins and confirmed vendor sales of this session’s drops, before expenses. Hover over the gold figure or type `/hf gold` for the breakdown down to the last copper. Older items and auction estimates stay out.
+- If you sell and repair at the same time, the sale and the repair bill show up separately. A sale already in progress can still count just after you close the vendor window.
 - The Start prompt and “No drops yet” are a little larger and easier to read. Hints in the menu, tour and vendor window use the same heavier type.
 - Set a gold goal with `/hf goal 150` or click the gold figure on the micro bar. Type `/hf goal` to check it and `/hf goal 0` to turn it off.
 - Hover over a dungeon in Stats to see the last three to five loot values behind the median, newest first.
@@ -18,6 +19,7 @@
 ### Deutsch
 
 - Unter **Erhalten** siehst du, wie viel Gold du geplündert und für die Beute dieser Session beim Händler bekommen hast. Fahr über den Goldbetrag oder gib `/hf gold` ein. Die Beträge stehen dort bis aufs Kupfer, vor Abzug der Ausgaben. Altbestand und AH-Schätzungen zählen dabei nicht mit.
+- Verkaufst und reparierst du gleichzeitig, siehst du Erlös und Reparaturkosten getrennt. Auch wenn du das Händlerfenster gleich schließt, kann eine ausstehende Bestätigung noch zählen.
 - Der Start-Hinweis und „Noch keine Drops“ sind etwas größer und heller. Auch im Menü, in der Tour und beim Händler sind die Hinweise jetzt kräftiger gesetzt.
 - Mit `/hf goal 150` setzt du dir 150 Gold als Ziel. In der Micro-Leiste geht das auch per Klick auf den Goldbetrag. `/hf goal` zeigt dein Ziel an, `/hf goal 0` schaltet es aus.
 - Fahr in der Statistik mit der Maus über einen Dungeon. Unter dem Median siehst du die letzten drei bis fünf Beutewerte, den neuesten zuerst.

@@ -216,8 +216,9 @@ return function(test, eq, boot)
         end
     end)
 
+    local eventOrders = { "bmp", "bpm", "mbp", "mpb", "pmb", "pbm" }
     test("Manual sales need matching bag, vendor and money changes in any order", function()
-        for _, order in ipairs({ "bmp", "bpm", "mbp", "mpb", "pmb", "pbm" }) do
+        for _, order in ipairs(eventOrders) do
             local e, n = setup()
             loot(e, 1, 3)
             loot(e, 2)
@@ -230,6 +231,125 @@ return function(test, eq, boot)
             e.FireEvent("BAG_UPDATE_DELAYED")
             check(n, 0, 4 * unit, 0)
             eq(#e.state.soldItems, 0, "observer never sells anything")
+        end
+    end)
+
+    test("A vendor sale and a personal repair can share the same wallet update", function()
+        -- Insert a single-item durability update at every point among the
+        -- bag, merchant and payment updates. Also cover the Repair All hook.
+        local orders = { "bmp", "pmb" }
+        for _, seq in ipairs(eventOrders) do
+            for i = 0, #seq do
+                orders[#orders + 1] = seq:sub(1, i) .. "d" .. seq:sub(i + 1)
+            end
+        end
+        for _, via in ipairs({ "manual", "button" }) do
+            for _, cost in ipairs({ 300, unit, 2000 }) do
+                for _, order in ipairs(orders) do
+                    local e, n, bags = setup()
+                    loot(e, 1)
+                    loot(e, 2, 2)
+                    bags[2].isLocked = true
+                    e.state.repairCost = cost
+                    e.FireEvent("MERCHANT_SHOW")
+                    if via == "button" then
+                        e.C_Container.UseContainerItem = function() end
+                        e.HIVEFarmMerchantSellBtn:Click()
+                    end
+                    for step in order:gmatch(".") do
+                        if step == "p" then
+                            if order:find("d") then e.state.money = e.state.money - cost else e.RepairAllItems(false) end
+                            e.state.money = e.state.money + unit
+                            e.FireEvent("PLAYER_MONEY")
+                        elseif step == "m" then
+                            buyback(e, 1)
+                            e.FireEvent("MERCHANT_UPDATE")
+                        elseif step == "d" then
+                            e.state.repairCost = 0
+                            e.FireEvent("UPDATE_INVENTORY_DURABILITY")
+                        else
+                            bags[1] = nil
+                            e.FireEvent("BAG_UPDATE_DELAYED")
+                        end
+                    end
+                    local desc = via .. " " .. order .. " " .. cost
+                    eq(n.Tracker.GetStats().salesCopper, unit, desc)
+                    eq(n.Tracker.GetStats().repairCopper, cost, desc)
+                    eq(n.BagActions.GetPendingSales(), nil, desc)
+                    e.FireEvent("MERCHANT_UPDATE")
+                    e.FireEvent("PLAYER_MONEY")
+                    e.FireEvent("UPDATE_INVENTORY_DURABILITY")
+                    check(n, 0, unit, 2 * unit)
+                    eq(n.Tracker.GetStats().net, 3 * unit - cost, desc)
+                    bags[2].isLocked = false
+                    manual(e, 2)
+                    check(n, 0, 3 * unit, 0)
+                    eq(n.Tracker.GetStats().repairCopper, cost, desc)
+                end
+            end
+        end
+    end)
+
+    test("Only a matching personal repair can explain a short vendor payment", function()
+        for _, mode in ipairs({ "guild", "guildShort", "noSignal", "expired", "unreadable", "wrong", "noHistory" }) do
+            local e, n, bags = setup({ history = false })
+            loot(e, 1)
+            e.state.repairCost = mode == "noSignal" and unit or 300
+            e.FireEvent("MERCHANT_SHOW")
+            e.C_Container.UseContainerItem = function() end
+            e.HIVEFarmMerchantSellBtn:Click()
+            if mode == "guild" or mode == "guildShort" then
+                e.RepairAllItems(true)
+                e.state.repairCost = 0
+                e.state.money = e.state.money + unit - (mode == "guildShort" and 300 or 0)
+            elseif mode == "noSignal" then
+                -- A quote alone may fall when damaged gear leaves a bag.
+                e.state.repairCost = 0
+            else
+                e.RepairAllItems(false)
+                if mode == "expired" then e.state.now = e.state.now + 4 end
+                if mode == "unreadable" then e.GetRepairAllCost = function() error("unavailable") end end
+                e.state.money = e.state.money + unit + (mode == "wrong" and 1 or 0)
+            end
+            bags[1] = nil
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.FireEvent("PLAYER_MONEY")
+            local paid = mode == "guild" or mode == "noHistory"
+            eq(n.Tracker.GetStats().salesCopper, paid and unit or 0, mode)
+            eq(n.Tracker.GetStats().repairCopper, mode == "noHistory" and 300 or 0, mode)
+        end
+    end)
+
+    test("Closing the merchant can precede payment or buyback for an observed departure", function()
+        for _, order in ipairs({ "cmp", "cpm", "mcp", "pcm", "lostHistory", "expired", "reopen",
+            "world", "reset", "returned", "combat", "wrong", "noHistory" }) do
+            local e, n, bags = setup()
+            local item = loot(e, 1)
+            e.FireEvent("MERCHANT_SHOW")
+            bags[1] = nil
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            local steps = #order == 3 and order or order == "lostHistory" and "mcp" or "cmp"
+            for step in steps:gmatch(".") do
+                if step == "c" then
+                    e.FireEvent("MERCHANT_CLOSED")
+                    if order == "expired" then e.state.now = e.state.now + 2 end
+                    if order == "reopen" then e.FireEvent("MERCHANT_SHOW") end
+                    if order == "world" then e.FireEvent("PLAYER_LEAVING_WORLD") end
+                    if order == "reset" then n.Tracker.ResetSession(true) end
+                    if order == "returned" then bags[1] = item end
+                    if order == "combat" then e.state.combat = true end
+                    if order == "lostHistory" then e.GetNumBuybackItems = function() return 0 end end
+                elseif step == "m" and order ~= "noHistory" then
+                    buyback(e, 1)
+                    e.FireEvent("MERCHANT_UPDATE")
+                elseif step == "p" then
+                    e.state.money = e.state.money + (order == "wrong" and unit - 1 or unit)
+                    e.FireEvent("PLAYER_MONEY")
+                end
+            end
+            local paid = #order == 3 or order == "lostHistory"
+            eq(n.Tracker.GetStats().salesCopper, paid and unit or 0, order)
+            eq(#e.state.soldItems, 0)
         end
     end)
 
@@ -253,7 +373,7 @@ return function(test, eq, boot)
     end)
 
     test("A previous sale of old junk doesn't swallow the next manual receipt", function()
-        for _, order in ipairs({ "bmp", "bpm", "mbp", "mpb", "pmb", "pbm" }) do
+        for _, order in ipairs(eventOrders) do
             local e, n = setup({ initial = { [2] = stack("old", 3) } })
             loot(e, 1)
             e.FireEvent("MERCHANT_SHOW")

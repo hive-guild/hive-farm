@@ -1083,8 +1083,8 @@ local function settleSales(recovery, newBatch)
     -- A stack can also disappear after a rejected click (e.g. bag sorting).
     -- Wait for the matching payment, in either event order. Old junk is
     -- part of the payment, but only confirmed session loot earns credit.
-    local money = due > 0 and ns.VendorReceipts.Money()
-    local paid = money and saleBalance and money - saleBalance == due
+    local balance = due > 0 and ns.VendorReceipts.Balance()
+    local paid = balance and ns.VendorReceipts.Paid(saleBalance, balance, due, not saleClosed)
     if due > 0 and (paid or recovery) then
         for guid, item in pairs(awaitingSale) do
             if item.departed then
@@ -1096,7 +1096,7 @@ local function settleSales(recovery, newBatch)
                 awaitingSale[guid] = nil
             end
         end
-        if paid then saleBalance = money end
+        if paid then saleBalance = balance end
         if not saleClosed then soldThisVisit = soldThisVisit + sold end
     end
     if not next(awaitingSale) then
@@ -1198,7 +1198,7 @@ function BA.SellBatch(pressedOffer, pressedCount)
             return 0, 0
         end
     end
-    local submitted, balance = nil, ns.VendorReceipts.Money()
+    local submitted, balance = nil, ns.VendorReceipts.Balance()
     for i = 1, limit do
         local c = cands[i]
         if not merchantOpen or inCombat() or ID.Blocked(true) or ID.CursorBusy() then break end
@@ -2209,11 +2209,13 @@ ns.On("LOGIN_DATA", function()
         BA.RefreshMerchantButton()
     end)
     ns.RegisterEvent("MERCHANT_CLOSED", closeMerchant)
-    ns.RegisterEvent("PLAYER_MONEY", function()
+    local function onPayment()
         if not awaitingSale then return end
         settleSales(false)
         if merchantOpen and not awaitingSale then BA.RefreshMerchantButton() end
-    end)
+    end
+    ns.RegisterEvent("PLAYER_MONEY", onPayment)
+    ns.RegisterEvent("UPDATE_INVENTORY_DURABILITY", onPayment)
     ns.RegisterEvent("PLAYER_LEAVING_WORLD", function() awaitingSale, saleBalance, saleTimer = nil, nil, nil end)
     ns.RegisterEvent("UI_ERROR_MESSAGE", function(_, errType, errMsg)
         if not pendingOpen then return end

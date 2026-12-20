@@ -8,18 +8,42 @@ ns.VendorReceipts = Receipts
 
 local open, before, pending
 local CAP = 12
+local RECEIPT_WINDOW = 1.5
 
-function Receipts.Money()
+-- Compare balances before repair costs. The two observers may see the same
+-- sale in different event orders, including one after the repair was booked.
+function Receipts.Balance()
     local ok, money = pcall(GetMoney)
-    if ok and ns.PlainNum(money) and money >= 0 then return money end
+    local s = ns.db.session
+    if ok and ns.PlainNum(money) and money >= 0 then
+        return { money = money + s.repairCopper, session = s }
+    end
+end
+
+function Receipts.Paid(prev, now, due, sameVisit)
+    if not prev or not now or prev.session ~= now.session then return false end
+    local delta = now.money - prev.money
+    if delta == due then return true end
+    -- If the repair cost exceeded the sale, the wallet may have gone down
+    -- before the bag event. Keep that delta for this update only.
+    if prev.prior and GetTime() - prev.priorAt <= RECEIPT_WINDOW then
+        if delta == 0 then delta = now.money - prev.prior end
+        -- The button may have just confirmed this same net-negative update.
+        if now.session.repairCopper > prev.priorRepairs and now.money - prev.prior == due then return true end
+    end
+    local repair = due - delta
+    if sameVisit and Tracker.ConfirmVendorRepair(repair, now.money - now.session.repairCopper, delta ~= 0) then
+        now.money = now.money + repair
+        return true
+    end
+    return false
 end
 
 local function account()
-    local money = Receipts.Money()
-    if not money then return end
+    local history = Receipts.Balance()
+    if not history then return end
     local got, count = pcall(GetNumBuybackItems)
     if not got or not ns.PlainNum(count) or count < 0 or count > CAP then return end
-    local history = { money = money }
     for i = 1, count do
         local read, link = pcall(GetBuybackItemLink, i)
         if not read or not ns.PlainStr(link) or not link:find("item:%d+") then return end
@@ -74,7 +98,7 @@ local function same(a, b)
     return a.key == b.key and a.price == b.price and a.qty == b.qty
 end
 
-local function matches(prev, now, sales)
+local function matchedPrice(prev, now, sales)
     -- New sales append to the right, displacing the oldest rows at 12.
     if #now ~= math.min(CAP, #prev + #sales) then return false end
     if #prev == CAP then
@@ -103,15 +127,22 @@ local function matches(prev, now, sales)
         if not match then return false end
         used[match], paid = true, paid + now[match].price
     end
-    return now.money - prev.money == paid
+    return paid
 end
 
 local function expire()
-    if pending and (pending.session ~= ns.db.session or GetTime() - pending.at > 1.5) then pending = nil end
+    if pending and (pending.session ~= ns.db.session or GetTime() - pending.at > RECEIPT_WINDOW) then pending = nil end
 end
 
 local function settle(now)
-    if not now or not matches(pending.history, now, pending.sales) then return end
+    if not open and pending.price and (not now or #now == 0) then
+        -- Some merchants clear the buyback list on close. Only reuse a match
+        -- already witnessed for these exact departures during this visit.
+        now = Receipts.Balance()
+    elseif now then
+        pending.price = matchedPrice(pending.history, now, pending.sales)
+    end
+    if not pending.price or not Receipts.Paid(pending.history, now, pending.price, open) then return end
     local sales = pending.sales
     pending = nil
     if before then before.history = now end
@@ -126,16 +157,19 @@ local function settle(now)
 end
 
 local function accountChanged()
-    if not open or not (before or pending) then return end
-    if InCombatLockdown() then before, pending = nil, nil; return end
+    if not (before or pending) then return end
+    if InCombatLockdown() or ID.Blocked(true) then before, pending = nil, nil; return end
     expire()
     if pending then
         settle(account())
     elseif before then
         -- Repairs don't necessarily trigger another bag notification.
         -- Don't consume a positive change that may precede the bag event.
-        local money = Receipts.Money()
-        if money and money < before.history.money then before.history.money = money end
+        local balance = Receipts.Balance()
+        if balance and balance.money < before.history.money then
+            before.history.priorAt, before.history.priorRepairs = GetTime(), balance.session.repairCopper
+            before.history.prior, before.history.money = before.history.money, balance.money
+        end
     end
 end
 
@@ -154,6 +188,7 @@ local function observe()
     if not old or old.session ~= current.session then return end
     old.sales = departed(old, current)
     if not old.sales then return end
+    old.price = nil
     -- Bags can arrive before either vendor update. Wait for those events,
     -- never poll or resubmit the click.
     old.at = old.at or GetTime()
@@ -163,6 +198,17 @@ end
 
 local function close()
     open, before, pending = nil, nil, nil
+end
+
+local function finishVisit()
+    open, before = nil, nil
+    if not pending then return end
+    accountChanged()
+    if not pending then return end
+    local receipt = pending
+    C_Timer.After(RECEIPT_WINDOW, function()
+        if pending == receipt then pending = nil end
+    end)
 end
 
 ns.On("LOGIN", function()
@@ -176,6 +222,7 @@ ns.On("LOGIN", function()
     ns.RegisterEvent("BAG_UPDATE_DELAYED", observe)
     ns.RegisterEvent("MERCHANT_UPDATE", accountChanged)
     ns.RegisterEvent("PLAYER_MONEY", accountChanged)
-    ns.RegisterEvent("MERCHANT_CLOSED", close)
+    ns.RegisterEvent("UPDATE_INVENTORY_DURABILITY", accountChanged)
+    ns.RegisterEvent("MERCHANT_CLOSED", finishVisit)
     ns.RegisterEvent("PLAYER_LEAVING_WORLD", close)
 end)

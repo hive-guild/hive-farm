@@ -4,9 +4,9 @@ Antworte auf die konkrete Frage und ergänze nur bei Bedarf den Link. Prüfe die
 
 ## Warum habe ich weniger Gold in der Tasche?
 
-**DE** Unter „Sicher“ steckt auch der Händlerwert der Sachen, die du noch im Beutel hast. Der Stern markiert geschätzte Auktions- oder Materialwerte. Wenn du wissen willst, was wirklich reinkam, zähl die geplünderten Münzen und den Erlös für die neue Beute beim Händler zusammen.
+**DE** Unter „Sicher“ steckt auch der Händlerwert der Sachen, die du noch im Beutel hast. Gib `/hf gold` ein. Unter „Erhalten“ siehst du die geplünderten Münzen und bestätigten Händlerverkäufe aus dieser Session vor Abzug der Kosten.
 
-**EN** Safe includes the vendor value of items still in your bags. The star marks auction or material estimates. To see how much gold actually came in, add the coins you looted to the vendor receipts for drops from that run.
+**EN** Safe includes the vendor value of items still in your bags. Type `/hf gold` to see how much you’ve received. That’s looted coins and confirmed vendor sales of this session’s drops, before expenses.
 
 ## Warum ist der Timer schon an, obwohl noch keine Beute zählt?
 

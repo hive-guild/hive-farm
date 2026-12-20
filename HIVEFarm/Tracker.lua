@@ -3053,10 +3053,27 @@ end
 local function readRepairCost()
     if type(GetRepairAllCost) ~= "function" then return 0 end
     local ok, cost, canRepair = pcall(GetRepairAllCost)
-    if ok and canRepair and ns.PlainNum(cost) and cost > 0 then
-        return math.floor(cost + 0.5)
+    if ok and ns.PlainNum(cost) and cost >= 0 and ns.Plain(canRepair) and (canRepair or cost == 0) then
+        return math.floor(cost + 0.5), true
     end
     return 0
+end
+
+-- A merchant may send one wallet update for selling loot and repairing gear.
+-- Only a matching, observed repair can explain the shortfall on a proven sale.
+function Tracker.ConfirmVendorRepair(amount, money, walletChanged)
+    if not inMerchant or not Tracker.CanProcessLoot() or amount <= 0 then return false end
+    local cost, valid = readRepairCost()
+    if not valid then return false end
+    local pending = pendingRepairAmount == amount and monoNow() - pendingRepairAt <= 3
+        and cost == lastRepairEstimate
+    -- An unchanged wallet needs a repair click or durability event as well.
+    -- Removing damaged gear can lower the quote on its own.
+    if not pending and (not walletChanged or lastRepairEstimate - cost ~= amount) then return false end
+    lastMoney, lastRepairEstimate = money, cost
+    pendingRepairAmount, lastMerchantSpend = 0, 0
+    Tracker.AddRepairCost(amount)
+    return true
 end
 
 function Tracker.OnMoneyChanged()
@@ -3076,7 +3093,8 @@ function Tracker.OnMoneyChanged()
         else
             local canRep = type(CanMerchantRepair) ~= "function" or CanMerchantRepair()
             if canRep then
-                local newRep = readRepairCost()
+                local newRep, valid = readRepairCost()
+                if not valid then return end
                 local paidRepair = lastRepairEstimate - newRep
                 local now = monoNow()
                 if paidRepair > 0 and paidRepair <= -delta then
@@ -3096,6 +3114,9 @@ function Tracker.OnMoneyChanged()
                     -- PLAYER_MONEY before UPDATE_INVENTORY_DURABILITY / GetRepairAllCost updates.
                     lastMerchantSpend = -delta
                     lastMerchantSpendAt = now
+                    if paidRepair > 0 then
+                        pendingRepairAmount, pendingRepairAt = paidRepair, now
+                    end
                     lastRepairEstimate = newRep
                 end
             end
@@ -4070,7 +4091,8 @@ ns.On("LOGIN_DATA", function()
     end)
     ns.RegisterEvent("UPDATE_INVENTORY_DURABILITY", function()
         if not inMerchant then return end
-        local newRep = readRepairCost()
+        local newRep, valid = readRepairCost()
+        if not valid then return end
         local now = monoNow()
         if newRep < lastRepairEstimate then
             local drop = lastRepairEstimate - newRep
@@ -4099,7 +4121,10 @@ ns.On("LOGIN_DATA", function()
 
     if type(hooksecurefunc) == "function" then
         pcall(hooksecurefunc, "RepairAllItems", function(useGuild)
-            if inMerchant and not useGuild and Tracker.CanProcessLoot() then
+            if inMerchant and useGuild then
+                -- A falling quote paid for by the guild never offsets a personal sale.
+                lastRepairEstimate, pendingRepairAmount, lastMerchantSpend = 0, 0, 0
+            elseif inMerchant and Tracker.CanProcessLoot() then
                 local cost = readRepairCost()
                 if cost <= 0 then cost = lastRepairEstimate end
                 local okM, money = true, nil
