@@ -172,12 +172,13 @@ def worksheets(root, posts):
     ])
     queries = {
         "CurseForge": ["HIVE Farm", "hivefarm", "gold per hour", "GPH", "loot tracker", "instance lockout",
-                       "gold farming", "dungeon timer", "ZF", "Zul'Farrak", "Sul'thraze", "Zul’Farrak", "Sul’thraze"],
+                       "gold farming", "dungeon timer", "farm tracker", "gold tracker", "disenchant", "clams",
+                       "ZF", "Zul'Farrak", "Sul'thraze", "Zul’Farrak", "Sul’thraze", "zul farrak"],
         "WowUp Hub": ["HIVE Farm", "hivefarm"], "Google": ["HIVE Farm WoW Forever", "WoW Forever Gold pro Stunde Addon"],
         "WoW Forever Addons": ["HIVE Farm"], "WarcraftMaps": ["HIVE Farm"]
     }
     spreadsheet(root / "Suchen.csv", [
-        ("Zeitpunkt", "Quelle", "Suchbegriff", "Datum und Uhrzeit", "Filter", "Platz 1–20 oder außerhalb oder unbekannt",
+        ("Zeitpunkt", "Quelle", "Suchbegriff", "Datum und Uhrzeit", "Filter", "Platz 1–20, außerhalb, kein Treffer oder unbekannt",
          "Download geprüft", "Beleg", "Notiz"),
         *((day, service, q, "", "Forever" if service in ("CurseForge", "WowUp Hub") else "", "", "", "", "")
           for day in DAYS for service, terms in queries.items() for q in terms)

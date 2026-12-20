@@ -164,17 +164,18 @@ async function moveTo(page, { at, index, expected }) {
 }
 
 export async function arrange(page, images, current) {
+  let dismissTimedOut = false;
   for (let attempt = 0; attempt < 10; attempt++) {
+    // Fresh uploads can take minutes to appear. A slow Cancel only needs a short retry.
+    if (attempt) await sleep(dismissTimedOut || attempt <= 2 ? 2000 : 30000);
     const cards = await openOrder(page, current);
-    // Fresh uploads can take minutes to appear in the editor.
-    if (!cards) {
-      if (attempt < 9) await sleep(attempt < 2 ? 2000 : 30000);
-      continue;
-    }
+    dismissTimedOut = false;
+    if (!cards) continue;
     try {
       const moves = planMoves(images, cards, current);
       if (!moves.length) {
         if (await cancelOrder(page)) return;
+        dismissTimedOut = true;
         continue;
       }
       for (const move of moves) await moveTo(page, move);
@@ -193,7 +194,9 @@ export async function arrange(page, images, current) {
     await sleep(4000);
     return;
   }
-  throw Error("Der Galerie-Editor konnte nicht vollständig geladen werden.");
+  throw Error(dismissTimedOut
+    ? "Die Reihenfolge stimmt, aber der Galerie-Editor ließ sich nicht schließen. Bitte mit --check prüfen."
+    : "Der Galerie-Editor konnte nicht vollständig geladen werden.");
 }
 
 // Author replicas can temporarily disagree on the last upload. Preserve the union

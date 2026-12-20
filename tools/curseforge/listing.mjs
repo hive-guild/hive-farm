@@ -63,10 +63,15 @@ function attach(entry, item) {
   return { ...entry, id: item.id, url: url.href };
 }
 
+function checkAttachments(items) {
+  if (!Array.isArray(items) || items.some(a => !Number.isSafeInteger(a?.id) || a.id < 1 ||
+      typeof a.url !== "string" || !a.url.trim())) throw Error("Unvollständige Galerieantwort.");
+}
+
 export function matchGallery(entries, attachments) {
   const found = [], missing = [];
-  if (!Array.isArray(attachments) || attachments.some(a => !a?.id || typeof a.url !== "string") ||
-      new Set(attachments.map(a => a.id)).size !== attachments.length) throw Error("Unvollständige Galerieantwort.");
+  checkAttachments(attachments);
+  if (new Set(attachments.map(a => a.id)).size !== attachments.length) throw Error("Unvollständige Galerieantwort.");
   for (const entry of entries) {
     const matches = attachments.map(a => attach(entry, a)).filter(Boolean);
     if (matches.length > 1) throw Error("Mehrdeutige Zuordnung für " + entry.file);
@@ -111,7 +116,7 @@ export async function attachments(page) {
     if (!r.ok) throw Error("Galerie nicht lesbar (HTTP " + r.status + ")");
     return r.json();
   }, PROJECT);
-  if (!Array.isArray(result)) throw Error("Unbekanntes Galerieformat.");
+  checkAttachments(result);
   return result;
 }
 

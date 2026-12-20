@@ -152,6 +152,36 @@ test("the editor saves the full order once, never a partial or concurrent change
   await assert.rejects(verifyOrder(page, found, current), /Session ended/);
 });
 
+test("a slow Cancel waits before reopening and a persistent failure identifies the correct step", async t => {
+  const waits = [];
+  t.mock.method(globalThis, "setTimeout", (resolve, ms) => { waits.push(ms); resolve(); });
+  let closes = 0;
+  const page = {
+    url: () => "https://authors.curseforge.com/#/projects/1863739/media",
+    reload() {},
+    getByText: () => ({first: () => ({click() {}, waitFor() {}})}),
+    locator: () => ({first: () => ({waitFor() {}})}),
+    evaluate: () => upload.map(a => a.url),
+    getByRole: (_, {name}) => ({click() {
+      assert.equal(name, "Cancel");
+      closes++;
+      throw Object.assign(new Error("Cancel"), {name: "TimeoutError"});
+    }}),
+  };
+  await assert.rejects(arrange(page, upload, upload), /ließ sich nicht schließen/);
+  assert.equal(closes, 10);
+  assert.deepEqual(waits.filter(ms => ms >= 2000), Array(9).fill(2000));
+});
+
+test("reject malformed snapshots before comparing attachment identities", async () => {
+  for (const bad of [null, {}, {id: 1}, {url: previous.url}, {id: "1", url: previous.url},
+    {id: -1, url: previous.url}, {id: 1, url: "   "}]) {
+    const snapshot = [...upload, bad, bad];
+    await assert.rejects(inventory({evaluate: () => snapshot}), /Unvollständige Galerieantwort/);
+    assert.throws(() => matchGallery(entries, snapshot), /Unvollständige Galerieantwort/);
+  }
+});
+
 test("the read-only inventory tolerates a replica missing an older attachment but rejects conflicts", async t => {
   t.mock.method(globalThis, "setTimeout", resolve => resolve());
   const { found } = matchGallery(entries, upload);
