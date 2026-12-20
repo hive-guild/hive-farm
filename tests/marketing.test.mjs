@@ -210,5 +210,5 @@ test("Gallery pins still refer to the current artwork and produce public-only po
   const tool = fileURLToPath(new URL("../tools/marketing/portal.mjs", import.meta.url));
   const html = execFileSync(process.execPath, [tool], {encoding:"utf8"});
   assert.doesNotMatch(html, /src="art/);
-  assert.match(html, /https:\/\/media\.forgecdn\.net\/attachments\/\d+\/\d+\/gallery-timer-en-/);
+  assert.match(html, /https:\/\/media\.forgecdn\.net\/attachments\/\d+\/\d+\/gallery-sulthraze-en-/);
 });

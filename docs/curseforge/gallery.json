@@ -2,8 +2,20 @@
   {
     "file": "gallery-farms-en.png",
     "title": "Gold per hour at a glance",
-    "description": "See your live gold per hour, session value and time on the compact HUD. An asterisk marks estimates. The figures are examples.",
+    "description": "The compact HUD shows gold per hour, session value and gold received. An asterisk marks an estimate. The screenshots use sample data.",
     "featured": true
+  },
+  {
+    "file": "gallery-sulthraze-en.png",
+    "title": "Combine the Zul’Farrak swords",
+    "description": "If combining pays more, equip Jang’thraze from the HUD. After 30 seconds, click Combine to turn it and Sang’thraze into Sul’thraze the Lasher. Both swords are consumed.",
+    "featured": false
+  },
+  {
+    "file": "gallery-received-en.png",
+    "title": "Gold received before and after a sale",
+    "description": "Received counts coins and confirmed vendor sales of this session’s drops. The vendor paid 17g 76s for loot already valued at vendor prices in this example.",
+    "featured": false
   },
   {
     "file": "showcase-overview-en.png",
@@ -24,15 +36,15 @@
     "featured": false
   },
   {
-    "file": "gallery-prices-hud-en.png",
-    "title": "Set your minimum profit",
-    "description": "Choose one minimum profit for auctions and disenchanting. Here the auction cut and the minimum profit are both set to 5%.",
-    "featured": false
-  },
-  {
     "file": "gallery-hud-en.png",
     "title": "Switch layouts in one click",
     "description": "The same run in both layouts, at the same scale. Click the arrows next to the gear to switch between the compact tile and the micro bar.",
+    "featured": false
+  },
+  {
+    "file": "gallery-prices-hud-en.png",
+    "title": "Set your minimum profit",
+    "description": "Choose one minimum profit for auctions and disenchanting. Here the auction cut and the minimum profit are both set to 5%.",
     "featured": false
   }
 ]

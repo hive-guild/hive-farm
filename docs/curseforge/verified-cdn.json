@@ -1,21 +1,33 @@
 [
   {
     "file": "gallery-farms-en.png",
-    "original": "0c73110d3841d0014979d47c5f2811f4c79fbf153ce70ce902ef464ac5c5f04e",
-    "url": "https://media.forgecdn.net/attachments/2428/907/gallery-farms-en-0c73110d3841d001-png.png",
-    "cdn": "8df17db654732fe97052b01bb4f4715209d2d093ffc58317131e602a3ecd0e76"
+    "original": "fbf4f8f96f891bbbc4d08c6dc0a6206fd0953e66a2aa3b9c0b1e36d4ca04ed77",
+    "url": "https://media.forgecdn.net/attachments/2442/828/gallery-farms-en-fbf4f8f96f891bbb-png.png",
+    "cdn": "36afc8cd0ac458d476cfb815d132f76c9e3edc10a70db3c9428101db2397e576"
+  },
+  {
+    "file": "gallery-sulthraze-en.png",
+    "original": "f6471c6da9bbaf25451e07d7352a61805ad9d25cd5433b805263f17c20332860",
+    "url": "https://media.forgecdn.net/attachments/2442/829/gallery-sulthraze-en-f6471c6da9bbaf25-png.png",
+    "cdn": "335887442c434ed887fd84072ba06eae76652c0bb107da8a9e8b97f7a712a75d"
+  },
+  {
+    "file": "gallery-received-en.png",
+    "original": "b5e7a580b06dc8d2278197d6915595647034960aabf8cd96f9ffba8533e2f8c7",
+    "url": "https://media.forgecdn.net/attachments/2442/830/gallery-received-en-b5e7a580b06dc8d2-png.png",
+    "cdn": "ce3a2ebd54854c59f9a08ceb34454e1f8e811e38d5c9f1359744b84e898b611c"
   },
   {
     "file": "showcase-overview-en.png",
-    "original": "6c66b5ded0b15d9716f6b954f349188c7842833479078e643a5afc20a6884ac2",
-    "url": "https://media.forgecdn.net/attachments/2428/908/showcase-overview-en-6c66b5ded0b15d97-png.png",
-    "cdn": "03e3fde57d1100e7694ba149c270f449b4babacb104b57824b9097e2ba54dea7"
+    "original": "f6ad64adb03f50dea1819b489f22b946dcae715df759ea77f3920f1fe6410d67",
+    "url": "https://media.forgecdn.net/attachments/2442/831/showcase-overview-en-f6ad64adb03f50de-png.png",
+    "cdn": "351a0a785eec99afb0dd6c5a39e0601558a57cab1a3996ecd07709aef4089bf6"
   },
   {
     "file": "gallery-session-en.png",
-    "original": "32006f05b461550ff3977215c86a6167e720c69008d943f282286ce370584562",
-    "url": "https://media.forgecdn.net/attachments/2428/909/gallery-session-en-32006f05b461550f-png.png",
-    "cdn": "690b67d212798c7c4cde76f474cb8d910894a4f80526c150bc916d589dce78fa"
+    "original": "f64f37cd036ebed4a77c5cc52ef3756845ed3e391496a4b22daf7f44d2e5e00a",
+    "url": "https://media.forgecdn.net/attachments/2442/832/gallery-session-en-f64f37cd036ebed4-png.png",
+    "cdn": "4b84a3b44a02b6e43ae37c64875f73fed6b946b74d70b21d5307dbe5f8d25ad6"
   },
   {
     "file": "gallery-timer-en.png",
@@ -24,15 +36,15 @@
     "cdn": "880dc2eb33a954c187213448cccd389a9e7dc0d81527ec382f3e905e49d95c60"
   },
   {
-    "file": "gallery-prices-hud-en.png",
-    "original": "4bafd64691e935a468c55c76f2cdd1788d56145646dad511cc3f11fe464ece95",
-    "url": "https://media.forgecdn.net/attachments/2428/911/gallery-prices-hud-en-4bafd64691e935a4-png.png",
-    "cdn": "85cc10c7caceecafd279a29062d8290a58ad328e5efdfc35a883424dee1f8071"
+    "file": "gallery-hud-en.png",
+    "original": "2d9f18588dd0b998686483bfd445ca403f8df7ec6e7148b8b4225f9f22a49335",
+    "url": "https://media.forgecdn.net/attachments/2442/833/gallery-hud-en-2d9f18588dd0b998-png.png",
+    "cdn": "74af0b82eef282923a7826b18e6bc9fc2d1cbd2fcf4ef9f7258ba0088eedac7a"
   },
   {
-    "file": "gallery-hud-en.png",
-    "original": "5cfae7f4508fe7f4b5ecae1db8f3e017bc8eabb2639556564e70191c0d76f78b",
-    "url": "https://media.forgecdn.net/attachments/2428/912/gallery-hud-en-5cfae7f4508fe7f4-png.png",
-    "cdn": "b0d5dac8be435d97ae696e89c861c4eac4c5a070f88ce3fd31d3a205fea17032"
+    "file": "gallery-prices-hud-en.png",
+    "original": "541d3ea863b46a3d78ef1777dc1e9a5c694b9ce8c089c5551f19c11ec80b38e1",
+    "url": "https://media.forgecdn.net/attachments/2442/834/gallery-prices-hud-en-541d3ea863b46a3d-png.png",
+    "cdn": "335a19548055abba8b6441b6919e529b467ca238741598fe85f8605a6ea6cddf"
   }
 ]

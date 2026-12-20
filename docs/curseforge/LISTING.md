@@ -2,15 +2,15 @@
 
 [Lokale Vorschau](vorschau.html) · [Plan und Texte](../reichweite/README.md) · [CurseForge-Dateien](https://www.curseforge.com/wow/addons/hive-farm/files/all) · [Changelog](../../CHANGELOG.md)
 
-Die Vorlagen beziehen sich auf **1.1.3**. Vor dem Teilen die aktuelle Datei für Forever prüfen. Die Vorschau zeigt Beispielwerte und simuliert das Layout von CurseForge und WowUp.
+Die [Datei für 1.1.3](https://www.curseforge.com/wow/addons/hive-farm/files/10465975) gehört zu WoW Forever 1.60.1. Die Vorschau zeigt Beispielwerte und simuliert das Layout von CurseForge und WowUp.
 
 ## Projektfelder
 
-| Feld | Vorbereiteter Inhalt |
+| Feld | Inhalt |
 | --- | --- |
 | [Projekt](https://www.curseforge.com/wow/addons/hive-farm) | `1863739` · `hive-farm` · `flyleaf_` |
-| Titel | HIVE Farm – Gold per Hour, Loot & Instance Lockout Tracker |
-| Kurztext · 167 von 256 Zeichen | Track gold per hour (GPH), loot and the five-instance limit in WoW Forever. Compare dungeon runs by median loot value. Includes a run timer. No auction addon required. |
+| Titel | HIVE Farm – Gold per Hour, Loot, 1-Click Vendor/Disenchant & Instance Lockout Tracker |
+| Kurztext · 162 von 256 Zeichen | Track gold per hour (GPH), loot and instance lockouts in WoW Forever. Compare farming spots, time your runs and combine the two Zul’Farrak swords into Sul’thraze. |
 | Hauptkategorie | Auction & Economy |
 | Weitere Kategorien | Bags & Inventory, Enchanting |
 | Client | World of Warcraft Forever 1.60.1 · Interface `16001` · Englisch und Deutsch |
@@ -18,18 +18,20 @@ Die Vorlagen beziehen sich auf **1.1.3**. Vor dem Teilen die aktuelle Datei für
 | Grafik | [Avatar](art/avatar.png) · [Titelbild](art/gallery-farms-en.png) |
 | Quellen | [Projektfelder](project.json) · [HTML-Entwurf](description-draft.md) · [Galerie](gallery.json) · [Beiträge](launch.json) |
 
-Titel, Adresse und Avatar bleiben. Die Suche nach Gold pro Stunde, Beute und Instanzlimit ist bereits im Titel abgedeckt. Der Kurztext nennt den Grund zum Ausprobieren. Drei vollständige Runs im selben Dungeon reichen, um in der Statistik einen typischen Beutewert zu sehen. Bei HIVE Farm bezeichnet „typisch“ den Median der letzten drei bis fünf Messungen. Der verglichene alte Kurztext stammt aus dem Entwurf zu 1.0. Das Autorenportal wurde für diesen Vergleich nicht geöffnet.
+Titel, Adresse, Avatar und Kategorien bleiben unverändert. Der Kurztext nennt die wichtigsten Funktionen und Sul’thraze. Zum Vergleich enthält die Vorschau den bisherigen Kurztext aus dem Autorenportal vom 20. Dezember 2026.
 
 ## Galerie in dieser Reihenfolge
 
-Das Titelbild steht über dem Einstieg. Die Micro-Leiste kommt als einziges Bild in den Text. Der [Quellentwurf](description-draft.md) verwendet für die lokale Vorschau einen relativen Bildpfad. Zum Einfügen im Portal eignet sich die Fassung mit öffentlicher Bildadresse aus der Werbemappe.
+Das Titelbild steht über dem Einstieg. Der Abschnitt zu Zul’Farrak zeigt alle drei Zustände des Knopfs. Die [Vorlage](description-draft.md) nutzt einen relativen Bildpfad. Die Fassung fürs Portal in der Werbemappe enthält die geprüfte Adresse von ForgeCDN.
 
-1. [Gold per hour](art/gallery-farms-en.png) zeigt Gold pro Stunde, Wert und Dauer derselben laufenden Session im Kompakt-HUD.
-2. [Compare your solo farms](art/showcase-overview-en.png) zeigt in der Statistik vier Solo-Farmen nach Gold pro Stunde sortiert. Links stehen die Dungeonzeilen vergrößert.
-3. [Keep the cloth. Sell the rest.](art/gallery-session-en.png) zeigt die Beuteliste und drei Zustände am Händler für denselben Tascheninhalt. Zwei Klicks verkaufen 14 Stücke, die 20 Magiestoff bleiben.
-4. [Run time](art/gallery-timer-en.png) zeigt die Micro-Leiste bei 10:15 und vier gezählten Besuchen.
-5. [Set your minimum profit](art/gallery-prices-hud-en.png) zeigt die aktive Auktionsgebühr und die gewählte Mindestmarge. Beide stehen im Beispiel auf 5 %.
-6. [Switch layouts in one click](art/gallery-hud-en.png) zeigt Kachel und Micro-Leiste mit derselben Beute im gleichen Maßstab. Die Kreise markieren die Schaltflächen neben dem Zahnrad.
+1. [Gold pro Stunde](art/gallery-farms-en.png) zeigt die Kompakt-Kachel mit Beutewert, erhaltenem Gold und der Dauer des letzten Runs.
+2. [Sul’thraze](art/gallery-sulthraze-en.png) zeigt das Anlegen von Jang’thraze, den Countdown und den zweiten Klick zum Kombinieren. Das Symbol zeigt in allen drei Schritten das fertige Schwert.
+3. [Erhalten](art/gallery-received-en.png) zeigt dieselbe Session vor und nach dem Verkauf. Die Einnahmen steigen von 12g 90s auf 30g 66s. Der Wert der Session bleibt hier bei 32g 56s, weil die verkauften Stücke schon zum Händlerpreis erfasst waren.
+4. [Farmspots](art/showcase-overview-en.png) vergleicht Dungeons und offene Gebiete nach Gold pro Stunde. Ab 100 Gold zeigen die kompakten Zeilen nur ganze Goldstücke. Die Gesamtsumme berücksichtigt auch Silber und Kupfer.
+5. [Verkauf](art/gallery-session-en.png) zeigt die Beuteliste und drei Zustände am Händler. Zwei Klicks verkaufen 14 Stücke, die 20 Magiestoff bleiben.
+6. [Run-Timer](art/gallery-timer-en.png) zeigt die Micro-Leiste bei 10:15 und vier gezählten Besuchen.
+7. [Ansicht wechseln](art/gallery-hud-en.png) zeigt Kachel und Micro-Leiste mit derselben Beute im gleichen Maßstab. Die Kreise markieren die Schaltflächen neben dem Zahnrad.
+8. [Preise](art/gallery-prices-hud-en.png) zeigt die Auktionsgebühr und den gewählten Mindestgewinn. Beide stehen im Beispiel auf 5 %.
 
 Die Ansichten stammen aus dem Addon mit simulierten Beutedaten. Das Timerbild nutzt einen anonymisierten Spielausschnitt. Die übrigen Hintergründe kommen aus dem Instanzjournal. Die großen Zahlen müssen jeweils auch in der gezeigten Ansicht stehen. Das prüft der Bildbau anhand der eingeblendeten Beschriftungen. Alle Erträge sind Beispiele. Für die Auswahl der Routen siehe [Solo-Farmen](../FARM-1.0.md#solo-farmen-im-vergleich).
 
@@ -68,15 +70,19 @@ Prüfe dieselben Suchbegriffe mit unverändertem Spiel-, Sprach- und Sortierfilt
 ```sh
 python3 -I tools/curseforge/sync_vorschau.py
 python3 -I tools/curseforge/pack_draft.py
-node --test --test-concurrency=1 tests/listing.test.mjs
-python3 -I tools/release.py 1.1.3 --dry-run
+node --test --test-concurrency=1 tests/listing.test.mjs tests/marketing.test.mjs
+python3 -I tests/test_release.py
 ```
 
-Der erste Befehl erzeugt die Vorschau und synchronisiert die ersten vier Bilder für WowUp. Das Entwurfspaket bezieht sich auf die Kampagnenversion. Der getrennte Probelauf prüft den lokalen Kandidaten und probt das Packen der Zielversion ohne Upload. `python3 -I tools/curseforge/visibility.py --live` liest auf Wunsch die öffentlichen Verzeichnisse und schreibt einen datierten Bericht unter `dist/curseforge/1863739/`. Ein unbekannter Stand bedeutet, dass die Quelle keine verwertbare Antwort geliefert hat.
+Der erste Befehl erzeugt die Vorschau und synchronisiert die ersten vier Bilder für WowUp. Das Entwurfspaket bezieht sich auf die Kampagnenversion. Vor einem neuen Release prüft `python3 -I tools/release.py X.Y.Z --dry-run` den lokalen Kandidaten und probt das Packen ohne Upload. Setze für `X.Y.Z` die nächste Version ein. Für bereits veröffentlichte Tags wie `v1.1.3` lehnt das Werkzeug den Probelauf ab.
 
-Die [sechs bestätigten CDN-Dateien](verified-cdn.json) vom 20.12.2026 sind von ForgeCDN auf eine Farbpalette umgerechnet. Größe, Motiv und Text wurden mit den Originalen verglichen. Die größte mittlere absolute Abweichung pro Farbkanal lag bei 1,32 von 255. Die Prüfung akzeptiert die Originaldatei oder die ausdrücklich geprüfte Kombination aus Datei, Original-Hash, öffentlicher Adresse und CDN-Hash. Bei einem neuen Bild oder einer anderen Umrechnung ist ein erneuter Vergleich nötig. Die Zuordnung im Autorenportal bleibt eine separate Prüfung.
+`python3 -I tools/curseforge/visibility.py --live` liest auf Wunsch die öffentlichen Verzeichnisse und schreibt einen datierten Bericht unter `dist/curseforge/1863739/`. Ein unbekannter Stand bedeutet, dass die Quelle keine verwertbare Antwort geliefert hat.
+
+Die [acht bestätigten CDN-Dateien](verified-cdn.json) vom 20.12.2026 sind von ForgeCDN auf eine Farbpalette umgerechnet. Größe, Motiv und Text wurden mit den Originalen verglichen. Die größte mittlere absolute Abweichung pro Farbkanal lag bei 1,32 von 255. Die Prüfung akzeptiert die Originaldatei oder die ausdrücklich geprüfte Kombination aus Datei, Original-Hash, öffentlicher Adresse und CDN-Hash. Bei einem neuen Bild oder einer anderen Umrechnung ist ein erneuter Vergleich nötig. Die Reihenfolge im Autorenportal lässt sich zusätzlich mit `node tools/curseforge/gallery.mjs --check` prüfen.
 
 Für neue Motive die [Offline-Vorschau](../../tools/preview/README.md) mit Originalsymbolen erzeugen. `tools/curseforge/build_showcase.py` baut die gesamte Galerie neu. Für reine Textänderungen genügen die Befehle oben.
+
+Der Galerieabgleich speichert die komplette Reihenfolge in einem Durchgang. Ältere Bilder behalten ihre Beschriftungen und ihre Reihenfolge untereinander. Die Markierung als Titelbild wechselt von der vorherigen HIVE-Farm-Kachel auf die aktuelle. Ist ein anderes Motiv als Titelbild markiert, meldet das Werkzeug die Abweichung. Nach dem Speichern kann die öffentliche Galerie noch einige Minuten lang den alten Stand zeigen. Prüfe zuerst die Reihenfolge im Autorenportal und lade die Bilder in der Zwischenzeit kein zweites Mal hoch.
 
 ## Erst nach Freigabe
 

@@ -1,6 +1,6 @@
 {
-  "title": "HIVE Farm – Gold per Hour, Loot & Instance Lockout Tracker",
-  "summary": "Track gold per hour (GPH), loot and the five-instance limit in WoW Forever. Compare dungeon runs by median loot value. Includes a run timer. No auction addon required.",
+  "title": "HIVE Farm – Gold per Hour, Loot, 1-Click Vendor/Disenchant & Instance Lockout Tracker",
+  "summary": "Track gold per hour (GPH), loot and instance lockouts in WoW Forever. Compare farming spots, time your runs and combine the two Zul’Farrak swords into Sul’thraze.",
   "author": "flyleaf_",
   "slug": "hive-farm",
   "categories": [
@@ -10,8 +10,8 @@
   ],
   "source": "https://github.com/hive-guild/hive-farm",
   "previous": {
-    "version": "Entwurf 1.0",
-    "date": "2026-12-18",
+    "version": "CurseForge vor dem Update",
+    "date": "2026-12-20",
     "summary": "Compare solo farms in WoW Forever with live gold per hour (GPH), a loot tracker and a dungeon run timer. Works with vendor prices alone."
   },
   "topics": [

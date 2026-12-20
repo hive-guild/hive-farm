@@ -412,12 +412,61 @@ def build_layouts(preview_dir):
     save_canvas(canvas, "gallery-hud-en.png")
 
 
+def build_swords(preview_dir):
+    """Use the actual action button in each state, with the result icon throughout."""
+    stages = (
+        ("equip-", "Equip sword", "+93s", "Equip Jang’thraze", "Keep Sang’thraze in your bags."),
+        ("cooldown-", "Combine", "30s", "Wait 30 seconds", "The button shows the time left."),
+        ("", "Combine", "+93s", "Combine both swords", "Put your usual weapon back on afterwards."),
+    )
+    canvas = make_backdrop(1280, 808, 608191)
+    draw = ImageDraw.Draw(canvas)
+    icon = render.load_texture("Interface/Icons/" + render.FILE_ID_TO_ICON[135350])
+    if icon is None:
+        raise ValueError("Missing original Sul’thraze icon (135350)")
+    canvas.alpha_composite(icon.resize((64, 64), Image.Resampling.LANCZOS), (50, 42))
+    label(draw, 137, 90, "Sul’thraze the Lasher", 54)
+    label(draw, 1227, 86, "Zul’Farrak", 32, GOLD, anchor="rs")
+    for step, (suffix, action, detail, heading, hint) in enumerate(stages):
+        name = "hud-micro-combine-" + suffix + "enUS"
+        require_labels(preview_dir, name, action, detail, "9g 11s", "1/5")
+        data = Path(preview_dir) / ".work/json" / (name + ".json")
+        scene = render.Scene(json.loads(data.read_text(encoding="utf-8")))
+        if not any(n.visible and n.d.get("fileID") == 135350 for n in scene.order):
+            raise ValueError(f"Check the Sul’thraze icon in {name}")
+        y = 149 + step * 206
+        if step:
+            draw.line((52, y - 14, 641, y - 14), fill="#494544", width=1)
+        label(draw, 51, y + 78, heading, 39)
+        label(draw, 52, y + 128, hint, 25, MUTED, regular=True)
+        paste_panel(canvas, crop_exact(preview_dir, name), 716, y, 512)
+    save_canvas(canvas, "gallery-sulthraze-en.png")
+
+
+def build_receipts(preview_dir):
+    """One session, before and after selling the same items shown on the vendor page."""
+    canvas = make_backdrop(1280, 808, 608170)
+    draw = ImageDraw.Draw(canvas)
+    label(draw, 46, 79, "Gold received", 54)
+    label(draw, 49, 126, "The green number includes looted coins and gold from selling this session’s drops.", 26,
+          MUTED, regular=True)
+    for x, stage, caption, amount in ((49, "before", "Before selling", "12g 90s"),
+                                      (659, "after", "After selling", "30g 66s")):
+        name = "hud-compact-receipts-" + stage + "-enUS"
+        require_labels(preview_dir, name, "Received " + amount, "32g 56s", "00:50:25", "1g 90s")
+        label(draw, x, 203, caption, 33)
+        paste_panel(canvas, crop_exact(preview_dir, name), x, 224, 572)
+    save_canvas(canvas, "gallery-received-en.png")
+
+
 def main():
     if len(sys.argv) != 2:
         raise SystemExit("usage: build_showcase.py <preview_dir>")
     build_cover(sys.argv[1])
     for locale in ("enUS", "deDE"):
         build_launch(sys.argv[1], locale)
+    build_swords(sys.argv[1])
+    build_receipts(sys.argv[1])
     build_timer(sys.argv[1])
     build_overview(sys.argv[1])
     build_session_and_helpers(sys.argv[1])

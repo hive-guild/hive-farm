@@ -105,38 +105,34 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 <div class="path">World of Warcraft &nbsp; / &nbsp; Addons &nbsp; / &nbsp; HIVE Farm</div>
 <header class="project">
 <img class="logo" alt="HIVE Farm" src="art/avatar.png">
-<div><h1>HIVE Farm – Gold per Hour, Loot &amp; Instance Lockout Tracker</h1><div class="by">By <b>flyleaf_</b></div></div>
-<p class="summary">Track gold per hour (GPH), loot and the five-instance limit in WoW Forever. Compare dungeon runs by median loot value. Includes a run timer. No auction addon required.</p>
+<div><h1>HIVE Farm – Gold per Hour, Loot, 1-Click Vendor/Disenchant &amp; Instance Lockout Tracker</h1><div class="by">By <b>flyleaf_</b></div></div>
+<p class="summary">Track gold per hour (GPH), loot and instance lockouts in WoW Forever. Compare farming spots, time your runs and combine the two Zul’Farrak swords into Sul’thraze.</p>
 <button class="install" disabled title="Offline preview">Install</button>
 </header>
 <div class="tabs" aria-label="Project">
 <button data-tab="description" aria-pressed="true">Description</button>
-<button data-tab="gallery" aria-pressed="false">Gallery (6)</button>
+<button data-tab="gallery" aria-pressed="false">Gallery (8)</button>
 <button data-tab="files" aria-pressed="false">Files</button>
 </div>
 <div class="flex" id="description">
 <div class="desc">
 <div class="carousel" aria-label="Gallery">
-<button id="enlarge" aria-label="Open in gallery"><img id="featured" src="art/gallery-farms-en.png" alt="Gold per hour at a glance. See your live gold per hour, session value and time on the compact HUD. An asterisk marks estimates. The figures are examples."></button>
+<button id="enlarge" aria-label="Open in gallery"><img id="featured" src="art/gallery-farms-en.png" alt="Gold per hour at a glance. The compact HUD shows gold per hour, session value and gold received. An asterisk marks an estimate. The screenshots use sample data."></button>
 <div class="dots" id="dots"></div>
 </div>
-<p style="font-size:18px;line-height:1.5"><strong>Was that a good Zul’Farrak run?</strong> In this example, the last run was worth 16g 66s*. Across four runs there, the median was 12g 57s*. That last run beat it by 4g 09s.</p>
+<p style="font-size:18px;line-height:1.5"><strong>HIVE Farm</strong> tracks loot and gold per hour in WoW Forever. Type <strong>/hf start</strong> before your first pull. The HUD times each run and counts your visits toward the five-instance limit per hour.</p>
 
-<p><strong>Try it on your own route.</strong> Type <strong>/hf start</strong> before the first pull. You’ll see gold per hour (GPH), loot and your run time. After three complete runs of the same dungeon, <strong>/hf stats</strong> shows the median loot value of your last three to five. You can compare open world spots by gold per hour too.</p>
+<p><strong>Gold received.</strong> Type <strong>/hf gold</strong> to see the coins you looted and what vendors paid for this session’s drops. Unsold loot has its own total. An asterisk marks estimates. Vendor prices work without an auction addon.</p>
 
-<p><strong>What does the star mean?</strong> This sample session of 52g 74s includes 31g 67s in coins and loot at vendor prices. The other 21g 07s* is an estimate based on auction or disenchant prices. You can start with vendor prices alone.</p>
+<p><strong>Compare runs.</strong> Open <strong>/hf stats</strong> to compare farming spots by gold per hour. After three full runs of the same dungeon, you’ll also see the median loot value of your last three to five runs. HIVE Farm keeps your best times too.</p>
 
-<p>Type <strong>/hf swap</strong> to keep the timer and your instance count on a small micro bar.</p>
+<p><strong>One-click actions.</strong> Open clams right from the HUD. Enchanters can disenchant a drop the same way when the materials are worth more. At the vendor, hover over the sell button to see what’s in the next batch.</p>
 
-<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-timer-en.png" alt="Zul’Farrak sample run. The micro bar shows 10:15 on the timer and four of five instance visits counted this hour." style="width:100%;display:block;border-radius:8px"/></a></p>
+<p><strong>Zul’Farrak swords.</strong> Looted both Jang’thraze and Sang’thraze this session? If you can equip Jang’thraze and combining pays more, click <strong>Equip sword</strong>. Once the 30-second cooldown ends, click <strong>Combine</strong> to turn both swords into Sul’thraze the Lasher. Remember to put your usual weapon back on.</p>
 
-<p><strong>Will a reset free up a slot?</strong> No. HIVE Farm keeps a local count of the five instances you can enter per hour. If you logged out inside with your group, your alt gets a warning at 5/5. WoW decides whether you can get back in.</p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-sulthraze-en.png" alt="Zul’Farrak in HIVE Farm. Equip Jang’thraze, wait for the cooldown and click Combine to make Sul’thraze the Lasher. Sample run." style="width:100%;display:block;border-radius:8px"/></a></p>
 
-<p><strong>At the vendor.</strong> Hover to check a batch of up to 12 stacks. Grey items you already had can be included. Enchanters can compare the material estimate before breaking down a new green or blue drop. Set your minimum gain after auction fees in Prices.</p>
-
-<p><strong>Both swords dropped?</strong> If combining them pays more and you can use Jang’thraze, the HUD offers to equip it. After the cooldown, a second click consumes both swords to make Sul’thraze. Check your weapon before you click and put your usual one back on afterwards.</p>
-
-<p style="font-size:14px;line-height:1.55"><strong>WoW Forever 1.60.1</strong> · English and German. Optional price sources include TradeSkillMaster (TSM), Auctionator, NaowhForever, Goldwright, Auctioneer and auxForever. If you use Demonic Runes, you can count what you’d otherwise pay for Dark Runes.</p>
+<p style="font-size:14px;line-height:1.55"><strong>WoW Forever 1.60.1</strong> · English and German. Type <strong>/hf swap</strong> to switch between the compact HUD and the micro bar. Screenshots use sample data.</p>
 
 <p style="font-size:14px;line-height:1.55">For class resources and procs, see <a href="https://www.curseforge.com/wow/addons/hive-combat" target="_blank">HIVE Combat</a>.</p>
 </div>
@@ -151,12 +147,14 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 <div id="gallery" class="gallery" hidden>
 <div class="bar"><h2 id="caption"></h2><div class="pager"><button id="prev" aria-label="Previous image">‹</button><span id="position"></span><button id="next" aria-label="Next image">›</button></div></div>
 <figure aria-live="polite"><img id="big" alt=""><figcaption id="detail"></figcaption></figure>
-<div class="thumbs"><button><img src="art/gallery-farms-en.png" alt="Gold per hour at a glance" data-detail="See your live gold per hour, session value and time on the compact HUD. An asterisk marks estimates. The figures are examples."></button>
+<div class="thumbs"><button><img src="art/gallery-farms-en.png" alt="Gold per hour at a glance" data-detail="The compact HUD shows gold per hour, session value and gold received. An asterisk marks an estimate. The screenshots use sample data."></button>
+<button><img src="art/gallery-sulthraze-en.png" alt="Combine the Zul’Farrak swords" data-detail="If combining pays more, equip Jang’thraze from the HUD. After 30 seconds, click Combine to turn it and Sang’thraze into Sul’thraze the Lasher. Both swords are consumed."></button>
+<button><img src="art/gallery-received-en.png" alt="Gold received before and after a sale" data-detail="Received counts coins and confirmed vendor sales of this session’s drops. The vendor paid 17g 76s for loot already valued at vendor prices in this example."></button>
 <button><img src="art/showcase-overview-en.png" alt="Compare your solo farms" data-detail="Sort Stats by gold per hour to compare Zul’Farrak, Maraudon, Blackmaw Hold and Blackrock Depths. These are sample runs."></button>
 <button><img src="art/gallery-session-en.png" alt="Keep the cloth. Sell the rest." data-detail="The merchant takes 14 items in two clicks. The stack of Mageweave Cloth stays in your bags because it’s worth more at auction."></button>
 <button><img src="art/gallery-timer-en.png" alt="Run timer and instance count" data-detail="The micro bar keeps your run time, session value and hourly instance count in view without covering the next pull."></button>
-<button><img src="art/gallery-prices-hud-en.png" alt="Set your minimum profit" data-detail="Choose one minimum profit for auctions and disenchanting. Here the auction cut and the minimum profit are both set to 5%."></button>
-<button><img src="art/gallery-hud-en.png" alt="Switch layouts in one click" data-detail="The same run in both layouts, at the same scale. Click the arrows next to the gear to switch between the compact tile and the micro bar."></button></div>
+<button><img src="art/gallery-hud-en.png" alt="Switch layouts in one click" data-detail="The same run in both layouts, at the same scale. Click the arrows next to the gear to switch between the compact tile and the micro bar."></button>
+<button><img src="art/gallery-prices-hud-en.png" alt="Set your minimum profit" data-detail="Choose one minimum profit for auctions and disenchanting. Here the auction cut and the minimum profit are both set to 5%."></button></div>
 </div>
 <div id="files" class="file" hidden>
 <div class="bar"><h2>HIVE Farm 1.1.3</h2><span class="version">WoW Forever 1.60.1</span></div>
@@ -166,35 +164,31 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 </div>
 </section>
 <section id="search" hidden>
-<div class="kicker">Mit dem neuen Kurztext · 167 Zeichen</div>
-<div class="result" lang="en"><img alt="" src="art/avatar.png"><div><h2>HIVE Farm – Gold per Hour, Loot &amp; Instance Lockout Tracker</h2><div class="by">By <b>flyleaf_</b></div><p>Track gold per hour (GPH), loot and the five-instance limit in WoW Forever. Compare dungeon runs by median loot value. Includes a run timer. No auction addon required.</p><span class="version">1.60.1 · Auction &amp; Economy</span></div></div>
-<div class="kicker">Zum Vergleich · Entwurf 1.0 · 136 Zeichen</div>
-<div class="result" lang="en"><img alt="" src="art/avatar.png"><div><h2>HIVE Farm – Gold per Hour, Loot &amp; Instance Lockout Tracker</h2><div class="by">By <b>flyleaf_</b></div><p>Compare solo farms in WoW Forever with live gold per hour (GPH), a loot tracker and a dungeon run timer. Works with vendor prices alone.</p><span class="version">1.60.1 · Auction &amp; Economy</span></div></div>
+<div class="kicker">Mit dem neuen Kurztext · 162 Zeichen</div>
+<div class="result" lang="en"><img alt="" src="art/avatar.png"><div><h2>HIVE Farm – Gold per Hour, Loot, 1-Click Vendor/Disenchant &amp; Instance Lockout Tracker</h2><div class="by">By <b>flyleaf_</b></div><p>Track gold per hour (GPH), loot and instance lockouts in WoW Forever. Compare farming spots, time your runs and combine the two Zul’Farrak swords into Sul’thraze.</p><span class="version">1.60.1 · Auction &amp; Economy</span></div></div>
+<div class="kicker">Zum Vergleich · CurseForge vor dem Update · 136 Zeichen</div>
+<div class="result" lang="en"><img alt="" src="art/avatar.png"><div><h2>HIVE Farm – Gold per Hour, Loot, 1-Click Vendor/Disenchant &amp; Instance Lockout Tracker</h2><div class="by">By <b>flyleaf_</b></div><p>Compare solo farms in WoW Forever with live gold per hour (GPH), a loot tracker and a dungeon run timer. Works with vendor prices alone.</p><span class="version">1.60.1 · Auction &amp; Economy</span></div></div>
 </section>
 <section id="wowup" class="wow" lang="en" hidden>
 <header class="project">
 <img class="logo" alt="" src="art/avatar.png">
-<div><h2>HIVE Farm – Gold per Hour, Loot &amp; Instance Lockout Tracker</h2><div class="by">By flyleaf_ · 1.1.3 · WoW Forever 1.60.1</div></div>
+<div><h2>HIVE Farm – Gold per Hour, Loot, 1-Click Vendor/Disenchant &amp; Instance Lockout Tracker</h2><div class="by">By flyleaf_ · 1.1.3 · WoW Forever 1.60.1</div></div>
 </header>
 <div class="tabs"><button data-wow="wowdesc" aria-pressed="true">Description</button><button data-wow="wowlog" aria-pressed="false">Changelog</button></div>
 <div id="wowdesc" class="desc">
-<p><strong>Was that a good Zul’Farrak run?</strong> In this example, the last run was worth 16g 66s*. Across four runs there, the median was 12g 57s*. That last run beat it by 4g 09s.</p>
+<p><strong>HIVE Farm</strong> tracks loot and gold per hour in WoW Forever. Type <strong>/hf start</strong> before your first pull. The HUD times each run and counts your visits toward the five-instance limit per hour.</p>
 
-<p><strong>Try it on your own route.</strong> Type <strong>/hf start</strong> before the first pull. You’ll see gold per hour (GPH), loot and your run time. After three complete runs of the same dungeon, <strong>/hf stats</strong> shows the median loot value of your last three to five. You can compare open world spots by gold per hour too.</p>
+<p><strong>Gold received.</strong> Type <strong>/hf gold</strong> to see the coins you looted and what vendors paid for this session’s drops. Unsold loot has its own total. An asterisk marks estimates. Vendor prices work without an auction addon.</p>
 
-<p><strong>What does the star mean?</strong> This sample session of 52g 74s includes 31g 67s in coins and loot at vendor prices. The other 21g 07s* is an estimate based on auction or disenchant prices. You can start with vendor prices alone.</p>
+<p><strong>Compare runs.</strong> Open <strong>/hf stats</strong> to compare farming spots by gold per hour. After three full runs of the same dungeon, you’ll also see the median loot value of your last three to five runs. HIVE Farm keeps your best times too.</p>
 
-<p>Type <strong>/hf swap</strong> to keep the timer and your instance count on a small micro bar.</p>
+<p><strong>One-click actions.</strong> Open clams right from the HUD. Enchanters can disenchant a drop the same way when the materials are worth more. At the vendor, hover over the sell button to see what’s in the next batch.</p>
 
-<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-timer-en.png" alt="Zul’Farrak sample run. The micro bar shows 10:15 on the timer and four of five instance visits counted this hour."/></a></p>
+<p><strong>Zul’Farrak swords.</strong> Looted both Jang’thraze and Sang’thraze this session? If you can equip Jang’thraze and combining pays more, click <strong>Equip sword</strong>. Once the 30-second cooldown ends, click <strong>Combine</strong> to turn both swords into Sul’thraze the Lasher. Remember to put your usual weapon back on.</p>
 
-<p><strong>Will a reset free up a slot?</strong> No. HIVE Farm keeps a local count of the five instances you can enter per hour. If you logged out inside with your group, your alt gets a warning at 5/5. WoW decides whether you can get back in.</p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-sulthraze-en.png" alt="Zul’Farrak in HIVE Farm. Equip Jang’thraze, wait for the cooldown and click Combine to make Sul’thraze the Lasher. Sample run."/></a></p>
 
-<p><strong>At the vendor.</strong> Hover to check a batch of up to 12 stacks. Grey items you already had can be included. Enchanters can compare the material estimate before breaking down a new green or blue drop. Set your minimum gain after auction fees in Prices.</p>
-
-<p><strong>Both swords dropped?</strong> If combining them pays more and you can use Jang’thraze, the HUD offers to equip it. After the cooldown, a second click consumes both swords to make Sul’thraze. Check your weapon before you click and put your usual one back on afterwards.</p>
-
-<p><strong>WoW Forever 1.60.1</strong> · English and German. Optional price sources include TradeSkillMaster (TSM), Auctionator, NaowhForever, Goldwright, Auctioneer and auxForever. If you use Demonic Runes, you can count what you’d otherwise pay for Dark Runes.</p>
+<p><strong>WoW Forever 1.60.1</strong> · English and German. Type <strong>/hf swap</strong> to switch between the compact HUD and the micro bar. Screenshots use sample data.</p>
 
 <p>For class resources and procs, see <a href="https://www.curseforge.com/wow/addons/hive-combat" target="_blank">HIVE Combat</a>.</p>
 </div>

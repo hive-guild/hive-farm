@@ -88,7 +88,7 @@ Dieses Archiv ist für die Seitenvorschau bestimmt. Es enthält kein Addon.
 Erst nach dem Spieltest und der Freigabe veröffentlichen.
 Projektfelder.txt enthält die Texte fürs Autorenportal. Die Reihenfolge in
 gallery.json beginnt mit dem Titelbild. Der Text darunter verwendet nur das
-Timerbild. Die öffentliche Adresse dafür kommt nach der Prüfung der Galerie
+Bild mit den ZF-Schwertern. Die öffentliche Adresse kommt nach der Prüfung
 in die ausgehende Beschreibung. Die lokale Vorschau behält ihren Bildpfad.
 
 Für die Community liegen {posts['de']['image']} und {posts['en']['image']} bei.

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { checkOrder, mode } from "../tools/curseforge/gallery.mjs";
+import { readFileSync, readdirSync } from "node:fs";
+import { arrange, checkOrder, labelChanges, mode, planMoves, verifyOrder } from "../tools/curseforge/gallery.mjs";
 import { asset, fileInput, matchGallery, path, publicDescription, readDraft, verifiedBytes, verifyGallery } from "../tools/curseforge/listing.mjs";
 import { fingerprint, mode as descriptionMode, syncDescription } from "../tools/curseforge/description.mjs";
 
@@ -38,7 +38,7 @@ test("only explicit writes, no legacy delete flags or typos", () => {
   }
 });
 
-test("the saved first six pictures must match the plan even if old pictures are retained", () => {
+test("the saved first eight pictures must match the plan even if old pictures are retained", () => {
   const cards = upload.map(a => a.url);
   checkOrder(upload, [...cards, previous.url]);
   assert.throws(() => checkOrder(upload, [previous.url, ...cards]));
@@ -46,8 +46,103 @@ test("the saved first six pictures must match the plan even if old pictures are 
   assert.throws(() => checkOrder(upload, [cards[0], ...cards.slice(1).reverse()]));
 });
 
-test("featured picture above the page, only the matching micro bar inside the text", () => {
-  assert.equal(entries.length, 6);
+test("one reorder keeps all older cards and refuses missing, duplicated or changed cards", () => {
+  const { found } = matchGallery(entries, upload);
+  const old = [previous, {id: 2416430, url: "https://media.forgecdn.net/attachments/2416/430/gallery-session-en-png.png"}];
+  const current = [...old, ...upload];
+  const cards = [...upload.slice(0, 4), upload[5], ...old, upload[7], upload[4], upload[6]].map(a => a.url);
+  const saved = cards.slice();
+  const moves = planMoves(found, cards, current);
+  assert.deepEqual(cards, saved);
+  assert.deepEqual(moves.map(m => [m.at, m.index]), [[8, 4], [9, 6], [9, 7]]);
+  for (const {at, index, expected} of moves) {
+    assert.ok(at > index);
+    saved.splice(index, 0, saved.splice(at, 1)[0]);
+    assert.deepEqual(saved, expected);
+  }
+  assert.deepEqual(saved, [...upload, ...old].map(a => a.url));
+  assert.deepEqual(planMoves(found, saved, current), []);
+  assert.throws(() => planMoves(found, cards.slice(1), current));
+  assert.throws(() => planMoves(found, cards.with(2, cards[0]), current));
+  assert.throws(() => planMoves(found, cards.with(2, cards[2] + ".other"), current));
+  assert.throws(() => planMoves(found, cards, current.slice(1)));
+  assert.throws(() => planMoves(found, cards.slice(1), current.filter(a => a.id !== upload[0].id)));
+});
+
+test("the editor saves the full order once, never a partial or concurrent change", async t => {
+  t.mock.method(globalThis, "setTimeout", resolve => resolve());
+  const { found } = matchGallery(entries, upload);
+  const current = [previous, ...upload.slice().reverse()];
+  const expected = [...upload, previous].map(a => a.url);
+  const clicks = [];
+  let cards, focused, picked, ignoreArrow, fresh = current;
+  const page = {
+    url: () => "https://authors.curseforge.com/#/projects/1863739/media",
+    goto() {}, reload() {},
+    getByText: () => ({first: () => ({click() {}, waitFor() {}})}),
+    getByRole: (_, {name}) => ({async click() { clicks.push(name); }}),
+    locator: () => ({
+      first: () => ({waitFor() {}}),
+      nth: i => ({scrollIntoViewIfNeeded() {}, focus() { focused = i; }}),
+    }),
+    keyboard: { press(key) {
+      if (key === "Space") {
+        if (picked === undefined) picked = focused;
+        else {
+          cards.splice(focused, 0, cards.splice(picked, 1)[0]);
+          picked = undefined;
+        }
+      } else if (!ignoreArrow) focused += {ArrowUp:-3, ArrowRight:1, ArrowLeft:-1}[key];
+    }},
+    evaluate: (_, id) => id === 1863739 ? fresh : cards.slice(),
+  };
+  cards = current.map(a => a.url);
+  await arrange(page, found, current);
+  assert.deepEqual(cards, expected);
+  assert.deepEqual(clicks, ["Done"]);
+  await arrange(page, found, current);
+  assert.deepEqual(clicks, ["Done", "Cancel"]);
+
+  cards = current.map(a => a.url);
+  ignoreArrow = true;
+  await assert.rejects(arrange(page, found, current), /falschen Stelle/);
+  ignoreArrow = false;
+  fresh = current.slice(1);
+  await assert.rejects(arrange(page, found, current), /unvollständig/);
+  assert.deepEqual(clicks, ["Done", "Cancel", "Cancel", "Cancel"]);
+
+  clicks.length = 0;
+  const stale = current.map(a => a.url);
+  const replies = [expected, stale, expected, expected];
+  page.evaluate = () => replies.shift() ?? stale;
+  await verifyOrder(page, found, current);
+  assert.equal(replies.length, 0);
+  await assert.rejects(verifyOrder(page, found, current), /noch nicht bestätigt/);
+  assert.deepEqual(clicks, Array(9).fill("Cancel"));
+});
+
+test("only the current cover is featured and old captions are not overwritten", () => {
+  const { found } = matchGallery(entries, upload);
+  const prior = { ...previous, isFeatured: true, title: "Keep me", description: "Earlier run",
+    url: "https://media.forgecdn.net/attachments/2417/944/gallery-farms-en-0c73110d3841d001-png.png" };
+  const current = [{...upload[0], isFeatured:false}, ...upload.slice(1), prior];
+  const changes = labelChanges(found, current);
+  assert.deepEqual(changes, [found[0], {id: prior.id, url: prior.url, featured: false}]);
+  assert.deepEqual(labelChanges(found, [...upload, {...prior, isFeatured:false}]), []);
+  assert.ok(prior.isFeatured);
+  for (const url of [previous.url, prior.url.replace("2417/944", "2417/945"),
+    prior.url.replace("media.", "fake."), prior.url + "?v=1", prior.url.replace("/gallery-", "/extra/gallery-")]) {
+    assert.throws(() => labelChanges(found, [...upload, {...prior, url}]), /Titelbild/);
+  }
+});
+
+test("the featured HUD, Sul’thraze and actual receipts match the current project page", () => {
+  assert.equal(entries.length, 8);
+  assert.deepEqual(entries.slice(1, 4).map(e => e.file), [
+    "gallery-sulthraze-en.png", "gallery-received-en.png", "showcase-overview-en.png",
+  ]);
+  assert.match(entries[1].description, /Jang.thraze.*30 seconds.*Sang.thraze.*Sul.thraze.*consumed/);
+  assert.match(entries[2].description, /confirmed vendor sales.*session/);
   assert.equal(entries[0].file, "gallery-farms-en.png");
   assert.equal(entries[0].featured, true);
   assert.ok(!draft.body.includes(entries[0].file));
@@ -55,21 +150,35 @@ test("featured picture above the page, only the matching micro bar inside the te
   const source = readFileSync(new URL("../docs/curseforge/vorschau.html", import.meta.url), "utf8");
   const html = source.split('id="description"')[1].split("<aside>")[0];
   assert.equal(html.split(entries[0].file).length, 2);
-  const headline = html.indexOf("Was that a good Zul’Farrak run?");
-  assert.ok(html.indexOf(entries[0].file) < headline && headline < html.indexOf("gallery-timer-en.png"));
-  const news = html.slice(headline, html.indexOf("gallery-timer-en.png"));
-  assert.match(news, /16g 66s\*.*median was 12g 57s\*.*4g 09s/);
-  assert.match(news, /\/hf start.*three complete runs.*\/hf stats.*three to five/);
-  assert.match(news, /31g 67s.*vendor prices.*21g 07s\*.*estimate/);
-  assert.doesNotMatch(news, /bag slot checks|benchmark|\b1\.1\.3\b|\/hf goal/i);
+  const headline = html.indexOf("<strong>HIVE Farm</strong> tracks loot");
+  const inlineImage = html.indexOf("gallery-sulthraze-en.png");
+  assert.ok(html.indexOf(entries[0].file) < headline && headline < inlineImage);
+  const news = html.slice(headline, inlineImage).replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+  assert.match(news, /gold per hour.*\/hf start.*five-instance limit/);
+  assert.match(news, /\/hf gold.*coins.*vendors paid.*session.*Unsold loot.*asterisk marks estimates/);
+  assert.match(news, /\/hf stats.*three full runs.*median.*three to five runs/);
+  assert.match(news, /clams.*disenchant.*vendor/);
+  assert.match(news, /Jang.thraze.*Sang.thraze.*combining pays more.*Equip sword.*30-second cooldown.*Combine.*Sul.thraze the Lasher.*usual weapon/);
+  assert.doesNotMatch(news, /bag slot checks|benchmark|\b1\.1\.3\b|\/hf goal|Was that a good|New in 1.0/i);
   assert.doesNotMatch(draft.body, /(?<!HIVE )\bFarm\b/);
-  assert.match(html, /micro bar[^<]*<\/p>\s*<p><a [^>]+><img src="art\/gallery-timer-en\.png"/i);
+  assert.match(html, /usual weapon back on\.<\/p>\s*<p><a [^>]+><img src="art\/gallery-sulthraze-en\.png"/i);
   assert.equal(html.match(/<img\b/g).length, 2);
+});
+
+test("the four Hub images follow the current gallery without older duplicate slots", () => {
+  const root = new URL("../.previews/", import.meta.url);
+  const names = entries.slice(0, 4).map((e, i) => "0" + (i + 1) + "-" + e.file);
+  assert.deepEqual(readdirSync(root).filter(name => name.endsWith(".png")).sort(), names);
+  for (const [i, name] of names.entries()) {
+    assert.deepEqual(readFileSync(new URL(name, root)), fileInput(entries[i]).buffer);
+  }
 });
 
 test("the approved ForgeCDN palette images are tied to the exact file, source digest and URL", () => {
   const pins = JSON.parse(readFileSync(new URL("../docs/curseforge/verified-cdn.json", import.meta.url), "utf8"));
-  assert.equal(pins.length, 6);
+  assert.equal(pins.length, entries.length);
+  assert.deepEqual(pins.map(pin => pin.file), entries.map(entry => entry.file));
+  assert.equal(new Set(pins.map(pin => pin.url)).size, entries.length);
   for (const pin of pins) {
     const image = { ...entries.find(e => e.file === pin.file), url: pin.url };
     assert.match(pin.cdn, /^[a-f0-9]{64}$/);
@@ -114,7 +223,7 @@ test("reject non-CDN URLs, wrong IDs, ambiguous alternate origins and redirects"
 test("verified picture URLs are inserted only into the outgoing copy", async () => {
   const verified = await verifyGallery(entries, [previous, ...upload], cdn);
   const html = publicDescription(draft.body, verified);
-  assert.match(html, /src="https:\/\/media\.forgecdn\.net\/attachments\/1900\/3\//);
+  assert.match(html, /src="https:\/\/media\.forgecdn\.net\/attachments\/1900\/1\/gallery-sulthraze-en-/);
   assert.ok(!html.includes("art/"));
   assert.ok(draft.body.includes('src="art/'));
   assert.ok(!html.includes(upload[0].url));

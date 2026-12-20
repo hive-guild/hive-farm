@@ -34,15 +34,16 @@ async function mediaPage(context) {
 // Title (at most 128 characters, the edit dialog refuses more), description (shown as the picture's text on the public
 // gallery; the title when there is none) and star, through the author site's own API, as its edit dialog sends them
 // (21.11.2026: the dialog's star read as lit on every picture, and with a title over 128 the run cancelled unnoticed).
-// The order is the order of upload: the API takes no displayIndex.
-async function describe(page, id, { title, description, featured }) {
+// A change to an older cover must preserve its title and description.
+async function describe(page, { id, url, title, description, featured }) {
   let item = null;
   for (let i = 0; i < 6 && !item; i++) {
     item = (await attachments(page)).find((a) => a.id === id);
     if (!item) await sleep(2000);
   }
-  if (!item) return false;
-  const body = { ...item, title, description: description ?? title, isFeatured: !!featured };
+  if (!item || item.url !== url) return false;
+  const body = { ...item, isFeatured: !!featured };
+  if (title !== undefined) Object.assign(body, { title, description: description ?? title });
   for (let i = 0; i < 3; i++) {
     const ok = await page.evaluate(async ([project, data]) => {
       if (location.origin !== "https://authors.curseforge.com") throw Error("Unexpected author origin");
@@ -69,60 +70,94 @@ async function openOrder(page) {
   return order(page);
 }
 
-// Inspect the saved order in the editor. The attachment API sorts by ID, not gallery position.
+// The attachment API can return stale or duplicate display indices. Inspect the editor.
 export function checkOrder(images, cards) {
   if (!images.every((image, i) => cards[i]?.includes(`/attachments/${path(image.id)}/`))) {
     throw Error("Die gespeicherte Galerie beginnt nicht mit den geplanten Bildern.");
   }
 }
 
-async function verifyOrder(page, images) {
-  const cards = await openOrder(page);
-  await page.getByRole("button", { name: "Cancel" }).click();
-  checkOrder(images, cards);
+// The same editor can briefly return an older order on one replica.
+// Require two consecutive reads of the intended order. Never resubmit to check.
+export async function verifyOrder(page, images, current) {
+  let matches = 0;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if (attempt) await sleep(2000);
+    const cards = await openOrder(page);
+    await page.getByRole("button", { name: "Cancel" }).click();
+    matches = planMoves(images, cards, current).length ? 0 : matches + 1;
+    if (matches === 2) return;
+  }
+  throw Error("Die gespeicherte Bildfolge ist noch nicht bestätigt. Bitte später mit --check prüfen.");
 }
 
-// A picture to its place in gallery.json (0-based), in the author site's "Reorder Media": the cards sort by keyboard
-// (space picks one up, the arrows move it through the grid of three, space drops it). The view's own order is read
-// before "Done" is pressed; anything else is cancelled and nothing saved. A picture just uploaded shows up there only
-// after a while (08.12.2026: 19 cards a minute after the upload), so the view is asked again for some minutes.
-// Returns "ok", "there" (it stood there already) or why not.
-async function moveTo(page, id, index) {
-  const frag = `/attachments/${path(id)}/`;
+// Keep a single editor open. Reopening after each move can restore a stale
+// snapshot and undo the previous move. Only save a complete, verified order.
+export function planMoves(images, cards, current) {
+  const sources = new Set(current.map(a => a.url));
+  if (sources.size !== current.length || cards.length !== current.length ||
+      !cards.every(src => sources.delete(src))) throw Error("Galerie unvollständig oder zwischenzeitlich geändert.");
+  const sorted = cards.slice(), moves = [];
+  for (const [index, image] of images.entries()) {
+    const at = sorted.indexOf(image.url);
+    if (at < index) throw Error("Galeriebild fehlt oder ist doppelt.");
+    if (at === index) continue;
+    sorted.splice(index, 0, sorted.splice(at, 1)[0]);
+    moves.push({ at, index, expected: sorted.slice() });
+  }
+  checkOrder(images, sorted);
+  return moves;
+}
+
+async function moveTo(page, { at, index, expected }) {
+  // Space picks up or drops a card. The author page uses a grid of three.
+  const card = page.locator('[aria-roledescription="draggable"]').nth(at);
+  await card.scrollIntoViewIfNeeded();
+  await card.focus();
+  await sleep(300);
+  await page.keyboard.press("Space");
+  await sleep(500);
+  const up = Math.floor(at / 3) - Math.floor(index / 3);
+  const side = (at % 3) - (index % 3);
+  for (let i = 0; i < up; i++) { await page.keyboard.press("ArrowUp"); await sleep(350); }
+  for (let i = 0; i < Math.abs(side); i++) { await page.keyboard.press(side > 0 ? "ArrowLeft" : "ArrowRight"); await sleep(350); }
+  await page.keyboard.press("Space");
+  await sleep(1200);
+  const cards = await order(page);
+  if (cards.length !== expected.length || cards.some((src, i) => src !== expected[i])) {
+    throw Error("Das Bild steht an der falschen Stelle. Reihenfolge nicht gespeichert.");
+  }
+}
+
+export async function arrange(page, images, current) {
   for (let attempt = 0; attempt < 10; attempt++) {
-    let at = (await openOrder(page)).findIndex((src) => src.includes(frag));
-    if (at < 0) {
-      await page.getByRole("button", { name: "Cancel" }).click().catch(() => {});
+    const cards = await openOrder(page);
+    const cancel = () => page.getByRole("button", { name: "Cancel" }).click();
+    // Fresh uploads can take minutes to appear in the editor.
+    if (cards.length < current.length && attempt < 9) {
+      await cancel();
       await sleep(45000);
       continue;
     }
-    if (at === index) {
-      await page.getByRole("button", { name: "Cancel" }).click().catch(() => {});
-      return "there";
+    try {
+      const moves = planMoves(images, cards, current);
+      if (!moves.length) return await cancel();
+      for (const move of moves) await moveTo(page, move);
+      const fresh = await attachments(page);
+      const final = moves.at(-1).expected;
+      const shown = await order(page);
+      if (page.url() !== MEDIA || shown.length !== final.length ||
+          shown.some((src, i) => src !== final[i]) || planMoves(images, final, fresh).length) {
+        throw Error("Die Galerie hat sich geändert.");
+      }
+      await page.getByRole("button", { name: "Done" }).click();
+    } catch (error) {
+      await cancel().catch(() => {});
+      throw error;
     }
-    const card = page.locator('[aria-roledescription="draggable"]').nth(at);
-    await card.scrollIntoViewIfNeeded();
-    await card.focus();
-    await sleep(300);
-    await page.keyboard.press("Space");
-    await sleep(500);
-    const columns = 3;
-    const up = Math.floor(at / columns) - Math.floor(index / columns);
-    const side = (at % columns) - (index % columns);
-    for (let i = 0; i < Math.abs(up); i++) { await page.keyboard.press(up > 0 ? "ArrowUp" : "ArrowDown"); await sleep(350); }
-    for (let i = 0; i < Math.abs(side); i++) { await page.keyboard.press(side > 0 ? "ArrowLeft" : "ArrowRight"); await sleep(350); }
-    await page.keyboard.press("Space");
-    await sleep(1200);
-    at = (await order(page)).findIndex((src) => src.includes(frag));
-    if (at !== index) {
-      await page.getByRole("button", { name: "Cancel" }).click().catch(() => {});
-      return `stood at ${at + 1} after the move, cancelled`;
-    }
-    await page.getByRole("button", { name: "Done" }).click();
     await sleep(4000);
-    return "ok";
+    return;
   }
-  return "the picture never showed in the reorder view";
 }
 
 // Author replicas can temporarily disagree on the last upload. Preserve the union
@@ -152,11 +187,12 @@ async function ensureImages(page, entries) {
   }
   for (let n = 0; n < 60; n++) {
     const current = await attachments(page);
-    if (!matchGallery(entries, current).missing.length) {
+    if (before.every(old => current.some(a => a.id === old.id && a.url === old.url)) &&
+        !matchGallery(entries, current).missing.length) {
       const confirmed = await verifyGallery(entries, current);
       writeFileSync(join(OUT, "gallery.json"), JSON.stringify(confirmed, null, 2) + "\n");
       if (existsSync(pending)) unlinkSync(pending);
-      return confirmed;
+      return { images: confirmed, current };
     }
     await sleep(3000);
   }
@@ -166,28 +202,41 @@ async function ensureImages(page, entries) {
 const same = (attachment, entry) => attachment?.title === entry.title &&
   attachment.description === entry.description && Boolean(attachment.isFeatured) === entry.featured;
 
+// CurseForge allows multiple stars. Only retire earlier covers from this tool;
+// leave independently featured artwork alone and report it to the author.
+export function labelChanges(images, current) {
+  const changes = images.filter(e => !same(current.find(a => a.id === e.id), e));
+  for (const item of current) {
+    if (!item.isFeatured || images.some(e => e.id === item.id)) continue;
+    const url = new URL(item.url);
+    const prefix = "/attachments/" + path(item.id) + "/";
+    if (!["https://media.forgecdn.net", "https://mediafilez.forgecdn.net"].includes(url.origin) ||
+        !url.pathname.startsWith(prefix) || url.username || url.password || url.search || url.hash ||
+        !/^gallery-farms-en-[0-9a-f]{16}(?:-png)?\.png$/.test(url.pathname.slice(prefix.length))) {
+      throw Error("Ein anderes Bild ist ebenfalls als Titelbild markiert. Bitte im Autorenportal prüfen.");
+    }
+    changes.push({ id: item.id, url: item.url, featured: false });
+  }
+  return changes;
+}
+
 async function sync(page, draft, args) {
   if (args.includes("--check")) {
     const current = await attachments(page);
     const images = await verifyGallery(draft.entries, current);
-    if (!images.every(e => same(current.find(a => a.id === e.id), e))) throw Error("Galerietexte oder Titelbild weichen ab.");
-    await verifyOrder(page, images);
+    if (labelChanges(images, current).length) throw Error("Galerietexte oder Titelbild weichen ab.");
+    await verifyOrder(page, images, current);
     console.log("Bilder, Reihenfolge, Titelbild und Beschriftung bestätigt.");
     return;
   }
-  const images = await ensureImages(page, draft.entries);
-  const current = await attachments(page);
-  for (const entry of images) {
-    if (same(current.find(a => a.id === entry.id), entry)) continue;
-    if (!await describe(page, entry.id, entry)) throw Error("Bildtext nicht bestätigt für " + entry.file);
+  const { images, current } = await ensureImages(page, draft.entries);
+  for (const entry of labelChanges(images, current)) {
+    if (!await describe(page, entry)) throw Error("Bildtext oder Markierung nicht bestätigt für " + entry.id);
   }
-  for (const [index, item] of images.entries()) {
-    const status = await moveTo(page, item.id, index);
-    if (status !== "ok" && status !== "there") throw Error("Reihenfolge prüfen. " + item.file + " · " + status);
-  }
+  await arrange(page, images, current);
   const after = await attachments(page);
-  if (!images.every(e => same(after.find(a => a.id === e.id), e))) throw Error("Bildtexte oder Titelbild noch nicht bestätigt.");
-  await verifyOrder(page, images);
+  if (labelChanges(images, after).length) throw Error("Bildtexte oder Titelbild noch nicht bestätigt.");
+  await verifyOrder(page, images, current);
   console.log("Neue Galerie vorne platziert. Ältere Bilder bleiben erhalten.");
   if (args.includes("--with-description")) await syncDescription(page, draft, true);
 }

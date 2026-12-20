@@ -70,7 +70,7 @@
     "when": "Nach Sichtprüfung · 10 Min.",
     "url": "https://www.curseforge.com/wow/addons/hive-farm",
     "place": "Projekt 1863739 → Autorenansicht → Summary und Description",
-    "guide": "Gleiche die aktuellen Felder im Portal ab. Titel und Slug bleiben. Übernimm zuerst nur den Kurztext. Die englische Beschreibung liegt mit geprüfter Bildadresse und als Klartext bei. Prüfe in der Vorschau, ob der Editor HTML annimmt. Vorhandene Bilder weder doppelt hochladen noch löschen.",
+    "guide": "Prüfe die Seite abgemeldet. Auf den ersten drei Bildern sollten die Kachel, Sul’thraze und die Einnahmen nach dem Verkauf zu sehen sein. Die englische Beschreibung liegt mit geprüfter Bildadresse und als Klartext bei. Bestehende Bilder bleiben erhalten.",
     "links": {
       "Seitensimulation": "curseforge/vorschau.html",
       "Projektfelder": "curseforge/Projektfelder.txt",
