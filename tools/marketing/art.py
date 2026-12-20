@@ -221,13 +221,17 @@ def build(preview, out):
         names = {key: prefix + "-" + locale for key, prefix in {
             "compact": "hud-compact-recap", "pace": "hud-micro-pace", "recap": "hud-micro-recap",
             "ready": "hud-compact-a-ready", "stats": "window-stats-recap",
+            "clam": "hud-micro-f-open", "combine": "hud-micro-combine",
         }.items()}
         show.require_labels(preview, names["compact"], "16g 66s*", "11:50", "31g 67s", "21g 07s", "52g 74s")
         show.require_labels(preview, names["stats"], "Zul'Farrak", "12g 57s*")
-        show.require_labels(preview, names["pace"], "4/5", "10:15")
+        show.require_labels(preview, names["compact"], "Erhalten 13g 38s" if de else "Received 13g 38s")
+        show.require_labels(preview, names["pace"], "4/5", "10:15", "Entzaubern" if de else "Disenchant")
+        show.require_labels(preview, names["clam"], "Öffnen" if de else "Open", "3×")
+        show.require_labels(preview, names["combine"], "Kombinieren" if de else "Combine", "+93s", "10:02")
         show.require_labels(preview, names["recap"], "16g 66s*")
         panels = {key: show.crop_exact(preview, name) for key, name in names.items()}
-        for key in ("compact", "stats", "pace"):
+        for key in ("compact", "pace", "clam", "combine", "stats"):
             save(panels[key], out / f"ui-{key}-{lang}.png")
         save(comparison(panels["compact"], de), out / f"zf-{lang}.png")
         save(breakdown(panels["compact"], de), out / f"wert-{lang}.png")

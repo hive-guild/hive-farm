@@ -5882,24 +5882,7 @@ end)
 -- ===========================================================================
 -- Zul'Farrak sword combine (Sang'thraze + Jang'thraze -> Sul'thraze the Lasher)
 -- ===========================================================================
-local function registerSulthrazeItems(env)
-    local sangLink = "|cff0070dd|Hitem:9379::::::::60:::::::|h[Sang'thraze the Deflector]|h|r"
-    local jangLink = "|cff0070dd|Hitem:11086::::::::60:::::::|h[Jang'thraze the Protector]|h|r"
-    local sulLink  = "|cffa335ee|Hitem:9372::::::::60:::::::|h[Sul'thraze the Lasher]|h|r"
-    env.state.items[9379] = {
-        id = 9379, name = "Sang'thraze the Deflector", link = sangLink,
-        quality = 3, icon = 135325, sellPrice = 26383, classID = 2, subClassID = 7, bindType = 1, ilvl = 50, minLevel = 44,
-    }
-    env.state.items[11086] = {
-        id = 11086, name = "Jang'thraze the Protector", link = jangLink,
-        quality = 3, icon = 135325, sellPrice = 27403, classID = 2, subClassID = 7, bindType = 1, ilvl = 50, minLevel = 45,
-    }
-    env.state.items[9372] = {
-        id = 9372, name = "Sul'thraze the Lasher", link = sulLink,
-        quality = 4, icon = 135340, sellPrice = 63136, classID = 2, subClassID = 8, bindType = 1, ilvl = 55, minLevel = 50,
-    }
-    return sangLink, jangLink, sulLink
-end
+local registerSulthrazeItems = dofile("tests/sulthraze.lua")
 
 test("Sul'thraze combine replaces both ZF swords with higher-value epic in session, zone, run and queues", function()
     for _, locale in ipairs({ "deDE", "enUS" }) do
@@ -6198,6 +6181,7 @@ test("Guided HUD combine flow: Equip -> 30s cooldown countdown -> Combine (/use 
         eq(ns.BagActions.CanCombine(act1.item), true, locale .. ": CanCombine approves stage 1 equip")
         local btn = env.HIVEFarmHUDDisenchantBtn
         assert(btn and btn:IsShown(), locale .. ": HUD secure overlay shown for combine")
+        eq(btn.spellIco:GetTexture(), 135350, locale .. ": Sul'thraze icon during equip")
         eq(btn:GetAttribute("type1"), "macro", locale .. ": secure button armed as macro")
         eq(btn:GetAttribute("macrotext1"), "/use 0 2", locale .. ": secure macro matches equip command")
 
@@ -6226,6 +6210,7 @@ test("Guided HUD combine flow: Equip -> 30s cooldown countdown -> Combine (/use 
         local act2 = ns.BagActions.GetHudAction()
         assert(act2 and act2.kind == "combine", locale .. ": HUD stays on combine during 30s cooldown")
         eq(act2.item.stage, "cooldown", locale .. ": stage 2 is cooldown")
+        eq(btn.spellIco:GetTexture(), 135350, locale .. ": Sul'thraze icon during cooldown")
         eq(act2.item.cooldownRem, 30, locale .. ": countdown starts at 30s")
         eq(ns.BagActions.HasCombineCooldown(), true, locale .. ": HasCombineCooldown active during 30s wait")
         eq(act2.spec.disabled, true, locale .. ": button disabled during equip cooldown")
@@ -6252,6 +6237,7 @@ test("Guided HUD combine flow: Equip -> 30s cooldown countdown -> Combine (/use 
         local act3 = ns.BagActions.GetHudAction()
         assert(act3 and act3.kind == "combine", locale .. ": HUD transitions to ready combine")
         eq(act3.item.stage, "ready", locale .. ": stage 3 is ready")
+        eq(btn.spellIco:GetTexture(), 135350, locale .. ": Sul'thraze icon during ready")
         eq(act3.item.cooldownRem, 0, locale .. ": cooldown reached 0")
         eq(ns.BagActions.HasCombineCooldown(), false, locale .. ": HasCombineCooldown clears when ready")
         eq(act3.spec.disabled, false, locale .. ": stage 3 button enabled")

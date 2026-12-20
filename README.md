@@ -1,6 +1,6 @@
 # HIVE Farm
 
-**Gold per hour, loot and dungeon runs for World of Warcraft: Forever** (1.60.1, Interface `16001`). One lucky drop can make a short Zul’Farrak run look great. Open `/hf stats` to see what a typical run there is worth. After three complete runs, HIVE Farm shows the median loot value of your last three to five.
+**Gold per hour, loot and dungeon runs for World of Warcraft: Forever** (1.60.1, Interface `16001`). Track loot value and gold received separately. Open `/hf stats` for dungeon times, personal bests and the median loot value of your last three to five complete runs.
 
 [Download on CurseForge](https://www.curseforge.com/wow/addons/hive-farm) · [GitHub releases](https://github.com/hive-guild/hive-farm/releases/latest) · [Changelog](CHANGELOG.md) · [Deutsch](#einstieg)
 
@@ -12,11 +12,13 @@
 
 ## First run
 
+**Updating from 1.1.2 or earlier?** Restart WoW once so it loads the new file for vendor sales. Check the version with `/hf status`.
+
 1. Press **Start** or type `/hf start` before your first pull. The dungeon timer starts at the portal. Loot tracking starts when you do. Your session survives reloads, logouts and character swaps.
 2. Hover over the gold figure. **Safe** covers coins and loot at vendor prices. The asterisk marks estimates from auctions or disenchanting. Vendor prices work on their own. Repairs and consumables are optional deductions.
 3. At the exit, check the last run and your local instance count. `/hf swap` switches between the compact tile and micro bar. `/hf` opens the menu. **New** asks before clearing the current session.
 
-**In the 1.1.3 test build**, type `/hf gold` or hover over **Received** in Session. If you loot 2g and pick up a sword worth 3g at the vendor, you’ve received 2g. Sell it for 3g and you’ve received 5g. The session value already included the sword, so it stays at 5g.
+**How much gold have I actually received?** Type `/hf gold` or hover over **Received** in Session. Selling a drop moves its value from pending loot to gold received. It only counts once.
 
 Only looted coins and confirmed vendor sales of this session’s drops count. Sales of older items, mail and auction proceeds stay out. A manual sale needs a matching stack, buyback entry and payment. If the match is unclear, the loot value stays open. **Received** is before expenses, including buybacks. The quality filter can hide a drop from the session value while its sale still earns you gold.
 
@@ -54,6 +56,8 @@ If your farmer logged out inside a dungeon, logging back in after a group reset 
 
 [HIVE Farm für WoW Forever auf CurseForge](https://www.curseforge.com/wow/addons/hive-farm) · In [WowUp](https://wowup.io/guide/get-addons/overview) unter **Get Addons → Install from URL** die Adresse `https://github.com/hive-guild/hive-farm` einfügen. Mit `/hf status` siehst du im Spiel die installierte Version.
 
+**Update von 1.1.2 oder älter?** Starte WoW einmal neu, damit die neue Datei für Händlerverkäufe mitlädt.
+
 Die Run-Uhr startet am Portal. Damit auch deine Beute zählt, drück vor dem ersten Pull **Start** oder gib `/hf start` ein. Für den Anfang reichen die Händlerpreise.
 
 Mit den **Pfeilen neben dem Zahnrad** wechselst du zwischen Kachel und Leiste. Über das **Zahnrad** oder `/hf` kommst du ins Menü.
@@ -62,7 +66,7 @@ Für die Hochrechnung auf eine Stunde rechnet HIVE Farm mit mindestens 60 Sekund
 
 **Was ist meine Beute wert?** Unter **Sicher** stehen Münzen und Beute zum Händlerpreis. Ein Teil davon kann also noch in deiner Tasche liegen. Ein Stern markiert geschätzte Auktions- oder Materialwerte. Fehlende Preise kann HIVE Farm später ergänzen. Wenn du Reparaturen und Verbrauch abziehst, siehst du auch, wann dich eine Session mehr gekostet als eingebracht hat. Selbst bezahlte Reparaturen zählen auch während der automatischen Ruhepause.
 
-**Wie viel Gold habe ich schon bekommen?** Im Teststand 1.1.3 zeigt dir das `/hf gold`. Oder fahr in der Session mit der Maus über **Erhalten**. Plünderst du 2g und ein Schwert mit 3g Händlerwert, steht dort erst mal 2g. Verkaufst du es für 3g, sind es 5g. Der Sessionwert bleibt bei 5g, weil das Schwert vorher schon mitgerechnet wurde.
+**Wie viel Gold habe ich schon bekommen?** Gib `/hf gold` ein oder fahr in der Session mit der Maus über **Erhalten**. Verkaufst du einen Drop beim Händler, wandert der Betrag von **Offen** zu **Erhalten**. Er zählt nur einmal.
 
 Es zählen geplünderte Münzen und bestätigte Händlerverkäufe aus dieser Session, auch bei ausgeblendeter Beute. Grauer Altbestand, Post und AH-Auszahlungen bleiben draußen. Verkaufst du von Hand, müssen Stapel, Rückkauf und Zahlung zusammenpassen. Fehlt der Nachweis, bleibt der Beutewert offen. **Erhalten** zeigt die Einnahmen vor Ausgaben. Kaufst du ein Stück zurück, bleibt der ursprüngliche Erlös stehen.
 
@@ -117,7 +121,7 @@ Du kannst TradeSkillMaster, Auctionator, NaowhForever, Goldwright, Auctioneer un
 | **Kurze Tour** unten im Fenster oder **Statistik** oben | `/hf tour` · `/hf stats` |
 | **Start**, **Pause** oder **Neu** in der Session | `/hf start` · `/hf pause` · `/hf new` |
 | Geladene Version, Session und Instanzlimit im Chat lesen | `/hf status` |
-| Münzen, Händlerverkäufe und offenen Beutewert bis aufs Kupfer nachsehen (Teststand 1.1.3) | `/hf gold` |
+| Münzen, Händlerverkäufe und offenen Beutewert bis aufs Kupfer nachsehen | `/hf gold` |
 | **Reset** außerhalb der Instanz und des Kampfes, solo oder als Gruppenleiter | `/hf reset` führt zum Knopf |
 | Linksklick auf das Minimap-Symbol blendet das HUD ein oder aus | `/hf show` · `/hf hide` · `/hf toggle` |
 | Pfeile neben dem Zahnrad oder Shift-Klick auf das Minimap-Symbol | `/hf swap` · `/hf compact` · `/hf micro` |
@@ -125,7 +129,7 @@ Du kannst TradeSkillMaster, Auctionator, NaowhForever, Goldwright, Auctioneer un
 | **Teilen** für die Session oder Shift-Klick auf einen letzten Run für diesen Durchgang | `/hf share [run] [party\|raid\|guild\|say]` |
 | Fundmeldung ausprobieren | `/hf testdrop` |
 
-**Im Teststand 1.1.3** siehst du die einzelnen Werte hinter dem Median, wenn du in der Statistik über einen Dungeon fährst. Der neueste steht vorn. Außerdem setzt du dein erstes Ziel auch per Klick auf den Goldbetrag der Micro-Leiste oder mit `/hf goal 150`. `/hf goal` zeigt das Ziel, `/hf goal 0` schaltet es aus.
+Fahr in der Statistik mit der Maus über einen Dungeon, um die einzelnen Werte hinter dem Median zu sehen. Der neueste steht vorn. Außerdem setzt du dein erstes Ziel auch per Klick auf den Goldbetrag der Micro-Leiste oder mit `/hf goal 150`. `/hf goal` zeigt das Ziel, `/hf goal 0` schaltet es aus.
 
 ## Entwicklung
 

@@ -1,6 +1,6 @@
 # HIVE Farm im Spiel prüfen
 
-**Lokaler Stand 1.1.3-rc.3 für WoW Forever 1.60.1.** Der AddOns-Ordner ist mit diesem Checkout verknüpft. Von rc.2 aus genügt `/reload`. Läuft noch eine ältere Fassung, starte WoW einmal neu, damit es die zusätzliche Datei für Händlerverkäufe kennt. Mit `/hf status` prüfst du die geladene Version. Der letzte öffentlich geprüfte GitHub-Download ist 1.1.2.
+**HIVE Farm 1.1.3 für WoW Forever 1.60.1.** Von 1.1.3-rc.2 oder rc.3 aus genügt `/reload`. Beim Update von 1.1.2 oder älter starte WoW einmal neu, damit es die zusätzliche Datei für Händlerverkäufe kennt. Mit `/hf status` prüfst du die geladene Version. Der letzte öffentlich geprüfte GitHub-Download ist 1.1.2.
 
 ## Schrift im HUD vergleichen
 
@@ -52,7 +52,7 @@ Für die Vergleiche möglichst eine separate Testsitzung verwenden. `Neu` beende
 | Nach mindestens drei vollen Runs in derselben Instanz die Maus in der Statistik über die Zeile bewegen | Die jüngsten drei bis fünf Werte stehen in der Reihenfolge der abgeschlossenen Runs, neuester zuerst. Die angezeigte Spanne und der Median passen zu den Werten, abgesehen von der Rundung. |
 | Preisquellen mit und ohne aktuelle Materialpreise | Mit Händlerpreisen allein ist die Statistik nutzbar. Beim Einschalten einer Quelle zeigen die Tooltips Herkunft und Schätzung. Stichprobe gegen den tatsächlichen Scan prüfen. |
 | Kampf, Maus über HUD, Fenster schließen, danach Händler öffnen | Geschützte Aktionen im Kampf ausgeblendet. Keine Meldung über eine blockierte Aktion. Händlerliste und Tooltip vergleichen. Auch grauen Altbestand beachten. |
-| Nur falls beide ZF-Schwerter frisch gefallen sind | Waffe, Gewinn und Abklingzeit im Hinweis prüfen. Bei gesperrtem Taschenplatz oder nach einem Wechsel darf kein alter Klick die neue Aktion auslösen. Keine Kombination als Pflichtprobe. |
+| Nur falls beide ZF-Schwerter frisch gefallen sind | Beim Anlegen, in der Abklingzeit und beim Kombinieren bleibt die silberne Klinge von Sul’thraze sichtbar. Waffe, Gewinn und Abklingzeit im Hinweis prüfen. Bei gesperrtem Taschenplatz oder nach einem Wechsel darf kein alter Klick die neue Aktion auslösen. Keine Kombination als Pflichtprobe. |
 | Sprache und Skalierung | Bei kleiner und großer UI die Tour, den Timer und die Preis-Tooltips prüfen. Im jeweils anderen Client-Text prüfen, sobald verfügbar. Namen, Chat und Addon-Fehler vor dem Teilen anonymisieren. |
 
 Wichtig bleiben Hardware-Klicks, echtes Timing bei Taschenereignissen, die Schutzregeln im Kampf, Anzeigen fremder Preis-Addons und die Serverentscheidung über Instanzen. Diese Punkte kann eine Simulation nur teilweise abdecken. Wenn ein Angebot den falschen Gegenstand zeigt oder ein geschützter Klick blockiert wird, den Test an dieser Stelle stoppen und Version, Zustand und Reihenfolge festhalten.

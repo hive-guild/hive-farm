@@ -43,9 +43,9 @@
     "key": "ui-compact",
     "format": "png",
     "name": "Kompaktansicht",
-    "use": "Unverdeckter Ausschnitt für Rückfragen zur Session. Beispieldaten beim Teilen dazuschreiben.",
-    "de": "Auf der Kachel sind von 52 Gold 74 Silber Beutewert im Beispiel 31 Gold 67 Silber Münzen und Händlerwert. Die übrigen 21 Gold 7 Silber sind Schätzungen für Auktionen oder Entzaubern.",
-    "en": "The sample session is worth 52g 74s. Coins and vendor value account for 31g 67s. Auction and disenchant estimates account for the remaining 21g 07s."
+    "use": "Erstes Bild für die kurze Vorstellung auf Reddit.",
+    "de": "HIVE Farm zeigt Gold pro Stunde, den Wert der Beute, bereits erhaltenes Gold und den letzten Run. Die Kachel enthält Beispieldaten.",
+    "en": "The compact HUD shows gold per hour, loot value, gold received and the last run. Sample data."
   },
   {
     "key": "ui-pace",
@@ -56,12 +56,28 @@
     "en": "Example micro bar showing a run time of 10 minutes 15 seconds, four of five visits and a disenchant suggestion."
   },
   {
+    "key": "ui-clam",
+    "format": "png",
+    "name": "Muscheln öffnen",
+    "use": "Für Fragen zu den Aktionen in der Leiste.",
+    "de": "Neben dem Muschelsymbol steht „Öffnen“. Im Beispiel sind noch drei Muscheln in der Tasche.",
+    "en": "The Open button shows a clam icon. Three clams remain in the sample inventory."
+  },
+  {
+    "key": "ui-combine",
+    "format": "png",
+    "name": "Sul’thraze",
+    "use": "Zeigt den zweiten Klick nach dem Anlegen von Jang’thraze.",
+    "de": "Im Beispiel aus Zul’Farrak zeigt der Knopf „Kombinieren“ das fertige epische Schwert Sul’thraze und 93 Silber Mehrwert.",
+    "en": "In this Zul’Farrak example the Combine button shows Sul’thraze, the finished epic sword, and a gain of 93 silver."
+  },
+  {
     "key": "ui-stats",
     "format": "png",
     "name": "Statistik",
-    "use": "Für Fragen zum Median. Der Ausschnitt zeigt zum Vergleich auch andere Farmspots.",
-    "de": "Beispielvergleich von sechs Farmspots. Zul’Farrak liegt mit 64 Gold pro Stunde vor Maraudon mit 61. Pro typischem Run liegt Maraudon mit 12 Gold 78 Silber vor Zul’Farrak mit 12 Gold 57 Silber. Die Werte enthalten Schätzungen.",
-    "en": "Sample stats for six farming spots. Zul’Farrak leads on gold per hour, 64g to Maraudon’s 61g. Median loot per run is 12g 78s in Maraudon and 12g 57s in Zul’Farrak. Values include estimates."
+    "use": "Zum Schluss die Übersicht der Farmspots zeigen.",
+    "de": "Beispieldaten für sechs Farmspots mit Gold pro Stunde, Anzahl der Runs und typischem Beutewert pro Run.",
+    "en": "Sample stats for six farming spots, including gold per hour, run counts and typical loot value per run."
   },
   {
     "key": "github-1280x640",

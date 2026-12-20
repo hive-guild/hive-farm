@@ -351,6 +351,8 @@ FILE_ID_TO_ICON = {
     135314: "inv_sword_16",
     135317: "inv_sword_19",
     135349: "inv_sword_39",
+    135350: "inv_sword_40",
+    135353: "inv_sword_43",
     135355: "inv_sword_45",
     135650: "inv_weapon_shortblade_14",
     135861: "spell_frost_summonwaterelemental",

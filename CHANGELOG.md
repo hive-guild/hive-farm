@@ -9,6 +9,7 @@
 - Set a gold goal with `/hf goal 150` or click the gold figure on the micro bar. Type `/hf goal` to check it and `/hf goal 0` to turn it off.
 - Hover over a dungeon in Stats to see the last three to five loot values behind the median, newest first.
 - If you enter a dungeon before pressing Start, the HUD tells you the timer is running and loot tracking is still off. The tour and price settings now explain what the asterisk covers.
+- The ZF button shows Sul’thraze even while WoW is loading the sword icon.
 - Wait for Jang’thraze’s cooldown to end before clicking. Holding the button down during the countdown won’t combine the swords. If your weapon or the offer changes, click again to confirm. While the pair is loading, both swords stay out of the vendor and disenchant queues.
 - The junk button now skips enchanted grey gear and pieces in saved sets.
 - The run timer resumes after you log back in as a ghost. Going straight from one instance to another no longer skews your best time. You can pause at the exit and still get credit for that run. Starting a new session mid-run leaves the run in the old one.
@@ -21,6 +22,7 @@
 - Mit `/hf goal 150` setzt du dir 150 Gold als Ziel. In der Micro-Leiste geht das auch per Klick auf den Goldbetrag. `/hf goal` zeigt dein Ziel an, `/hf goal 0` schaltet es aus.
 - Fahr in der Statistik mit der Maus über einen Dungeon. Unter dem Median siehst du die letzten drei bis fünf Beutewerte, den neuesten zuerst.
 - Bist du schon im Dungeon, bevor du auf Start klickst? Das HUD zeigt dir jetzt, dass die Uhr läuft und die Beute noch nicht zählt. Die Tour und die Preiseinstellungen erklären den Stern bei Schätzwerten.
+- Der ZF-Knopf zeigt auch dann Sul’thraze, wenn WoW das Schwertsymbol noch lädt.
 - Warte mit dem Klick, bis Jang’thraze bereit ist. Hältst du den Knopf schon während der Abklingzeit gedrückt, bleiben die Schwerter beim Loslassen getrennt. Nach einem Waffenwechsel oder einem neuen Angebot musst du erneut klicken. Solange die Daten für das Paar laden, bietet HIVE Farm beide Schwerter weder zum Verkauf noch zum Entzaubern an.
 - Beim Löschen von Plunder bleiben verzauberte graue Ausrüstung und Teile aus gespeicherten Sets in der Tasche.
 - Nach dem Ausloggen als Geist läuft die Uhr beim Wiedereinstieg wieder mit. Ein direkter Wechsel zwischen zwei Instanzen verfälscht die Bestzeit nicht mehr. Drückst du am Ausgang auf Pause, zählt der Run trotzdem. Beginnst du mittendrin eine neue Session, bleibt der Run bei der alten.

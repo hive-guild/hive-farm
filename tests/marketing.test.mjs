@@ -94,6 +94,9 @@ test("No text or stale amount is available after clearing a required field, bad 
 
 test("Copy stays on the published release and sends readers to the exact destinations", () => {
   const posts = JSON.parse(source("docs/reichweite/ziele.json"));
+  const {campaign} = JSON.parse(source("docs/curseforge/project.json"));
+  assert.match(campaign, /^\d+\.\d+\.\d+$/);
+  assert.ok(source("CHANGELOG.md").split("\n").includes("## " + campaign));
   const names = new Set(posts.map(x => x.id));
   assert.equal(names.size, posts.length);
   assert.equal(posts[0].id, "forever");
@@ -104,7 +107,11 @@ test("Copy stays on the published release and sends readers to the exact destina
     if (post.url) assert.equal(new URL(post.url).protocol, "https:");
     if (post.report) assert.ok(generate({}).texts[post.report]);
     if (post.id.startsWith("short-")) assert.ok(post.title.length <= 100 && post.asset.endsWith(".mp4"));
-    assert.doesNotMatch(post.text || "", /\/hf goal|1\.1\.3|!!|—|\{\{/);
+    const body = post.text || "";
+    assert.doesNotMatch(body, /-rc\.\d|!!|—|\{\{/);
+    for (const version of body.match(/\b1\.\d+\.\d+\b/g) || []) {
+      assert.ok([campaign, "1.60.1"].includes(version), post.id + " uses " + version);
+    }
   }
 });
 
@@ -142,31 +149,41 @@ test("Reddit copy keeps the original threads, short posts and disclosure as the 
     for (const topic of [/\bAI\b/, /\bcod(?:e|ing)\b/i, /\btest(?:s|ing)?\b/i, /\b(?:post|text|wording)\b/i]) {
       assert.match(disclosure, topic);
     }
-    assert.doesNotMatch(body, /\/hf (?:gold|goal)|1\.1\.3|Auctionator|TradeSkillMaster|Goldwright|NaowhForever|auxForever|Auctioneer/i);
+    assert.doesNotMatch(body, /\/hf (?:gold|goal)|-rc\.\d|Auctionator|TradeSkillMaster|Goldwright|NaowhForever|auxForever|Auctioneer/i);
   }
   const {text:main, assets} = bySub["r/wowaddons"];
-  assert.deepEqual(assets, ["ui-stats-en.png", "ui-compact-en.png", "ui-pace-en.png"]);
+  assert.deepEqual(assets, ["ui-compact-en.png", "ui-pace-en.png", "ui-clam-en.png", "ui-combine-en.png", "ui-stats-en.png"]);
+  const media = JSON.parse(source("docs/reichweite/medien.json"));
+  for (const file of assets) {
+    const item = media.find(item => item.key + "-en." + item.format === file);
+    assert.ok(item?.en && item.de, file);
+  }
   assert.match(main.split("\n\n").at(-1), /^AI Disclaimer: /);
   const german = source("docs/reichweite/Reddit.md").trim().split(/^## Deutsche Fassung.*$/m).at(-1).trim();
   for (const text of [main, german]) {
     assert.equal(text.split("\n\n").at(-2), "https://www.curseforge.com/wow/addons/hive-farm");
     assert.match(text, /\bZF\b/);
-    assert.match(text, /\bMara(?:udon)?\b/);
-    assert.match(text, /\b21 (?:silver|Silber)\b/);
-    assert.match(text, /\/hf stats/);
-    assert.match(text, /\bmedian\b/i);
-    assert.match(text, /sample data|Beispieldaten/i);
+    assert.ok(text.split(/\s+/).length <= 110);
+    assert.match(text, /gold per hour|Gold pro Stunde/i);
+    assert.match(text, /vendor|Händler/i);
+    assert.match(text, /stats|Statistiken/i);
+    assert.match(text, /best times|Bestzeiten/i);
+    assert.match(text, /instance limit|Instanzlimit/i);
+    assert.match(text, /clams|Muscheln/i);
+    assert.match(text, /disenchant|Entzaubern/i);
+    assert.match(text, /Jang.thraze.*(?:cooldown|Abklingzeit).*Sul.thraze/i);
+    assert.doesNotMatch(text, /Maraudon|\b\d+g\b|first screenshot|ersten Bild/i);
     assert.doesNotMatch(text, /\b(?:ich|wir|unser\w*|mein\w*|I|our|my|we)\b/i);
   }
   assert.match(german.split("\n\n").at(-1), /\bKI\b/);
+  assert.match(source("docs/reichweite/Reddit.md"), /HUD previews with sample data/);
   assert.equal(bySub["r/WowUI"].asset, "ui-pace-en.png");
   assert.match(bySub["r/WowUI"].text, /example|sample/i);
   const zf = bySub["r/wowforever"];
   assert.ok(!zf.asset);
-  const gold = [...zf.text.matchAll(/\b(\d+)g\b/g)].map(m => Number(m[1]));
-  const runs = gold.slice(0, 5).sort((a, b) => a - b);
-  assert.equal(gold[5], runs.reduce((a, b) => a + b, 0) / 5);
-  assert.equal(gold.at(-1), runs[2]);
+  assert.match(zf.text, /gold per hour.*run timer.*instance count/i);
+  assert.match(zf.text, /clams.*disenchant.*Sul.thraze/i);
+  assert.doesNotMatch(zf.text, /\b\d+g\b/);
 });
 
 test("The Reddit farm report uses confirmed cash, the actual route and the full hour", () => {

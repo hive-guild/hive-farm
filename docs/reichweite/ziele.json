@@ -28,7 +28,7 @@
       "Addon-Liste": "https://warcraftmaps.com/addons",
       "Kontakt prüfen": "https://warcraftmaps.com/about"
     },
-    "text": "I work on HIVE Farm. I couldn’t find it in the WoW Forever addon list when I checked on 20 December 2026. Could you review it for “Made for Forever”?\n\nHIVE Farm 1.1.2 tracks loot, gold per hour and dungeon runs. It’s built for WoW Forever 1.60.1 (Interface 16001). The UI is available in English and German.\n\nDownload\nhttps://www.curseforge.com/wow/addons/hive-farm\n\nRelease with the Forever zip and release.json\nhttps://github.com/hive-guild/hive-farm/releases/tag/v1.1.2"
+    "text": "HIVE Farm was missing from the WoW Forever addon list on 20 December 2026. Could you review HIVE Farm for “Made for Forever”?\n\nHIVE Farm 1.1.3 tracks loot, gold per hour and dungeon runs. It’s built for WoW Forever 1.60.1 (Interface 16001). The UI is available in English and German.\n\nDownload\nhttps://www.curseforge.com/wow/addons/hive-farm\n\nSource and interface version\nhttps://github.com/hive-guild/hive-farm/blob/v1.1.3/HIVEFarm/HIVEFarm.toc"
   },
   {
     "id": "wowup",
@@ -44,7 +44,7 @@
       "hivefarm": "https://wowup.io/addons/search?q=hivefarm&game=forever",
       "Vorgaben": "https://wowup.io/guide/wowup/hub"
     },
-    "text": "I maintain HIVE Farm for WoW Forever. Searching the Hub website with WoW Forever selected returned no matches for “HIVE Farm” or “hivefarm” on 20 December. Could you check whether the Hub picked up this release?\n\nhttps://github.com/hive-guild/hive-farm/releases/tag/v1.1.2\n\nHIVEFarm-1.1.2-forever.zip has HIVEFarm/HIVEFarm.toc at the top level of the addon folder. The TOC says 16001, and release.json lists flavor “forever” and interface 16001. Is anything missing from the release?"
+    "text": "Searching the Hub website with WoW Forever selected returned no matches for “HIVE Farm” or “hivefarm” on 20 December. Could you check whether the Hub picked up the latest GitHub release?\n\nhttps://github.com/hive-guild/hive-farm/releases/latest\n\nThe Forever zip contains HIVEFarm/HIVEFarm.toc. The TOC says 16001, and release.json lists flavor “forever” and interface 16001. Is anything missing?"
   },
   {
     "id": "github",
@@ -181,16 +181,16 @@
     "when": "Erste Wahl · mit Screenshots",
     "url": "https://www.reddit.com/r/wowaddons/comments/1yib02i/hive_farm_wow_forever_gold_farming_addon/",
     "place": "Erst den bisherigen Thread prüfen. Der Titel ist für einen zulässigen neuen Beitrag gedacht.",
-    "guide": "Zuerst die Statistik mit ZF und Maraudon, dann die Kachel und die schmale Leiste. Der Text bezieht sich auf das erste Bild. Die drei Ansichten stammen aus der Offline-Vorschau. Prüfe, ob sie zugelassen sind. Bei eigenen Spielbildern den Vergleich und den Bildhinweis anpassen. Die Kennzeichnung „AI Disclaimer“ gehört ans Ende.",
+    "guide": "Kachel, Entzaubern, Muscheln, ZF-Schwerter, Statistik. Die fünf Bilder zeigen die Offline-Vorschau mit Beispieldaten. Schreib das in die Bildunterschrift. Prüfe, ob solche Aufnahmen erlaubt sind. Den AI Disclaimer am Ende stehen lassen.",
     "links": {
       "Regeln": "https://www.reddit.com/r/wowaddons/about/rules/",
       "Hinweis des AutoModerators": "https://www.reddit.com/r/wowaddons/comments/1xopi5f/forever_leveling_bis_update/",
-      "Text und drei Bilder · ZIP": "HIVE-Farm-Reddit.zip",
+      "Text und fünf Bilder · ZIP": "HIVE-Farm-Reddit.zip",
       "Reddit-Leitfaden und deutsche Fassung": "Reddit.md"
     },
-    "assets": ["ui-stats-en.png", "ui-compact-en.png", "ui-pace-en.png"],
-    "title": "Comparing ZF and Maraudon with HIVE Farm in WoW Forever",
-    "text": "In the first screenshot, ZF wins on gold per hour, but a typical Mara run is worth 21 silver more.\n\nThe “Typical run” column in /hf stats shows the median loot value of your last three to five full runs per dungeon. That way, one lucky drop doesn’t skew the numbers as much.\n\nHIVE Farm’s compact HUD separates coins and vendor value from AH and disenchant estimates. The slim bar shows your run timer and instance count.\n\nThe screenshots use sample data.\n\nhttps://www.curseforge.com/wow/addons/hive-farm\n\nAI Disclaimer: AI helped with code, tests, and this post."
+    "assets": ["ui-compact-en.png", "ui-pace-en.png", "ui-clam-en.png", "ui-combine-en.png", "ui-stats-en.png"],
+    "title": "HIVE Farm for WoW Forever – gold per hour, loot and dungeon stats",
+    "text": "HIVE Farm tracks loot and gold per hour. You get stats for each farming spot, dungeon timers, personal best times and a counter for the five-instance limit. Gold from looting and vendor sales is listed separately from loot estimates.\n\nYou can open clams or disenchant suggested drops with one click. In ZF, the same button equips Jang’thraze. Once the cooldown’s up, click again to combine both swords into Sul’thraze.\n\nhttps://www.curseforge.com/wow/addons/hive-farm\n\nAI Disclaimer: AI helped with code, testing and this post."
   },
   {
     "id": "reddit-forever",
@@ -200,14 +200,14 @@
     "when": "Für Dungeonfarmer · Textbeitrag",
     "url": "https://www.reddit.com/r/wowforever/comments/1yib75i/hive_farm_your_companion_on_the_mission_to_fund/",
     "place": "Erst den bisherigen Thread prüfen. Für einen neuen Anlass das aktuelle Addon-Flair wählen.",
-    "guide": "Die fünf Runs sind ein Rechenbeispiel. Das ZF-Bild der Mappe zeigt vier andere Runs, also hier weglassen. Keine KI-generierten Bilder. Bei einem Verbot von KI-Texten den Entwurf weglassen. Im eigenen Beitrag nur fehlende Infos ergänzen und den bisherigen Titel behalten.",
+    "guide": "Kurzfassung für Dungeonfarmer. Bei Bedarf die Bilder zum Entzaubern, Muschelöffnen und Kombinieren mit dem Hinweis auf Beispieldaten ergänzen. Regeln zu KI und Eigenwerbung beachten. Im eigenen Beitrag nur fehlende Infos ergänzen.",
     "links": {
       "Regeln": "https://www.reddit.com/r/wowforever/about/rules/",
       "Hinweis des AutoModerators": "https://www.reddit.com/r/wowforever/comments/1xrozow/i_got_tired_of_doing_loot_math_after_group_farms/",
       "Reddit-Leitfaden": "Reddit.md"
     },
-    "title": "HIVE Farm shows what a typical ZF run is worth",
-    "text": "Say your last five ZF runs were worth 11g, 12g, 12g, 13g and 52g in loot. That averages out to 20g a run. Only one run even broke 13g.\n\nIn HIVE Farm, /hf stats shows the median for each dungeon. Here that’s 12g. It kicks in after three full runs and uses up to five.\n\nhttps://www.curseforge.com/wow/addons/hive-farm\n\nAI helped with code, tests, and this post."
+    "title": "HIVE Farm – a farming addon for WoW Forever",
+    "text": "HIVE Farm shows your gold per hour, run timer and instance count in a small HUD. It keeps stats for each dungeon and shows the gold you’ve actually picked up or earned at the vendor separately from loot estimates.\n\nYou can also open clams, disenchant drops when the mats are worth more and combine the two ZF swords into Sul’thraze, all from the HUD.\n\nhttps://www.curseforge.com/wow/addons/hive-farm\n\nAI Disclaimer: AI helped with code, testing and this post."
   },
   {
     "id": "reddit-ui",
@@ -217,14 +217,14 @@
     "when": "Für die Micro-Leiste · Bildbeitrag",
     "url": "https://www.reddit.com/r/WowUI/comments/1yib4j4/addon_hive_farm_gold_farming_addon_for_wow_forever/",
     "place": "Bisherigen Bildbeitrag prüfen. Für neue Beiträge das aktuelle Titel-Tag nachsehen.",
-    "guide": "Die Vorlage passt zum englischen Bild unten. Verwende die Offline-Vorschau nur, wenn sie und KI-Hilfe erlaubt sind. Bei einem eigenen Screenshot Balken, Zahl und Bildhinweis anpassen. Falls der Bildbeitrag nicht bearbeitbar ist, nur auf echte Fragen antworten.",
+    "guide": "Die schmale Leiste mit dem Knopf zum Entzaubern passt hier am besten. Die Vorschau zeigt Beispieldaten. Falls echte Spielaufnahmen verlangt werden, eine eigene Aufnahme verwenden und den Bildhinweis anpassen.",
     "links": {
       "Regeln": "https://www.reddit.com/r/WowUI/about/rules/",
       "Reddit-Leitfaden": "Reddit.md"
     },
     "asset": "ui-pace-en.png",
-    "title": "[Addon] HIVE Farm’s dungeon HUD for WoW Forever",
-    "text": "If you’re short on screen space, /hf micro switches HIVE Farm to the layout in the screenshot.\n\nGold per hour stays on top. In a dungeon, the timer sits just below it. Each orange block is an instance entry HIVE Farm has counted toward the hourly limit.\n\nThe preview uses sample data.\n\nAI helped with code, tests, and this post."
+    "title": "[Addon] HIVE Farm’s compact HUD and micro bar for WoW Forever",
+    "text": "HIVE Farm fits your gold per hour, run timer and instance count on a small bar. A button appears for things like opening clams or disenchanting a drop. Type /hf swap to switch layouts. Both work without a background.\n\nThe preview uses sample data.\n\nAI Disclaimer: AI helped with code, testing and this post."
   },
   {
     "id": "reddit-economy",

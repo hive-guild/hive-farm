@@ -152,7 +152,8 @@ def prepare_copy(root, directory, media):
             continue
         block = (post["title"] + "\n\n" if "title" in post else "") + post["text"]
         versions = re.findall(r"\b1\.\d+\.\d+\b", block)
-        require(not set(versions) - {VERSION, "1.60.1"} and "/hf goal" not in block, "Outdated version in " + post["id"])
+        require(not set(versions) - {VERSION, "1.60.1"} and not re.search(r"\d-rc\.\d", block),
+                "Outdated version in " + post["id"])
         post["file"] = f"texte/{number:02d}-{post['id']}.txt"
         write(root / post["file"], block)
     return posts
@@ -195,7 +196,7 @@ def worksheets(root, posts):
 
 
 def reddit_bundle(root, post, media):
-    """Keep the text and the three original, ordered PNGs together in each language."""
+    """Keep the text and the ordered, original PNGs together in each language."""
     target = root.parent / "HIVE-Farm-Reddit"
     notes, heading, german = read(DOCS / "Reddit.md").partition("## Deutsche Fassung")
     match = re.fullmatch(r"[^\n]*\n\n\*\*([^\n]+)\*\*\n\n(.+)", german, re.S)
@@ -245,7 +246,7 @@ Wenn der Browser die Zwischenablage sperrt, markiert die Mappe den Text zum Kopi
 Beginne mit WoW Forever Addons und prüfe auf eine vorhandene Meldung.
 Unter texte/ liegt jeder fertige Text auch einzeln. In Reddit.md findest du die drei
 englischen Posts, eine deutsche Fassung und Tipps zu den Subreddits. HIVE-Farm-Reddit.zip
-enthält den Hauptbeitrag mit drei Bildern und Bildtexten auf Deutsch und Englisch.
+enthält den Hauptbeitrag mit fünf Bildern und Bildtexten auf Deutsch und Englisch.
 Für die Messberichte brauchst du eine echte Stunde in Zul’Farrak. Trage die Zahlen
 unter „Stundentest“ ein und sichere den Bericht als Text, bevor du den Tab schließt.
 Es gibt keine automatische Speicherung.
@@ -253,7 +254,7 @@ Im 30-Tage-Plan kannst du die Projektdownloads pro Tag vergleichen. Halte die Za
 in Reichweite.csv fest.
 
 Die öffentlichen Texte beziehen sich auf {VERSION}. Vor der nächsten Version den sichtbaren
-Download und alle Versionsangaben prüfen. Der lokale Teststand steht in Produktcheck.md.
+Download und alle Versionsangaben prüfen. Spieltests stehen in Produktcheck.md.
 Die Bilder und Videos zeigen das Addon mit Beispieldaten. Sie belegen keine Goldrate.
 Die WoW-Bilder gehören Blizzard. HIVE-Marke und Inter unterliegen eigenen Bedingungen.
 Siehe Lizenz.txt und OFL.txt. Dieses Paket ist kein installierbares Addon.

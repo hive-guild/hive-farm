@@ -1,8 +1,8 @@
 # HIVE Farm auf CurseForge
 
-[Lokale Vorschau](vorschau.html) · [Plan und Texte](../reichweite/README.md) · [Release 1.1.2](https://github.com/hive-guild/hive-farm/releases/tag/v1.1.2) · [Changelog](../../CHANGELOG.md)
+[Lokale Vorschau](vorschau.html) · [Plan und Texte](../reichweite/README.md) · [CurseForge-Dateien](https://www.curseforge.com/wow/addons/hive-farm/files/all) · [Changelog](../../CHANGELOG.md)
 
-Der Entwurf beschreibt die veröffentlichte Version **1.1.2**. Die Änderungen im lokalen Teststand **1.1.3** bleiben aus der Werbung, bis die neue Datei im Spiel geprüft und öffentlich verfügbar ist. Die Vorschau zeigt Beispielwerte und simuliert das Layout von CurseForge und WowUp.
+Die Vorlagen beziehen sich auf **1.1.3**. Vor dem Teilen die aktuelle Datei für Forever prüfen. Die Vorschau zeigt Beispielwerte und simuliert das Layout von CurseForge und WowUp.
 
 ## Projektfelder
 
@@ -35,23 +35,23 @@ Die Ansichten stammen aus dem Addon mit simulierten Beutedaten. Das Timerbild nu
 
 ## Aufmerksamkeit für HIVE Farm
 
-Beginne mit dauerhaften Fundstellen. Prüfe vorab, ob die [Projektseite](https://www.curseforge.com/wow/addons/hive-farm) und der [Download](https://github.com/hive-guild/hive-farm/releases/tag/v1.1.2) für Forever 1.60.1 funktionieren. Die folgenden Texte beschreiben 1.1.2. Für die Community liegt ein deutscher und ein englischer Text samt Bild bei.
+Beginne mit dauerhaften Fundstellen. Prüfe vorab, ob die [Projektseite](https://www.curseforge.com/wow/addons/hive-farm) und der [Download](https://www.curseforge.com/wow/addons/hive-farm/files/all) für Forever 1.60.1 funktionieren. Die folgenden Texte beschreiben 1.1.3. Für die Community liegt ein deutscher und ein englischer Text samt Bild bei.
 
 ### WoW Forever Addons
 
 Am 20.12.2026 fehlte der Eintrag in [Suche](https://wowforeveraddons.com/search-index.json) und [Sitemap](https://wowforeveraddons.com/sitemap.xml). Suche zuerst im [Board](https://wowforeveraddons.com/forum/board?b=compatibility) nach HIVE Farm. Falls es schon eine Meldung gibt, ergänze dort nur fehlende Informationen. Sonst öffne [Compatibility reports](https://wowforeveraddons.com/forum/new?b=compatibility). Titel und reiner Text genügen.
 
-> HIVE Farm 1.1.2 is missing from Auction house & gold
+> HIVE Farm 1.1.3 is missing from Auction house & gold
 >
-> I work on HIVE Farm. Could you add it to the WoW Forever directory under Auction house & gold? Version 1.1.2 is built for Forever 1.60.1 (Interface 16001).
+> Could you add HIVE Farm to the WoW Forever directory under Auction house & gold? Version 1.1.3 is built for Forever 1.60.1 (Interface 16001).
 >
 > It tracks loot, gold per hour and dungeon visits. After three full runs of one dungeon, it shows the median loot value of the last three to five. Vendor prices work without an auction addon.
 >
 > Please use the CurseForge project as the download link.
 > https://www.curseforge.com/wow/addons/hive-farm
 >
-> Release and client metadata
-> https://github.com/hive-guild/hive-farm/releases/tag/v1.1.2
+> Source and interface version
+> https://github.com/hive-guild/hive-farm/blob/v1.1.3/HIVEFarm/HIVEFarm.toc
 
 ### Weitere Fundstellen
 

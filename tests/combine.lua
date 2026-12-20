@@ -42,6 +42,24 @@ return function(test, eq, boot, registerItems)
         eq(btn:IsShown(), false)
     end
 
+    test("The combine button uses the result icon even while its texture is missing", function()
+        local e, n, _, btn = pair()
+        local function check(icon, expected)
+            e.state.items[9372].icon = icon
+            n.BagActions.ScanHudActions(true, true)
+            local action = n.BagActions.GetHudAction()
+            eq(action.item.resultID, 9372)
+            eq(action.spec.icon, expected)
+            eq(btn.spellIco:GetTexture(), expected)
+            eq(btn:GetAttribute("macrotext1"), "/use 0 2", "equip target stays on Jang'thraze")
+        end
+        check(nil, 135350)
+        check(0, 135350)
+        check(134400, 135350) -- question mark
+        check(123456, 123456) -- a valid icon supplied by the client takes precedence
+        check(135350, 135350)
+    end)
+
     test("A spare in the bag cannot authorize a different weapon before the equipment event", function()
         for _, slot in ipairs({ 16, 17 }) do
             local e, n, items, btn = pair(true)

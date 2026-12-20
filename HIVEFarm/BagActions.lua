@@ -12,7 +12,7 @@ local LOW_BAG_THRESHOLD = 2
 local MERCHANT_ICON_FALLBACK = "Interface\\Icons\\INV_Misc_Coin_01"
 local OPEN_ICON_FALLBACK = "Interface\\Icons\\INV_Box_01"
 local JUNK_ICON_FALLBACK = "Interface\\Icons\\INV_Misc_Bag_08"
-local COMBINE_ICON_FALLBACK = "Interface\\Icons\\INV_Sword_18"
+local COMBINE_ICON_FALLBACK = 135350 -- Sul'thraze the Lasher (9372), INV_Sword_40
 
 local SWORD_CLASSES = {
     WARRIOR = true,
@@ -1726,7 +1726,10 @@ local function combineCandidate(session, recipe, matches, refresh)
     weapon.recipe, weapon.resultID = recipe, recipe.resultID
     weapon.name = result.name or ("Item #" .. recipe.resultID)
     weapon.useName = weapon.useName or ("Item #" .. weapon.id)
-    weapon.quality, weapon.icon = result.quality or 4, result.icon or COMBINE_ICON_FALLBACK
+    weapon.quality = result.quality or 4
+    -- Item data can be available before the client replaces the question mark.
+    weapon.icon = (ns.PlainNum(result.icon) and result.icon > 0 and result.icon ~= 134400)
+        and result.icon or COMBINE_ICON_FALLBACK
     weapon.gain, weapon.resultValue, weapon.partsValue = total - parts, total, parts
     refreshCombineStage(weapon)
     return weapon

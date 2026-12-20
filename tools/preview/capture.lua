@@ -1301,6 +1301,42 @@ local function openSet(locale, mode)
     snapshot(e, "hud-" .. mode .. "-f-open-" .. locale, HUD_FOCUS)
 end
 
+-- The action changes twice, but the button always previews the finished sword.
+local function combineSet(locale)
+    local env, ns = boot({ now = 1700710000, locale = locale, class = "PALADIN", level = 60 })
+    ns.HUD.SetShown(true)
+    ns.HUD.SetMode("micro")
+    local sang, jang = dofile(ROOT .. "/tests/sulthraze.lua")(env)
+    local items = {}
+    env.state.bags[0] = { slots = 16, bagType = 0, items = items }
+    ns.Tracker.StartSession()
+    enterInstance(env, 209, "Zul'Farrak")
+    env.state.now = env.state.now + 571
+    money(env, 3, 73, 21)
+    items[1] = { itemID = 9379, stackCount = 1, hyperlink = sang, quality = 3, isBound = true, guid = "Item-1-0-sang-hud" }
+    items[2] = { itemID = 11086, stackCount = 1, hyperlink = jang, quality = 3, isBound = true, guid = "Item-1-0-jang-hud" }
+    env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(sang))
+    env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(jang))
+    env.FireEvent("BAG_UPDATE_DELAYED")
+    local function capture(stage, suffix)
+        ns.HUD.Refresh(true, env.state.now)
+        local action = ns.BagActions.GetHudAction()
+        local button = env.HIVEFarmHUDDisenchantBtn
+        assert(action.kind == "combine" and action.item.stage == stage and action.item.resultID == 9372)
+        assert(button:IsShown() and button.spellIco:GetTexture() == 135350)
+        snapshot(env, "hud-micro-combine-" .. suffix .. locale, HUD_FOCUS)
+    end
+    capture("equip", "equip-")
+    env.state.equipment[16], items[2] = items[2], nil
+    env.state.equipCooldowns[16] = { start = env.GetTime(), duration = 30 }
+    env.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+    env.FireEvent("BAG_UPDATE_DELAYED")
+    capture("cooldown", "cooldown-")
+    env.state.now = env.state.now + 31
+    env.FireEvent("BAG_UPDATE_COOLDOWN")
+    capture("ready", "")
+end
+
 -- Minimap button: standalone round medallion (36x36, idle + hover) + collector/EllesmereUI dock (24x24)
 local function minimapSet(locale)
     local e, n = worldEnv(locale)
@@ -1356,6 +1392,7 @@ for _, locale in ipairs({ "deDE", "enUS" }) do
     priceHintSet(locale)
     merchantValueSet(locale)
     deniedSet(locale)
+    combineSet(locale)
     for _, mode in ipairs({ "compact", "micro" }) do
         goalJunkSet(locale, mode)
         openSet(locale, mode)
