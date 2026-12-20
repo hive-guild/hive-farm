@@ -1,137 +1,98 @@
 # HIVE Farm
 
-**Gold per hour, loot and dungeon runs for World of Warcraft: Forever** (1.60.1, Interface `16001`). Track loot value and gold received separately. Open `/hf stats` for dungeon times, personal bests and the median loot value of your last three to five complete runs.
+Gold per hour, loot value, dungeon run times, and 5/hour instance lockouts for **World of Warcraft: Forever** (1.60.1, Interface `16001`). Track unsold loot estimates separately from the gold you actually receive, and open `/hf stats` to compare farming spots using your recent median run value and personal bests.
 
-[Download on CurseForge](https://www.curseforge.com/wow/addons/hive-farm) · [GitHub releases](https://github.com/hive-guild/hive-farm/releases/latest) · [Changelog](CHANGELOG.md) · [Deutsch](#einstieg)
+[Download on CurseForge](https://www.curseforge.com/wow/addons/hive-farm) · [GitHub Releases](https://github.com/hive-guild/hive-farm/releases/latest) · [Changelog](CHANGELOG.md) · [License](LICENSE)
 
-**Using WowUp?** In [Get Addons → Install from URL](https://wowup.io/guide/get-addons/overview), paste `https://github.com/hive-guild/hive-farm` and select your Forever installation. Check your version in game with `/hf status`.
+**Using WowUp?** Open [Get Addons → Install from URL](https://wowup.io/guide/get-addons/overview), paste `https://github.com/hive-guild/hive-farm`, and pick your WoW Forever installation. Check your loaded version in game with `/hf status`.
 
-![Sample session showing 52g 74s split into 31g 67s from coins and vendor loot and 21g 07s in estimates](docs/curseforge/art/gallery-farms-en.png)
+![Sample HIVE Farm session showing 52g 74s split into 31g 67s from coins and vendor loot and 21g 07s in estimates](docs/curseforge/art/gallery-farms-en.png)
 
-[Compare farms](docs/curseforge/art/showcase-overview-en.png) · [Preview a sale](docs/curseforge/art/gallery-session-en.png) · [Switch layouts](docs/curseforge/art/gallery-hud-en.png) · All screenshots use sample data.
+[Compare farms](docs/curseforge/art/showcase-overview-en.png) · [Received gold](docs/curseforge/art/gallery-received-en.png) · [Vendor preview](docs/curseforge/art/gallery-session-en.png) · [Zul'Farrak swords](docs/curseforge/art/gallery-sulthraze-en.png) · [Run timer & lockouts](docs/curseforge/art/gallery-timer-en.png) · [Switch layouts](docs/curseforge/art/gallery-hud-en.png) · [Price settings](docs/curseforge/art/gallery-prices-hud-en.png)
 
-## First run
+*All screenshots use sample data. In-game menus and tooltips support English and German (`deDE`).*
 
-**Updating from 1.1.2 or earlier?** Restart WoW once so it loads the new file for vendor sales. Check the version with `/hf status`.
+## Getting started
 
-1. Press **Start** or type `/hf start` before your first pull. The dungeon timer starts at the portal. Loot tracking starts when you do. Your session survives reloads, logouts and character swaps.
-2. Hover over the gold figure. **Safe** covers coins and loot at vendor prices. The asterisk marks estimates from auctions or disenchanting. Vendor prices work on their own. Repairs and consumables are optional deductions.
-3. At the exit, check the last run and your local instance count. `/hf swap` switches between the compact tile and micro bar. `/hf` opens the menu. **New** asks before clearing the current session.
+> **Updating from 1.1.2 or earlier?** Restart WoW once so the client loads the new file for vendor sales. Confirm your version with `/hf status`.
 
-**How much gold have I actually received?** Type `/hf gold` or hover over **Received** in Session. Selling a drop moves its value from pending loot to gold received. It only counts once.
+1. **Start your session:** Press **Start** or type `/hf start` before your first pull. The dungeon timer starts automatically at the portal, while loot tracking only runs after you start a session. HIVE Farm waits until at least 60 seconds have passed before projecting gold per hour.
+2. **Keep farming across reloads:** Active sessions survive `/reload`, logouts, and quick character swaps. Click **New** then **Sure?** when you want a fresh session; your best times and lifetime stats stay untouched.
+3. **Pick your layout:** Use the arrows next to the gear icon (or `/hf swap`) to switch between the compact tile and the micro bar. Both layouts work with or without a background (frameless mode). Click the gear icon or type `/hf` to open the main window.
+4. **Set an optional goal:** Click the gold figure on the micro bar or type `/hf goal 150`. Use `/hf goal` to check your target and `/hf goal 0` to turn it off.
 
-Only looted coins and confirmed vendor sales of this session’s drops count. Sales of older items, mail and auction proceeds stay out. A manual sale needs a matching stack, buyback entry and payment. If the match is unclear, the loot value stays open. **Received** is before expenses, including buybacks. The quality filter can hide a drop from the session value while its sale still earns you gold.
+## Loot value, received gold & stats
 
-Hover over a dungeon in Stats to see the values behind the median, newest first. Click the gold figure on the micro bar to set your first goal or type `/hf goal 150`. Use `/hf goal` to check it, or `/hf goal 0` to turn it off.
+- **Safe gold vs. estimates:** Hover over the gold figure to see the split. **Safe** covers looted coins and items valued at vendor prices (some of those items may still sit in your bags). An asterisk (`*`) marks auction or disenchant estimates. Missing prices fill in automatically once your price source has data, and vendor prices work on their own without any auction addon.
+- **Optional costs:** Deducting self-paid repairs and consumables is optional. When enabled, a run that costs more than it yields shows as a negative net value. Self-paid repairs still count during an automatic rest-area pause.
+- **Gold actually received (`/hf gold`):** Hover over **Received** in the **Session** tab or type `/hf gold` for the breakdown down to the last copper. Selling a session drop at a vendor moves its value from pending loot to **Received**, so it only counts once.
+  - Only looted coins and confirmed vendor sales of this session's drops count (even if a drop was hidden by your minimum quality filter). Older grey items, mail, and auction house payouts stay out.
+  - Manual vendor sales require a matching stack, buyback entry, and payment. If the match is unclear, the loot value stays pending.
+  - **Received** shows gross income before expenses. Buying an item back leaves the original sale receipt untouched.
+- **Runs and spot comparison (`/hf stats`):** Leaving a dungeon shows a brief recap of that run, and **Session → Recent** keeps your last 20 runs. In **Stats**, once you finish at least three complete runs of a dungeon, HIVE Farm shows the **Typical run** median of your last three to five complete runs so one lucky drop does not skew the spot. Hover over a dungeon to inspect the individual values (newest first) and range. Re-entering the same known dungeon copy continues that run instead of counting as a second full run.
+
+## Instance lockouts (5/hour) & group resets
+
+- **Local 5/h counter:** Each new instance counts as soon as you enter and shows **Inside** while you are in the dungeon. After you leave or log out inside, the visit stays on the counter for one hour. Re-entering the same known copy uses the same slot, and resetting an instance never frees a slot. Characters without HIVE Farm will not show up in the local count, and WoW always has the final say on entry.
+- **At 4/5 and 5/5:** At **4/5**, the HUD shows **Near the limit** (one local entry left). At five recorded visits, the compact tile displays the estimated countdown to the next free slot and the micro bar shows **5/5**.
+- **Resetting on an alt:** If your farm character logged out inside a dungeon, logging back in after a group reset uses another entry. At **4/5**, the local count still has room. At **5/5**, HIVE Farm warns in chat and on the **Reset** button and blocks a normal click, since your farmer could end up at their hearthstone location. **Shift-click** overrides the warning, and WoW's own reset menu remains available.
+- **Group reset detection:** A confirmed group reset starts a new run on your next entry, even if you stepped through the portal before logging out. Swapping characters or disconnecting alone does not start a new run. If someone resets while no character running HIVE Farm sees the confirmation message, the addon cannot reliably detect the new copy on login.
+- **Entry denied:** Appears when WoW rejects an instance entry. Because the client does not report the exact wait time, this warning stays visible even if a local timer expires, after a reset, or across reloads. It clears once you record activity in a new instance or one hour after the denial (this is not a fresh one-hour lockout). Outside an instance, you can still **Shift-click** to try a reset.
+
+## Prices, runes & Zul'Farrak swords
+
+- **Price source order:** Under **Prices**, drag **TradeSkillMaster**, **Auctionator**, **NaowhForever**, **Goldwright**, **AuctionDB (AHDB)**, **Auctioneer**, **auxForever**, and the **Vendor sell price** fallback into your preferred order. The first available price wins. Under TradeSkillMaster you can pick `DBMinBuyout`, `DBMarket`, `DBRegionSaleAvg`, or `AHDBMinBuyout`.
+- **Auction and disenchant margin:** **Prices → Minimum profit for auctions and disenchanting** controls both checks together. Fresh installs start at **5%**, while updates keep your previous disenchant margin (including 0%). Hover any percentage button to see an example using your current fee setting.
+  - When the 5% auction cut is enabled, it comes off both the item's auction price and the estimated disenchant material value once before comparing. Vendor value has no fee.
+  - For example, with a 1g vendor value and a 5% minimum profit, an auction must clear at least 1g 05s after fees. A 1g 10s listing only nets 1g 04s 50c after the 5% cut, so it stays at vendor value.
+  - If an auction beats the vendor price, disenchanting has to beat the auction proceeds by the same margin; otherwise it compares against vendor. At 0%, a single copper more is enough. The **20g** threshold only controls the valuable-drop alert.
+  - For normal tradeable gear, **Session** shows the sale value while the HUD disenchant button shows the extra gain. You can also count material value directly for soulbound gear, or lower session estimates for slow-selling BoEs (vendor and disenchant checks still use the full auction value after fees).
+- **Demonic Runes as Dark Runes:** Off by default. When enabled, soulbound Demonic Runes count at the full Dark Rune auction buy price (when available) with no 5% seller cut, since you save yourself buying one. They still count even when your minimum stats quality is set higher.
+- **Zul'Farrak swords (Sul'thraze):** If both **Sang'thraze** and **Jang'thraze** drop in the same session, combining pays more, and your character can equip swords, the HUD shows a two-step button. Click **Equip sword** to equip Jang'thraze, wait for the 30-second cooldown, then click **Combine** to consume both swords and forge **Sul'thraze the Lasher**. Remember to put your usual weapon back on afterwards. Right-click skips the prompt; while it is active, the vendor button holds both swords back.
+
+## Vendor button & HUD actions
 
 <details>
-<summary>What happens at 4/5 or 5/5?</summary>
+<summary>Vendor selling, review lists & per-item rules</summary>
 
-HIVE Farm counts a visit until an hour after you leave or log out inside. Returning to the same known copy uses the same slot. Resetting a dungeon never frees a slot. Characters without HIVE Farm can make the local count incomplete. WoW decides whether you can enter.
-
-If your farmer logged out inside a dungeon, logging back in after a group reset uses another entry. At **4/5** that fits the local count. At **5/5** the reset alt gets a warning and a normal click stops. Your farmer could end up at their hearthstone location. Shift-click overrides the warning. A reset or an expiring local timer won’t clear **Entry denied**.
+- **Safe batches of 12:** Hover over the vendor sell button to preview the next batch (up to 12 stacks), its value, and why other drops are held back. **Grey items already in your bags are included** and sell first, followed by eligible drops from lowest to highest stack value so pricier gear stays in buyback longer. Click again for remaining stacks; the sold counter updates once the stacks leave your bags.
+- **What stays protected:** The offer checks the reagent bag too and keeps tracking clean stack merges from bag sorting. Older gear, stacks mixed with pre-existing items, quest items, epics, saved equipment sets, and skipped disenchants stay out of the normal offer.
+- **Multi-character safety:** When you have identical gear pieces, the tooltip shows which character looted them. Starting **New** on an alt re-checks the farmer's queued items at the farmer's next vendor visit. Manual selections only apply to the current vendor visit, so review them before pressing **New**.
+- **Review soulbound gear:** If an older session lost track of a soulbound drop, this list offers possible matches from your instance runs. Check every piece carefully, because older gear can look identical. Nothing is preselected; **Add to sale** adds your picks to the preview for this visit, and selling takes a separate click. Closing the vendor clears the selection, and this list never allows disenchanting.
+- **Review unpriced loot:** Lets you pick common drops and tradeable white or green gear that have no known auction price (this also works without a price addon). Picking unpriced gear labels the sell button **Sell without AH prices**; when both review lists apply, the button reads **Review loot**. Materials, recipes, and tradeable blue gear without a reliable price remain in your bags.
+- **Unpriced & random-suffix gear:** Unpriced green gear stays in your bags if its disenchant material value beats vendor by your minimum profit margin. If a previously known price drops out, your active price source cannot price the materials, or an item has a random enchantment with only a base-item price, HIVE Farm keeps it out of automatic sales.
+- **Manual overrides in Session:** **Left-click** a loot row to use its vendor price for the current session (click again to restore automatic pricing; the vendor offer does not change). **Shift-click** to permanently offer that exact variant (including random bonus) at the vendor, even if auction or disenchant prices are higher (Shift-click again to clear; unclear variants cannot get a permanent rule).
+- **Filter and confirmed sales:** The minimum quality setting filters stats only; hidden drops can still appear in HUD or vendor actions. Confirmed vendor sales lock in their vendor value for the running session, so later auction price updates only affect unsold loot. Group rolls won after leaving a dungeon still credit the run they came from.
 
 </details>
 
 <details>
-<summary>Prices, Demonic Runes and the two Zul’Farrak swords</summary>
+<summary>Disenchanting, opening containers & low-bag junk cleanup</summary>
 
-- In **Prices**, drag TradeSkillMaster, Auctionator, NaowhForever, Goldwright, AuctionDB (AHDB), Auctioneer, auxForever and the vendor fallback into your preferred order. Under TradeSkillMaster you can pick `DBMinBuyout`, `DBMarket`, `DBRegionSaleAvg` or `AHDBMinBuyout`. The minimum gain for auctions and disenchanting starts at 5%. If enabled, the 5% auction cut comes off each estimate before the comparison.
-- **Demonic Runes as Dark Runes** counts the full buy price of a Dark Rune when available, even with a higher quality filter. This optional estimate represents a purchase you might save.
-- If both swords drop during this session and combining pays more, eligible characters can equip Jang’thraze from the HUD. Wait for the 30 second cooldown. A second click consumes both swords to make Sul’thraze. Equip your usual weapon again afterwards. Right-click to skip the suggestion.
-
-</details>
-
-<details>
-<summary>What can the vendor button sell?</summary>
-
-- Hover to check each batch of up to 12 stacks. **Grey items already in your bags are included.** Grey items go first, then the rest in order of increasing stack value. Check the preview again before selling more. The farmer’s saved offers can survive a new session started on an alt.
-- **Review soulbound gear** can show possible matches from older sessions. Check each item carefully. Older gear can look identical. **Review unpriced loot** lets you pick common drops and tradeable white or green gear without an auction price. No item is preselected. **Add to sale** updates the preview for this visit. Selling takes a separate click.
-- **Left-click** a drop to use its vendor price for this session. **Shift-click** to offer the exact variant for sale permanently, even at a better auction or disenchant price. Repeat the same click to undo the change. Unclear variants cannot get a permanent rule.
-- In a rest area you can open newly looted containers and disenchant eligible green or blue drops from the HUD. Their contents go back to the original farm while the timer stays paused. Repairs still count. A manual pause hides those actions. Opening a container directly from your bags only counts during a running session and stays out of dungeon totals.
+- **HUD action order:** When multiple bag actions are available, HIVE Farm prioritizes **Delete junk** (at two or fewer free bag slots, requiring a second click within 4 seconds and skipping enchanted grey gear or saved set pieces), then **Disenchant** for enchanters on eligible green or blue session drops (right-click or **×** skips the item for the session), then **Open** for freshly looted clams and containers once bags are unlocked (right-click skips that container type for the session).
+- **Using HUD actions in town:** Opening a tracked container or disenchanting through the HUD during an automatic rest-area pause credits coins, items, and materials to your session and the original farming spot while keeping the timer paused. Both actions hide during a manual pause or AFK.
+- **Opening directly from your bags:** Opening a container directly from your bags only counts while a session is running. Because WoW does not report which container was opened, only the HUD **Open** button can replace the container's value with its contents and credit the original dungeon.
 
 </details>
 
-## Einstieg
+## Commands
 
-[HIVE Farm für WoW Forever auf CurseForge](https://www.curseforge.com/wow/addons/hive-farm) · In [WowUp](https://wowup.io/guide/get-addons/overview) unter **Get Addons → Install from URL** die Adresse `https://github.com/hive-guild/hive-farm` einfügen. Mit `/hf status` siehst du im Spiel die installierte Version.
-
-**Update von 1.1.2 oder älter?** Starte WoW einmal neu, damit die neue Datei für Händlerverkäufe mitlädt.
-
-Die Run-Uhr startet am Portal. Damit auch deine Beute zählt, drück vor dem ersten Pull **Start** oder gib `/hf start` ein. Für den Anfang reichen die Händlerpreise.
-
-Mit den **Pfeilen neben dem Zahnrad** wechselst du zwischen Kachel und Leiste. Über das **Zahnrad** oder `/hf` kommst du ins Menü.
-
-Für die Hochrechnung auf eine Stunde rechnet HIVE Farm mit mindestens 60 Sekunden. Deine Session bleibt beim Neuladen, Ausloggen und kurzen Charakterwechseln erhalten. Mit **Neu** und **Sicher?** beginnst du eine neue Session. Bestzeiten und Statistik bleiben dabei erhalten.
-
-**Was ist meine Beute wert?** Unter **Sicher** stehen Münzen und Beute zum Händlerpreis. Ein Teil davon kann also noch in deiner Tasche liegen. Ein Stern markiert geschätzte Auktions- oder Materialwerte. Fehlende Preise kann HIVE Farm später ergänzen. Wenn du Reparaturen und Verbrauch abziehst, siehst du auch, wann dich eine Session mehr gekostet als eingebracht hat. Selbst bezahlte Reparaturen zählen auch während der automatischen Ruhepause.
-
-**Wie viel Gold habe ich schon bekommen?** Gib `/hf gold` ein oder fahr in der Session mit der Maus über **Erhalten**. Verkaufst du einen Drop beim Händler, wandert der Betrag von **Offen** zu **Erhalten**. Er zählt nur einmal.
-
-Es zählen geplünderte Münzen und bestätigte Händlerverkäufe aus dieser Session, auch bei ausgeblendeter Beute. Grauer Altbestand, Post und AH-Auszahlungen bleiben draußen. Verkaufst du von Hand, müssen Stapel, Rückkauf und Zahlung zusammenpassen. Fehlt der Nachweis, bleibt der Beutewert offen. **Erhalten** zeigt die Einnahmen vor Ausgaben. Kaufst du ein Stück zurück, bleibt der ursprüngliche Erlös stehen.
-
-**Wie typisch war der Run?** Nach dem Verlassen erscheint kurz der letzte Durchgang. Unter **Session → Letzte** stehen die letzten 20 Runs. In **Statistik** siehst du ab drei vollständigen Messungen den Median aus bis zu fünf Runs pro Instanz. Der Tooltip zeigt die Spanne. Ein einzelner Glückstreffer fällt dadurch weniger ins Gewicht. Bei einer Rückkehr in dieselbe erkannte Kopie zählt die Fortsetzung nicht als zweiter vollständiger Run.
-
-**Was zählt der Timer?** Jede neue Instanz zählt sofort. Solange du drin bist, steht beim Besuch **Im Run**. Nach dem Verlassen oder Ausloggen in der Instanz zählt der Besuch vorsichtshalber noch eine Stunde. Das sind lokale Zeiten. Bei **4/5** steht **Fast am Limit**. Nach HIVE Farms Zählung ist dann noch ein Eintritt frei. Bei fünf gezählten Besuchen zeigt die Kachel das Limit samt geschätzter Restzeit bis zum nächsten freien Platz, die Leiste **5/5**. Ein Reset gibt keinen Platz zurück. Dieselbe erkannte Kopie zählt beim Wiedereintritt nur einmal.
-
-**Reset auf dem Alt?** Hast du deinen Farmchar im Dungeon ausgeloggt, braucht er nach dem Gruppenreset beim Einloggen einen neuen Eintritt. Bei **4/5** wäre nach HIVE Farms Zählung noch einer frei. Eintritte von Chars ohne HIVE Farm können fehlen. Bei **5/5** könnte dein Farmchar am Ruhesteinort landen. Solange sein Besuch noch zählt, warnt dich HIVE Farm im Chat und am Resetknopf. Ein normaler Klick stoppt hier. Mit **Shift-Klick** kannst du den Reset trotzdem versuchen. WoWs eigenes Menü bleibt bedienbar.
-
-Mit einem bestätigten Gruppenreset beginnt beim nächsten Eintritt ein neuer Run, auch wenn du vor dem Ausloggen schon durch das Portal gegangen bist. Ein Charakterwechsel oder Verbindungsabbruch allein startet keinen neuen Run. Setzt jemand die Instanz zurück, während kein Charakter mit HIVE Farm die Bestätigung sieht, kann das Addon die neue Kopie beim Einloggen nicht sicher erkennen.
-
-**Eintritt abgelehnt** bedeutet, dass WoW den letzten Versuch gesperrt hat. Die genaue Restzeit liefert das Spiel nicht. Die Meldung bleibt beim Ablauf eines gezählten Besuchs, beim Reset und beim Neuladen bestehen. Sie verschwindet bei Aktivität in einer erkannten neuen Instanz oder spätestens eine Stunde nach der letzten Ablehnung. Das ist keine neue Stunde Wartezeit. Mit Shift-Klick kannst du draußen trotzdem einen Reset versuchen.
-
-### Wann lohnt sich das AH oder Entzaubern?
-
-Unter **Preise → Mindestgewinn für AH und Entzaubern** stellst du beides zusammen ein. Bei der ersten Installation sind **5 %** gewählt. Beim Update bleibt deine bisherige Entzauber-Marge erhalten, auch 0 %. Fahr mit der Maus über eine Stufe, um ein Beispiel mit deiner Gebühreneinstellung zu sehen.
-
-- Die aktivierte AH-Gebühr geht zuerst vom Auktionspreis des Gegenstands und vom geschätzten Materialwert ab, jeweils einmal. Den Händlerpreis bekommst du ohne Abzug.
-- Bei 1g Händlerwert und 5 % Mindestgewinn muss das AH mindestens 1g 05s nach Gebühren bringen. Ein Angebot für 1g 10s bringt nach 5 % Gebühr nur 1g 04s 50c. Das reicht noch nicht.
-- Lohnt sich das AH, vergleicht HIVE Farm das Entzaubern mit diesem Erlös. Sonst zählt der Händlerpreis. Bei 0 % reicht ein Kupfer mehr. Die **20-Gold-Schwelle** steuert allein die Fundmeldung.
-- Bei normaler handelbarer Ausrüstung zeigt die Session den Verkaufswert und der Entzauberknopf den möglichen Mehrgewinn. Für seelengebundene Beute und schwer verkäufliche Ausrüstung kannst du den Materialwert direkt in die Schätzung einfließen lassen.
-
-### Runen und die beiden Schwerter aus Zul’Farrak
-
-- **Dämonische wie Dunkle Runen** ist anfangs aus. Schaltest du die Option ein, zählt der volle AH-Kaufpreis einer Dunklen Rune, sofern ein Preis vorliegt. Du sparst dir damit einen möglichen Kauf. Deshalb entfällt die Verkaufsgebühr. Auch bei höherem Qualitätsfilter zählen die Runen.
-- Hast du in der Session Sang’thraze und Jang’thraze gefunden, prüft HIVE Farm, ob sich Sul’thraze lohnt und dein Char das Schwert anlegen kann. Der erste Klick legt Jang’thraze an. Nach 30 Sekunden kannst du die beiden Schwerter mit einem zweiten Klick verbrauchen. **Leg danach deine eigene Waffe wieder an.** Rechtsklick überspringt den Vorschlag. Solange er aktiv ist, hält der Händlerknopf beide Teile zurück.
-
-### Beim Händler
-
-- Öffne den Tooltip über dem Verkaufsknopf. Dort stehen die nächsten Stapel, ihr Wert und Gründe für zurückgehaltene Beute. Ein Klick verkauft bis zu zwölf Stapel. Graues geht zuerst weg, danach folgen die übrigen Stapel vom günstigsten zum teuersten. So bleiben teurere Stücke länger im Rückkauf. **Mehr verkaufen** bietet den Rest an. Der Zähler steigt erst, wenn die betreffenden Stapel aus der Tasche verschwunden sind.
-- **Graue Gegenstände aus dem Altbestand** kommen wie bisher mit in den Verkauf. Andere Gegenstände müssen eindeutig zur erfassten Beute gehören. Das gilt auch im Reagenzienbeutel. Füllt die Taschensortierung einen Stapel aus weiteren eindeutig erfassten Teilstapeln auf, kann er im Angebot bleiben. Alte Ausrüstung, mit Altbestand vermischte Stapel, Quests, Epics, Ausrüstungssets und übersprungene Entzauberungen bleiben aus dem normalen Angebot.
-- Bei gleichen Ausrüstungsteilen zeigt der Tooltip, wer sie geplündert hat. Klickst du auf dem Alt auf **Neu**, prüft HIVE Farm beim nächsten Händlerbesuch des Farmchars dessen vorgemerkte Stücke erneut. Die Einzelauswahl gilt nur für einen Händlerbesuch. Sieh sie vor **Neu** durch, falls du daraus etwas verkaufen möchtest.
-- Hat eine ältere Session die Zuordnung verloren, erscheint nach dem normalen Angebot gegebenenfalls **Gebundene Beute prüfen**. Die Liste enthält mögliche Treffer aus deinen Instanzruns. Auch ein älteres, gleiches Teil kann dabei sein. Nichts ist vorausgewählt. Prüfe jedes Stück und übernimm nur deine Auswahl mit **Zum Verkauf**. Erst der nächste Verkaufsklick verkauft sie. Beim Schließen des Händlers verfällt die Auswahl. Diese Liste erlaubt kein Entzaubern.
-- Bei geringer Nachfrage kann **Schwer verkäufliche BoEs** deine Goldschätzung senken. Für Händler und Entzaubern zählt trotzdem der volle verfügbare AH-Erlös nach Gebühren.
-- Bei **Beute ohne AH-Preis prüfen** kannst du weißen Beifang und handelbare weiße oder grüne Ausrüstung ohne bekannten Kurs einzeln auswählen. Das gilt auch ohne Preis-Addon. Bei ausgewählter Ausrüstung weist der Knopf auf **Verkaufen ohne AH-Preis** hin. Gibt es beide Arten von Vorschlägen, heißt der Knopf **Beute prüfen**. Materialien, Rezepte und blaue handelbare Ausrüstung bleiben ohne verlässlichen Preis in der Tasche.
-- Erreicht der Materialwert den Mindestgewinn gegenüber dem Händlerpreis, bleibt ein grünes Teil ohne AH-Kurs in der Tasche. Sobald ein Preis vorliegt, vergleicht HIVE Farm den Erlös im AH mit dem Materialwert. Fällt ein zuvor erkannter Preis aus oder kann deine aktive Preisquelle den Materialwert nicht mehr berechnen, bleibt der Fund in der Tasche. Bei Ausrüstung mit Zufallsbonus genügt der Preis des Grundgegenstands nicht für den automatischen Preisvergleich.
-- **Linksklick** auf eine Beutezeile setzt den Händlerpreis für diese Session. Ein weiterer Klick schaltet wieder auf automatische Bewertung. Das Händlerangebot bleibt dabei gleich.
-- **Shift-Klick** bietet diese Variante samt Zufallsbonus dauerhaft zum Verkauf an, auch bei besseren AH- oder Entzauberpreisen. Ein weiterer Shift-Klick entfernt die Regel. Verkauft wird erst mit dem Verkaufsknopf beim Händler. Ist die Variante unklar, zeigt der Tooltip das an. Für diese Zeile lässt sich keine Regel setzen.
-- Die Mindestqualität filtert nur die Statistik. Auch ausgeblendete Beute kann unter den Aktionen auftauchen.
-- Für eindeutig zugeordnete Verkäufe steht der Händlererlös in der laufenden Session fest. Spätere AH-Preise gelten nur für den Rest. Der Rückblick zeigt den Wert am Ausgang. Ein erst danach gewonnener Gruppenwurf zählt noch für den Run, in dem gewürfelt wurde.
-- Verzauberer können passende neue grüne und blaue Ausrüstung direkt im HUD entzaubern. Rechtsklick oder **×** überspringt den Vorschlag. Das Löschen von grauem Plunder bei Platzmangel braucht einen zweiten Klick.
-- Für frisch gelootete Muscheln erscheint **Öffnen** unter den HUD-Aktionen, sobald die Tasche lesbar und entsperrt ist. Plunder bei höchstens zwei freien Plätzen und lohnendes Entzaubern stehen davor. Rechtsklick überspringt diese Art Behälter für die Session. Öffnest du in der automatischen Ruhepause einen erfassten Behälter über das HUD, zählen Münzen und Gegenstände für die Session und den ursprünglichen Farmspot. Dasselbe gilt für Materialien aus dem Entzaubern. Die Uhr bleibt stehen. Bei manueller Pause oder AFK sind beide Aktionen ausgeblendet.
-- Wenn du einen Behälter direkt aus der Tasche öffnest, zählt sein Inhalt nur bei laufender Session. WoW verrät dabei nicht, welcher Behälter es war. Über **Öffnen** im HUD kann HIVE Farm seinen Wert durch den Inhalt ersetzen und ihn dem richtigen Farmspot zuordnen.
-
-### Preise, HUD und Befehle
-
-Du kannst TradeSkillMaster, Auctionator, NaowhForever, Goldwright, AuctionDB (AHDB), Auctioneer und auxForever in deine Reihenfolge ziehen. Für TradeSkillMaster stehen `DBMinBuyout`, `DBMarket`, `DBRegionSaleAvg` und `AHDBMinBuyout` bereit. Der erste verfügbare Wert zählt. Der Händlerpreis funktioniert auch allein. Kompakt-Kachel und Micro-Leiste lassen sich mit oder ohne Hintergrund anzeigen. Schrift und Menüs unterstützen Englisch und Deutsch.
-
-| Aktion im Spiel | Befehl |
+| In-game control | Slash command |
 | --- | --- |
-| Zahnrad im HUD oder Rechtsklick auf das Minimap-Symbol | `/hf` oder `/hivefarm` |
-| **Kurze Tour** unten im Fenster oder **Statistik** oben | `/hf tour` · `/hf stats` |
-| **Start**, **Pause** oder **Neu** in der Session | `/hf start` · `/hf pause` · `/hf new` |
-| Geladene Version, Session und Instanzlimit im Chat lesen | `/hf status` |
-| Münzen, Händlerverkäufe und offenen Beutewert bis aufs Kupfer nachsehen | `/hf gold` |
-| **Reset** außerhalb der Instanz und des Kampfes, solo oder als Gruppenleiter | `/hf reset` führt zum Knopf |
-| Linksklick auf das Minimap-Symbol blendet das HUD ein oder aus | `/hf show` · `/hf hide` · `/hf toggle` |
-| Pfeile neben dem Zahnrad oder Shift-Klick auf das Minimap-Symbol | `/hf swap` · `/hf compact` · `/hf micro` |
-| **HUD → Position sperren** | `/hf lock` · `/hf unlock` |
-| **Teilen** für die Session oder Shift-Klick auf einen letzten Run für diesen Durchgang | `/hf share [run] [party\|raid\|guild\|say]` |
-| Fundmeldung ausprobieren | `/hf testdrop` |
+| Gear icon in the HUD or right-click the minimap button | `/hf` or `/hivefarm` |
+| **Quick tour** at the bottom of the window or **Stats** at the top | `/hf tour` · `/hf stats` |
+| **Start**, **Pause**, or **New** in Session | `/hf start` · `/hf pause` · `/hf new` |
+| Print loaded version, session summary, and lockout count in chat | `/hf status` |
+| Show looted coins, vendor sales, and remaining loot value to the copper | `/hf gold` |
+| Set, check, or clear a gold goal (click the gold figure on the micro bar) | `/hf goal 150` · `/hf goal` · `/hf goal 0` |
+| **Reset** outside an instance and combat, solo or as group leader | `/hf reset` (opens the button) |
+| Left-click the minimap button to show or hide the HUD | `/hf show` · `/hf hide` · `/hf toggle` |
+| Arrows next to the gear icon or Shift-click the minimap button | `/hf swap` · `/hf compact` · `/hf micro` |
+| **HUD → Lock position** | `/hf lock` · `/hf unlock` |
+| **Share** for the session, or Shift-click a recent run to share that run | `/hf share [run] [party\|raid\|guild\|say]` |
+| Preview the valuable-drop alert | `/hf testdrop` |
 
-Fahr in der Statistik mit der Maus über einen Dungeon, um die einzelnen Werte hinter dem Median zu sehen. Der neueste steht vorn. Außerdem setzt du dein erstes Ziel auch per Klick auf den Goldbetrag der Micro-Leiste oder mit `/hf goal 150`. `/hf goal` zeigt das Ziel, `/hf goal 0` schaltet es aus.
-
-## Entwicklung
+## Development
 
 ```sh
 ./tests/run.sh
@@ -141,9 +102,7 @@ python3 -I tools/build_media.py
 python3 -I tools/curseforge/sync_vorschau.py --check
 python3 -I tools/package.py
 python3 -I tools/sync_client.py --check
-python3 -I tools/release.py 1.1.3 --dry-run
+python3 -I tools/release.py X.Y.Z --dry-run
 ```
 
-[Produktcheck und Spieltest](docs/FARM-1.0.md) · [Offline-Vorschau](tools/preview/README.md) · [CurseForge-Entwurf](docs/curseforge/LISTING.md) · [Lizenz](LICENSE)
-
-Für einen Neubau der enthaltenen Inter-Schriften das [Originalarchiv 4.1](https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip) außerhalb des Projekts ablegen und `python3 -I tools/build_fonts.py /pfad/zu/Inter-4.1.zip` mit fontTools 4.69.1 ausführen. Das Skript prüft den SHA-256-Wert. Das fertige Addon braucht weder Python noch andere Addons.
+To rebuild the bundled Inter fonts, place the [Inter 4.1 archive](https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip) outside this repository and run `python3 -I tools/build_fonts.py /path/to/Inter-4.1.zip` with `fontTools 4.69.1` (the script verifies the archive's SHA-256 checksum). The packaged addon requires neither Python nor any other addon.
