@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync, existsSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { connectBrowser, ROOT, sleep } from "./_browser.mjs";
-import { PROJECT, attachments, fileInput, matchGallery, path, readDraft, readGallery, verifyGallery } from "./listing.mjs";
+import { PROJECT, attachments, fileInput, matchGallery, path, readDraft, verifyGallery } from "./listing.mjs";
 import { syncDescription } from "./description.mjs";
 
 const MEDIA = `https://authors.curseforge.com/#/projects/${PROJECT}/media`;
@@ -63,7 +63,17 @@ const order = page => page.evaluate(() => [...document.querySelectorAll('[aria-r
     return img?.getAttribute("src")?.trim() ? img.src : "";
   }));
 
-const cancelOrder = page => page.getByRole("button", { name: "Cancel" }).click({ timeout: 2000 });
+async function cancelOrder(page) {
+  try {
+    await page.getByRole("button", { name: "Cancel" }).click({ timeout: 3000 });
+    return true;
+  } catch (error) {
+    // The next open reloads the editor. A slow dismissal invalidates this
+    // observation, never the entire check or an already submitted order.
+    if (error.name === "TimeoutError" && page.url() === MEDIA) return false;
+    throw error;
+  }
+}
 
 // Only retry opening the editor, before any moves. An incomplete view may
 // lack cards or image URLs. An unexpected or repeated URL isn't a slow load.
@@ -110,8 +120,7 @@ export async function verifyOrder(page, images, current) {
   for (let attempt = 0; attempt < 5; attempt++) {
     if (attempt) await sleep(2000);
     const cards = await openOrder(page, current);
-    if (!cards) { matches = 0; continue; }
-    await cancelOrder(page);
+    if (!cards || !await cancelOrder(page)) { matches = 0; continue; }
     matches = planMoves(images, cards, current).length ? 0 : matches + 1;
     if (matches === 2) return;
   }
@@ -164,7 +173,10 @@ export async function arrange(page, images, current) {
     }
     try {
       const moves = planMoves(images, cards, current);
-      if (!moves.length) return await cancelOrder(page);
+      if (!moves.length) {
+        if (await cancelOrder(page)) return;
+        continue;
+      }
       for (const move of moves) await moveTo(page, move);
       const fresh = await confirmAttachments(page, current);
       const final = moves.at(-1).expected;
@@ -186,10 +198,18 @@ export async function arrange(page, images, current) {
 
 // Author replicas can temporarily disagree on the last upload. Preserve the union
 // so a stale replica cannot cause an extra upload or overfill the 20-image gallery.
-async function inventory(page) {
+export async function inventory(page) {
   const seen = new Map();
   for (let n = 0; n < 4; n++) {
-    for (const a of await attachments(page)) seen.set(a.id, a);
+    const snapshot = await attachments(page);
+    const ids = new Set();
+    for (const a of snapshot) {
+      if (ids.has(a.id) || (seen.has(a.id) && seen.get(a.id).url !== a.url)) {
+        throw Error("Widersprüchliche Bildadressen in der Galerie.");
+      }
+      ids.add(a.id);
+      seen.set(a.id, a);
+    }
     if (n !== 3) await sleep(1000);
   }
   return [...seen.values()];
@@ -262,7 +282,7 @@ export async function confirmAttachments(page, before, images = null) {
 
 async function sync(page, draft, args) {
   if (args.includes("--check")) {
-    const current = await readGallery(page, draft.entries);
+    const current = await inventory(page);
     const images = await verifyGallery(draft.entries, current);
     const after = await confirmAttachments(page, current, images);
     await verifyOrder(page, images, after);

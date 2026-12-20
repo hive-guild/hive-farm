@@ -171,7 +171,8 @@ def worksheets(root, posts):
            p.get("file", "Nach der Messung in index.html"), "", "") for p in posts)
     ])
     queries = {
-        "CurseForge": ["HIVE Farm", "hivefarm", "gold per hour", "GPH", "loot tracker", "instance lockout"],
+        "CurseForge": ["HIVE Farm", "hivefarm", "gold per hour", "GPH", "loot tracker", "instance lockout",
+                       "gold farming", "dungeon timer", "ZF", "Zul'Farrak", "Sul'thraze", "Zul’Farrak", "Sul’thraze"],
         "WowUp Hub": ["HIVE Farm", "hivefarm"], "Google": ["HIVE Farm WoW Forever", "WoW Forever Gold pro Stunde Addon"],
         "WoW Forever Addons": ["HIVE Farm"], "WarcraftMaps": ["HIVE Farm"]
     }

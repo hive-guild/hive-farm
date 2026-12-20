@@ -10,7 +10,7 @@ Die [Datei für 1.1.3](https://www.curseforge.com/wow/addons/hive-farm/files/104
 | --- | --- |
 | [Projekt](https://www.curseforge.com/wow/addons/hive-farm) | `1863739` · `hive-farm` · `flyleaf_` |
 | Titel | HIVE Farm – Gold per Hour, Loot, 1-Click Vendor/Disenchant & Instance Lockout Tracker |
-| Kurztext · 162 von 256 Zeichen | Track gold per hour (GPH), loot and instance lockouts in WoW Forever. Compare farming spots, time your runs and combine the two Zul’Farrak swords into Sul’thraze. |
+| Kurztext · 210 von 256 Zeichen | Compare gold farming spots in WoW Forever. The HUD shows gold per hour (GPH), loot, a dungeon timer and instance lockouts. Open clams, disenchant drops or combine the two Zul'Farrak (ZF) swords into Sul'thraze. |
 | Hauptkategorie | Auction & Economy |
 | Weitere Kategorien | Bags & Inventory, Enchanting |
 | Client | World of Warcraft Forever 1.60.1 · Interface `16001` · Englisch und Deutsch |
@@ -18,7 +18,7 @@ Die [Datei für 1.1.3](https://www.curseforge.com/wow/addons/hive-farm/files/104
 | Grafik | [Avatar](art/avatar.png) · [Titelbild](art/gallery-farms-en.png) |
 | Quellen | [Projektfelder](project.json) · [HTML-Entwurf](description-draft.md) · [Galerie](gallery.json) · [Beiträge](launch.json) |
 
-Titel, Adresse, Avatar und Kategorien bleiben unverändert. Der Kurztext nennt die wichtigsten Funktionen und Sul’thraze. Zum Vergleich enthält die Vorschau den bisherigen Kurztext aus dem Autorenportal vom 20. Dezember 2026.
+Titel, Adresse, Avatar und Kategorien bleiben unverändert. Die Vorschau zeigt beide Kurztexte vom 20. Dezember 2026. Beim ersten Suchvergleich fand CurseForge HIVE Farm unter `Zul’Farrak` und `Sul’thraze`, bei denselben Namen mit geradem Apostroph aber kein einziges Projekt. Der neue Kurztext nutzt die Schreibweise von der Tastatur und nennt auch die Abkürzung ZF.
 
 ## Galerie in dieser Reihenfolge
 

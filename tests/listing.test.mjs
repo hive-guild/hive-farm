@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { arrange, checkOrder, confirmAttachments, labelChanges, mode, planMoves, verifyOrder } from "../tools/curseforge/gallery.mjs";
+import { arrange, checkOrder, confirmAttachments, inventory, labelChanges, mode, planMoves, verifyOrder } from "../tools/curseforge/gallery.mjs";
 import { asset, fileInput, matchGallery, path, publicDescription, readDraft, readGallery, verifiedBytes, verifyGallery } from "../tools/curseforge/listing.mjs";
 import { fingerprint, mode as descriptionMode, syncDescription } from "../tools/curseforge/description.mjs";
 
@@ -137,8 +137,35 @@ test("the editor saves the full order once, never a partial or concurrent change
   page.evaluate = () => [expected[1], ...expected.slice(1)];
   await assert.rejects(arrange(page, found, current), /zwischenzeitlich/);
   assert.equal(loads, 4);
+  let dismissals = 0;
+  page.evaluate = () => expected;
+  page.getByRole = (_, {name}) => ({async click() {
+    assert.equal(name, "Cancel");
+    if (++dismissals === 2) throw timeout;
+  }});
+  await verifyOrder(page, found, current);
+  assert.equal(dismissals, 4);
+  dismissals = 1;
+  await arrange(page, found, current);
+  assert.equal(dismissals, 3);
   page.reload = () => { throw Error("Session ended"); };
   await assert.rejects(verifyOrder(page, found, current), /Session ended/);
+});
+
+test("the read-only inventory tolerates a replica missing an older attachment but rejects conflicts", async t => {
+  t.mock.method(globalThis, "setTimeout", resolve => resolve());
+  const { found } = matchGallery(entries, upload);
+  const full = [...upload, previous];
+  const snapshots = [upload, full, upload, full, full];
+  const page = {evaluate: () => snapshots.shift()};
+  const before = await inventory(page);
+  assert.deepEqual(before, full);
+  assert.deepEqual(await confirmAttachments(page, before, found), full);
+  assert.equal(snapshots.length, 0);
+  snapshots.push(full, [...upload, {...previous, url:previous.url + ".new"}]);
+  await assert.rejects(inventory(page), /Widersprüchliche/);
+  snapshots.push([...full, previous]);
+  await assert.rejects(inventory(page), /Widersprüchliche/);
 });
 
 test("retry missing images and stale labels without replaying writes or accepting replaced cards", async t => {
@@ -179,6 +206,9 @@ test("only the current cover is featured and old captions are not overwritten", 
 });
 
 test("the featured HUD, Sul’thraze and actual receipts match the current project page", () => {
+  const project = JSON.parse(readFileSync(new URL("../docs/curseforge/project.json", import.meta.url), "utf8"));
+  assert.match(project.summary, /gold farming.*WoW Forever.*gold per hour \(GPH\).*dungeon timer.*instance lockouts/i);
+  assert.match(project.summary, /Zul'Farrak \(ZF\).*Sul'thraze/);
   assert.equal(entries.length, 8);
   assert.deepEqual(entries.slice(1, 4).map(e => e.file), [
     "gallery-sulthraze-en.png", "gallery-received-en.png", "showcase-overview-en.png",
