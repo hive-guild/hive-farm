@@ -4,7 +4,7 @@ local ADDON_NAME, ns = ...
 
 ns.NAME = ADDON_NAME or "HIVEFarm"
 ns.TITLE = "HIVE Farm"
-ns.VERSION = "1.1.3"
+ns.VERSION = "1.1.4"
 ns.FOREVER_CAP = 5
 ns.LOCKOUT_WINDOW = 3600
 ns.DEFAULT_MIN_PROFIT_PCT = 5
@@ -225,7 +225,7 @@ end
 -- ---------------------------------------------------------------------------
 -- Defaults & Account-Wide SavedVariables (HIVEFarmDB)
 -- ---------------------------------------------------------------------------
-local DEFAULT_PRIORITY = { "tsm", "auctionator", "naowh", "goldwright", "auctioneer", "aux", "vendor" }
+local DEFAULT_PRIORITY = { "tsm", "auctionator", "naowh", "goldwright", "ahdb", "auctioneer", "aux", "vendor" }
 
 local DEFAULTS = {
     schema = 3,
@@ -258,7 +258,7 @@ local DEFAULTS = {
     },
     prices = {
         priority = DEFAULT_PRIORITY,
-        enabled = { tsm = true, auctionator = true, naowh = true, goldwright = true, auctioneer = true, aux = true, vendor = true },
+        enabled = { tsm = true, auctionator = true, naowh = true, goldwright = true, ahdb = true, auctioneer = true, aux = true, vendor = true },
         tsmSource = "DBMinBuyout",
         deductAHCut = true,
         deductRepairs = true,
@@ -305,7 +305,7 @@ local function mergeDefaults(target, defaults)
 end
 
 local function sanitizePriority(list)
-    local valid = { tsm = true, auctionator = true, naowh = true, goldwright = true, auctioneer = true, aux = true, vendor = true }
+    local valid = { tsm = true, auctionator = true, naowh = true, goldwright = true, ahdb = true, auctioneer = true, aux = true, vendor = true }
     local seen, clean = {}, {}
     if type(list) == "table" then
         for _, key in ipairs(list) do

@@ -1,4 +1,4 @@
--- Prices.lua: ordered WoW Forever price-source cascade (TSM 4.15+, Auctionator v1, NaowhForever, Goldwright, Auctioneer, auxForever/Aux, Vendor).
+-- Prices.lua: ordered WoW Forever price-source cascade (TSM 4.15+, Auctionator v1, NaowhForever, Goldwright, AHDB/AuctionDB, Auctioneer, auxForever/Aux, Vendor).
 -- Never uses KiwiFarm-style max() inflation; protects BoP items from AH pricing; pcall-guards all foreign APIs.
 local _, ns = ...
 
@@ -8,7 +8,7 @@ ns.Prices = Prices
 local CALLER_ID = "HIVEFarm"
 Prices.DEMONIC_RUNE_ID = 12662
 Prices.DARK_RUNE_ID = 20520
-local DEFAULT_PRIORITY = { "tsm", "auctionator", "naowh", "goldwright", "auctioneer", "aux", "vendor" }
+local DEFAULT_PRIORITY = { "tsm", "auctionator", "naowh", "goldwright", "ahdb", "auctioneer", "aux", "vendor" }
 local cache, otherProfession = {}, {}
 local priceRevision = 0
 local atrRegistered = false
@@ -16,6 +16,8 @@ local naowhHooked = false
 local naowhRefreshPending = false
 local goldwrightRegistered = false
 local goldwrightRefreshPending = false
+local ahdbRegistered = false
+local ahdbRefreshPending = false
 
 local function safeNum(v)
     if ns.PlainNum(v) and v > 0 then
@@ -50,6 +52,16 @@ function Prices.IsAvailable(key)
             return ok and ready == true
         end
         return true
+    elseif key == "ahdb" then
+        local adb = _G.AuctionDB
+        if type(adb) ~= "table" then return false end
+        if type(adb.LastPrice) == "function" then
+            if type(adb.SavedHouse) == "function" then
+                return type(adb.sv) == "table" and type(adb.sv.houses) == "table"
+            end
+            return true
+        end
+        return type(adb.AHGetAuctionInfoByLink) == "function"
     elseif key == "auctioneer" then
         return type(AucAdvanced) == "table" and type(AucAdvanced.API) == "table"
             and type(AucAdvanced.API.GetMarketValue) == "function"
@@ -153,6 +165,37 @@ local function registerGoldwrightCallback()
     end
 end
 
+local function scheduleAHDBRefresh()
+    if ahdbRefreshPending then return end
+    ahdbRefreshPending = true
+    local function run()
+        ahdbRefreshPending = false
+        pcall(function()
+            Prices.InvalidateCache()
+            ns.Emit("PRICES_UPDATED")
+        end)
+    end
+    if C_Timer and type(C_Timer.After) == "function" then
+        C_Timer.After(0.3, run)
+    else
+        run()
+    end
+end
+
+local function registerAHDBCallback()
+    if ahdbRegistered then return end
+    local adb = _G.AuctionDB
+    if type(adb) == "table" and type(adb.Listen) == "function" then
+        local events = { "LOGIN", "SCAN_DATA", "SCAN_LINKS", "SCAN_TOTALS", "HISTORY_MERGED" }
+        local registered = false
+        for i = 1, #events do
+            local ok = pcall(adb.Listen, adb, events[i], scheduleAHDBRefresh)
+            if ok then registered = true end
+        end
+        if registered then ahdbRegistered = true end
+    end
+end
+
 function Prices.OnAddonLoaded(addonName)
     if addonName == "Auctionator" then
         registerAuctionatorCallback()
@@ -161,11 +204,14 @@ function Prices.OnAddonLoaded(addonName)
         registerNaowhCallback()
     elseif addonName == "Goldwright" then
         registerGoldwrightCallback()
+    elseif addonName == "AuctionDB" then
+        registerAHDBCallback()
     end
     if addonName == "TradeSkillMaster" or addonName == "Auctionator"
         or addonName == "NaowhForever" or addonName == "NaowhForever_QoL"
         or addonName == "NaowhForever_Market" or addonName == "NaowhForever_AuctionData"
-        or addonName == "Goldwright" or addonName == "Auc-Advanced"
+        or addonName == "Goldwright" or addonName == "AuctionDB"
+        or addonName == "Auc-Advanced"
         or addonName == "auxForever" or addonName == "auxForever_AppData"
         or addonName == "aux-addon" then
         Prices.InvalidateCache()
@@ -305,6 +351,14 @@ local function getItemInfoSafe(itemLink, itemID)
 end
 Prices.GetItemMeta = getItemInfoSafe
 
+function Prices.IsTSMSourceValid(tsmSource)
+    if not Prices.IsAvailable("tsm") then return false end
+    local src = (ns.PlainStr(tsmSource) and tsmSource ~= "") and tsmSource or "DBMinBuyout"
+    if type(TSM_API.IsCustomPriceValid) ~= "function" then return true end
+    local ok, valid = pcall(TSM_API.IsCustomPriceValid, src)
+    return ok and not ns.IsSecret(valid) and valid == true
+end
+
 local function queryTSM(itemLink, itemID, tsmSource)
     if not Prices.IsAvailable("tsm") then return nil end
     local itemStr
@@ -320,7 +374,12 @@ local function queryTSM(itemLink, itemID, tsmSource)
     local src = (ns.PlainStr(tsmSource) and tsmSource ~= "") and tsmSource or "DBMinBuyout"
     if type(TSM_API.IsCustomPriceValid) == "function" then
         local okV, valid = pcall(TSM_API.IsCustomPriceValid, src)
-        if okV and not valid then src = "DBMinBuyout" end
+        if okV and not ns.IsSecret(valid) and not valid then
+            -- Never silently swap an explicit external AHDBMinBuyout choice for DBMinBuyout/DBMarket;
+            -- let the priority cascade fall through to direct AHDB or the next enabled source.
+            if src == "AHDBMinBuyout" then return nil end
+            src = "DBMinBuyout"
+        end
     end
     local ok, val = pcall(TSM_API.GetCustomPriceValue, src, itemStr)
     local price = ok and safeNum(val) or nil
@@ -422,6 +481,70 @@ local function queryGoldwright(itemLink, itemID, staleDays)
     end
     if not price then return nil end
     return price, stale, nil
+end
+
+local function ahdbHouse(adb)
+    if type(adb.PlayerHouse) == "function" then
+        local ok, house = pcall(adb.PlayerHouse, adb)
+        if ok and ns.PlainStr(house) and house ~= "" then return house end
+    end
+    if type(_G.UnitFactionGroup) == "function" then
+        local ok, faction = pcall(_G.UnitFactionGroup, "player")
+        if ok and ns.PlainStr(faction) and faction ~= "" then return faction end
+    end
+    return "Neutral"
+end
+
+local function ahdbSuffixKey(adb, link, id)
+    if not link or type(adb.SuffixKey) ~= "function" then return nil end
+    local ok, sk = pcall(adb.SuffixKey, adb, link)
+    if not ok or not ns.PlainStr(sk) or sk == "" then return nil end
+    if id and sk:match("^" .. id .. ":.+") == nil then return nil end
+    return sk
+end
+
+-- AuctionDB (AHDB) WoW Forever v2.x exposes LastPrice(key, house) -> { ts, min, median, qty }
+-- and SuffixKey(link) -> "itemID:bonusIDs". Legacy MoLib builds expose AHGetAuctionInfoByLink(link).
+local function queryAHDB(itemLink, itemID, staleDays, exactLink)
+    if not Prices.IsAvailable("ahdb") then return nil end
+    local adb = _G.AuctionDB
+    local id = resolveItemID(itemLink, itemID)
+
+    if type(adb.LastPrice) == "function" then
+        local house = ahdbHouse(adb)
+        local suffixKey = ahdbSuffixKey(adb, itemLink, id)
+        if suffixKey then
+            local ok, p = pcall(adb.LastPrice, adb, suffixKey, house)
+            if ok and type(p) == "table" then
+                local price = safeNum(p[2])
+                if price then return price, expired(p[1], staleDays), nil end
+            end
+        end
+        if exactLink then return nil end
+        if id then
+            local ok, p = pcall(adb.LastPrice, adb, id, house)
+            if ok and type(p) == "table" then
+                local price = safeNum(p[2])
+                if price then return price, expired(p[1], staleDays), nil end
+            end
+        end
+    end
+
+    if not exactLink and type(adb.AHGetAuctionInfoByLink) == "function" then
+        local link = itemLink
+        if not link and id then
+            local meta = getItemInfoSafe(nil, id)
+            link = (meta and meta.link) or ("item:" .. tostring(id))
+        end
+        if link then
+            local ok, info = pcall(adb.AHGetAuctionInfoByLink, adb, link)
+            if ok and type(info) == "table" and info.found ~= false then
+                local price = safeNum(info.minBuyout)
+                if price then return price, expired(info.ts, staleDays), nil end
+            end
+        end
+    end
+    return nil
 end
 
 local function queryAuctioneer(itemLink)
@@ -570,8 +693,9 @@ local function hasMaterialSource(db)
         if not db.enabled or db.enabled[key] ~= false then
             if Prices.IsAvailable(key) then return true end
             -- A loading provider is not the same as opting into vendor-only prices.
-            local gw, auxAPI = _G.GoldwrightAPI, _G.AuxForeverAPI
+            local gw, auxAPI, adb = _G.GoldwrightAPI, _G.AuxForeverAPI, _G.AuctionDB
             if key == "goldwright" and type(gw) == "table" and type(gw.GetPrice) == "function" then return true end
+            if key == "ahdb" and type(adb) == "table" and type(adb.LastPrice) == "function" then return true end
             if key == "aux" and type(auxAPI) == "table" and
                 (type(auxAPI.GetLatestPrice) == "function" or type(auxAPI.GetUsualPrice) == "function") then return true end
             if key == "auctionator" then
@@ -616,6 +740,9 @@ local function queryVariant(link, id, db)
                 local ok, value, at = pcall(NaowhForever.AuctionSuffixPrice, id, link)
                 local price = ok and safeNum(value)
                 if price then return price, "NF", expired(at, db.staleDays), rank end
+            elseif key == "ahdb" then
+                local v, stale = queryAHDB(link, id, db.staleDays, true)
+                if v then return v, "AHDB", stale, rank end
             end
         end
     end
@@ -640,6 +767,9 @@ local function queryAuction(itemLink, id, db, limit)
             elseif srcKey == "goldwright" then
                 local v, stale = queryGoldwright(itemLink, id, db.staleDays)
                 if v then return v, "GW", stale end
+            elseif srcKey == "ahdb" then
+                local v, stale = queryAHDB(itemLink, id, db.staleDays)
+                if v then return v, "AHDB", stale end
             elseif srcKey == "auctioneer" and Prices.IsAvailable("auctioneer") then
                 local link = itemLink
                 if not link and id then
@@ -1027,6 +1157,7 @@ ns.On("LOGIN", function()
     registerAuctionatorCallback()
     registerNaowhCallback()
     registerGoldwrightCallback()
+    registerAHDBCallback()
     ns.RegisterEvent("AUCTION_HOUSE_CLOSED", function()
         Prices.InvalidateCache()
         ns.Emit("PRICES_UPDATED")

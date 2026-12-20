@@ -825,14 +825,20 @@ local function windowSet(locale, tabs)
             snapshot(e, "window-session-best-" .. locale, WIN_FOCUS)
             n.Window.SetRunsView("recent")
         elseif tabs[i] == "prices" then
-            local origTSM, origAuc, origAux = e.TSM_API, e.AucAdvanced, e.AuxForeverAPI
+            local origTSM, origAHDB, origAuc, origAux = e.TSM_API, e.AuctionDB, e.AucAdvanced, e.AuxForeverAPI
             e.TSM_API = { GetCustomPriceValue = function() return nil end, IsCustomPriceValid = function() return true end }
+            e.AuctionDB = {
+                sv = { houses = {} },
+                SavedHouse = function() return nil end,
+                LastPrice = function() return nil end,
+                PlayerHouse = function() return "Alliance" end,
+            }
             e.AucAdvanced = { API = { GetMarketValue = function() return nil end } }
             e.AuxForeverAPI = { IsReady = function() return true end, GetLatestPrice = function() return nil end, GetUsualPrice = function() return nil end }
             n.Prices.InvalidateCache()
             refreshAll(n)
-            snapshot(e, "window-prices-all7-" .. locale, WIN_FOCUS, { margin = 24 })
-            e.TSM_API, e.AucAdvanced, e.AuxForeverAPI = origTSM, origAuc, origAux
+            snapshot(e, "window-prices-all8-" .. locale, WIN_FOCUS, { margin = 24 })
+            e.TSM_API, e.AuctionDB, e.AucAdvanced, e.AuxForeverAPI = origTSM, origAHDB, origAuc, origAux
             n.Prices.InvalidateCache()
             refreshAll(n)
         end

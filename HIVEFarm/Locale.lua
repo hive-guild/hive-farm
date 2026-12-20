@@ -375,8 +375,15 @@ local EN = {
     MSG_SHARE_NO_CHAN = "You can’t post to %s right now. Only you can see this.",
     SLASH_HELP_4 = "|cffffcf54/hf share [run] [party/raid/guild/say]|r post a quick one-liner",
 
-    -- Price sources (Goldwright / auxForever)
+    -- Price sources (Goldwright / auxForever / AHDB)
     SRC_GOLDWRIGHT = "Goldwright",
+    SRC_AHDB = "AuctionDB (AHDB)",
+    TSM_SOURCE_UNAVAILABLE = "Not in TSM",
+    TIP_TSM_MINBUYOUT = "Lowest current buyout in TSM. Falls back to DBMarket when an item has no active listing.",
+    TIP_TSM_MARKET = "TSM’s realm market value from recent scans.",
+    TIP_TSM_REGION = "Average regional sale price in TSM. Stays blank if TSM has no regional data for the item.",
+    TIP_TSM_AHDB = "Uses TSM’s AHDBMinBuyout price source when available. For AuctionDB on WoW Forever, you can also use AuctionDB (AHDB) directly above.",
+    TIP_TSM_SOURCE_UNAVAILABLE = "Not active in TSM right now. HIVE Farm will try the next source in your list.",
     PRICE_PENDING = "Pricing…",
     RUN_MEDIAN = "Median of last %d runs",
     RUN_RANGE = "Lowest to highest",
@@ -818,8 +825,15 @@ local DE = {
     MSG_SHARE_NO_CHAN = "Du kannst gerade nichts an diesen Kanal senden (%s). Das Ergebnis siehst nur du.",
     SLASH_HELP_4 = "|cffffcf54/hf share [run] [party/raid/guild/say]|r Kurzstand im Chat teilen",
 
-    -- Preisquellen (Goldwright / auxForever)
+    -- Preisquellen (Goldwright / auxForever / AHDB)
     SRC_GOLDWRIGHT = "Goldwright",
+    SRC_AHDB = "AuctionDB (AHDB)",
+    TSM_SOURCE_UNAVAILABLE = "Nicht in TSM",
+    TIP_TSM_MINBUYOUT = "Niedrigster aktueller Sofortkauf in TSM. Fehlt ein Angebot, springt DBMarket ein.",
+    TIP_TSM_MARKET = "TSMs Marktwert aus den letzten Scans auf deinem Realm.",
+    TIP_TSM_REGION = "Durchschnittlicher regionaler Verkaufspreis in TSM. Bleibt leer, wenn dazu keine Daten vorliegen.",
+    TIP_TSM_AHDB = "Nutzt TSMs Preisquelle AHDBMinBuyout, wenn sie dort aktiv ist. Für AuctionDB auf WoW Forever kannst du oben auch direkt AuctionDB (AHDB) nutzen.",
+    TIP_TSM_SOURCE_UNAVAILABLE = "In TSM gerade nicht aktiv. HIVE Farm prüft dann die nächste Quelle deiner Liste.",
     PRICE_PENDING = "Preis offen",
     RUN_MEDIAN = "Median der letzten %d Runs",
     RUN_RANGE = "Spanne",

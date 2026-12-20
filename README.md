@@ -36,7 +36,7 @@ If your farmer logged out inside a dungeon, logging back in after a group reset 
 <details>
 <summary>Prices, Demonic Runes and the two Zul’Farrak swords</summary>
 
-- In **Prices**, drag TradeSkillMaster, Auctionator, NaowhForever, Goldwright, Auctioneer, auxForever and the vendor fallback into your preferred order. The minimum gain for auctions and disenchanting starts at 5%. If enabled, the 5% auction cut comes off each estimate before the comparison.
+- In **Prices**, drag TradeSkillMaster, Auctionator, NaowhForever, Goldwright, AuctionDB (AHDB), Auctioneer, auxForever and the vendor fallback into your preferred order. Under TradeSkillMaster you can pick `DBMinBuyout`, `DBMarket`, `DBRegionSaleAvg` or `AHDBMinBuyout`. The minimum gain for auctions and disenchanting starts at 5%. If enabled, the 5% auction cut comes off each estimate before the comparison.
 - **Demonic Runes as Dark Runes** counts the full buy price of a Dark Rune when available, even with a higher quality filter. This optional estimate represents a purchase you might save.
 - If both swords drop during this session and combining pays more, eligible characters can equip Jang’thraze from the HUD. Wait for the 30 second cooldown. A second click consumes both swords to make Sul’thraze. Equip your usual weapon again afterwards. Right-click to skip the suggestion.
 
@@ -113,7 +113,7 @@ Unter **Preise → Mindestgewinn für AH und Entzaubern** stellst du beides zusa
 
 ### Preise, HUD und Befehle
 
-Du kannst TradeSkillMaster, Auctionator, NaowhForever, Goldwright, Auctioneer und auxForever in deine Reihenfolge ziehen. Der erste verfügbare Wert zählt. Der Händlerpreis funktioniert auch allein. Kompakt-Kachel und Micro-Leiste lassen sich mit oder ohne Hintergrund anzeigen. Schrift und Menüs unterstützen Englisch und Deutsch.
+Du kannst TradeSkillMaster, Auctionator, NaowhForever, Goldwright, AuctionDB (AHDB), Auctioneer und auxForever in deine Reihenfolge ziehen. Für TradeSkillMaster stehen `DBMinBuyout`, `DBMarket`, `DBRegionSaleAvg` und `AHDBMinBuyout` bereit. Der erste verfügbare Wert zählt. Der Händlerpreis funktioniert auch allein. Kompakt-Kachel und Micro-Leiste lassen sich mit oder ohne Hintergrund anzeigen. Schrift und Menüs unterstützen Englisch und Deutsch.
 
 | Aktion im Spiel | Befehl |
 | --- | --- |

@@ -32,7 +32,7 @@ files["HIVEFarm"] = {
         "LOOT_ITEM_CREATED_SELF", "LOOT_ITEM_CREATED_SELF_MULTIPLE",
         "GOLD_AMOUNT", "SILVER_AMOUNT", "COPPER_AMOUNT",
         "NUM_BAG_SLOTS", "NUM_TOTAL_EQUIPPED_BAG_SLOTS",
-        "TSM_API", "Auctionator", "NaowhForever", "AucAdvanced", "aux", "Atr_GetAuctionPrice",
+        "TSM_API", "Auctionator", "NaowhForever", "AuctionDB", "AucAdvanced", "aux", "Atr_GetAuctionPrice",
     },
 }
 files["HIVEFarm/Locale.lua"] = { max_line_length = false }

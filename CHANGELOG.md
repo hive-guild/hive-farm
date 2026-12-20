@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.4
+
+### English
+
+- **AuctionDB (AHDB) price source.** HIVE Farm now reads WoW Forever’s AuctionDB directly for auction estimates, disenchanting materials and exact random-suffix gear, and refreshes automatically after scans or shared updates. Drag **AuctionDB (AHDB)** into your preferred spot under **Prices**.
+- **TSM `AHDBMinBuyout` option.** If you use TradeSkillMaster, you can now pick `AHDBMinBuyout` right in the TSM price picker. Hover any TSM option to see the exact string and how it behaves. If `AHDBMinBuyout` isn’t registered in TSM, HIVE Farm notes that in **Prices** and moves on to the next source in your list instead of falling back to `DBMarket`.
+- **Even spacing on the compact HUD breakdown.** The small labels under gold per hour (`Gold` / `Vendor` and `Session`) now use the heavier Inter face on the pixel grid, fixing false gaps before letters like `d` in WoW’s text renderer.
+
+### Deutsch
+
+- **AuctionDB (AHDB) als direkte Preisquelle.** HIVE Farm liest jetzt direkt aus AuctionDB für WoW Forever — für Auktionsschätzungen, Entzauberungsmaterial und Ausrüstung mit Zufallsboni — und aktualisiert sich nach Scans oder geteilten Updates von selbst. Zieh **AuctionDB (AHDB)** unter **Preise** einfach an deine Wunschposition.
+- **TSM-Option `AHDBMinBuyout`.** Wenn du TradeSkillMaster nutzt, kannst du jetzt auch `AHDBMinBuyout` direkt im TSM-Auswahlfeld wählen. Im Tooltip siehst du jeweils den genauen String und wie er arbeitet. Ist `AHDBMinBuyout` in TSM nicht aktiv, zeigt **Preise** das an und HIVE Farm prüft statt `DBMarket` direkt die nächste Quelle deiner Liste.
+- **Sauberere Abstände im Kompakt-HUD.** Die kleinen Beschriftungen unter Gold pro Stunde (`Gold` / `Händler` und `Session`) nutzen jetzt die kräftigere Inter-Schrift am Pixelraster, sodass in WoW keine scheinbaren Lücken mehr vor Buchstaben wie `d` entstehen.
+
 ## 1.1.3
 
 ### English

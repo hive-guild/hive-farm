@@ -32,6 +32,7 @@ local SOURCE_NAMES = {
     auctionator = "SRC_AUCTIONATOR",
     naowh = "SRC_NAOWH",
     goldwright = "SRC_GOLDWRIGHT",
+    ahdb = "SRC_AHDB",
     auctioneer = "SRC_AUCTIONEER",
     aux = "SRC_AUX",
     vendor = "SRC_VENDOR",
@@ -202,7 +203,7 @@ local function buildSessionTab(parent)
     local sc = {}
     local fullSrcMap = {
         TSM = L.SRC_TSM, ATR = L.SRC_AUCTIONATOR, NF = L.SRC_NAOWH,
-        GW = L.SRC_GOLDWRIGHT, AUC = L.SRC_AUCTIONEER, AUX = L.SRC_AUX, VND = L.SRC_CHIP_VND,
+        GW = L.SRC_GOLDWRIGHT, AHDB = L.SRC_AHDB, AUC = L.SRC_AUCTIONEER, AUX = L.SRC_AUX, VND = L.SRC_CHIP_VND,
     }
 
     -- 4 KPI cards across top (flat obsidian strip with subtle 1px hairlines)
@@ -1988,8 +1989,8 @@ local function buildPricesTab(parent)
     hint:SetJustifyH("LEFT")
     hint:SetText(L.PRICE_HINT)
 
-    local NUM_SRC = 7
-    local ROW_TOP, ROW_H, ROW_STEP = 73, 37, 39
+    local NUM_SRC = 8
+    local ROW_TOP, ROW_H, ROW_STEP = 70, 33, 34
     local dragFrom, dragTarget = nil, nil
 
     local dropLine = p:CreateTexture(nil, "OVERLAY")
@@ -2031,8 +2032,8 @@ local function buildPricesTab(parent)
         dragTarget = target
         if target ~= dragFrom then
             local lineY = (target < dragFrom)
-                and (ROW_TOP + (target - 1) * ROW_STEP - 4)
-                or (ROW_TOP + (target - 1) * ROW_STEP + ROW_H + 2)
+                and (ROW_TOP + (target - 1) * ROW_STEP - 2)
+                or (ROW_TOP + (target - 1) * ROW_STEP + ROW_H + 1)
             dropLine:ClearAllPoints()
             dropLine:SetPoint("TOPLEFT", p, "TOPLEFT", LX, -lineY)
             dropLine:Show()
@@ -2133,7 +2134,7 @@ local function buildPricesTab(parent)
             for row = 0, 2 do
                 local d = r:CreateTexture(nil, "ARTWORK")
                 d:SetSize(2, 2)
-                d:SetPoint("LEFT", r, "LEFT", 8 + col * 4, (1 - row) * 5)
+                d:SetPoint("LEFT", r, "LEFT", 8 + col * 4, (1 - row) * 4)
                 UI.SetColor(d, C.edge2, 0.90)
                 r.gripDots[#r.gripDots + 1] = d
             end
@@ -2145,14 +2146,14 @@ local function buildPricesTab(parent)
         r.dot:SetSize(7, 7)
         r.dot:SetPoint("LEFT", 35, 0)
 
-        r.name = UI.Text(r, 14, C.text, "strong")
+        r.name = UI.Text(r, 13, C.text, "strong")
         r.name:SetPoint("TOPLEFT", 49, -2)
         r.name:SetWidth(170)
         r.name:SetJustifyH("LEFT")
         r.name:SetWordWrap(false)
 
         r.status = UI.Text(r, 12, C.text3, "body")
-        r.status:SetPoint("TOPLEFT", 49, -20)
+        r.status:SetPoint("TOPLEFT", 49, -17)
 
         -- Box-free inline PRIMARY label right next to status (symmetric spacing around middot, zero nested box/chip)
         r.primaryFs = UI.Text(r, 12, C.okText, "caps")
@@ -2231,16 +2232,37 @@ local function buildPricesTab(parent)
     p.tsmHint:SetJustifyH("RIGHT")
     p.tsmHint:SetText(L.TSM_INACTIVE)
 
-    p.tsmSeg = UI.Segmented(p, LW, 24, {
-        { value = "DBMinBuyout", label = "MinBuyout" },
-        { value = "DBMarket", label = "DBMarket" },
-        { value = "DBRegionSaleAvg", label = "RegionSale" },
-    }, function() return ns.db.prices.tsmSource end, function(v)
+    local tsmOptions = {
+        { value = "DBMinBuyout",     label = "MinBuyout",  tipKey = "TIP_TSM_MINBUYOUT" },
+        { value = "DBMarket",        label = "DBMarket",   tipKey = "TIP_TSM_MARKET" },
+        { value = "DBRegionSaleAvg", label = "RegionSale", tipKey = "TIP_TSM_REGION" },
+        { value = "AHDBMinBuyout",   label = "AHDBMin",    tipKey = "TIP_TSM_AHDB" },
+    }
+    p.tsmSeg = UI.Segmented(p, LW, 24, tsmOptions, function() return ns.db.prices.tsmSource end, function(v)
         ns.db.prices.tsmSource = v
         ns.Prices.InvalidateCache()
         ns.Emit("PRICES_UPDATED")
+        p:Refresh()
     end, "stone")
     p.tsmSeg:SetPoint("TOPLEFT", LX, -433)
+    for i, button in ipairs(p.tsmSeg.buttons) do
+        local option = tsmOptions[i]
+        button:HookScript("OnEnter", function(self)
+            local tip = _G.GameTooltip
+            if not tip then return end
+            tip:SetOwner(self, UI.TipAnchor(self))
+            tip:ClearLines()
+            UI.TipHeader(tip, L.OPT_TSM_SOURCE, C.gold, option.value, C.text)
+            tip:AddLine(L[option.tipKey], C.text2[1], C.text2[2], C.text2[3], true)
+            local tsmActive = ns.Prices.IsAvailable("tsm") and (ns.db.prices.enabled.tsm ~= false)
+            if tsmActive and not ns.Prices.IsTSMSourceValid(option.value) then
+                UI.TipSpacer(tip)
+                tip:AddLine(L.TIP_TSM_SOURCE_UNAVAILABLE, C.amber[1], C.amber[2], C.amber[3], true)
+            end
+            tip:Show()
+        end)
+        button:HookScript("OnLeave", hideTip)
+    end
 
     -- Right column: Costs & Fees -> Hairline -> Valuation & Filter (unique C.gold section icons across all 4 tabs)
     groupHeading(p, RX, -14, L.SEC_COSTS_FEES, "chart", C.gold)
@@ -2366,6 +2388,7 @@ local function buildPricesTab(parent)
             if avail and on and not vendorReached then
                 if not primaryIdx then primaryIdx = i end
                 local shortName = (key == "tsm" and "TSM")
+                    or (key == "ahdb" and "AHDB")
                     or (key == "vendor" and (L.CASCADE_VENDOR or L.SRC_VENDOR))
                     or L[SOURCE_NAMES[key]] or key
                 if key == "vendor" then
@@ -2444,9 +2467,20 @@ local function buildPricesTab(parent)
         p.cascadeFs:SetText(table.concat(cascadeParts, " |cff757e8d→|r "))
 
         local tsmActive = ns.Prices.IsAvailable("tsm") and (ns.db.prices.enabled.tsm ~= false)
+        local tsmSrcOk = (not tsmActive) or ns.Prices.IsTSMSourceValid(ns.db.prices.tsmSource)
         p.tsmSeg:SetSoftDisabled(not tsmActive)
         p.tsmSeg:Sync()
-        p.tsmHint:SetShown(not tsmActive)
+        if not tsmActive then
+            p.tsmHint:SetText(L.TSM_INACTIVE)
+            p.tsmHint:SetTextColor(C.text3[1], C.text3[2], C.text3[3], 1)
+            p.tsmHint:Show()
+        elseif not tsmSrcOk then
+            p.tsmHint:SetText(L.TSM_SOURCE_UNAVAILABLE)
+            p.tsmHint:SetTextColor(C.amber[1], C.amber[2], C.amber[3], 1)
+            p.tsmHint:Show()
+        else
+            p.tsmHint:Hide()
+        end
 
         p.tAH:Sync()
         p.tRep:Sync()

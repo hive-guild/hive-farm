@@ -4475,7 +4475,7 @@ test("Highlight drop alert reliability: stopped session, NaowhForever, TSM DBMar
     eq(staleNF, true, "old NaowhForever scan timestamp flagged stale")
     eq(vNF, 712500, "AUCTION_HOUSE_CLOSED invalidated cache and picked up new 75g price (-5% cut)")
 
-    -- Scenario B: SavedVariables priority upgrade inserts "naowh" and "goldwright" BEFORE "vendor" + Prices tab shows all 7 rows
+    -- Scenario B: SavedVariables priority upgrade inserts "naowh", "goldwright" and "ahdb" BEFORE "vendor" + Prices tab shows all 8 rows
     local legacyDB = {
         schema = 3,
         prices = {
@@ -4484,10 +4484,11 @@ test("Highlight drop alert reliability: stopped session, NaowhForever, TSM DBMar
         },
     }
     local envU, nsU = boot({ now = 1700300000, locale = "enUS", savedDB = legacyDB })
-    eq(#nsU.db.prices.priority, 7, "upgraded priority list has 7 sources")
+    eq(#nsU.db.prices.priority, 8, "upgraded priority list has 8 sources")
     eq(nsU.db.prices.priority[5], "naowh", "upgrade inserts naowh before vendor")
     eq(nsU.db.prices.priority[6], "goldwright", "upgrade inserts goldwright before vendor")
-    eq(nsU.db.prices.priority[7], "vendor", "vendor remains last fallback")
+    eq(nsU.db.prices.priority[7], "ahdb", "upgrade inserts ahdb before vendor")
+    eq(nsU.db.prices.priority[8], "vendor", "vendor remains last fallback")
     nsU.Window.Show("prices")
     local pPage
     for i = 1, #envU.state.frames do
@@ -4496,9 +4497,10 @@ test("Highlight drop alert reliability: stopped session, NaowhForever, TSM DBMar
             break
         end
     end
-    assert(pPage ~= nil and #pPage.srcRows == 7, "Prices tab renders all 7 price-source rows")
+    assert(pPage ~= nil and #pPage.srcRows == 8, "Prices tab renders all 8 price-source rows")
     eq(pPage.srcRows[5]._key, "naowh", "row 5 shows NaowhForever on upgraded install")
     eq(pPage.srcRows[6]._key, "goldwright", "row 6 shows Goldwright on upgraded install")
+    eq(pPage.srcRows[7]._key, "ahdb", "row 7 shows AHDB on upgraded install")
 
     -- Scenario C: TSM DBMinBuyout nil -> falls back to DBMarket; explicit DBRegionSaleAvg stays strict
     local envT, nsT = boot({ now = 1700300000, locale = "enUS" })
@@ -4731,6 +4733,8 @@ test("Highlight drop edge cases: paused session, UI guards, vendor-first migrati
     local _, nsVF = boot({ now = 1700400000, locale = "enUS", savedDB = vendorFirstDB })
     eq(nsVF.db.prices.priority[1], "vendor", "vendor-first user keeps vendor at #1 after migration")
     eq(nsVF.db.prices.priority[6], "naowh", "naowh appended at end when vendor is not last")
+    eq(nsVF.db.prices.priority[7], "goldwright", "goldwright appended at end when vendor is not last")
+    eq(nsVF.db.prices.priority[8], "ahdb", "ahdb appended at end when vendor is not last")
 
     -- Async standalone failure (success=false) cleans up pending entry; >60s stale standalone entry is discarded
     local envF, nsF = boot({ now = 1700400000, locale = "enUS" })
@@ -5536,18 +5540,20 @@ test("auxForever (AuxForeverAPI + stale + legacy fallback), GoldwrightAPI v3 + c
         eq(sAucDe, "AUC-DE", "Auctioneer DE fallback tagged AUC-DE")
     end
 
-    -- (d) sanitizePriority migration: 6-source -> 7-source & fresh default order
+    -- (d) sanitizePriority migration: 6/7-source -> 8-source & fresh default order
     do
         local _, nsFresh = boot({ locale = "enUS" })
-        eq(#nsFresh.db.prices.priority, 7, "fresh default priority has 7 sources")
+        eq(#nsFresh.db.prices.priority, 8, "fresh default priority has 8 sources")
         eq(nsFresh.db.prices.priority[1], "tsm", "fresh #1 tsm")
         eq(nsFresh.db.prices.priority[2], "auctionator", "fresh #2 auctionator")
         eq(nsFresh.db.prices.priority[3], "naowh", "fresh #3 naowh")
         eq(nsFresh.db.prices.priority[4], "goldwright", "fresh #4 goldwright")
-        eq(nsFresh.db.prices.priority[5], "auctioneer", "fresh #5 auctioneer")
-        eq(nsFresh.db.prices.priority[6], "aux", "fresh #6 aux")
-        eq(nsFresh.db.prices.priority[7], "vendor", "fresh #7 vendor")
+        eq(nsFresh.db.prices.priority[5], "ahdb", "fresh #5 ahdb")
+        eq(nsFresh.db.prices.priority[6], "auctioneer", "fresh #6 auctioneer")
+        eq(nsFresh.db.prices.priority[7], "aux", "fresh #7 aux")
+        eq(nsFresh.db.prices.priority[8], "vendor", "fresh #8 vendor")
         eq(nsFresh.db.prices.enabled.goldwright, true, "goldwright enabled by default")
+        eq(nsFresh.db.prices.enabled.ahdb, true, "ahdb enabled by default")
 
         local v096DB = {
             schema = 3,
@@ -5557,25 +5563,46 @@ test("auxForever (AuxForeverAPI + stale + legacy fallback), GoldwrightAPI v3 + c
             },
         }
         local _, nsMig = boot({ locale = "enUS", savedDB = v096DB })
-        eq(#nsMig.db.prices.priority, 7, "0.9.6 DB migrated to 7 sources")
+        eq(#nsMig.db.prices.priority, 8, "0.9.6 DB migrated to 8 sources")
         eq(nsMig.db.prices.priority[6], "goldwright", "goldwright inserted right before vendor")
-        eq(nsMig.db.prices.priority[7], "vendor", "vendor stays last fallback")
+        eq(nsMig.db.prices.priority[7], "ahdb", "ahdb inserted right before vendor")
+        eq(nsMig.db.prices.priority[8], "vendor", "vendor stays last fallback")
         eq(nsMig.db.prices.enabled.goldwright, true, "migrated DB enables goldwright by default")
+        eq(nsMig.db.prices.enabled.ahdb, true, "migrated DB enables ahdb by default")
+
+        local v113DB = {
+            schema = 3,
+            prices = {
+                priority = { "tsm", "auctionator", "naowh", "goldwright", "auctioneer", "aux", "vendor" },
+                enabled = { tsm = true, auctionator = true, naowh = true, goldwright = true, auctioneer = true, aux = true, vendor = true },
+            },
+        }
+        local _, nsMig113 = boot({ locale = "enUS", savedDB = v113DB })
+        eq(#nsMig113.db.prices.priority, 8, "1.1.3 DB migrated to 8 sources")
+        eq(nsMig113.db.prices.priority[7], "ahdb", "1.1.3 migration inserts ahdb right before vendor")
+        eq(nsMig113.db.prices.priority[8], "vendor", "1.1.3 migration keeps vendor last")
+        eq(nsMig113.db.prices.enabled.ahdb, true, "1.1.3 migration enables ahdb by default")
     end
 end)
 
 -- ===========================================================================
--- 39. All-7-sources cascade layout guard (no overlap with TSM row), vendor DE
+-- 39. All-8-sources cascade layout guard (no overlap with TSM row), vendor DE
 --     stop and run.char preservation across alt login
 -- ===========================================================================
-test("All-7-sources cascade fits cleanly above TSM label (EN + deDE), vendor stops DE lookup & run.char persists", function()
-    -- (a) Prices tab with all 7 sources active simultaneously in EN and deDE
+test("All-8-sources cascade fits cleanly above TSM label (EN + deDE), vendor stops DE lookup & run.char persists", function()
+    -- (a) Prices tab with all 8 sources active simultaneously in EN and deDE
     for _, loc in ipairs({ "enUS", "deDE" }) do
         local env, ns = boot({ locale = loc })
         env.TSM_API = { GetCustomPriceValue = function() return nil end, IsCustomPriceValid = function() return true end }
         env.Auctionator = { API = { v1 = { GetAuctionPriceByItemLink = function() return nil end } } }
         env.NaowhForever = { AuctionPrice = function() return nil end }
         env.GoldwrightAPI = { IsReady = function() return true end, GetPrice = function() return nil end }
+        env.AuctionDB = {
+            sv = { houses = {} },
+            SavedHouse = function() return nil end,
+            LastPrice = function() return nil end,
+            PlayerHouse = function() return "Alliance" end,
+        }
         env.AucAdvanced = { API = { GetMarketValue = function() return nil end } }
         env.AuxForeverAPI = { IsReady = function() return true end, GetLatestPrice = function() return nil end, GetUsualPrice = function() return nil end }
         ns.Prices.InvalidateCache()
@@ -5596,9 +5623,10 @@ test("All-7-sources cascade fits cleanly above TSM label (EN + deDE), vendor sto
         assert(not plainTxt:find("•", 1, true), loc .. ": cascade has no orphan bullet prefix: " .. plainTxt)
         assert(plainTxt:find("auxForever", 1, true), loc .. ": cascade uses unified auxForever label: " .. plainTxt)
         assert(plainTxt:find("Goldwright", 1, true), loc .. ": cascade lists Goldwright: " .. plainTxt)
+        assert(plainTxt:find("AHDB", 1, true), loc .. ": cascade lists AHDB: " .. plainTxt)
 
-        -- Estimate wrapped line count using UTF-8 character count (~6.0px/char at 12px Inter across LW=296px)
-        local cascadeW = pricesPage.cascadeFs._width or 296
+        -- Estimate wrapped line count using UTF-8 character count (~6.0px/char at 12px Inter across LW=332px)
+        local cascadeW = pricesPage.cascadeFs._width or 332
         local words, lines, curW = {}, 1, 0
         for w in plainTxt:gmatch("%S+") do words[#words + 1] = w end
         for i = 1, #words do
@@ -5611,7 +5639,7 @@ test("All-7-sources cascade fits cleanly above TSM label (EN + deDE), vendor sto
                 curW = (curW > 0) and (curW + 4 + ww) or ww
             end
         end
-        assert(lines <= 2, loc .. ": all-7 cascade wraps to <= 2 lines (got " .. lines .. "): " .. plainTxt)
+        assert(lines <= 2, loc .. ": all-8 cascade wraps to <= 2 lines (got " .. lines .. "): " .. plainTxt)
 
         local function topOffsetY(w)
             local pt = w._points and w._points[1]
@@ -5619,8 +5647,13 @@ test("All-7-sources cascade fits cleanly above TSM label (EN + deDE), vendor sto
             -- SetPoint("TOPLEFT", x, y) -> pt[3]; SetPoint("TOPLEFT", rel, relPt, x, y) -> pt[5]
             return tonumber(pt[#pt])
         end
+        local lastRow = pricesPage.srcRows[8]
+        assert(lastRow, loc .. ": 8th price source row exists")
+        local lastRowBottom = math.abs(assert(topOffsetY(lastRow), loc .. ": row 8 Y anchor missing")) + lastRow:GetHeight()
         local cascY = math.abs(assert(topOffsetY(pricesPage.cascadeFs), loc .. ": cascadeFs Y anchor missing"))
         local tsmY = math.abs(assert(topOffsetY(pricesPage.tsmLbl), loc .. ": tsmLbl Y anchor missing"))
+        assert(lastRowBottom < cascY,
+            ("%s: row 8 bottom (%d) stays strictly above cascadeFs (%d)"):format(loc, lastRowBottom, cascY))
         assert(cascY > 0 and tsmY > 0, loc .. ": cascadeFs and tsmLbl have non-zero Y offsets")
         local estBottom = cascY + lines * 15
         assert(estBottom < tsmY,
@@ -6954,6 +6987,346 @@ test("Council R4 polish suite: low-bag junk vs equipped combine, GCD cooldown ze
         env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_SELF:format(jangLink))
         env.FireEvent("CHAT_MSG_LOOT", env.LOOT_ITEM_CREATED_SELF:format(sulLink))
         eq(hist1.copper, 0, "deferred combineValues deducts cleanly from Run #1 on later combine")
+    end
+end)
+
+-- ===========================================================================
+-- 55. AHDB (AuctionDB Forever v2.x & legacy) + TSM AHDBMinBuyout support
+-- ===========================================================================
+test("AHDB direct pricing (Forever v2.x, suffixes, DE, live refresh, legacy) & TSM AHDBMinBuyout", function()
+    local NOW = 1794000000
+
+    local function makeForeverAHDB(recordsByHouse, playerHouse)
+        local listeners = {}
+        local adb = {
+            sv = { houses = {} },
+            suffixes = true,
+            PlayerHouse = function() return playerHouse or "Alliance" end,
+            SavedHouse = function(self, house) return self.sv and self.sv.houses and self.sv.houses[house] end,
+            SuffixKey = function(self, link)
+                if not self.suffixes or not link then return nil end
+                local s = link:match("item:([^|]+)")
+                if not s then return nil end
+                local f = {}
+                for v in (s .. ":"):gmatch("([^:]*):") do f[#f + 1] = v end
+                local bonus = {}
+                for i = 14, 13 + (tonumber(f[13]) or 0) do
+                    if f[i] ~= "3524" then bonus[#bonus + 1] = f[i] end
+                end
+                if #bonus == 0 then return nil end
+                return f[1] .. ":" .. table.concat(bonus, ":")
+            end,
+            LastPrice = function(_, key, house)
+                local h = recordsByHouse[house]
+                return h and h[key] or nil
+            end,
+            Listen = function(_, name, fn)
+                listeners[name] = listeners[name] or {}
+                listeners[name][#listeners[name] + 1] = fn
+            end,
+            Fire = function(self, name, ...)
+                for _, fn in ipairs(listeners[name] or {}) do fn(self, ...) end
+            end,
+        }
+        return adb, listeners
+    end
+
+    -- (a) Forever v2.x loading guard, house routing, min buyout, bid-only skip, staleness & live refresh
+    do
+        local env, ns = boot({ now = NOW, locale = "enUS" })
+        local clothLink = "|cffffffff|Hitem:14047::::::::60:::::::|h[Runecloth]|h|r"
+        local gearLink = "|cff1eff00|Hitem:15100::::::::60:::::::|h[Plain Green Helm]|h|r"
+        local rareLink = "|cff0070dd|Hitem:15101::::::::60:::::::|h[Rare Blade]|h|r"
+        env.state.items[14047] = {
+            id = 14047, name = "Runecloth", link = clothLink,
+            quality = 1, sellPrice = 400, classID = 7, subClassID = 5, bindType = 0,
+        }
+        env.state.items[15100] = {
+            id = 15100, name = "Plain Green Helm", link = gearLink,
+            quality = 2, itemLevel = 58, sellPrice = 5000, classID = 4, subClassID = 1, bindType = 2,
+        }
+        env.state.items[15101] = {
+            id = 15101, name = "Rare Blade", link = rareLink,
+            quality = 3, itemLevel = 58, sellPrice = 10000, classID = 2, subClassID = 7, bindType = 2,
+        }
+        env.state.items[14344] = {
+            id = 14344, name = "Large Brilliant Shard", link = "|cff0070dd|Hitem:14344::::::::60:::::::|h[Large Brilliant Shard]|h|r",
+            quality = 3, sellPrice = 0, classID = 7, subClassID = 12, bindType = 0,
+        }
+        env.state.items[20725] = {
+            id = 20725, name = "Nexus Crystal", link = "|cffa335ee|Hitem:20725::::::::60:::::::|h[Nexus Crystal]|h|r",
+            quality = 4, sellPrice = 0, classID = 7, subClassID = 12, bindType = 0,
+        }
+        env.state.items[12662] = {
+            id = 12662, name = "Demonic Rune", link = "|cff1eff00|Hitem:12662::::::::60:::::::|h[Demonic Rune]|h|r",
+            quality = 2, sellPrice = 0, classID = 0, subClassID = 0, bindType = 1,
+        }
+        env.state.items[20520] = {
+            id = 20520, name = "Dark Rune", link = "|cff1eff00|Hitem:20520::::::::60:::::::|h[Dark Rune]|h|r",
+            quality = 2, sellPrice = 0, classID = 0, subClassID = 0, bindType = 0,
+        }
+
+        -- Loading guard: AuctionDB present with LastPrice + SavedHouse, but sv not yet loaded
+        local records = {
+            Alliance = {
+                [14047] = { NOW - 300, 2000, 2500, 40 },
+                [15100] = { NOW - 3 * 86400, 40000, 42000, 2 }, -- stale (>= 2 days)
+                [14344] = { NOW - 600, 50000, 52000, 12 },
+                [20725] = { NOW - 600, 100000, 105000, 5 },
+                [20520] = { NOW - 600, 90000, 95000, 8 },
+            },
+            Horde = {
+                [14047] = { NOW - 60, 999999, 999999, 1 },
+            },
+        }
+        local adb = makeForeverAHDB(records, "Alliance")
+        adb.sv = nil
+        env.AuctionDB = adb
+        eq(ns.Prices.IsAvailable("ahdb"), false, "AHDB reports unavailable before sv.houses is initialized")
+        local deLoadVal, _, deLoadStatus = ns.Prices.GetDisenchantValue(rareLink, 15101)
+        eq(deLoadVal, nil, "loading AHDB has no DE estimate yet")
+        eq(deLoadStatus, "missing", "loading AHDB keeps missing status rather than vendor-only")
+
+        -- Finish loading AuctionDB -> OnAddonLoaded registers listeners & makes AHDB available
+        adb.sv = { houses = { Alliance = {} } }
+        env.FireEvent("ADDON_LOADED", "AuctionDB")
+        eq(ns.Prices.IsAvailable("ahdb"), true, "AHDB becomes available once sv.houses is ready")
+
+        -- Fresh Alliance price wins (Horde price ignored)
+        local vCloth, srcCloth, isAHCloth, staleCloth = ns.Prices.Evaluate(clothLink, 14047)
+        eq(vCloth, 1900, "AHDB quotes Alliance min buyout (20s - 5% cut = 19s)")
+        eq(srcCloth, "AHDB", "source tag is AHDB")
+        eq(isAHCloth, true, "AHDB quote marked as AH")
+        eq(staleCloth, false, "fresh AHDB scan not marked stale")
+
+        -- Bid-only entry (min == 0) is ignored -> falls back to vendor
+        records.Alliance[14047] = { NOW - 60, 0, 0, 3 }
+        ns.Prices.InvalidateCache()
+        local vBidOnly, srcBidOnly = ns.Prices.Evaluate(clothLink, 14047)
+        eq(vBidOnly, 400, "AHDB bid-only listing (min == 0) falls back to vendor")
+        eq(srcBidOnly, "VND", "bid-only listing uses VND")
+
+        -- Stale green gear: GPH estimate protects slow/stale BoE (vendor), saleValue keeps net AH
+        local qStale = ns.Prices.GetQuote(gearLink, 15100, true, nil, false)
+        eq(qStale.stale, true, "3-day-old AHDB quote flagged stale")
+        eq(qStale.value, 5000, "stale green BoE protects GPH estimate at vendor")
+        eq(qStale.saleValue, 38000, "stale green BoE retains full net AH saleValue for safety")
+
+        -- Forever DE material fallback via AHDB -> AHDB-DE (ilvl 58 rare = 1x Large Brilliant Shard @ 5g - 5% = 4g 75s)
+        local deVal, deSrc, deStatus = ns.Prices.GetDisenchantValue(rareLink, 15101)
+        eq(deVal, 47500, "AHDB material prices power Forever DE fallback")
+        eq(deSrc, "AHDB-DE", "AHDB DE fallback tagged AHDB-DE")
+        eq(deStatus, nil, "fresh AHDB material estimate has no warning status")
+
+        -- Demonic Rune as Dark Rune proxy via AHDB (full buy price, no 5% cut)
+        ns.db.prices.demonicRuneAsDarkRune = true
+        local qRune = ns.Prices.GetQuote(env.state.items[12662].link, 12662, true)
+        eq(qRune.value, 90000, "Demonic Rune proxy uses full AHDB Dark Rune buyout (no 5% cut)")
+        eq(qRune.source, "AHDB", "Demonic Rune proxy source is AHDB")
+        ns.db.prices.demonicRuneAsDarkRune = false
+
+        -- Live refresh callbacks (debounced across SCAN_DATA + SCAN_LINKS + SCAN_TOTALS and HISTORY_MERGED)
+        local updates = 0
+        ns.On("PRICES_UPDATED", function() updates = updates + 1 end)
+        local timersBefore = #env.state.timers
+        records.Alliance[14047] = { NOW - 10, 3000, 3200, 15 }
+        adb:Fire("SCAN_DATA")
+        adb:Fire("SCAN_LINKS")
+        adb:Fire("SCAN_TOTALS")
+        eq(#env.state.timers, timersBefore + 1, "rapid AHDB scan events debounce to a single C_Timer.After")
+        eq(updates, 0, "AHDB scan events are debounced via C_Timer.After")
+        env.state.timers[#env.state.timers].cb()
+        eq(updates, 1, "coalesced AHDB scan events emit one PRICES_UPDATED")
+        local vUpdated, srcUpdated = ns.Prices.Evaluate(clothLink, 14047)
+        eq(vUpdated, 2850, "cache invalidated after AHDB scan refresh (30s - 5% = 28s 50c)")
+        eq(srcUpdated, "AHDB", "updated price still tagged AHDB")
+
+        local timersBeforeMerge = #env.state.timers
+        records.Alliance[14047] = { NOW - 5, 4000, 4200, 20 }
+        adb:Fire("HISTORY_MERGED", 14047, "Alliance")
+        eq(#env.state.timers, timersBeforeMerge + 1, "HISTORY_MERGED schedules a debounced timer")
+        env.state.timers[#env.state.timers].cb()
+        eq(updates, 2, "HISTORY_MERGED triggers debounced PRICES_UPDATED")
+        local vMerged = ns.Prices.Evaluate(clothLink, 14047)
+        eq(vMerged, 3800, "HISTORY_MERGED picks up shared/live AHDB price")
+
+        -- Session loot tooltip maps AHDB -> AuctionDB (AHDB)
+        ns.Tracker.StartSession()
+        env.FireEvent("CHAT_MSG_LOOT", "You receive loot: " .. clothLink .. ".")
+        ns.Window.Show("session")
+        local sessPage
+        for i = 1, #env.state.frames do
+            if env.state.frames[i].slotRows and env.state.frames[i].lootRows then sessPage = env.state.frames[i]; break end
+        end
+        assert(sessPage and sessPage.lootRows[1], "session loot row rendered for AHDB drop")
+        sessPage.lootRows[1]:ShowLootTip()
+        local tipTxt = table.concat(env.GameTooltip.lines, "\n")
+        assert(tipTxt:find(ns.L.SRC_AHDB, 1, true), "session loot tooltip displays full AuctionDB (AHDB) label")
+    end
+
+    -- (b) Forever v2.x exact random-suffix handling (SuffixKey + queryVariant safety)
+    do
+        local env, ns = boot({ now = NOW, locale = "enUS" })
+        local monkeyLink = "|cff1eff00|Hitem:6604::::::::60::::1:12721:::|h[Chieftain's Boots of the Monkey]|h|r"
+        local whaleLink = "|cff1eff00|Hitem:6604::::::::60::::1:12722:::|h[Chieftain's Boots of the Whale]|h|r"
+        env.state.items[6604] = {
+            id = 6604, name = "Chieftain's Boots", link = monkeyLink,
+            quality = 2, itemLevel = 35, sellPrice = 4000, classID = 4, subClassID = 2, bindType = 2,
+        }
+        local records = {
+            Alliance = {
+                [6604] = { NOW - 120, 8000, 9000, 10 },
+                ["6604:12721"] = { NOW - 120, 60000, 65000, 3 },
+            },
+        }
+        env.AuctionDB = makeForeverAHDB(records, "Alliance")
+        ns.Prices.InvalidateCache()
+
+        -- Exact suffix match: hasQuote = true, missingAuction nil, uses suffix price (6g - 5% = 5g 70s)
+        local qMonkey = ns.Prices.GetQuote(monkeyLink, 6604, true, nil, false)
+        eq(qMonkey.value, 57000, "exact AHDB random-suffix price used for Monkey variant")
+        eq(qMonkey.source, "AHDB", "exact suffix source is AHDB")
+        eq(qMonkey.hasQuote, true, "exact AHDB suffix sets hasQuote = true")
+        eq(qMonkey.missingAuction, nil, "exact AHDB suffix has no missingAuction flag")
+
+        -- Missing suffix: base itemID supplies GPH estimate, but missingAuction = true protects vendor/DE
+        local qWhale = ns.Prices.GetQuote(whaleLink, 6604, true, nil, false)
+        eq(qWhale.value, 7600, "unseen suffix falls back to base itemID for GPH estimate (80s - 5%)")
+        eq(qWhale.missingAuction, true, "unseen suffix marks missingAuction so auto-vendor stays protected")
+        eq(qWhale.hasQuote, false, "unseen suffix never claims exact quote")
+
+        -- Malformed SuffixKey (wrong itemID or bare ID) is rejected by queryVariant
+        env.AuctionDB.SuffixKey = function() return "9999:12721" end
+        local qBadKey = ns.Prices.GetQuote(monkeyLink, 6604, true, nil, false)
+        eq(qBadKey.missingAuction, true, "mismatched AHDB SuffixKey rejected for exact variant")
+    end
+
+    -- (c) Legacy MoLib fallback (AHGetAuctionInfoByLink) & pcall safety on throwing AHDB
+    do
+        local env, ns = boot({ now = NOW, locale = "enUS" })
+        local itemLink = "|cff1eff00|Hitem:22445::::::::60:::::::|h[Legacy Drop]|h|r"
+        local suffixLink = "|cff1eff00|Hitem:22446::::::::60::::1:12721:::|h[Legacy Drop of the Monkey]|h|r"
+        env.state.items[22445] = {
+            id = 22445, name = "Legacy Drop", link = itemLink,
+            quality = 2, sellPrice = 1000, classID = 7, subClassID = 1, bindType = 0,
+        }
+        env.state.items[22446] = {
+            id = 22446, name = "Legacy Drop", link = suffixLink,
+            quality = 2, sellPrice = 1000, classID = 4, subClassID = 1, bindType = 2,
+        }
+        env.AuctionDB = {
+            AHGetAuctionInfoByLink = function(_, link)
+                if link == itemLink then
+                    return { found = true, minBuyout = 20000.4, ts = NOW - 100 }
+                elseif link == suffixLink then
+                    return { found = true, minBuyout = 30000, ts = NOW - 100 }
+                end
+                return { found = false }
+            end,
+        }
+        eq(ns.Prices.IsAvailable("ahdb"), true, "legacy AHDB with AHGetAuctionInfoByLink is available")
+        local vLeg, srcLeg, _, staleLeg = ns.Prices.Evaluate(itemLink, 22445, true)
+        eq(vLeg, 19000, "legacy AHGetAuctionInfoByLink returns rounded minBuyout (-5% cut)")
+        eq(srcLeg, "AHDB", "legacy AHDB tagged AHDB")
+        eq(staleLeg, false, "recent legacy AHDB timestamp is fresh")
+
+        -- Legacy AHDB must NOT satisfy exact variant (queryVariant) for random-suffix gear
+        local qLegVar = ns.Prices.GetQuote(suffixLink, 22446, true, nil, false)
+        eq(qLegVar.missingAuction, true, "legacy AHDB never clears exact suffix variant protection")
+
+        -- Throwing AHDB API degrades safely to vendor
+        env.AuctionDB = {
+            LastPrice = function() error("corrupt ahdb") end,
+            PlayerHouse = function() error("no house") end,
+        }
+        local vErr, srcErr = ns.Prices.Evaluate(itemLink, 22445, true)
+        eq(vErr, 1000, "throwing AHDB safely falls back to vendor")
+        eq(srcErr, "VND", "throwing AHDB returns VND")
+    end
+
+    -- (d) TSM AHDBMinBuyout: valid TSM source, unregistered fallthrough to direct AHDB, UI picker, hint & tooltips
+    do
+        for _, loc in ipairs({ "enUS", "deDE" }) do
+            local env, ns = boot({ now = NOW, locale = loc })
+            local itemLink = "|cff0070dd|Hitem:252899::::::::60:::::::|h[Arcanite Recipe]|h|r"
+            env.state.items[252899] = {
+                id = 252899, name = "Arcanite Recipe", link = itemLink,
+                quality = 3, sellPrice = 5000, classID = 9, subClassID = 1, bindType = 0,
+            }
+            local ahdbRegisteredInTSM = true
+            local ahdbTSMPrice = 80000
+            env.TSM_API = {
+                ToItemString = function() return "i:252899" end,
+                IsCustomPriceValid = function(src)
+                    if src == "AHDBMinBuyout" then return ahdbRegisteredInTSM end
+                    return src == "DBMinBuyout" or src == "DBMarket" or src == "DBRegionSaleAvg"
+                end,
+                GetCustomPriceValue = function(src)
+                    if src == "AHDBMinBuyout" and ahdbRegisteredInTSM then return ahdbTSMPrice end
+                    if src == "DBMinBuyout" then return 500000 end
+                    if src == "DBMarket" then return 450000 end
+                    if src == "DBRegionSaleRate" then return 12 end
+                    return nil
+                end,
+            }
+            local records = {
+                Alliance = {
+                    [252899] = { NOW - 100, 120000, 130000, 4 },
+                },
+            }
+            env.AuctionDB = makeForeverAHDB(records, "Alliance")
+            ns.Prices.InvalidateCache()
+            ns.Window.Show("prices")
+
+            local pricesPage
+            for i = 1, #env.state.frames do
+                if env.state.frames[i].srcRows and env.state.frames[i].tsmSeg then
+                    pricesPage = env.state.frames[i]
+                    break
+                end
+            end
+            assert(pricesPage and #pricesPage.tsmSeg.buttons == 4, loc .. ": tsmSeg exposes 4 TSM price options")
+
+            -- Click 4th TSM button (AHDBMinBuyout)
+            pricesPage.tsmSeg.buttons[4]:Click()
+            eq(ns.db.prices.tsmSource, "AHDBMinBuyout", loc .. ": clicking 4th TSM option selects AHDBMinBuyout")
+            eq(pricesPage.tsmHint:IsShown(), false, loc .. ": tsmHint stays hidden when AHDBMinBuyout is valid in TSM")
+
+            local vValid, srcValid, _, _, srValid = ns.Prices.Evaluate(itemLink, 252899, true)
+            eq(vValid, 76000, loc .. ": valid TSM AHDBMinBuyout returns 8g - 5% = 7g 60s")
+            eq(srcValid, "TSM", loc .. ": valid TSM AHDBMinBuyout tagged TSM")
+            eq(srValid, 0.12, loc .. ": valid TSM AHDBMinBuyout preserves DBRegionSaleRate")
+
+            -- If AHDBMinBuyout returns nil for an item, TSM must NOT silently fall back to DBMarket; cascade hits direct AHDB
+            ahdbTSMPrice = nil
+            local vNil, srcNil = ns.Prices.Evaluate(itemLink, 252899, true)
+            eq(vNil, 114000, loc .. ": nil TSM AHDBMinBuyout falls through cascade to direct AHDB (12g - 5%)")
+            eq(srcNil, "AHDB", loc .. ": cascade resolves nil TSM AHDBMinBuyout via direct AHDB")
+
+            -- If AHDBMinBuyout is NOT registered in TSM (e.g. Forever AHDB v2.x without MoLib bridge):
+            -- queryTSM returns nil instead of silently substituting DBMinBuyout/DBMarket, cascade uses direct AHDB,
+            -- and Prices tab shows clear unavailable hint + tooltip note.
+            ahdbRegisteredInTSM = false
+            ns.Prices.InvalidateCache()
+            pricesPage:Refresh()
+            eq(pricesPage.tsmHint:IsShown(), true, loc .. ": tsmHint visible when AHDBMinBuyout is not registered in TSM")
+            eq(pricesPage.tsmHint:GetText(), ns.L.TSM_SOURCE_UNAVAILABLE, loc .. ": tsmHint shows localized unavailable text")
+
+            local vUnreg, srcUnreg = ns.Prices.Evaluate(itemLink, 252899, true)
+            eq(vUnreg, 114000, loc .. ": unregistered TSM AHDBMinBuyout never substitutes DBMinBuyout/DBMarket")
+            eq(srcUnreg, "AHDB", loc .. ": unregistered TSM AHDBMinBuyout falls cleanly through to direct AHDB")
+
+            -- Hover 4th button tooltip shows exact string "AHDBMinBuyout" + unavailable note
+            pricesPage.tsmSeg.buttons[4]._scripts.OnEnter(pricesPage.tsmSeg.buttons[4])
+            local btnTip = table.concat(env.GameTooltip.lines, "\n")
+            assert(btnTip:find("AHDBMinBuyout", 1, true), loc .. ": 4th TSM button tooltip shows exact AHDBMinBuyout string")
+            assert(btnTip:find(ns.L.TIP_TSM_SOURCE_UNAVAILABLE, 1, true), loc .. ": tooltip warns when AHDBMinBuyout is not active in TSM")
+
+            -- Switching back to MinBuyout clears the unavailable hint immediately
+            pricesPage.tsmSeg.buttons[1]:Click()
+            eq(ns.db.prices.tsmSource, "DBMinBuyout", loc .. ": clicking 1st TSM option restores DBMinBuyout")
+            eq(pricesPage.tsmHint:IsShown(), false, loc .. ": tsmHint hides once valid DBMinBuyout is selected")
+        end
     end
 end)
 
