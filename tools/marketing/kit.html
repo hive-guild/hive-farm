@@ -134,6 +134,22 @@
   <h2>Woran du den Erfolg misst</h2>
   <p>Arbeitsziele bis Tag 30 sind ein zusätzlicher öffentlicher Eintrag, zwei unabhängige Rückmeldungen zur Installation und 15 % mehr Projektdownloads pro vergleichbarem Tag. Das sind Ziele, keine Prognose.</p>
   <p>Vergleiche je mindestens sieben vollständige Tage. Feiertage und Updates getrennt betrachten. Bei kleinen Zahlen die absolute Änderung nennen. Datei- und Projektzähler überschneiden sich. Erstinstallationen bleiben ohne eigenen Zähler unbekannt.</p>
+  <form id="reachform" class="sheet" novalidate autocomplete="off">
+    <h2>Wie viele Downloads sind es pro Tag?</h2>
+    <p id="countguide">Nimm für beide Zeiträume dieselbe Plattform. Zähle nur die Downloads der ausgewählten Tage. Bei einem fortlaufenden Projektzähler ziehst du den Anfangsstand vom Endstand ab.</p>
+    <fieldset aria-describedby="countguide">
+      <legend class="sr">Projektdownloads und vergleichbare Tage</legend>
+      <label>Downloads vorher<input name="before" inputmode="numeric" required></label>
+      <label>Downloads danach<input name="after" inputmode="numeric" required></label>
+      <label>Volle Tage vorher<input name="beforeDays" inputmode="numeric" value="7" required></label>
+      <label>Volle Tage danach<input name="afterDays" inputmode="numeric" value="7" required></label>
+    </fieldset>
+    <button class="button" type="submit">Tageswerte vergleichen</button>
+    <div id="reachresult" role="status" aria-atomic="true">
+      <strong id="rate"></strong><p id="ratenote"></p>
+    </div>
+    <p class="small">Updates können die Zahl erhöhen. Ein einzelner Beitrag lässt sich damit nicht als Ursache belegen. Sichere die Zahlen vor dem Neuladen in <a href="Reichweite.csv" download>Reichweite.csv</a>.</p>
+  </form>
   <div class="links"><a href="Leitfaden.md">Ausführlicher Leitfaden</a><a href="stand.json">Öffentlicher Abruf</a></div>
 </section>
 <section id="addon" class="view reading" hidden>
@@ -161,6 +177,7 @@
 <div id="feedback" role="status" aria-live="polite"></div>
 <script id="data" type="application/json">__BUNDLE_DATA__</script>
 <script>__BUNDLE_HOUR__</script>
+<script>__BUNDLE_REACH__</script>
 <script>__BUNDLE_JS__</script>
 </body>
 </html>

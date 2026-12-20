@@ -242,6 +242,28 @@
     if (window.innerWidth <= 830) $("cash").scrollIntoView({block:"start"});
   };
   $("channel").onchange = showReport;
+  const reach = $("reachform");
+  function clearComparison() {
+    $("rate").textContent = $("ratenote").textContent = "";
+    $("ratenote").classList.remove("error");
+    for (const field of reach.querySelectorAll("[aria-invalid]")) field.removeAttribute("aria-invalid");
+  }
+  reach.oninput = clearComparison;
+  reach.onsubmit = event => {
+    event.preventDefault();
+    clearComparison();
+    const result = compareDownloads(Object.fromEntries(new FormData(reach)));
+    if (result.error) {
+      const field = reach.elements[result.field];
+      field.setAttribute("aria-invalid", "true");
+      field.focus();
+      $("ratenote").classList.add("error");
+      $("ratenote").textContent = result.error;
+      return;
+    }
+    $("rate").textContent = result.summary;
+    $("ratenote").textContent = result.detail;
+  };
   $("savereport").onclick = () => {
     if (!calculation) return;
     const data = Object.fromEntries(new FormData(form));
@@ -284,6 +306,12 @@
     if (key && view === "beitraege" && currentView !== view) $("post").scrollIntoView({block:"start"});
     currentView = view;
   }
+  // Skipping the navigation must keep the active view and form in place.
+  document.querySelector(".skip").onclick = event => {
+    event.preventDefault();
+    $("inhalt").focus();
+    $("inhalt").scrollIntoView();
+  };
   window.addEventListener("hashchange", route);
   route();
 })();

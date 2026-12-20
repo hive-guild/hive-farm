@@ -47,6 +47,8 @@ Die Termine sind ein Vorschlag in deutscher Ortszeit. Wenn der Start später lie
 
 ## Mit der Mappe arbeiten
 
+Im **30-Tage-Plan** kannst du die Tageswerte vergleichen. Trag jeweils die Projektdownloads und die Zahl der zugehörigen vollen Tage ein. Lass Feiertage und Veröffentlichungstage auf beiden Seiten weg, wenn sie den Vergleich verzerren. Der Rechner zeigt dir auch, wie viele Downloads für 15 % Zuwachs nötig wären. Unter sieben Tagen je Zeitraum oder bei null Downloads im ersten Zeitraum bleibt der Prozentvergleich aus. Die Eingaben werden nicht gespeichert.
+
 [Antworten auf häufige Fragen](Antworten.md) gibt es auf Deutsch und Englisch. Die letzte Vorlage ist für die Offenlegung von KI-Hilfe vorgesehen, sofern die Plattform solche Beiträge erlaubt.
 
 Entpacke das ZIP vollständig und öffne `index.html`. Texte, Grafiken, Untertitel, die Seitenvorschau und vier CSV-Bögen liegen daneben. Die Mappe funktioniert lokal. Für die Zielseiten brauchst du eine Verbindung. Die Mappe versendet nichts. Im Stundentest bleiben Zahlen nur bis zum Schließen oder Neuladen im Browser. Sichere deinen Bericht vorher als Text. Die [Quellen des öffentlichen Abrufs](stand.json), [Vorlagen](ziele.json), [Medienbeschreibungen](medien.json) und der [Produktcheck](Produktcheck.md) liegen hier im Projekt.

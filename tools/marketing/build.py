@@ -211,6 +211,8 @@ Beginne mit WoW Forever Addons und prüfe auf eine vorhandene Meldung.
 Unter texte/ liegt jeder fertige Text auch einzeln. Für die drei Messberichte brauchst
 du eine echte Stunde in Zul’Farrak. Trage die Zahlen unter „Stundentest“ ein und sichere
 den Bericht als Text, bevor du den Tab schließt. Es gibt keine automatische Speicherung.
+Im 30-Tage-Plan kannst du die Projektdownloads pro Tag vergleichen. Halte die Zahlen
+in Reichweite.csv fest.
 
 Die öffentlichen Texte beziehen sich auf {VERSION}. Vor der nächsten Version den sichtbaren
 Download und alle Versionsangaben prüfen. Der lokale Teststand steht in Produktcheck.md.
@@ -271,7 +273,7 @@ def main(source):
         require(len(answers) == 8, "Missing reply")
         data = json.dumps({"posts": posts, "media": list(media.values()), "answers": answers},
                           ensure_ascii=False).replace("<", "\\u003c")
-        parts = {"DATA":data, "CSS":read(HERE / "kit.css"), "HOUR":read(HERE / "hour.js"),
+        parts = {"DATA":data, "CSS":read(HERE / "kit.css"), "HOUR":read(HERE / "hour.js"), "REACH":read(HERE / "reach.js"),
                  "JS":read(HERE / "kit.js"), "VERSION":VERSION}
         page = re.sub(r"__BUNDLE_([A-Z]+)__", lambda m: parts[m[1]], read(HERE / "kit.html"))
         write(root / "index.html", page)

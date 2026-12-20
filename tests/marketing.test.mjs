@@ -4,12 +4,40 @@ import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import FarmHour from "../tools/marketing/hour.js";
+import compareDownloads from "../tools/marketing/reach.js";
 
 const source = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
 const fixture = {day:"2026-12-19", role:"Krieger", route:"Ich bin direkt zu den Bossen geritten.",
   wait:"5:06", runs:"4", loot:"1,0203", vendor:"2.002", repairs:"0.001", supplies:"0.0004",
   rest:"500", gph:"64", confirmed:true};
 const generate = attrs => FarmHour.report({...fixture, ...attrs}, "2026-12-20");
+
+test("Reach compares daily rates over unequal periods, keeping the target in whole downloads", () => {
+  const compare = (before, after) => compareDownloads({before, after, beforeDays:7, afterDays:14});
+  const atGoal = compare("70", "161");
+  assert.equal(atGoal.target, 161);
+  assert.equal(atGoal.summary, "10 → 11,5 pro Tag");
+  assert.match(atGoal.detail, /15 % mehr pro Tag/);
+  assert.equal(compare(1, 2).target, 3);
+  assert.match(compare(1, 2).detail, /gleich geblieben/);
+  assert.match(compare(30, 45).detail, /25 % weniger/);
+  assert.match(compare(30, 0).detail, /100 % weniger/);
+  assert.doesNotMatch(compare(0, 7).detail, /%|NaN|Infinity/);
+});
+
+test("Reach leaves incomplete periods and unknown totals out of the percentage comparison", () => {
+  const compare = attrs => compareDownloads({before:7, after:8, beforeDays:7, afterDays:7, ...attrs});
+  for (const days of ["beforeDays","afterDays"]) {
+    const partial = compare({[days]:1});
+    assert.match(partial.detail, /in einem Tag/);
+    assert.ok(!partial.target && !partial.detail.includes("%"));
+    for (const value of ["", 0, "7.5", 367]) assert.equal(compare({[days]:value}).field, days);
+  }
+  for (const bad of [null, "", "-1", "1.000", "2e5", "9999999999"]) {
+    assert.equal(compare({after:bad}).field, "after");
+    assert.equal(compare({before:bad}).field, "before");
+  }
+});
 
 test("Gold accepts comma or dot to copper accuracy, never rounded floats or ambiguous thousands", () => {
   for (const [s, n] of [["1.0203", 10203], ["0,1", 1000], [" 0 ", 0], ["0.0001", 1],

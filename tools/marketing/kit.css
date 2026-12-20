@@ -104,6 +104,12 @@ output.loss{color:#ff8796}
 .reading{max-width:940px;margin:auto}
 .reading p,.check{color:var(--gray)}
 .reading h2{margin-top:26px;font-size:24px}
+#reachform{margin-top:24px}
+#reachform h2{margin:0}
+#reachform fieldset{margin:20px 0}
+#rate:not(:empty){display:block;font-size:22px;font-variant-numeric:tabular-nums;margin-top:18px}
+#ratenote:empty{margin:0}
+#ratenote.error{color:#ffadb6}
 .timeline,.check{list-style:none;padding:0;margin:28px 0}
 .timeline li,.check li{display:grid;border-top:1px solid var(--edge);padding:23px 0;grid-template-columns:160px 1fr;gap:18px}
 .timeline b{color:var(--gold);font-size:15px}
