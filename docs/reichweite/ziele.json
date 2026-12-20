@@ -181,14 +181,14 @@
     "when": "Erste Wahl · mit Screenshots",
     "url": "https://www.reddit.com/r/wowaddons/comments/1yib02i/hive_farm_wow_forever_gold_farming_addon/",
     "place": "Erst den bisherigen Thread prüfen. Der Titel ist für einen zulässigen neuen Beitrag gedacht.",
-    "guide": "Zeig dieselbe Beuteliste vor und nach dem Linksklick. Stoff und grünes Item sollten auf beiden Spielbildern zu sehen sein. Den eigenen Beitrag bei Bedarf ergänzen. Für ein neues Update erst Regeln zu Eigenwerbung, KI und Links prüfen. Die Kennzeichnung „AI Disclaimer“ am Ende stehen lassen.",
+    "guide": "Zeig das HUD vor dem Wechsel auf den Reset-Char und nach der Rückkehr zum Farmer. Lass auf beiden Spielbildern den Beutewert der Session und den Instanzzähler sichtbar. Prüfe die Regeln zu Eigenwerbung, KI und Links. Die Kennzeichnung „AI Disclaimer“ gehört ans Ende.",
     "links": {
       "Regeln": "https://www.reddit.com/r/wowaddons/about/rules/",
       "Hinweis des AutoModerators": "https://www.reddit.com/r/wowaddons/comments/1xopi5f/forever_leveling_bis_update/",
       "Reddit-Leitfaden und deutsche Fassung": "Reddit.md"
     },
-    "title": "We made HIVE Farm, a gold per hour tracker for WoW Forever",
-    "text": "I’d put the Mageweave on the AH and vendor the green in my bags, even if someone’s asking 40g for it.\n\nIn HIVE Farm you can left-click the green in your loot list to count it at vendor price for this session. Your Mageweave keeps its AH estimate. Click the green again to switch back.\n\nhttps://www.curseforge.com/wow/addons/hive-farm\n\nAI Disclaimer: We used AI tools for coding, testing and drafting this post."
+    "title": "We built HIVE Farm for WoW Forever dungeon farming",
+    "text": "We've been working on HIVE Farm, a gold per hour addon just for WoW Forever. When you hop on an alt for a quick dungeon reset, your session doesn't drop. You log back in and pick up right where you left off.\n\nIt also times your runs and counts the ones it sees toward the 5/h lockout so you don't lose track.\n\nhttps://www.curseforge.com/wow/addons/hive-farm\n\nAI Disclaimer: AI helped with code, tests, and this post."
   },
   {
     "id": "reddit-forever",

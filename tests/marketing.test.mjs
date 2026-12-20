@@ -126,10 +126,21 @@ test("Reddit copy keeps the original threads, short posts and disclosure as the 
       assert.match(post.title, /HIVE Farm/);
     }
     const body = post.text || generate({}).texts[post.report];
-    assert.match(body, /\n\n(?:AI Disclaimer: )?We used AI tools [^\n]*cod\w*[^\n]*test\w*[^\n]*post\.$/);
+    const disclosure = body.split("\n\n").at(-1);
+    assert.ok(disclosure !== body && disclosure.length <= 160);
+    for (const topic of [/\bAI\b/, /\bcod(?:e|ing)\b/i, /\btest(?:s|ing)?\b/i, /\b(?:post|text|wording)\b/i]) {
+      assert.match(disclosure, topic);
+    }
     assert.doesNotMatch(body, /\/hf (?:gold|goal)|1\.1\.3|Auctionator|TradeSkillMaster|Goldwright|NaowhForever|auxForever|Auctioneer/i);
   }
-  assert.match(bySub["r/wowaddons"].text, /\n\nAI Disclaimer: /);
+  const main = bySub["r/wowaddons"].text;
+  assert.match(main.split("\n\n").at(-1), /^AI Disclaimer: /);
+  const german = source("docs/reichweite/Reddit.md").trim().split(/^## Deutsche Fassung.*$/m).at(-1).trim();
+  for (const text of [main, german]) {
+    assert.equal(text.split("\n\n").at(-2), "https://www.curseforge.com/wow/addons/hive-farm");
+    assert.match(text, /\breset\w*/i);
+  }
+  assert.match(german.split("\n\n").at(-1), /\bKI\b/);
   assert.equal(bySub["r/WowUI"].asset, "ui-pace-en.png");
   assert.match(bySub["r/WowUI"].text, /example|sample/i);
   const zf = bySub["r/wowforever"];
