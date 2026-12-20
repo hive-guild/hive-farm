@@ -8,7 +8,7 @@ ns.VendorReceipts = Receipts
 
 local open, before, pending
 local CAP = 12
-local RECEIPT_WINDOW = 1.5
+Receipts.WINDOW = 1.5
 
 -- Compare balances before repair costs. The two observers may see the same
 -- sale in different event orders, including one after the repair was booked.
@@ -20,23 +20,39 @@ function Receipts.Balance()
     end
 end
 
+local function restoreRepair(history, balance)
+    if history.prior and balance.money == history.prior
+        and balance.session.repairCopper - history.priorRepairs == history.prior - history.money then
+        -- A late durability event identified the previous debit as a repair.
+        -- Restoring the baseline is not itself a payment for the next sale.
+        history.money = history.prior
+        history.prior, history.priorAt, history.priorRepairs = nil, nil, nil
+    end
+end
+
+local function reconcile(now, due, delta, sameVisit)
+    if delta == due then return true end
+    local repair = due - delta
+    if not Tracker.ConfirmVendorRepair(repair, now.money - now.session.repairCopper, delta ~= 0, sameVisit) then
+        return false
+    end
+    now.money = now.money + repair
+    return true
+end
+
 function Receipts.Paid(prev, now, due, sameVisit)
     if not prev or not now or prev.session ~= now.session then return false end
+    restoreRepair(prev, now)
     local delta = now.money - prev.money
-    if delta == due then return true end
-    -- If the repair cost exceeded the sale, the wallet may have gone down
-    -- before the bag event. Keep that delta for this update only.
-    if prev.prior and GetTime() - prev.priorAt <= RECEIPT_WINDOW then
-        if delta == 0 then delta = now.money - prev.prior end
-        -- The button may have just confirmed this same net-negative update.
-        if now.session.repairCopper > prev.priorRepairs and now.money - prev.prior == due then return true end
-    end
-    local repair = due - delta
-    if sameVisit and Tracker.ConfirmVendorRepair(repair, now.money - now.session.repairCopper, delta ~= 0) then
-        now.money = now.money + repair
-        return true
-    end
-    return false
+    -- First try the current balance. A prior purchase is unrelated, even
+    -- when the next sale and repair happen to cancel each other out.
+    if reconcile(now, due, delta, sameVisit) then return true end
+    if not prev.prior or GetTime() - prev.priorAt > Receipts.WINDOW then return false end
+    local priorDelta = now.money - prev.prior
+    -- A net-negative payment may have preceded the bag notification.
+    if delta == 0 then return reconcile(now, due, priorDelta, sameVisit) end
+    -- The HIVE button may have just recorded the very same repair.
+    return now.session.repairCopper > prev.priorRepairs and priorDelta == due
 end
 
 local function account()
@@ -131,7 +147,7 @@ local function matchedPrice(prev, now, sales)
 end
 
 local function expire()
-    if pending and (pending.session ~= ns.db.session or GetTime() - pending.at > RECEIPT_WINDOW) then pending = nil end
+    if pending and (pending.session ~= ns.db.session or GetTime() - pending.at > Receipts.WINDOW) then pending = nil end
 end
 
 local function settle(now)
@@ -166,9 +182,13 @@ local function accountChanged()
         -- Repairs don't necessarily trigger another bag notification.
         -- Don't consume a positive change that may precede the bag event.
         local balance = Receipts.Balance()
-        if balance and balance.money < before.history.money then
-            before.history.priorAt, before.history.priorRepairs = GetTime(), balance.session.repairCopper
-            before.history.prior, before.history.money = before.history.money, balance.money
+        local history = before.history
+        if not balance or balance.session ~= history.session then return end
+        if balance.money < history.money then
+            history.priorAt, history.priorRepairs = GetTime(), balance.session.repairCopper
+            history.prior, history.money = history.money, balance.money
+        else
+            restoreRepair(history, balance)
         end
     end
 end
@@ -206,7 +226,7 @@ local function finishVisit()
     accountChanged()
     if not pending then return end
     local receipt = pending
-    C_Timer.After(RECEIPT_WINDOW, function()
+    C_Timer.After(Receipts.WINDOW, function()
         if pending == receipt then pending = nil end
     end)
 end

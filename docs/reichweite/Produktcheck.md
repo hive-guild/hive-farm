@@ -20,7 +20,7 @@ Deine aktuelle Session kann weiterlaufen. Lass **Neu** dafür in Ruhe.
 4. Probiere bei Gelegenheit den HIVE-Knopf. Fahr zuerst mit der Maus darüber und verkaufe nur, wenn du alles im Angebot abgeben willst. Auch älterer Plunder kann darin liegen. Sein Erlös fehlt absichtlich unter **Erhalten**.
 5. Prüfe den Betrag nach `/reload`. In der Kompaktansicht weicht er bei sechs oder weniger freien Plätzen der Taschenwarnung. Über dem Goldbetrag und unter **Session → Erhalten** stehen die Einzelbeträge bis aufs Kupfer.
 6. Falls du ohnehin reparierst, verkauf direkt davor einen neuen Stapel. Unter **Erhalten** zählt der volle Verkaufspreis. Die eigene Reparatur geht nur einmal von der Nettosumme ab. Eine Gildenreparatur kostet dich nichts.
-7. Wenn du das Fenster direkt nach dem Verkauf schließt, kann eine bereits beobachtete Abgabe noch 1,5 Sekunden lang bestätigt werden. Fehlt bei einem manuellen Verkauf der passende Rückkaufeintrag, bleibt der Wert offen.
+7. Wenn du das Fenster direkt nach dem Verkauf schließt, kann eine bereits beobachtete Abgabe noch 1,5 Sekunden lang bestätigt werden. Dafür muss die Abgabe vor dem Schließen erkennbar sein. Bei einem manuellen Verkauf muss auch der Rückkaufeintrag passen. Wenn du gleichzeitig reparierst, braucht HIVE Farm dafür einen Hinweis, solange der Händler noch offen ist. Fehlt der Nachweis, bleibt der Wert offen.
 
 **Ein Beispiel.** Bei 2g in Münzen und 3g Beute zum Händlerpreis steht vor dem Verkauf 2g unter **Erhalten** und 3g unter **Offen**. Danach sind es 5g und 0g. Der Sessionwert bleibt in beiden Fällen bei 5g.
 

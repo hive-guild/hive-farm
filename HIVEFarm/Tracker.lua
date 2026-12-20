@@ -18,6 +18,7 @@ local pendingRepairAt = 0
 local lastMerchantSpend = 0
 local lastMerchantSpendAt = 0
 local inMerchant = false
+local repairGraceUntil
 local inTrade = false
 local inMail = false
 local inBank = false
@@ -3059,19 +3060,32 @@ local function readRepairCost()
     return 0
 end
 
+-- Repair All already moved the quote to pending. A money or durability
+-- notification can still report the original quote while the server catches up.
+local function staleRepairQuote(cost, now)
+    return lastRepairEstimate == 0 and cost > 0 and cost == pendingRepairAmount and now - pendingRepairAt <= 3
+end
+
 -- A merchant may send one wallet update for selling loot and repairing gear.
 -- Only a matching, observed repair can explain the shortfall on a proven sale.
-function Tracker.ConfirmVendorRepair(amount, money, walletChanged)
-    if not inMerchant or not Tracker.CanProcessLoot() or amount <= 0 then return false end
-    local cost, valid = readRepairCost()
-    if not valid then return false end
-    local pending = pendingRepairAmount == amount and monoNow() - pendingRepairAt <= 3
-        and cost == lastRepairEstimate
-    -- An unchanged wallet needs a repair click or durability event as well.
-    -- Removing damaged gear can lower the quote on its own.
-    if not pending and (not walletChanged or lastRepairEstimate - cost ~= amount) then return false end
-    lastMoney, lastRepairEstimate = money, cost
-    pendingRepairAmount, lastMerchantSpend = 0, 0
+function Tracker.ConfirmVendorRepair(amount, money, walletChanged, sameVisit)
+    if amount <= 0 or not Tracker.CanProcessLoot() then return false end
+    local now = monoNow()
+    local pending = pendingRepairAmount == amount and now - pendingRepairAt <= 3
+    if inMerchant then
+        if not sameVisit then return false end
+        local cost, valid = readRepairCost()
+        if not valid then return false end
+        -- A quote alone can fall when damaged gear leaves a bag.
+        if not (pending and cost == lastRepairEstimate)
+            and not (walletChanged and lastRepairEstimate - cost == amount) then return false end
+        lastRepairEstimate = cost
+    elseif not pending or not repairGraceUntil or now > repairGraceUntil then
+        -- After close only a repair witnessed while the merchant was open
+        -- can complete an existing receipt. The quote is no longer reliable.
+        return false
+    end
+    lastMoney, pendingRepairAmount, lastMerchantSpend, repairGraceUntil = money, 0, 0, nil
     Tracker.AddRepairCost(amount)
     return true
 end
@@ -3117,7 +3131,7 @@ function Tracker.OnMoneyChanged()
                     if paidRepair > 0 then
                         pendingRepairAmount, pendingRepairAt = paidRepair, now
                     end
-                    lastRepairEstimate = newRep
+                    if not staleRepairQuote(newRep, now) then lastRepairEstimate = newRep end
                 end
             end
         end
@@ -4042,6 +4056,7 @@ ns.On("LOGIN_DATA", function()
         pendingMap = nil
         pendingCombine = nil
         inMerchant, inTrade, inMail, inBank, inAuction = false, false, false, false, false
+        pendingRepairAmount, repairGraceUntil = 0, nil
     end)
     ns.RegisterEvent("UNIT_SPELLCAST_SENT", function(event, unit, _, castGUID, spellID)
         onCombineSpell(event, unit, castGUID, spellID)
@@ -4075,18 +4090,19 @@ ns.On("LOGIN_DATA", function()
     ns.RegisterEvent("GET_ITEM_INFO_RECEIVED", function(_, id, ok) Tracker.OnItemDataLoaded(id, ok) end)
     ns.RegisterEvent("PLAYER_LOGOUT", function() Tracker.OnLogout() end)
     ns.RegisterEvent("MERCHANT_SHOW", function()
-        inMerchant = true
+        inMerchant, repairGraceUntil = true, nil
         lastRepairEstimate = readRepairCost()
         pendingRepairAmount = 0
         lastMerchantSpend = 0
         Tracker.SnapshotConsumables()
     end)
     ns.RegisterEvent("MERCHANT_CLOSED", function()
-        inMerchant = false
-        lastRepairEstimate = 0
-        pendingRepairAmount = 0
-        lastMerchantSpend = 0
-        blockPushedUntil = monoNow() + 1.5
+        local now = monoNow()
+        if inMerchant and pendingRepairAmount > 0 then
+            repairGraceUntil = now + ns.VendorReceipts.WINDOW
+        end
+        inMerchant, lastRepairEstimate, lastMerchantSpend = false, 0, 0
+        blockPushedUntil = now + 1.5
         Tracker.SnapshotConsumables()
     end)
     ns.RegisterEvent("UPDATE_INVENTORY_DURABILITY", function()
@@ -4106,7 +4122,7 @@ ns.On("LOGIN_DATA", function()
                 pendingRepairAmount = pendingRepairAmount + drop
                 pendingRepairAt = now
             end
-        elseif newRep > lastRepairEstimate then
+        elseif newRep > lastRepairEstimate and not staleRepairQuote(newRep, now) then
             lastRepairEstimate = newRep
         end
     end)
