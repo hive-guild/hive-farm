@@ -296,20 +296,82 @@ return function(test, eq, boot)
         eq(n.Tracker.GetStats().gross, 0)
     end)
 
+    test("Compact and window prompts stay legible without restyling the live breakdown", function()
+        for _, locale in ipairs({ "deDE", "enUS" }) do
+            local e, n = boot({ locale = locale })
+            local function hint(fs, size, shadow, color)
+                eq(fs._font[1], n.Media.FONT_STRONG)
+                eq(fs._font[2], size)
+                eq(fs._font[3], "")
+                eq(fs._roundLayout, true)
+                eq(fs._shadow[1], shadow)
+                eq(fs._shadow[2], -shadow)
+                if color then
+                    for i = 1, 3 do eq(fs._textColor[i], color[i]) end
+                end
+            end
+            local cfg, c = n.db.hud, n.UI.COLOR
+            cfg.showLootTicker = true
+            n.HUD.SetShown(true)
+            local tile = find(e, "runBlock")
+            for _, scale in ipairs({ 0.70, 0.85, 1, 1.25, 1.50 }) do
+                cfg.scale = scale
+                for _, floating in ipairs({ true, false }) do
+                    cfg.frameless = floating
+                    n.HUD.Refresh()
+                    hint(tile.readyHint, 14, floating and 1 or 0, not floating and c.text2)
+                    hint(tile.lootEmpty, 13, floating and 1 or 0, floating and c.text2 or c.text3)
+                    eq(tile.readyHint:IsShown(), true)
+                    eq(tile.readyHint:GetText(), n.L.HUD_READY_HINT)
+                    eq(tile.lootEmpty:IsShown(), true)
+                    eq(tile.splitLbl1:IsShown(), false)
+                    eq(tile.splitVal2:IsShown(), false)
+                end
+            end
+            cfg.showSplit = false
+            n.HUD.Refresh()
+            eq(tile.readyHint:IsShown(), false)
+            eq(tile.splitLbl1:IsShown(), false)
+            cfg.showSplit = true
+            n.HUD.Refresh()
+            eq(tile.readyHint:IsShown(), true)
+            n.Window.Show("session")
+            local session = find(e, "slotRows")
+            hint(session.lootEmpty, 14, 0, c.text2)
+            hint(session.visitsEmpty, 13, 0, c.text3)
+            hint(session.pbEmpty, 13, 0, c.text3)
+            n.Window.Show("stats")
+            hint(find(e, "colHeads").empty, 14, 0, c.text2)
+            n.Tracker.StartSession()
+            eq(tile.readyHint:IsShown(), false)
+            eq(tile.splitLbl1:IsShown(), true)
+            eq(tile.splitLbl1._font[1], n.Media.FONT_BODY)
+            eq(tile.splitLbl1._font[2], 13)
+            n.Tracker.ResetSession(false)
+            eq(tile.readyHint:IsShown(), true)
+            eq(tile.splitLbl1:IsShown(), false)
+        end
+    end)
+
     test("A running instance clock explains when loot starts, with matching pause and resume actions", function()
         for _, locale in ipairs({ "deDE", "enUS" }) do
             local e, n = boot({ locale = locale })
             n.HUD.SetShown(true)
             local tile, bar = find(e, "runBlock"), find(e, "runHit")
             visit(e, 209, "Zul'Farrak")
-            eq(tile.splitLbl1:GetText(), n.L.HUD_RUN_READY_HINT)
+            eq(tile.readyHint:IsShown(), true)
+            eq(tile.readyHint:GetText(), n.L.HUD_RUN_READY_HINT)
+            eq(tile.readyHint._textColor[1], n.UI.COLOR.amber[1])
+            eq(tile.splitLbl1:IsShown(), false)
             eq(n.db.session.running, false)
             n.HUD.SetMode("micro")
             bar.runHit._scripts.OnEnter(bar.runHit)
             assert(table.concat(e.GameTooltip.lines):find(n.L.HUD_RUN_READY_HINT, 1, true))
             n.HUD.SetMode("compact")
             n.Tracker.StartSession()
-            assert(tile.splitLbl1:GetText() ~= n.L.HUD_RUN_READY_HINT)
+            eq(tile.readyHint:IsShown(), false)
+            eq(tile.splitLbl1:IsShown(), true)
+            eq(tile.splitLbl1:GetText(), n.L.RAW_GOLD)
             e.state.now = e.state.now + 15
             n.Tracker.PauseSession()
             n.Window.Show("session")
@@ -346,7 +408,9 @@ return function(test, eq, boot)
             for _, timer in ipairs(e.state.tickers) do timer.cb() end
         end
         n.HUD.SetShown(true)
-        eq(find(e, "runBlock").splitLbl1:GetText(), n.L.HUD_READY_HINT)
+        local hint = find(e, "runBlock").readyHint
+        eq(hint:GetText(), n.L.HUD_READY_HINT)
+        hint.SetFont = function() error("tick rebuilt the hint font") end
         local get = n.Tracker.GetStats
         n.Tracker.GetStats = function() error("idle poll") end
         tick()

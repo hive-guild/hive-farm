@@ -1,6 +1,14 @@
 # HIVE Farm im Spiel prüfen
 
-**Lokaler Stand 1.1.3-rc.2 für WoW Forever 1.60.1.** Der AddOns-Ordner ist mit diesem Checkout verknüpft. Falls WoW schon läuft, beende es ganz und starte es neu. Der Teststand bringt eine neue Lua-Datei mit. Mit `/hf status` prüfst du, welche Version geladen ist. Der letzte öffentlich geprüfte GitHub-Download ist 1.1.2.
+**Lokaler Stand 1.1.3-rc.3 für WoW Forever 1.60.1.** Der AddOns-Ordner ist mit diesem Checkout verknüpft. Von rc.2 aus genügt `/reload`. Läuft noch eine ältere Fassung, starte WoW einmal neu, damit es die zusätzliche Datei für Händlerverkäufe kennt. Mit `/hf status` prüfst du die geladene Version. Der letzte öffentlich geprüfte GitHub-Download ist 1.1.2.
+
+## Schrift im HUD vergleichen
+
+Lass deine aktuelle Session weiterlaufen. Die Hinweise im Menü und in der Kurztour kannst du jederzeit mit `/hf` ansehen. Für die Startzeile warte bis zur nächsten frischen Session.
+
+1. Wähle im Reiter **HUD** die **Kompakt-Kachel**. Schalte **Gold aufschlüsseln** und **Kurze Drop-Liste** ein. Vergleiche bei deiner üblichen Skalierung den Start-Hinweis mit „Noch keine Drops“.
+2. Schau dir die Kachel mit und ohne Rahmen an. Nur ohne Rahmen haben die beiden Zeilen einen Schatten. Im Dungeon soll der Hinweis auf die laufende Uhr in eine Zeile passen.
+3. Klick auf **Start**. Die Beträge sollen den Hinweis ersetzen, ohne dass die Kachel springt. Stell danach deine gewohnte Ansicht wieder ein.
 
 ## „Erhalten“ im Spiel prüfen
 

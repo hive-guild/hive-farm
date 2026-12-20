@@ -139,6 +139,23 @@ function UI.Text(parent, size, color, style, flags)
     return fs
 end
 
+-- Prompts and small instructions have to hold up over a translucent HUD.
+-- Round only their own layout, never a parent or a secure overlay.
+function UI.Hint(parent, size, color)
+    local fs = UI.Text(parent, size or 13, color or COLOR.text3, "strong")
+    fs:SetRoundLayoutToNearestPixel(true)
+    return fs
+end
+
+function UI.SetFloatingShadow(fs, floating)
+    if floating then
+        fs:SetShadowOffset(1, -1)
+        fs:SetShadowColor(0, 0, 0, 1)
+    else
+        fs:SetShadowOffset(0, 0)
+    end
+end
+
 function UI.SetFloatingLegibility(fs, floating, size, style)
     if not fs then return end
     if floating then
@@ -148,12 +165,10 @@ function UI.SetFloatingLegibility(fs, floating, size, style)
         local sz = math.max(12, size or 13)
         local flags = (sz >= 20) and "OUTLINE" or ""
         ns.Media.SetFont(fs, sz, floatStyle, flags)
-        fs:SetShadowOffset(1, -1)
-        fs:SetShadowColor(0, 0, 0, 1)
     else
         ns.Media.SetFont(fs, math.max(12, size or 13), style, "")
-        fs:SetShadowOffset(0, 0)
     end
+    UI.SetFloatingShadow(fs, floating)
 end
 
 -- Item icon with Blizzard's baked-in bevel trimmed off and a crisp 1px black keyline behind it.
@@ -858,14 +873,14 @@ function UI.Toggle(parent, width, label, subtext, getVal, setVal, rowHeight)
     lbl:SetText(label)
     row.label = lbl
 
-    local noteFs = UI.Text(row, 12, COLOR.textDim, "body")
+    local noteFs = UI.Hint(row, 12)
     noteFs:SetPoint("RIGHT", sw, "LEFT", -8, 0)
     noteFs:SetJustifyH("RIGHT")
     noteFs:Hide()
     row.noteFs = noteFs
 
     if subtext then
-        local sub = UI.Text(row, 13, COLOR.text3, "body")
+        local sub = UI.Hint(row)
         sub:SetPoint("TOPLEFT", lbl, "BOTTOMLEFT", 0, -3)
         sub:SetWidth(width - INSET)
         sub:SetJustifyH("LEFT")

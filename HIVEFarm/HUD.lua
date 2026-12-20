@@ -644,7 +644,13 @@ local function buildCompact(parent)
     f.totalLbl:SetPoint("TOPRIGHT", f.totalVal, "BOTTOMRIGHT", 0, -2)
     f.totalLbl:SetText(L.SESSION_LABEL)
 
-    -- Tiered split row (separate FontStrings so colors stay sharp in WoW, frameless & previews)
+    -- The start prompt shares the row, but not the narrower type used for amounts.
+    f.readyHint = UI.Hint(f.gphBlock, 14, C.text2)
+    f.readyHint:SetPoint("TOPLEFT", 11, -64)
+    f.readyHint:SetWidth(TILE_W - 24)
+    f.readyHint:SetJustifyH("LEFT")
+    f.readyHint:SetWordWrap(false)
+
     f.splitLbl1 = UI.Text(f.gphBlock, 12, C.text3, "body")
     f.splitLbl1:SetPoint("TOPLEFT", 11, -65)
     f.splitVal1 = UI.Text(f.gphBlock, 12, C.goldCoin, "num")
@@ -905,7 +911,7 @@ local function buildCompact(parent)
     f.lootTitle:SetPoint("TOPLEFT", 2, -8)
     f.lootTitle:SetText(L.SEC_LOOT)
 
-    f.lootEmpty = UI.Text(f.lootBlock, 12, C.textDim, "body")
+    f.lootEmpty = UI.Hint(f.lootBlock)
     f.lootEmpty:SetJustifyH("CENTER")
     f.lootEmpty:SetText(L.HUD_LOOT_EMPTY or "No drops yet")
     f.lootEmpty:Hide()
@@ -1580,6 +1586,7 @@ local function applyFloatingLegibility(frameless)
         UI.SetFloatingLegibility(cf.gphUnit, frameless, 13, "body")
         UI.SetFloatingLegibility(cf.totalVal, frameless, 16, "num")
         UI.SetFloatingLegibility(cf.totalLbl, frameless, 13, "body")
+        UI.SetFloatingShadow(cf.readyHint, frameless)
         UI.SetFloatingLegibility(cf.splitLbl1, frameless, 13, "body")
         UI.SetFloatingLegibility(cf.splitVal1, frameless, 13, "num")
         -- Keep tiny middot separator crisp without thick outline blob in frameless mode
@@ -1605,7 +1612,7 @@ local function applyFloatingLegibility(frameless)
         UI.SetFloatingLegibility(cf.lockCountFs, frameless, 13, "num")
         UI.SetFloatingLegibility(cf.lockMeta, frameless, 13, "num")
         UI.SetFloatingLegibility(cf.lootTitle, frameless, 12, "strong")
-        UI.SetFloatingLegibility(cf.lootEmpty, frameless, 12, "body")
+        UI.SetFloatingShadow(cf.lootEmpty, frameless)
         for i = 1, #cf.lootRows do
             UI.SetFloatingLegibility(cf.lootRows[i].name, frameless, 12, "body")
             UI.SetFloatingLegibility(cf.lootRows[i].qty, frameless, 12, "num")
@@ -1912,7 +1919,8 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
 
     local hint = cfg.showSplit and not isLiveOrData and not stats.autoPauseReason
     local showSplit = cfg.showSplit and not hint
-    f.splitLbl1:SetShown(cfg.showSplit)
+    f.readyHint:SetShown(hint)
+    f.splitLbl1:SetShown(showSplit)
     f.splitVal1:SetShown(showSplit)
     f.splitDot:SetShown(showSplit)
     f.splitLbl2:SetShown(showSplit)
@@ -1920,9 +1928,9 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
     local wellH = cfg.showSessionTotal and 66 or 58
     if hint then
         local timerOnly = run.active and not run.paused
-        local hintCol = timerOnly and C.amber or metaCol
-        f.splitLbl1:SetText(timerOnly and L.HUD_RUN_READY_HINT or L.HUD_READY_HINT)
-        f.splitLbl1:SetTextColor(hintCol[1], hintCol[2], hintCol[3], 1)
+        local hintCol = timerOnly and C.amber or (fl and FRAMELESS_META_COL or C.text2)
+        f.readyHint:SetText(timerOnly and L.HUD_RUN_READY_HINT or L.HUD_READY_HINT)
+        f.readyHint:SetTextColor(hintCol[1], hintCol[2], hintCol[3], 1)
         wellH = 88
     elseif showSplit then
         local wholeSplit = math.abs(stats.gross or 0) >= 1000000
@@ -2206,7 +2214,7 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
             f.lootEmpty:SetText(L.HUD_LOOT_EMPTY or "No drops yet")
             f.lootEmpty:ClearAllPoints()
             f.lootEmpty:SetPoint("CENTER", f.lootBlock, "TOP", 0, -(26 + rowsAreaH * 0.5 - 1))
-            local ec = fl and C.text2 or C.textDim
+            local ec = fl and C.text2 or C.text3
             f.lootEmpty:SetTextColor(ec[1], ec[2], ec[3], 1)
         end
         local lootH = 26 + rowsAreaH + 4

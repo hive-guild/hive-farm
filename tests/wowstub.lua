@@ -128,6 +128,10 @@ local function makeWidget(kind, name, parent, template, state)
     function w:SetTexCoord(...) self._texCoord = { ... } end
     function w:SetSnapToPixelGrid() end
     function w:SetTexelSnappingBias() end
+    function w:SetRoundLayoutToNearestPixel(enabled)
+        guardCombat("SetRoundLayoutToNearestPixel")
+        self._roundLayout = enabled
+    end
     function w:SetFont(face, sz, flags) self._font = { face, sz, flags } end
     function w:GetFont() return "Fonts\\FRIZQT__.TTF", 12, "" end
     function w:SetTextColor(r, g, b, a) self._textColor = { r, g, b, a } end

@@ -291,6 +291,11 @@ local function exportPoints(w)
 end
 
 local function exportWidget(w)
+    if metrics and w.readyHint and w.readyHint:IsShown() then
+        -- WoW can space the same glyphs more widely than our Inter advance table.
+        local hint = w.readyHint
+        assert(measure(hint) * 1.10 <= hint:GetWidth(), "Tight HUD prompt: " .. hint:GetText())
+    end
     local o = {
         id = w._pid,
         kind = w._kind,
@@ -731,6 +736,9 @@ local function hudSet(locale, mode)
             e.FireEvent("ZONE_CHANGED_NEW_AREA")
             assert(n.Tracker.GetRunState().active and not n.db.session.running)
             snapshot(e, prefix .. "timer-only-" .. tag, HUD_FOCUS)
+            n.db.hud.scale = 0.85
+            n.Emit("HUD_CHANGED")
+            snapshot(e, prefix .. "timer-small-" .. tag, HUD_FOCUS)
         end
     end
     -- (b) running session with gold + loot, split & loot ticker on
@@ -777,6 +785,12 @@ local function hudSet(locale, mode)
             n.Tracker.ResetSession(false)
             refreshAll(n)
             snapshot(e, prefix .. "h-loot-empty-" .. tag, HUD_FOCUS)
+            n.db.hud.scale = 0.70
+            n.Emit("HUD_CHANGED")
+            snapshot(e, prefix .. "ready-small-" .. tag, HUD_FOCUS)
+            n.db.hud.scale, n.db.hud.frameless = 1, true
+            n.Emit("HUD_CHANGED")
+            snapshot(e, prefix .. "ready-frameless-" .. tag, HUD_FOCUS)
         end
     end
     -- (c) instance: 4/5 lockouts, run timer vs PB, DE button, low bags
@@ -933,6 +947,8 @@ local function valueSet(locale)
     local e, n = worldEnv(locale)
     n.Window.Show("session")
     snapshot(e, "window-session-ready-" .. locale, WIN_FOCUS)
+    n.Window.Show("stats")
+    snapshot(e, "window-stats-ready-" .. locale, WIN_FOCUS)
     n.Window.Toggle()
     n.Tracker.StartSession()
     e.state.now = e.state.now + 120
