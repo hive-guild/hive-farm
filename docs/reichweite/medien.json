@@ -44,8 +44,8 @@
     "format": "png",
     "name": "Kompaktansicht",
     "use": "Unverdeckter Ausschnitt für Rückfragen zur Session. Beispieldaten beim Teilen dazuschreiben.",
-    "de": "Die Kachel zeigt nach 51 Minuten und 8 Sekunden einen geschätzten Beutewert von 52 Gold und 74 Silber, den letzten Run und vier von fünf Besuchen.",
-    "en": "After 51 minutes 8 seconds, the compact tile shows a sample loot estimate of 52 gold 74 silver, the last run and four of five visits."
+    "de": "Auf der Kachel sind von 52 Gold 74 Silber Beutewert im Beispiel 31 Gold 67 Silber Münzen und Händlerwert. Die übrigen 21 Gold 7 Silber sind Schätzungen für Auktionen oder Entzaubern.",
+    "en": "The sample session is worth 52g 74s. Coins and vendor value account for 31g 67s. Auction and disenchant estimates account for the remaining 21g 07s."
   },
   {
     "key": "ui-pace",
@@ -60,8 +60,8 @@
     "format": "png",
     "name": "Statistik",
     "use": "Für Fragen zum Median. Der Ausschnitt zeigt zum Vergleich auch andere Farmspots.",
-    "de": "Statistik mit Beispieldaten für sechs Farmspots. Für Zul’Farrak stehen vier Runs und ein typischer Beutewert von geschätzten 12 Gold und 57 Silber pro Run.",
-    "en": "Sample statistics for six farming spots. The Zul’Farrak row lists four runs with a median loot estimate of 12 gold 57 silver per run."
+    "de": "Beispielvergleich von sechs Farmspots. Zul’Farrak liegt mit 64 Gold pro Stunde vor Maraudon mit 61. Pro typischem Run liegt Maraudon mit 12 Gold 78 Silber vor Zul’Farrak mit 12 Gold 57 Silber. Die Werte enthalten Schätzungen.",
+    "en": "Sample stats for six farming spots. Zul’Farrak leads on gold per hour, 64g to Maraudon’s 61g. Median loot per run is 12g 78s in Maraudon and 12g 57s in Zul’Farrak. Values include estimates."
   },
   {
     "key": "github-1280x640",

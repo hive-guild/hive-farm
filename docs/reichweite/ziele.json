@@ -44,7 +44,7 @@
       "hivefarm": "https://wowup.io/addons/search?q=hivefarm&game=forever",
       "Vorgaben": "https://wowup.io/guide/wowup/hub"
     },
-    "text": "I maintain HIVE Farm for WoW Forever. Searching the Hub website with WoW Forever selected returned no matches for “HIVE Farm” or “hivefarm” on 20 December. Could you check whether the Hub picked up this release?\n\nhttps://github.com/hive-guild/hive-farm/releases/tag/v1.1.2\n\nHIVEFarm-1.1.2-forever.zip has HIVEFarm/HIVEFarm.toc at the top level of the addon folder. The TOC says 16001, and release.json lists flavor “forever” and interface 16001. Is anything else needed on our end?"
+    "text": "I maintain HIVE Farm for WoW Forever. Searching the Hub website with WoW Forever selected returned no matches for “HIVE Farm” or “hivefarm” on 20 December. Could you check whether the Hub picked up this release?\n\nhttps://github.com/hive-guild/hive-farm/releases/tag/v1.1.2\n\nHIVEFarm-1.1.2-forever.zip has HIVEFarm/HIVEFarm.toc at the top level of the addon folder. The TOC says 16001, and release.json lists flavor “forever” and interface 16001. Is anything missing from the release?"
   },
   {
     "id": "github",
@@ -124,7 +124,7 @@
     "links": {
       "Eintrag im Forever-Verzeichnis": "https://wowforeveraddons.com/addons/hive-combat"
     },
-    "text": "For dungeon farming, our separate addon HIVE Farm tracks loot, gold per hour and your last few runs in the same instance.\nhttps://www.curseforge.com/wow/addons/hive-farm"
+    "text": "HIVE Farm tracks gold per hour and compares loot across runs of the same dungeon.\nhttps://www.curseforge.com/wow/addons/hive-farm"
   },
   {
     "id": "wert",
@@ -135,8 +135,8 @@
     "place": "HIVE → Addon-Hilfe, alternativ ein einzelner Bildbeitrag im eigenen Feed",
     "guide": "Besonders passend, wenn jemand „Sicher“ mit dem aktuellen Taschenstand verwechselt. Die Zahlen gehören zum Beispielbild. Bei einer Antwort genügt die Erklärung ohne Link.",
     "asset": "wert-de.png",
-    "title": "Wie viel von den 52g 74s habe ich schon?",
-    "text": "Das siehst du an der Summe allein noch nicht. In unserem Beispiel stehen 31g 67s unter „Sicher“. Da zählen auch Sachen mit, die noch in der Tasche liegen und die ich beim Händler verkaufen könnte.\n\nDie übrigen 21g 07s sind geschätzt. Was davon übrig bleibt, weißt du erst nach dem Verkauf. Deshalb hat die Summe in HIVE Farm einen Stern."
+    "title": "Was steckt in den 52g 74s?",
+    "text": "Im Beispiel stehen 31g 67s unter „Sicher“. Das sind geplünderte Münzen und der Händlerwert der Beute. Ein Teil davon kann also noch in der Tasche liegen.\n\nDie übrigen 21g 07s sind eine Schätzung fürs AH oder fürs Entzaubern. Deshalb steht in HIVE Farm ein Stern an der Summe."
   },
   {
     "id": "short-de",
@@ -154,7 +154,7 @@
     },
     "asset": "zf-de.mp4",
     "title": "Zul’Farrak in 11:50. Was war die Beute wert? | WoW Forever",
-    "text": "16g 66s für den letzten Run. 12g 57s im Median. Beide Werte sind Beispiele mit geschätzten Preisen.\n\nWir entwickeln HIVE Farm für WoW Forever. Vor dem ersten Pull /hf start eingeben, nach drei vollen Runs im selben Dungeon /hf stats. Auf CurseForge findest du uns unter HIVE Farm."
+    "text": "16g 66s für die letzte Runde ZF, 12g 57s im Median über alle vier Runs. Die Zahlen sind Beispiele und enthalten geschätzte Preise.\n\nMit HIVE Farm gibst du vor dem ersten Pull /hf start ein. Nach drei vollen Runs im selben Dungeon siehst du den Vergleich mit /hf stats.\n\nAuf CurseForge findest du das Addon unter HIVE Farm."
   },
   {
     "id": "short-en",
@@ -171,7 +171,7 @@
     },
     "asset": "zf-en.mp4",
     "title": "Zul’Farrak in 11:50. How did the loot compare? | WoW Forever",
-    "text": "The last run came to 16g 66s. The median for all four was 12g 57s. These are sample runs with estimated prices.\n\nWe make HIVE Farm for WoW Forever. Type /hf start before the first pull, then /hf stats after three full runs of the same dungeon. Search for HIVE Farm on CurseForge."
+    "text": "The last ZF run came to 16g 66s in loot. The median for all four was 12g 57s. These are sample runs with estimated prices.\n\nType /hf start before the first pull. After three full runs of the same dungeon, open /hf stats to compare them.\n\nSearch for HIVE Farm on CurseForge."
   },
   {
     "id": "reddit-addon",
@@ -181,14 +181,16 @@
     "when": "Erste Wahl · mit Screenshots",
     "url": "https://www.reddit.com/r/wowaddons/comments/1yib02i/hive_farm_wow_forever_gold_farming_addon/",
     "place": "Erst den bisherigen Thread prüfen. Der Titel ist für einen zulässigen neuen Beitrag gedacht.",
-    "guide": "Zeig das HUD vor dem Wechsel auf den Reset-Char und nach der Rückkehr zum Farmer. Lass auf beiden Spielbildern den Beutewert der Session und den Instanzzähler sichtbar. Prüfe die Regeln zu Eigenwerbung, KI und Links. Die Kennzeichnung „AI Disclaimer“ gehört ans Ende.",
+    "guide": "Zuerst die Statistik mit ZF und Maraudon, dann die Kachel und die schmale Leiste. Der Text bezieht sich auf das erste Bild. Die drei Ansichten stammen aus der Offline-Vorschau. Prüfe, ob sie zugelassen sind. Bei eigenen Spielbildern den Vergleich und den Bildhinweis anpassen. Die Kennzeichnung „AI Disclaimer“ gehört ans Ende.",
     "links": {
       "Regeln": "https://www.reddit.com/r/wowaddons/about/rules/",
       "Hinweis des AutoModerators": "https://www.reddit.com/r/wowaddons/comments/1xopi5f/forever_leveling_bis_update/",
+      "Text und drei Bilder · ZIP": "HIVE-Farm-Reddit.zip",
       "Reddit-Leitfaden und deutsche Fassung": "Reddit.md"
     },
-    "title": "We built HIVE Farm for WoW Forever dungeon farming",
-    "text": "We've been working on HIVE Farm, a gold per hour addon just for WoW Forever. When you hop on an alt for a quick dungeon reset, your session doesn't drop. You log back in and pick up right where you left off.\n\nIt also times your runs and counts the ones it sees toward the 5/h lockout so you don't lose track.\n\nhttps://www.curseforge.com/wow/addons/hive-farm\n\nAI Disclaimer: AI helped with code, tests, and this post."
+    "assets": ["ui-stats-en.png", "ui-compact-en.png", "ui-pace-en.png"],
+    "title": "Comparing ZF and Maraudon with HIVE Farm in WoW Forever",
+    "text": "In the first screenshot, ZF wins on gold per hour, but a typical Mara run is worth 21 silver more.\n\nThe “Typical run” column in /hf stats shows the median loot value of your last three to five full runs per dungeon. That way, one lucky drop doesn’t skew the numbers as much.\n\nHIVE Farm’s compact HUD separates coins and vendor value from AH and disenchant estimates. The slim bar shows your run timer and instance count.\n\nThe screenshots use sample data.\n\nhttps://www.curseforge.com/wow/addons/hive-farm\n\nAI Disclaimer: AI helped with code, tests, and this post."
   },
   {
     "id": "reddit-forever",
@@ -205,7 +207,7 @@
       "Reddit-Leitfaden": "Reddit.md"
     },
     "title": "HIVE Farm shows what a typical ZF run is worth",
-    "text": "Say the loot from five ZF runs is worth 11g, 12g, 12g, 13g and 52g. That’s 20g a run on average, even though four of the five runs were worth 13g or less.\n\nWe made HIVE Farm for WoW Forever. It tracks gold per hour and shows the median loot value of your last 3 to 5 full runs in each dungeon. Here that’s 12g.\n\nUse /hf start before your first pull and /hf stats after your third run.\n\nhttps://www.curseforge.com/wow/addons/hive-farm\n\nWe used AI tools for coding, testing and drafting this post."
+    "text": "Say your last five ZF runs were worth 11g, 12g, 12g, 13g and 52g in loot. That averages out to 20g a run. Only one run even broke 13g.\n\nIn HIVE Farm, /hf stats shows the median for each dungeon. Here that’s 12g. It kicks in after three full runs and uses up to five.\n\nhttps://www.curseforge.com/wow/addons/hive-farm\n\nAI helped with code, tests, and this post."
   },
   {
     "id": "reddit-ui",
@@ -222,7 +224,7 @@
     },
     "asset": "ui-pace-en.png",
     "title": "[Addon] HIVE Farm’s dungeon HUD for WoW Forever",
-    "text": "We made this little bar for HIVE Farm, our WoW Forever addon. Type /hf micro to switch to this layout.\n\nGold per hour goes on top. In dungeons, the run timer sits underneath. The four orange bars mean HIVE Farm has counted four of the five instance entries for the hour.\n\nThe numbers in the preview are examples.\n\nWe used AI tools for coding, testing and drafting this post."
+    "text": "If you’re short on screen space, /hf micro switches HIVE Farm to the layout in the screenshot.\n\nGold per hour stays on top. In a dungeon, the timer sits just below it. Each orange block is an instance entry HIVE Farm has counted toward the hourly limit.\n\nThe preview uses sample data.\n\nAI helped with code, tests, and this post."
   },
   {
     "id": "reddit-economy",
@@ -264,7 +266,7 @@
       "Optionaler Projektlink": "https://www.curseforge.com/wow/addons/hive-farm"
     },
     "asset": "zf-de.png",
-    "text": "Wie vergleicht ihr eure ZF-Runs, wenn bei einem Boss ein richtig teures Teil fällt?\n\nIch entwickle HIVE Farm. In unserer Beispielrunde waren es 16g 66s Beutewert, der Median aus vier Runs lag bei 12g 57s. Da stecken auch Schätzungen drin.\n\nMich interessiert der Vergleich mit reinen Händlerpreisen. Falls jemand gerade ZF läuft, würden mir Klasse, Route und der typische Wert nach drei vollen Runs helfen. In HIVE Farm geht das mit /hf start vor dem ersten Pull und /hf stats nach dem dritten Run. Lasst die Namen auf Screenshots gern weg."
+    "text": "Was kommt bei euch in ZF pro Runde zusammen, wenn ihr nur mit Händlerpreisen rechnet?\n\nIm Beispiel mit HIVE Farm war der letzte Run 16g 66s wert, der Median über vier Runs lag bei 12g 57s. Da stecken noch Schätzungen fürs AH und fürs Entzaubern drin.\n\nFalls ihr gerade ZF lauft, wären Klasse, Route und der Wert unter „Typischer Run“ interessant. Die Spalte findet ihr nach drei vollen Runs mit /hf stats. Namen auf Screenshots gern ausblenden."
   },
   {
     "id": "mod-en",
@@ -278,7 +280,7 @@
     "links": {
       "Alternative für NA": "https://discord.com/invite/wowforever"
     },
-    "text": "Hi, I work on HIVE Farm for WoW Forever. Could I ask here how people count time spent waiting for the next dungeon entry? I have a sample image of our instance counter and a CurseForge link. Are either of those OK to include, and which channel would you recommend? I used AI tools for code, testing and wording."
+    "text": "Hi, I work on HIVE Farm for WoW Forever. Could I ask here how people count time spent waiting for the next dungeon entry? I have a sample image of the instance counter and a CurseForge link. Are either of those OK to include, and which channel would you recommend? I used AI tools for code, testing and wording."
   },
   {
     "id": "discord-en",
@@ -293,7 +295,7 @@
       "Optionaler Projektlink": "https://www.curseforge.com/wow/addons/hive-farm"
     },
     "asset": "limit-en.png",
-    "text": "When you compare gold per hour in ZF, do you keep the clock running while you wait for another entry?\n\nI work on HIVE Farm. It counts visits locally, so 4/5 means the addon has seen four visits. A reset won’t free up a slot, and WoW has the final say. I’d like to know how much time people actually spend waiting. If you track it, how many minutes did you wait in your last hour, and which route did you run?"
+    "text": "When you compare gold per hour in ZF, do you keep the clock running while you wait to get back in?\n\nThe 4/5 in HIVE Farm means it’s counted four instance entries locally. A reset won’t free up a slot. WoW decides when you can enter again.\n\nHow long did you spend waiting in your last hour of ZF, and which route did you run?"
   },
   {
     "id": "blizzard",
@@ -303,7 +305,7 @@
     "when": "Nach einer gemessenen Stunde",
     "url": "https://eu.forums.blizzard.com/de/wow/c/world-of-warcraft-forever/allgemeine-diskussion-zu-wow-forever/256",
     "place": "WoW Forever → Allgemeine Diskussion zu WoW Forever",
-    "guide": "Lies die aktuellen Forenregeln und prüfe, ob die Auswertung ins Thema passt. Der Entwurf nennt deine Rolle. Er enthält keinen Werbelink. Verwende nur eigene, überprüfte Zahlen und ergänze bei Bedarf den verlangten KI-Hinweis.",
+    "guide": "Lies die aktuellen Forenregeln und prüfe, ob die Auswertung ins Thema passt. Der Entwurf enthält keinen Werbelink. Verwende nur eigene, überprüfte Zahlen und ergänze bei Bedarf den verlangten KI-Hinweis.",
     "links": {
       "Richtlinien": "https://eu.forums.blizzard.com/de/wow/guidelines",
       "Beitrag zu Addons": "https://eu.forums.blizzard.com/de/wow/t/340754"

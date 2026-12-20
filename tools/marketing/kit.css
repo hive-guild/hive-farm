@@ -69,6 +69,9 @@ p{margin-top:13px}
 .foot{margin-top:8px}
 #postasset a{display:inline-flex;gap:14px;align-items:center;margin-top:18px;font-size:15px}
 #postasset img{width:128px;height:80px;object-fit:contain;object-position:left center;border-radius:3px}
+#postasset.gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:12px}
+#postasset.gallery a{flex-direction:column;align-items:flex-start;gap:8px;font-size:14px}
+#postasset.gallery img{width:100%;height:130px;object-position:center;background:#0b0d11}
 #scheduled .button{margin-top:14px}
 #antworten{margin:48px 0 0;max-width:none;padding-top:20px}
 #answers{margin-top:20px;border-top:1px solid var(--edge)}

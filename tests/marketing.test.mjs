@@ -108,6 +108,16 @@ test("Copy stays on the published release and sends readers to the exact destina
   }
 });
 
+test("Public posts go straight to the feature without introducing the developer or a team", () => {
+  const posts = JSON.parse(source("docs/reichweite/ziele.json"));
+  const announcements = JSON.parse(source("docs/curseforge/launch.json"));
+  const templates = posts.filter(p => p.group === "Eigene Kanäle" || p.id.startsWith("discord-"));
+  const texts = templates.map(p => p.text || announcements[p.source].text);
+  for (const body of [...texts, generate({}).texts.forum]) {
+    assert.doesNotMatch(body, /\b(?:our|we|my addon|I (?:made|built|work on|developed)|wir|unser\w*|mein Addon|ich entwickle)\b/i);
+  }
+});
+
 test("Reddit copy keeps the original threads, short posts and disclosure as the last paragraph", () => {
   const posts = JSON.parse(source("docs/reichweite/ziele.json")).filter(p => p.id.startsWith("reddit-"));
   const bySub = Object.fromEntries(posts.map(p => [p.name, p]));
@@ -126,6 +136,7 @@ test("Reddit copy keeps the original threads, short posts and disclosure as the 
       assert.match(post.title, /HIVE Farm/);
     }
     const body = post.text || generate({}).texts[post.report];
+    assert.doesNotMatch([post.title, body].join("\n"), /\b(?:our|we|my addon|I (?:made|built|work on|developed))\b/i);
     const disclosure = body.split("\n\n").at(-1);
     assert.ok(disclosure !== body && disclosure.length <= 160);
     for (const topic of [/\bAI\b/, /\bcod(?:e|ing)\b/i, /\btest(?:s|ing)?\b/i, /\b(?:post|text|wording)\b/i]) {
@@ -133,12 +144,19 @@ test("Reddit copy keeps the original threads, short posts and disclosure as the 
     }
     assert.doesNotMatch(body, /\/hf (?:gold|goal)|1\.1\.3|Auctionator|TradeSkillMaster|Goldwright|NaowhForever|auxForever|Auctioneer/i);
   }
-  const main = bySub["r/wowaddons"].text;
+  const {text:main, assets} = bySub["r/wowaddons"];
+  assert.deepEqual(assets, ["ui-stats-en.png", "ui-compact-en.png", "ui-pace-en.png"]);
   assert.match(main.split("\n\n").at(-1), /^AI Disclaimer: /);
   const german = source("docs/reichweite/Reddit.md").trim().split(/^## Deutsche Fassung.*$/m).at(-1).trim();
   for (const text of [main, german]) {
     assert.equal(text.split("\n\n").at(-2), "https://www.curseforge.com/wow/addons/hive-farm");
-    assert.match(text, /\breset\w*/i);
+    assert.match(text, /\bZF\b/);
+    assert.match(text, /\bMara(?:udon)?\b/);
+    assert.match(text, /\b21 (?:silver|Silber)\b/);
+    assert.match(text, /\/hf stats/);
+    assert.match(text, /\bmedian\b/i);
+    assert.match(text, /sample data|Beispieldaten/i);
+    assert.doesNotMatch(text, /\b(?:ich|wir|unser\w*|mein\w*|I|our|my|we)\b/i);
   }
   assert.match(german.split("\n\n").at(-1), /\bKI\b/);
   assert.equal(bySub["r/WowUI"].asset, "ui-pace-en.png");

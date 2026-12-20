@@ -81,8 +81,8 @@ const FarmHour = (() => {
         "Ich habe beim ersten Eintritt die Stoppuhr gestartet und sie 60 Minuten durchlaufen lassen. In der Zeit habe ich " + runsDE +
           ". " + waiting,
         sold + " " + cost + " Meine Bilanz nach 60 Minuten war " + result + ". " + leftover,
-        "Ich entwickle HIVE Farm und wollte wissen, wie viel Gold in einer echten Stunde zusammenkommt." + display +
-          " Wie messt ihr das? Lasst ihr die Uhr beim Warten laufen oder fangt ihr beim nächsten Eintritt wieder an?"
+        "In HIVE Farm lässt sich der Timer pausieren." + display +
+          " Lasst ihr die Uhr beim Warten laufen oder fangt ihr beim nächsten Eintritt wieder an?"
       ].join("\n\n"),
       press:[
         "Hallo PlayCentral-Team,",
@@ -97,8 +97,8 @@ const FarmHour = (() => {
         runsEN + waitEN,
         coins(loot, true) + " in coins + " + coins(vendor, true) + " from vendors − " + coins(repairs + supplies, true) +
           " for repairs and supplies = " + coins(cash, true) + ". I left unsold drops out.",
-        "I work on HIVE Farm. Do you pause the timer when you hit the instance cap?",
-        "We used AI tools for coding, testing and drafting this post."
+        "HIVE Farm shows gold per hour for active farming time. Do you keep the clock running when you hit the instance cap?",
+        "AI helped with code, tests, and this post."
       ].join("\n\n"),
       creator:[
         "Hi ATD, I work on HIVE Farm for WoW Forever. I’m comparing an hour on the clock with the rate shown during a ZF run.",

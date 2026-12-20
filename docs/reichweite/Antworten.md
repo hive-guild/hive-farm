@@ -1,6 +1,6 @@
 # Wenn jemand nachfragt
 
-Antworte auf die konkrete Frage und ergänze nur bei Bedarf den Link. Wenn du dich in einer fremden Community beteiligst, sag dazu, dass du HIVE Farm entwickelst. Die Regeln vor Ort gehen vor. Bei Fragen zu einem Fehler helfen `/hf status`, Sprache, verwendetes Preis-Addon und die letzten Schritte. Namen, Chat und Accountdaten braucht ihr dafür nicht.
+Antworte auf die konkrete Frage und ergänze nur bei Bedarf den Link. Prüfe die Regeln zu Eigenwerbung und KI vor Ort. Bei Fragen zu einem Fehler helfen `/hf status`, Sprache, verwendetes Preis-Addon und die letzten Schritte. Namen, Chat und Accountdaten braucht ihr dafür nicht.
 
 ## Warum habe ich weniger Gold in der Tasche?
 
@@ -46,8 +46,8 @@ Antworte auf die konkrete Frage und ergänze nur bei Bedarf den Link. Wenn du di
 
 ## Falls KI-Hilfe offengelegt werden soll
 
-**DE** Ich entwickle HIVE Farm. Bei Code, Fehlersuche, Tests und der Formulierung dieses Textes haben mir KI-Werkzeuge geholfen. Die gezeigten Beispielwerte stammen aus der lokalen Addon-Vorschau.
+**DE** Bei Code, Tests und diesem Text hat KI mitgeholfen. Die Beispielwerte stammen aus der lokalen Addon-Vorschau.
 
-**EN** I work on HIVE Farm. I used AI tools for code, debugging, tests and help writing this post. The sample values shown here come from the offline addon preview.
+**EN** AI helped with code, tests, and this post. The sample values come from the offline addon preview.
 
 Den letzten Satz nur für die Vorschau verwenden. Bei einer eigenen Messung stattdessen angeben, wer wann wie gemessen hat. Wenn eine Plattform KI-generierte Texte untersagt, dort keinen dieser Texte posten.

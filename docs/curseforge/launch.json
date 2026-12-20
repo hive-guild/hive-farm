@@ -3,12 +3,12 @@
     "title": "Was bringt eine normale Runde ZF?",
     "image": "farm-run-de.png",
     "alt": "Beispiel aus Zul’Farrak. In 11 Minuten und 50 Sekunden kamen 16 Gold und 66 Silber an Beutewert zusammen. Der Stern markiert Schätzungen.",
-    "text": "Beim letzten Run auf dem Bild kamen in 11:50 genau 16g 66s an Beutewert zusammen. Das waren 4g 09s mehr als der Median der vier Runden. Der lag bei 12g 57s. Die Zahlen sind Beispiele und enthalten geschätzte Preise.\n\nWir entwickeln HIVE Farm für WoW Forever. Wenn du wissen willst, was auf deiner Route üblich ist, gib vor dem ersten Pull /hf start ein. Nach drei vollen Runs im selben Dungeon siehst du den Median mit /hf stats. Für den Anfang reichen Händlerpreise."
+    "text": "Die letzte Runde auf dem Bild hat 11:50 gedauert und war 16g 66s wert. Der Median der vier ZF-Runs lag bei 12g 57s. Die Zahlen sind Beispiele und enthalten geschätzte Preise.\n\nFür den Vergleich auf deiner Route gibst du in HIVE Farm vor dem ersten Pull /hf start ein. Nach drei vollen Runs im selben Dungeon zeigt /hf stats den Median. Das geht auch mit reinen Händlerpreisen."
   },
   "en": {
     "title": "Was that a good ZF run?",
     "image": "farm-run-en.png",
     "alt": "Sample Zul’Farrak run. The HUD shows 11 minutes 50 seconds and 16 gold 66 silver in loot value. An asterisk marks estimates.",
-    "text": "The last run in this example took 11:50 and came to 16g 66s. The median for all four ZF runs was 12g 57s. That puts the last run a little over four gold ahead. Both figures include estimates.\n\nWe make HIVE Farm for WoW Forever. To try it on your route, type /hf start before the first pull. After three full runs of the same dungeon, open /hf stats to see your median. Vendor prices work on their own."
+    "text": "The last run in this example took 11:50 and came to 16g 66s in loot. The median for all four ZF runs was 12g 57s. Both figures include estimates.\n\nTo check your own route in HIVE Farm, type /hf start before the first pull. After three full runs of the same dungeon, open /hf stats to see the median. Vendor prices alone work fine."
   }
 }

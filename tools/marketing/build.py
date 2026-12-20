@@ -142,8 +142,10 @@ def prepare_copy(root, directory, media):
             post.update(title=CAMPAIGN["title"], text=CAMPAIGN["summary"])
         elif key in community:
             post.update(title=community[key]["title"], text=community[key]["text"] + "\n\n" + PROJECT)
-        asset = post.get("asset")
-        if asset:
+        if post.get("asset"):
+            require("assets" not in post, "Duplicate media fields in " + post["id"])
+            post["assets"] = [post["asset"]]
+        for asset in post.get("assets", []):
             require(asset in media, "Missing asset " + asset)
         require(re.fullmatch(r"[a-z0-9-]+", post["id"]), "Invalid post ID")
         if "report" in post:
@@ -164,7 +166,7 @@ def spreadsheet(path, rows):
 def worksheets(root, posts):
     spreadsheet(root / "Ziele.csv", [
         ("Ziel", "Sprache", "Zeitpunkt", "Bereich", "Adresse", "Bedingung", "Motiv", "Text", "Erledigt am", "Beleg"),
-        *((p["name"], p["lang"], p["when"], p["place"], p.get("url", ""), p["guide"], p.get("asset", ""),
+        *((p["name"], p["lang"], p["when"], p["place"], p.get("url", ""), p["guide"], ", ".join(p.get("assets", [])),
            p.get("file", "Nach der Messung in index.html"), "", "") for p in posts)
     ])
     queries = {
@@ -191,10 +193,38 @@ def worksheets(root, posts):
         ("", "", "", 60, *[""] * 9)
     ])
 
-def docs(root, posts):
+
+def reddit_bundle(root, post, media):
+    """Keep the text and the three original, ordered PNGs together in each language."""
+    target = root.parent / "HIVE-Farm-Reddit"
+    notes, heading, german = read(DOCS / "Reddit.md").partition("## Deutsche Fassung")
+    match = re.fullmatch(r"[^\n]*\n\n\*\*([^\n]+)\*\*\n\n(.+)", german, re.S)
+    require(match, "Missing German Reddit title or body in Reddit.md")
+    title, body = match.groups()
+    write(target / "DE/Post.txt", title + "\n\n" + body)
+    write(target / "EN/Post.txt", read(root / post["file"]))
+    links = ["[Hauptbeitrag mit beiden Bilderserien herunterladen](HIVE-Farm-Reddit.zip)"]
+    for lang, label in (("en", "Englisch"), ("de", "Deutsch")):
+        folder = target / lang.upper()
+        captions, images = [], []
+        for i, original in enumerate(post["assets"], 1):
+            name = media[original]["key"] + "-" + lang + ".png"
+            dest = folder / f"{i:02d}-{name}"
+            shutil.copyfile(root / "medien" / name, dest)
+            captions.append(dest.name + "\n" + media[name][lang])
+            images.append(f"[{i}. {media[name]['name']}](medien/{name})")
+        links.append(f"**{label}** · " + " · ".join(images))
+        write(folder / ("Alt-text.txt" if lang == "en" else "Bildtexte.txt"), "\n\n".join(captions))
+    write(target / "Hinweise.md", notes)
+    pack(target, root / (target.name + ".zip"))
+    title, instructions = notes.strip().split("\n\n", 1)
+    return [title, *links, instructions, heading + german.rstrip()]
+
+
+def docs(root, posts, media):
     for name in ("Produktcheck.md", "Antworten.md", "stand.json", "medien.json", "ziele.json"):
         shutil.copyfile(DOCS / name, root / name)
-    reddit = [read(DOCS / "Reddit.md").strip()]
+    reddit = reddit_bundle(root, next(p for p in posts if p["id"] == "reddit-addon"), media)
     for post in posts:
         if post["group"] == "Reddit" and "text" in post:
             reddit.append(f"## {post['name']}\n\n**{post['title']}**\n\n{post['text']}")
@@ -214,9 +244,11 @@ Wenn der Browser die Zwischenablage sperrt, markiert die Mappe den Text zum Kopi
 
 Beginne mit WoW Forever Addons und prüfe auf eine vorhandene Meldung.
 Unter texte/ liegt jeder fertige Text auch einzeln. In Reddit.md findest du die drei
-englischen Posts, eine deutsche Fassung und Tipps zu den Subreddits. Für die Messberichte brauchst
-du eine echte Stunde in Zul’Farrak. Trage die Zahlen unter „Stundentest“ ein und sichere
-den Bericht als Text, bevor du den Tab schließt. Es gibt keine automatische Speicherung.
+englischen Posts, eine deutsche Fassung und Tipps zu den Subreddits. HIVE-Farm-Reddit.zip
+enthält den Hauptbeitrag mit drei Bildern und Bildtexten auf Deutsch und Englisch.
+Für die Messberichte brauchst du eine echte Stunde in Zul’Farrak. Trage die Zahlen
+unter „Stundentest“ ein und sichere den Bericht als Text, bevor du den Tab schließt.
+Es gibt keine automatische Speicherung.
 Im 30-Tage-Plan kannst du die Projektdownloads pro Tag vergleichen. Halte die Zahlen
 in Reichweite.csv fest.
 
@@ -256,13 +288,13 @@ def pack(root, dest):
     files.append(manifest)
     with ZipFile(dest, "w", compression=ZIP_DEFLATED) as z:
         for p in files:
-            meta = ZipInfo(f"{NAME}/{p.relative_to(root)}", date_time=(2026, 12, 20, 0, 0, 0))
+            meta = ZipInfo(f"{root.name}/{p.relative_to(root)}", date_time=(2026, 12, 20, 0, 0, 0))
             meta.external_attr = 0o100644 << 16
             z.writestr(meta, p.read_bytes(), compress_type=ZIP_DEFLATED)
     with ZipFile(dest) as z:
         require(not z.testzip() and len(z.namelist()) == len(files), dest.name)
         for p in files:
-            require(z.read(f"{NAME}/{p.relative_to(root)}") == p.read_bytes(), p.name)
+            require(z.read(f"{root.name}/{p.relative_to(root)}") == p.read_bytes(), p.name)
     print(f"{dest.name} · {len(files)} Dateien · {dest.stat().st_size:,} Bytes · SHA-256 {digest(dest)}")
 
 
@@ -273,7 +305,7 @@ def main(source):
         directory = listing(root)
         media = media_files(source, root)
         posts = prepare_copy(root, directory, media)
-        docs(root, posts)
+        docs(root, posts, media)
         worksheets(root, posts)
         answers = re.findall(r"^## (.+)\n\n\*\*DE\*\* (.+)\n\n\*\*EN\*\* (.+)$", read(root / "Antworten.md"), re.M)
         require(len(answers) == 8, "Missing reply")

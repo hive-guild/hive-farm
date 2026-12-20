@@ -136,13 +136,16 @@
     $("raw").href = post.file || "#";
     const box = $("postasset");
     box.replaceChildren();
-    if (post.asset) {
-      const art = media.find(x => x.file === post.asset);
+    const assets = post.assets || [];
+    box.classList.toggle("gallery", assets.length > 1);
+    for (const [index, file] of assets.entries()) {
+      const art = media.find(x => x.file === file);
       const a = link("", "#motive/" + art.file);
       const thumb = node("img");
       thumb.alt = "";
       thumb.src = "medien/" + (art.format === "mp4" ? "story-" + art.lang + ".png" : art.file);
-      a.append(thumb, node("span", art.file + " · Motiv und Bildtext →"));
+      const label = assets.length > 1 ? (index + 1) + ". " + art.name : art.file + " · Motiv und Bildtext →";
+      a.append(thumb, node("span", label));
       box.append(a);
     }
   }
