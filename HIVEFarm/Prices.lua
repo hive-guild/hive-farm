@@ -606,25 +606,25 @@ end
 -- Only providers that can distinguish the exact random suffix may clear
 -- an action. Other estimates can still protect an expensive item.
 local function queryVariant(link, id, db)
-    for _, key in ipairs(db.priority or DEFAULT_PRIORITY) do
+    for rank, key in ipairs(db.priority or DEFAULT_PRIORITY) do
         if key == "vendor" then break end
         if not db.enabled or db.enabled[key] ~= false then
             if key == "auctionator" and auctionatorVariant(link, id) then
                 local v, stale = queryAuctionator(link, id, db.staleDays, true)
-                if v then return v, "ATR", stale end
+                if v then return v, "ATR", stale, rank end
             elseif key == "naowh" and type(NaowhForever) == "table" and type(NaowhForever.AuctionSuffixPrice) == "function" then
                 local ok, value, at = pcall(NaowhForever.AuctionSuffixPrice, id, link)
                 local price = ok and safeNum(value)
-                if price then return price, "NF", expired(at, db.staleDays) end
+                if price then return price, "NF", expired(at, db.staleDays), rank end
             end
         end
     end
 end
 
-local function queryAuction(itemLink, id, db)
+local function queryAuction(itemLink, id, db, limit)
     local prio = db.priority or DEFAULT_PRIORITY
     local enabled = db.enabled or {}
-    for i = 1, #prio do
+    for i = 1, limit or #prio do
         local srcKey = prio[i]
         if srcKey == "vendor" then break end
         if enabled[srcKey] ~= false then
@@ -703,7 +703,6 @@ local function queryDirectDisenchant(srcKey, itemLink, itemID, meta)
 end
 
 local DIRECT_DE_SOURCES = { auctionator = true, tsm = true, goldwright = true }
-local DIRECT_DE_FALLBACK = { "tsm", "auctionator", "goldwright" }
 
 -- A direct estimate can omit unknown materials. Check the underlying
 -- price ages when the installed API supports it, including for bound items.
@@ -757,26 +756,7 @@ local function directMaterialStatus(key, meta, staleDays, scan)
     return status
 end
 
--- Direct DE APIs first (following user db.priority & enabled flags), then universal
--- Forever 1.60.1 table valued strictly via active AH price sources (never vendor prices; returns nil
--- if 0 materials have AH data, conservatively sums known AH-priced materials when a mat is unpriced).
-local function queryDisenchant(itemLink, itemID, meta, scan)
-    local db = ns.db and ns.db.prices or {}
-    local resolvedID = resolveItemID(itemLink, itemID)
-    local m = meta or getItemInfoSafe(itemLink, resolvedID)
-    local enabled = db.enabled or {}
-    local prio = (type(db.priority) == "table" and #db.priority > 0) and db.priority or DIRECT_DE_FALLBACK
-    for i = 1, #prio do
-        local srcKey = prio[i]
-        if srcKey == "vendor" then break end
-        if DIRECT_DE_SOURCES[srcKey] and enabled[srcKey] ~= false then
-            local v, tag = queryDirectDisenchant(srcKey, itemLink, resolvedID, m)
-            if v then
-                return v, tag, directMaterialStatus(srcKey, m, db.staleDays, scan)
-            end
-        end
-    end
-
+local function materialEstimate(m, db, scan, limit)
     if not m then return nil, nil end
     local mats = lookupDisenchantMats(m.quality, m.classID, m.itemLevel)
     if not mats then return nil, nil end
@@ -787,6 +767,13 @@ local function queryDisenchant(itemLink, itemID, meta, scan)
     local bestSrc, bestContrib = nil, -1
     local srcTotals = {}
     local batchMatAuction = scanCache(scan, "materials")
+    if batchMatAuction and limit then
+        -- A failed lookup in the first few sources is not a cache miss
+        -- for the full list (or vice versa) on the next item in this scan.
+        local key = -limit
+        if not batchMatAuction[key] then batchMatAuction[key] = {} end
+        batchMatAuction = batchMatAuction[key]
+    end
     for i = 1, #mats do
         local matID, expectedQty = mats[i][1], mats[i][2]
         local matPrice, matSrc, stale
@@ -794,7 +781,7 @@ local function queryDisenchant(itemLink, itemID, meta, scan)
         if memo then
             matPrice, matSrc, stale = memo[1], memo[2], memo[3]
         else
-            matPrice, matSrc, stale = queryAuction(nil, matID, db)
+            matPrice, matSrc, stale = queryAuction(nil, matID, db, limit)
             if batchMatAuction then
                 batchMatAuction[matID] = { matPrice or false, matSrc, stale }
             end
@@ -819,6 +806,32 @@ local function queryDisenchant(itemLink, itemID, meta, scan)
     if not rounded then return nil, nil end
     if pricedCount < #mats and not status then status = "partial" end
     return rounded, (bestSrc or "EST") .. "-DE", status
+end
+
+-- A provider without a direct DE API can still price the whole yield.
+-- Only a complete, current estimate from earlier sources outranks a direct quote.
+local function queryDisenchant(itemLink, itemID, meta, scan)
+    local db = ns.db and ns.db.prices or {}
+    local resolvedID = resolveItemID(itemLink, itemID)
+    local m = meta or getItemInfoSafe(itemLink, resolvedID)
+    local earlier
+    for rank, key in ipairs(db.priority or DEFAULT_PRIORITY) do
+        if key == "vendor" then break end
+        if not db.enabled or db.enabled[key] ~= false then
+            if DIRECT_DE_SOURCES[key] then
+                local v, tag = queryDirectDisenchant(key, itemLink, resolvedID, m)
+                if v then
+                    if earlier then
+                        local estimate, source, status = materialEstimate(m, db, scan, rank - 1)
+                        if estimate and not status then return estimate, source end
+                    end
+                    return v, tag, directMaterialStatus(key, m, db.staleDays, scan)
+                end
+            end
+            earlier = earlier or Prices.IsAvailable(key)
+        end
+    end
+    return materialEstimate(m, db, scan)
 end
 
 -- Auction prices and the expected material yield are gross. Deduct the cut
@@ -919,8 +932,17 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreR
     local lowDemand = false
     if not bound then
         local variant = equipment and id and itemKey ~= "item:" .. id .. ":0"
-        local gross, src, stale, rate
-        if variant then gross, src, stale = queryVariant(itemLink or meta.link, id, db) end
+        local gross, src, stale, rate, rank
+        if variant then gross, src, stale, rank = queryVariant(itemLink or meta.link, id, db) end
+        if stale and rank > 1 then
+            -- An earlier estimate may still be useful for GPH. The exact
+            -- variant stays stale for both the merchant and disenchant checks.
+            local estimate, source, old, saleRate = queryAuction(itemLink, id, db, rank - 1)
+            if estimate and not old then
+                gross, src, stale, rate = estimate, source, false, saleRate
+                q.missingAuction, q.stale = true, true
+            end
+        end
         if not gross then
             gross, src, stale, rate = queryAuction(itemLink, id, db)
             if variant and gross then q.missingAuction = true end
@@ -930,7 +952,7 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreR
             local worthListing = Prices.MeetsMinProfit(net, vendor)
             lowDemand = gear and db.protectTrashBoE ~= false
                 and (stale or (ns.PlainNum(rate) and rate < 0.03))
-            q.stale, q.saleRate = stale == true, rate
+            q.stale, q.saleRate = q.stale or stale == true, rate
             q.hasQuote = not q.stale and not q.missingAuction
             q.ahBelowMinimum = q.hasQuote and not worthListing
             -- A slow market can temper the GPH estimate. It must never

@@ -343,6 +343,16 @@ local function previousEntry(id, owner)
     end
 end
 
+-- A portal can take the player straight from one dungeon into another.
+-- Persist the old visit before replacing it, including on a direct return.
+local function closeActiveVisit(cur, now)
+    if cur.counted then
+        local row = previousEntry(cur.instanceID)
+        if row and row.time == cur.enteredAt then row.dirty = cur.dirty end
+    end
+    closeVisit(cur.loggedOutAt or now)
+end
+
 local function markReset(id)
     if not id or id <= 0 then return end
     local row = previousEntry(id)
@@ -455,6 +465,7 @@ function Lockouts.OnZoneCheck()
         if not instID or instID <= 0 then return waitForZone() end
         awaitingZone = nil
         if not cur or cur.instanceID ~= instID then
+            if cur and cur.inside then closeActiveVisit(cur, now) end
             local prior = previousEntry(instID)
             if prior then
                 -- A return to a known copy must not consume another start.
@@ -527,9 +538,7 @@ function Lockouts.OnZoneCheck()
         awaitingZone = nil
         if pending then ns.Tracker.ResolveMap() end
         if cur and cur.inside then
-            local prior = previousEntry(cur.instanceID)
-            if prior and cur.counted then prior.dirty = cur.dirty end
-            closeVisit(cur.loggedOutAt or now)
+            closeActiveVisit(cur, now)
             cur.inside = false
             local dead = isDeadOrGhost()
             cur.exitedAt = ns.PlainNum(cur.loggedOutAt) and cur.loggedOutAt or now

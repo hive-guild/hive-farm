@@ -1857,13 +1857,13 @@ test("auto-pause on AFK/resting with Secret-Value guard, manual pause safety and
     eq(st.running, true, "leaving AFK auto-resumes")
     eq(st.autoPauseReason, nil, "autoPauseReason cleared on resume")
 
-    -- Entering resting city auto-pauses with reason "resting" and HUD displays Pausiert (Stadt)
+    -- Entering resting city auto-pauses with reason "resting" and HUD displays Ruhepause
     env.state.resting = true
     env.FireEvent("PLAYER_UPDATE_RESTING")
     st = ns.Tracker.GetStats()
     eq(st.running, false, "resting city auto-pauses running session")
     eq(st.autoPauseReason, "resting", "autoPauseReason is resting")
-    assert(compactBox.clock:GetText():find("Pausiert (Stadt)", 1, true), "HUD shows Pausiert (Stadt)")
+    assert(compactBox.clock:GetText():find("Ruhepause", 1, true), "HUD shows Ruhepause")
 
     -- While still resting in a city, opening clams or disenchanting (CHAT_MSG_LOOT) MUST keep session paused!
     env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Gegenstand: " .. orbLink .. ".")
@@ -1916,13 +1916,13 @@ test("auto-pause on AFK/resting with Secret-Value guard, manual pause safety and
     env.FireEvent("PLAYER_UPDATE_RESTING")
     eq(ns.Tracker.GetStats().running, false, "auto-paused in city again")
     eq(ns.Tracker.GetStats().autoPauseReason, "resting", "autoPauseReason set to resting")
-    assert(compactBox.clock:GetText():find("Pausiert (Stadt)", 1, true), "HUD shows Pausiert (Stadt) before disabling option")
+    assert(compactBox.clock:GetText():find("Ruhepause", 1, true), "HUD shows Ruhepause before disabling option")
     ns.db.hud.autoPauseIdle = false
     ns.Tracker.CheckIdleAutoPause()
     st = ns.Tracker.GetStats()
     eq(st.running, false, "remains paused after disabling autoPauseIdle")
     eq(st.autoPauseReason, nil, "autoPauseReason cleared when disabling autoPauseIdle")
-    assert(not compactBox.clock:GetText():find("Stadt", 1, true), "HUD no longer shows Pausiert (Stadt)")
+    assert(not compactBox.clock:GetText():find("Ruhepause", 1, true), "HUD no longer shows Ruhepause")
     assert(compactBox.clock:GetText():find("Pausiert", 1, true), "HUD falls back to plain Pausiert")
     env.state.resting = false
     env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. orbLink .. ".")
@@ -2298,7 +2298,7 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
     btn._scripts.OnEnter(btn)
     local hasCapHint = false
     for i = 1, #env.GameTooltip.lines do
-        if tostring(env.GameTooltip.lines[i]):find("Rückkauf-Schutz", 1, true) then
+        if tostring(env.GameTooltip.lines[i]):find("Rückkauflimit", 1, true) then
             hasCapHint = true
         end
     end
@@ -2308,7 +2308,7 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
     btn:Click("LeftButton")
     eq(#env.state.soldItems, 12, "first click sells max 12 items")
     eq(btn:IsShown(), true, "button stays visible for remaining 3 items")
-    eq(btn.label:GetText(), "Weiterverkaufen", "prompt for the next deliberate click")
+    eq(btn.label:GetText(), "Mehr verkaufen", "prompt for the next deliberate click")
     eq(btn.count:GetText(), "3×", "button count updates to 3x")
     eq(btn.value:GetText(), "+60s", "button gold payout updates to +60s")
 
@@ -2639,7 +2639,7 @@ test("Context Bag Action priority (Junk > DE > Open), safety guards and combat-l
     envEN.state.bags[0].items[3] = { itemID = 30006, stackCount = 1, hyperlink = clamLink, hasLoot = true }
     envEN.FireEvent("CHAT_MSG_LOOT", "You receive loot: " .. clamLink .. ".")
     envEN.FireEvent("BAG_UPDATE_DELAYED")
-    assert(nsEN.HUD.GetJunkButton().label:GetText():find("Drop junk", 1, true) ~= nil, "enUS Drop junk label")
+    assert(nsEN.HUD.GetJunkButton().label:GetText():find("Delete junk", 1, true) ~= nil, "enUS Delete junk label")
     -- Locked slot live guard
     envEN.state.bags[0].items[1].isLocked = true
     local okLck = nsEN.BagActions.DropJunk({ bag = 0, slot = 1, id = 30002 })
@@ -6968,8 +6968,10 @@ test("Council R4 polish suite: low-bag junk vs equipped combine, GCD cooldown ze
     end
 end)
 
+dofile("tests/combine.lua")(test, eq, boot, registerSulthrazeItems)
 dofile("tests/bag_safety.lua")(test, eq, boot)
 dofile("tests/run_values.lua")(test, eq, boot)
+dofile("tests/transitions.lua")(test, eq, boot)
 dofile("tests/presentation.lua")(test, eq, boot)
 dofile("tests/instances.lua")(test, eq, boot)
 

@@ -513,6 +513,10 @@ function M.CreateEnv(opts)
         end,
     }
 
+    env.C_EquipmentSet = {
+        GetEquipmentSetIDs = function() return {} end,
+        GetItemIDs = function() return {} end,
+    }
     env.C_Container = {
         GetContainerNumSlots = function(bag)
             local b = state.bags[bag]

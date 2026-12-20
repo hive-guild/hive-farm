@@ -809,16 +809,8 @@ local function buildSessionTab(parent)
     end
 
     local function commitGoal(self)
-        local raw = self:GetText() or ""
-        local v = math.floor((tonumber(raw) or 0) + 0.5)
-        v = math.max(0, math.min(100000, v))
-        local prev = ns.db.hud.goldGoal or 0
-        ns.db.hud.goldGoal = v
-        if ns.db.session and (v == 0 or v > prev) then
-            ns.db.session.goalAlerted = false
-        end
+        local v = ns.SetGoldGoal(self:GetText())
         self:SetText(v > 0 and tostring(v) or "")
-        ns.Emit("HUD_CHANGED")
     end
 
     eb:SetScript("OnEditFocusGained", function()
@@ -1085,7 +1077,7 @@ local function buildSessionTab(parent)
             p.playBtn:SetAction("pause", L.BTN_PAUSE)
             p.playBtn:SetPalette(C.stone2, C.stone3, C.edge2, C.gold, C.text, C.gold, 0.70)
         else
-            p.playBtn:SetAction("play", stats.hasData and L.BTN_RESUME or L.BTN_START)
+            p.playBtn:SetAction("play", isPaused and L.BTN_RESUME or L.BTN_START)
             p.playBtn:SetPalette(C.okBg, PLAY_HOVER_WIN, C.ok, C.okText, C.white, C.okText, 0.75)
         end
         if now < confirmNewUntil then
@@ -1117,7 +1109,7 @@ local function buildSessionTab(parent)
             local empty = (#items == 0)
             p.lootEmptyIco:SetShown(empty)
             p.lootEmpty:SetShown(empty)
-            if empty then p.lootEmpty:SetText(stats.running and L.LOOT_WAIT or L.NO_LOOT_YET) end
+            if empty then p.lootEmpty:SetText(stats.running and L.LOOT_WAIT or (isPaused and L.LOOT_PAUSED or L.NO_LOOT_YET)) end
             local maxLootOff = math.max(0, #items - LOOT_ROWS)
             if lootOffset > maxLootOff then lootOffset = maxLootOff end
             if lootOffset < 0 then lootOffset = 0 end
@@ -1614,7 +1606,7 @@ local function buildStatsTab(parent)
                         UI.TipRow(tip, L.STATS_TIP_RUNS_LBL,
                             ("%d · Ø %s · Ø %s"):format(z.measuredRuns, ns.FormatGold(z.avgPerRun or 0, true), avgTime),
                             C.text2, C.text)
-                        ns.RunReview.AddTypical(tip, z.key:match("^inst:(.*)$"))
+                        ns.RunReview.AddTypical(tip, z.key:match("^inst:(.*)$"), true)
                         if z.capGph then
                             UI.TipRow(tip, L.STATS_TIP_CAP5_LBL,
                                 ns.FormatGPH(z.capGph) .. L.GPH_UNIT_SHORT, C.text2, C.sky)
@@ -2826,7 +2818,7 @@ local function build()
             UI.TipRow(tip, L.KPI_TIME, ns.FormatDuration(st.elapsed, true), C.text2, C.text)
             UI.TipSpacer(tip)
         end
-        UI.TipHint(tip, L.TIP_KEY_LCLICK, (st and st.running) and L.BTN_PAUSE or L.BTN_START)
+        UI.TipHint(tip, L.TIP_KEY_LCLICK, (st and st.running) and L.BTN_PAUSE or (isPaused and L.BTN_RESUME or L.BTN_START))
         tip:Show()
     end)
     statusPill:SetScript("OnLeave", function(self)

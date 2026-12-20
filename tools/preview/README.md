@@ -12,7 +12,7 @@ Der zweite Parameter filtert nach einem Teil des Szenennamens. Ein eigener Ausga
 
 Die Vorschau nutzt lokal aus dem installierten Forever-Client gelesene Blizzardsymbole. Für einen eigenen Cache die in `FILE_ID_TO_ICON` angegebenen FileDataIDs aus den CASC-Dateien mit dem jeweiligen Namen als PNG exportieren. Dazu kommen `inv_enchant_disenchant.png` (132853), `inv_misc_coin_01.png` (133784), `spell_frost_frostnova.png` (135848) und `spell_shadow_plaguecloud.png` (136182). Für die Galerie kommen die unveränderten Journaltexturen `zone-608191.png` (Zul’Farrak), `zone-608170.png` (Maraudon) und `zone-608161.png` (Düsterbruch) hinzu. Der Cache bleibt außerhalb des Projekts. Das Zul’Farrak-Motiv verwendet den anonymisierten Ausschnitt in `docs/curseforge/sources/`. Das HUD verdeckt die entfernte Namenszeile.
 
-Der Komplettlauf umfasst 154 Szenen und 462 Bilder. Jede Szene hat drei Auflösungen oder Filtervarianten.
+Der Komplettlauf umfasst 156 Szenen und 468 Bilder. Jede Szene hat drei Auflösungen oder Filtervarianten.
 
 - `@1x` zeigt eine UI-Einheit pro Pixel mit bilinear gefilterten Texturen.
 - `@1x-mip` simuliert die trilineare Filterung bei entsprechend markierten Texturen aus zwei benachbarten Mip-Stufen. Schrift bleibt auf dem Pixelraster. Die Zahlen sind ein Layoutvergleich, keine Messung der WoW-Grafikausgabe.
@@ -22,7 +22,7 @@ Der Komplettlauf umfasst 154 Szenen und 462 Bilder. Jede Szene hat drei Auflösu
 
 | Filter | Inhalt |
 | --- | --- |
-| `hud-compact-` · `hud-micro-` | Bereit, aktiver Run, rahmenlos, Goldziel, Platzmangel und Müllbestätigung, Beutel, große Werte |
+| `hud-compact-` · `hud-micro-` | Bereit, laufender Timer vor dem Start, aktiver Run, rahmenlos, Goldziel, Platzmangel und Bestätigung, Beutel, große Werte |
 | `large-scale` · `pending` · `loss` | Größeres HUD, offene Preise und Verluste |
 | `last-start` · `capped` · `denied` · `toast-instance-estimate` | Warnung bei 4/5, fünf gezählte Besuche, Serverablehnung und Hinweis auf die Schätzung |
 | `barrow` · `hyjal` · `raids` | Raid-Icons im HUD und Fenster, beide Ahn’Qiraj-Instanzen |

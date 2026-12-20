@@ -339,6 +339,23 @@ local function itemType(key)
     return tonumber(key:match("^item:(%d+)"))
 end
 
+-- A loading screen can leave a previously approved GUID missing for more
+-- than a second. Only a refresh or an explicit removal retires its receipt.
+-- This is a reason to wait, never evidence for using an item.
+function ID.HasCombineReceipt(id)
+    if not session or session ~= ns.db.session then return false end
+    for _, record in pairs(approved or {}) do
+        if itemType(record.key) == id then return true end
+    end
+    local equipped = session.combineEquipped and session.combineEquipped[ns.CharKey()]
+    if equipped then
+        for _, record in pairs(equipped) do
+            if type(record) == "table" and record.key and itemType(record.key) == id then return true end
+        end
+    end
+    return false
+end
+
 local function equippedLink(slot)
     if type(GetInventoryItemLink) ~= "function" then return nil end
     local ok, link = pcall(GetInventoryItemLink, "player", slot)

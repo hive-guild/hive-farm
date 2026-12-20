@@ -63,12 +63,32 @@ local COMBINE_INPUT_ITEMS = {
     [11086] = true,
 }
 
-function Tracker.GetCombineRecipes()
-    return COMBINE_RECIPES
+-- Most sessions never see both swords. Index only recipe rows, including
+-- filtered drops and character-specific variants. A hit merely permits the
+-- full ownership check, never an action on the strength of the index alone.
+local combineRows = {}
+local function countCombineRow(id, delta)
+    if COMBINE_INPUT_ITEMS[id] then
+        combineRows[id] = (combineRows[id] or 0) + delta
+    end
+end
+
+function Tracker.GetSessionCombineRecipes()
+    for _, recipe in pairs(COMBINE_RECIPES) do
+        local found = true
+        for i = 1, #recipe.inputs do
+            if (combineRows[recipe.inputs[i].id] or 0) <= 0 then found = false; break end
+        end
+        if found then return COMBINE_RECIPES end
+    end
 end
 
 function Tracker.IsCombineUseItem(itemID)
     return ns.PlainNum(itemID) and COMBINE_USE_ITEMS[itemID] ~= nil
+end
+
+function Tracker.IsCombineInput(itemID)
+    return COMBINE_INPUT_ITEMS[itemID] == true
 end
 
 local lootPatterns = nil
@@ -988,7 +1008,7 @@ function Tracker.StartSession()
         resumeActiveRunForSession(now)
         changed = true
     end
-    if ns.db.run and not ns.db.run.hadActivity then ns.db.run.measured = true end
+    if ns.db.run and not ns.db.run.hadActivity and not ns.db.run.continuation then ns.db.run.measured = true end
     if changed then
         ns.Emit("TRACKER_UPDATED")
     end
@@ -1128,6 +1148,7 @@ function Tracker.CheckIdleAutoPause(inFarm)
             Tracker.PauseSession(idleReason)
             return true
         elseif s.autoPauseReason ~= nil and s.autoPauseReason ~= idleReason then
+            if idleReason == "afk" then ns.LootIdentity.Pause(false) end
             s.autoPauseReason = idleReason
             ns.Emit("TRACKER_UPDATED")
             return true
@@ -1209,11 +1230,16 @@ local function lootDestination(s, followup, isPushed)
     end
     local run = ns.db and ns.db.run
     if isPushed or type(run) ~= "table" then return zone end
-    if run.corpsePaused and not (followup and followup.roll) then return zone end
+    if run.corpsePaused and not (followup and (followup.roll or followup.combine)) then return zone end
     -- The same map can already be on the next run.
     if followup and (not followup.run or followup.run ~= run.lootSerial
         or zone ~= "inst:" .. run.key) then return zone end
     return zone, run
+end
+
+local function freezeSessionRun(run, session)
+    if run.hadActivity then run.previousSession = run.previousSession or session.startedAt end
+    runTotals(run, session, true)
 end
 
 function Tracker.ResetSession(startImmediately)
@@ -1222,18 +1248,19 @@ function Tracker.ResetSession(startImmediately)
     if type(ns.db.session) == "table" then
         flushActiveZoneTime(ns.db.session, now)
         commitSessionToLifetime(ns.db.session, now)
-        if type(ns.db.run) == "table" then runTotals(ns.db.run, ns.db.session, true) end
-        for _, parked in pairs(ns.db.parkedRuns or {}) do runTotals(parked, ns.db.session, true) end
+        if type(ns.db.run) == "table" then freezeSessionRun(ns.db.run, ns.db.session) end
+        for _, parked in pairs(ns.db.parkedRuns or {}) do freezeSessionRun(parked, ns.db.session) end
         if ns.BagActions and ns.BagActions.PersistSessionVendorLoot then
             ns.BagActions.PersistSessionVendorLoot()
         end
     end
     openLoot, rolls, pendingMap = nil, {}, nil
     pendingCombine, recentCombine = nil, nil
+    combineRows = {}
     ns.db.session = newSession(startImmediately and true or false, now)
     ns.LootIdentity.Start(ns.db.session)
     if startImmediately then
-        if ns.db.run and not ns.db.run.hadActivity then ns.db.run.measured = true end
+        if ns.db.run and not ns.db.run.hadActivity and not ns.db.run.continuation then ns.db.run.measured = true end
         switchActiveZone(ns.db.session, now)
     end
     resumeActiveRunForSession(now)
@@ -1740,6 +1767,7 @@ function Tracker.RemoveItem(key, filtered)
         entry.pendingQualityCheck, entry.pendingDropAlertQty, entry.pendingRevalue = nil, nil, nil
     else
         ns.LootIdentity.Revoke(s, key)
+        countCombineRow(s.items[key].id, -1)
         s.items[key] = nil
     end
     if s.statsTrim and s.statsTrim.zoneItems then s.statsTrim.zoneItems[key] = nil end
@@ -2200,6 +2228,7 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed)
             rememberLooter(s, entry, ns.CharKey(), ns.Disenchant.IsEnchanter())
         end
         s.items[key] = entry
+        countCombineRow(itemID, 1)
     end
     if not existing or itemLink ~= entry.link then checkRuleVariant(entry, itemLink, meta) end
     rememberPriceData(s, entry, meta)
@@ -2722,7 +2751,7 @@ local function findFinishedRun(s, serial)
     if not s or not serial or not ns.db or type(ns.db.runHistory) ~= "table" then return nil end
     for i = 1, #ns.db.runHistory do
         local hist = ns.db.runHistory[i]
-        if hist.lootSerial == serial and (not s.startedAt or hist.sessionStart == s.startedAt) then
+        if hist.lootSerial == serial and (not s.startedAt or (hist.lootSessionStart or hist.sessionStart) == s.startedAt) then
             return hist
         end
     end
@@ -2936,9 +2965,9 @@ function Tracker.OnChatLoot(msg)
     local s = ensureSession()
     local wantAlert = (ns.db and ns.db.hud and ns.db.hud.dropAlert == true) or false
     local canResume = (not s.running) and canAutoResumeOnLoot(s) or false
-    local canCombine = (s.running or s.startedAt ~= nil) and next(s.items) ~= nil
-    if not s.running and not canResume and not wantAlert and not ns.db.run and not isInFarmInstance()
-        and not Tracker.AwaitingLoot(s) and not canCombine then return end
+    local combineOnly = not s.running and not canResume and not wantAlert and not ns.db.run and not isInFarmInstance()
+        and not Tracker.AwaitingLoot(s)
+    if combineOnly and not (s.startedAt and Tracker.GetSessionCombineRecipes()) then return end
     local link, id, qty, isPushed, isCreated = Tracker.ParseSelfLoot(msg)
     if not link or not qty or qty <= 0 then return end
     if isCreated then
@@ -2952,20 +2981,21 @@ function Tracker.OnChatLoot(msg)
         handleCombinedItem(s, link, id, qty)
         return
     end
+    if combineOnly then return end
     local followup, captured
     if not isPushed then
         followup, captured = lootSource(s, link, id, qty)
         if captured then return end
     end
+    -- CHAT_MSG_LOOT can arrive before the idle flag event. Resume before
+    -- recording the first pull, and keep the original roll/container attached.
+    if canResume and not isPushed and not isNonFarmUIActive()
+        and not (followup and s.autoPauseReason == "resting") then
+        Tracker.StartSession()
+    end
     if not isPushed and not followup then ns.Lockouts.OnActivity("loot") end
     if s.running or (followup and s.autoPauseReason == "resting") then
         Tracker.AddLootedItem(link, id, qty, followup, isPushed)
-        return
-    end
-    if canResume then
-        if isPushed or isNonFarmUIActive() then return end
-        Tracker.StartSession()
-        Tracker.AddLootedItem(link, id, qty)
         return
     end
     -- Session is Ready/Paused: still show valuable-drop alert on genuine mob/chest/roll loot
@@ -3258,6 +3288,7 @@ end
 function Tracker.ResumeRun(now)
     if not ns.db or type(ns.db.run) ~= "table" then return end
     local r = ns.db.run
+    r.loggedOutAt = nil
     r.corpsePaused = false
     if not r.resumedAt and not r.sessionPaused then
         r.resumedAt = now or ns.Now()
@@ -3339,9 +3370,9 @@ function Tracker.FinishRun(now, forceIfActivity)
     end
     local runCopper, confirmed, pending = runTotals(run, s, true)
     local measured = run.measured == true and not run.missedActivity
-    -- A reset alt can put the shared clock on city pause before the
-    -- farmer logs back in. The completed run still belongs to this session.
-    if measured and (s.running or (run.loggedOutAt and s.startedAt and t >= s.startedAt)) then
+    -- A break at the exit doesn't undo a completed, measured run.
+    -- A new session that is still in Ready has no claim on the old one.
+    if measured and not run.previousSession and s.startedAt and t >= s.startedAt then
         s.runsCompleted = (s.runsCompleted or 0) + 1
     end
 
@@ -3393,7 +3424,9 @@ function Tracker.FinishRun(now, forceIfActivity)
         char = charName,
         owner = run.owner,
         lootSerial = serial,
-        sessionStart = s.startedAt,
+        sessionStart = run.previousSession or s.startedAt,
+        -- New may be pressed mid-run. Only the new loot ledger owns this serial.
+        lootSessionStart = run.previousSession and serial and s.startedAt or nil,
         combineValues = frozenCombineValues,
     })
     if serial then
@@ -3739,11 +3772,13 @@ end
 function Tracker.OnLogin()
     local now = ns.Now()
     local s = ensureSession()
+    combineRows = {}
     restoreCharacterRun(s)
     -- Older sessions recorded the selected source but not separate evidence
     -- for a disenchant quote. Preserve it before a new price scan can run.
     local retryPrices = false
     for _, entry in pairs(s.items) do
+        countCombineRow(entry.id, 1)
         checkRuleVariant(entry, entry.link)
         if entry.pendingRevalue then retryPrices = true end
         local materials = ns.PlainStr(entry.source) and entry.source:sub(-3) == "-DE"
@@ -3836,7 +3871,9 @@ function Tracker.ReconcileLoginRun(now, checkExit)
     if type(ns.db.run) == "table" then
         local r = ns.db.run
         if not isFarmInst then
-            if not (r.corpsePaused and isPlayerDeadOrGhost()) then
+            if r.corpsePaused and isPlayerDeadOrGhost() then
+                r.loggedOutAt = nil
+            else
                 Tracker.FinishRun(r.loggedOutAt or now)
             end
         else
@@ -3863,7 +3900,7 @@ end
 ns.On("INSTANCE_ENTERED", function(instID, name, now)
     switchActiveZone(ensureSession(), now, "inst:" .. instanceKey(instID, name), name or "Instance", true)
     local r = ns.db and ns.db.run
-    if type(r) == "table" and r.instanceID == instID and (r.resumedAt or r.sessionPaused) then
+    if type(r) == "table" and r.instanceID == instID and not r.corpsePaused and (r.resumedAt or r.sessionPaused) then
         return
     end
     if type(r) == "table" then

@@ -22,6 +22,7 @@ local cachedEnchanter = nil
 local cachedSpellName = nil
 local cachedSpellIcon = nil
 local deferredOverlays = {}
+local pendingLayouts = {}
 local pendingCast, completedCast
 local suppressScan = false
 local FRAMELESS_SKIP_COL = { 0.86, 0.90, 0.96 }
@@ -194,7 +195,7 @@ function DE.Scan(refresh)
         local usedPerKey = {}
         local combineHold, combineWaiting
         if ns.BagActions and ns.BagActions.GetCombineHold then
-            combineHold, combineWaiting = ns.BagActions.GetCombineHold(true)
+            combineHold, combineWaiting = ns.BagActions.GetCombineHold(true, refresh)
         end
         local scan = #candidates > 1 and {} or nil
         for i = 1, #candidates do
@@ -337,6 +338,7 @@ end
 -- Strictly out-of-combat secure overlay hide (safe to call on OnDragStart / Window:OnHide).
 function DE.HideSecureOverlay(btn)
     if not btn then return end
+    pendingLayouts[btn] = nil
     if inCombat() then
         deferredOverlays[btn] = { visible = false }
         return
@@ -392,8 +394,9 @@ end
 
 -- Positions & arms a UIParent-parented SecureActionButton with a macro spec (DE or Open mode).
 -- Never touches protected frames in combat; auto-hides via SecureStateDriver on entering combat.
-function DE.SyncSecureMacro(btn, slot, visible, strata, spec)
+function DE.SyncSecureMacro(btn, slot, visible, strata, spec, retried)
     if not btn then return false end
+    pendingLayouts[btn] = nil
     if inCombat() then
         deferredOverlays[btn] = { slot = slot, visible = visible and true or false, strata = strata, spec = copySpec(spec) }
         return false
@@ -434,17 +437,20 @@ function DE.SyncSecureMacro(btn, slot, visible, strata, spec)
                 btn._lastBottom = bottom
             end
         else
-            -- Layout pass hasn't resolved slot bounds yet; retry once next frame if still shown
-            if C_Timer and type(C_Timer.After) == "function" and not btn._retryScheduled then
-                btn._retryScheduled = true
+            -- The same physical slot can switch to junk while layout is pending.
+            -- A hide or newer sync cancels this one-shot retry, even in combat.
+            DE.HideSecureOverlay(btn)
+            if not retried and C_Timer and type(C_Timer.After) == "function" then
+                local request = copySpec(spec)
+                pendingLayouts[btn] = request
                 C_Timer.After(0, function()
-                    btn._retryScheduled = false
-                    if slot and slot.IsShown and slot:IsShown() then
-                        DE.SyncSecureMacro(btn, slot, true, strata, spec)
+                    if pendingLayouts[btn] ~= request then return end
+                    pendingLayouts[btn] = nil
+                    if slot:IsVisible() then
+                        DE.SyncSecureMacro(btn, slot, true, strata, request, true)
                     end
                 end)
             end
-            DE.HideSecureOverlay(btn)
             return false
         end
     end
@@ -496,7 +502,7 @@ function DE.SyncSecureMacro(btn, slot, visible, strata, spec)
         or btn._target.slot ~= item.slot or btn._target.stackCount ~= item.stackCount or btn._actionMode ~= spec.mode
         or btn._lastMacro ~= spec.macro or btn._lastDisabled ~= disabled
     local refreshTip = changed or btn._target.gain ~= item.gain or btn._target.altValue ~= item.altValue
-        or btn._target.cooldownRem ~= item.cooldownRem or btn._target.stage ~= item.stage
+        or btn._lastCooldown ~= item.cooldownRem or btn._lastStage ~= item.stage
         or btn._lastCount ~= spec.countText or btn._lastValue ~= spec.valText
     if changed then
         -- SecureTemplates targets the bag slot only while an item-targeting spell is active.
@@ -520,6 +526,7 @@ function DE.SyncSecureMacro(btn, slot, visible, strata, spec)
         btn._lastDisabled = disabled
     end
     btn._targetKey, btn._target = item.key, item
+    btn._lastCooldown, btn._lastStage = item.cooldownRem, item.stage
     btn._lastCount, btn._lastValue = spec.countText, spec.valText
     if not btn:IsShown() then
         btn:Show()
@@ -548,6 +555,7 @@ local overlaySpec = {
 -- Positions & arms a UIParent-parented SecureActionButton for the next Disenchant candidate.
 function DE.SyncSecureOverlay(btn, slot, visible, strata, label, valText, valCol, frameless, countText)
     if not btn then return false end
+    pendingLayouts[btn] = nil
     if inCombat() then
         deferredOverlays[btn] = {
             slot = slot, visible = visible and true or false, strata = strata,
@@ -738,14 +746,17 @@ function DE.CreateSecureButton(name, width, height)
         end
     end)
     local function rememberTarget(self)
-        self._pressedItem = btn._target
+        -- The countdown updates its candidate in place between down and up.
+        self._pressedItem = copySpec(btn._target)
+        self._pressedMode, self._pressedDisabled = btn._actionMode, btn._lastDisabled
     end
     local function targetUnchanged(self)
         local before, now = self._pressedItem, btn._target
-        self._pressedItem = nil
-        return not before or (now and before.guid == now.guid and before.bag == now.bag
+        local sameAction = self._pressedMode == btn._actionMode and self._pressedDisabled == btn._lastDisabled
+        self._pressedItem, self._pressedMode, self._pressedDisabled = nil, nil, nil
+        return not before or (sameAction and now and before.guid == now.guid and before.bag == now.bag
             and before.slot == now.slot and before.stackCount == now.stackCount
-            and before.stage == now.stage)
+            and before.stage == now.stage and before.gain == now.gain and before.altValue == now.altValue)
     end
     btn:HookScript("OnMouseDown", rememberTarget)
     skipBtn:HookScript("OnMouseDown", rememberTarget)
@@ -932,6 +943,12 @@ function DE.CreateSecureButton(name, width, height)
         -- Both secure buttons share one receipt. Never replace a cast that
         -- is still waiting for its result, bag update or material message.
         if currentCast(ns.db.session) then return false end
+        -- Even when this drop's DE quote is unchanged, its partner may
+        -- have become unavailable or made combining the pair worthwhile.
+        if ns.Tracker.IsCombineInput(item.id) and ns.Tracker.GetSessionCombineRecipes() then
+            DE.Scan(true)
+            if self._mode ~= "disenchant" or not self._target or self._target.guid ~= item.guid then return false end
+        end
         if not queue[1] or queue[1].guid ~= item.guid or ns.Prices.IsVendorOverride(item.id, item.key) then return false end
         if not DE.IsEnchanter() or not isEquippableGear(item.link, item.id) then return false end
         if info.hasLoot or ID.QuestProtected(item.bag, item.slot) or ID.GearProtected(item.bag, item.slot, info.hyperlink) then return false end
@@ -940,23 +957,28 @@ function DE.CreateSecureButton(name, width, height)
     end
     local function cancelClick(self)
         local bagAct = self._mode == "open" or self._mode == "combine"
+        local combine = self._mode == "combine"
         self._cancelClick = true
         DE.HideSecureOverlay(self)
         -- Refresh the relevant queue after the cancelled hardware event.
         -- Even an unchanged target needs its hidden overlay back.
         C_Timer.After(0, function()
             if bagAct then
+                if combine then DE.Scan(true) end
                 ns.BagActions.ScanHudActions(true, true)
             else
-                DE.Scan()
+                -- A provider can reprice more than the pressed item without
+                -- emitting PRICES_UPDATED. Refresh the next offer as well.
+                DE.Scan(true)
+                if ns.Tracker.GetSessionCombineRecipes() then ns.BagActions.ScanHudActions(true, true) end
                 ns.Emit("DISENCHANT_UPDATED")
             end
         end)
     end
     btn:SetScript("PreClick", function(self, mouseBtn)
         if inCombat() then return end
-        if self._lastDisabled and mouseBtn == "LeftButton" then return end
         if not targetUnchanged(self) then return cancelClick(self) end
+        if self._lastDisabled and mouseBtn == "LeftButton" then return end
         self._cancelClick = nil
         if mouseBtn ~= "LeftButton" then return end
         local ok, valid = pcall(validTarget, self)

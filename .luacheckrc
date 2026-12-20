@@ -12,7 +12,7 @@ files["HIVEFarm"] = {
     },
     read_globals = {
         "CreateFrame", "UIParent", "GetTime", "GetServerTime", "time",
-        "C_Timer", "C_Item", "C_Container", "C_ChatInfo", "C_TooltipInfo",
+        "C_Timer", "C_Item", "C_Container", "C_EquipmentSet", "C_ChatInfo", "C_TooltipInfo",
         "ItemLocation", "INVSLOT_FIRST_EQUIPPED", "INVSLOT_LAST_EQUIPPED", "SpellIsTargeting",
         "GetInventoryItemID", "GetInventoryItemLink", "GetInventoryItemCooldown", "GetLootRollItemLink", "GetLootRollItemInfo",
         "C_Spell", "C_SpellBook", "IsPlayerSpell", "GetSpellInfo",

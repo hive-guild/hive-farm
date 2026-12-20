@@ -3747,6 +3747,65 @@ return function(test, eq, boot)
         end
     end)
 
+    test("Fresh higher priority materials beat a lower direct quote only with the full yield priced", function()
+        local e, n = setup(true)
+        local m, api = e.state.items[10002], e.Auctionator.API.v1
+        m.bindType, m.quality = 1, 3
+        n.db.prices.priority = { "naowh", "auctionator", "vendor" }
+        n.db.prices.deductAHCut = false
+        local age = 5
+        api.GetAuctionAgeByItemID = function() return age end
+        e.NaowhForever = { AuctionPrice = function(id)
+            if id == 14344 then return 60000, e.state.now end
+        end }
+        for _, days in ipairs({ 5, 0 }) do
+            age = days
+            local v, src, status = n.Prices.GetDisenchantValue(link, 10002)
+            eq(v, 60000)
+            eq(src, "NF-DE")
+            eq(status, nil)
+            eq(n.Prices.Evaluate(link, 10002, true), 60000)
+        end
+        m.quality = 2
+        eq(n.Prices.GetDisenchantValue(link, 10002), 25000, "partial material prices do not win")
+        m.quality = 3
+        n.db.prices.enabled.naowh = false
+        eq(n.Prices.GetDisenchantValue(link, 10002), 25000)
+        n.db.prices.enabled.naowh = true
+        n.db.prices.priority = { "auctionator", "naowh", "vendor" }
+        eq(n.Prices.GetDisenchantValue(link, 10002), 25000)
+    end)
+
+    test("A stale suffix scan cannot cancel a higher priority estimate or authorize a sale", function()
+        local e, n, b = setup(true)
+        n.db.prices.priority = { "tsm", "auctionator", "vendor" }
+        n.db.prices.deductAHCut = false
+        local api, age = e.Auctionator.API.v1, 5
+        api.GetAuctionAgeByItemID = function() return age end
+        e.TSM_API = {
+            ToItemString = function(l) if l == link then return "i:10002::-19" end end,
+            GetCustomPriceValue = function(src, item)
+                if item ~= "i:10002::-19" or src == "Destroy" then return end
+                return src == "DBRegionSaleRate" and 15 or 400000
+            end,
+        }
+        n.Tracker.StartSession()
+        b[1] = gear()
+        receipt(e)
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        local q = n.Prices.GetQuote(link, 10002, true)
+        eq(q.value, 400000)
+        eq(q.source, "TSM")
+        eq(q.hasQuote, false)
+        eq(#n.Disenchant.GetQueue(), 0)
+        e.FireEvent("MERCHANT_SHOW")
+        eq(n.BagActions.SellBatch(), 0)
+        age = 0
+        q = n.Prices.GetQuote(link, 10002, true)
+        eq(q.hasQuote, true, "a fresh exact link is still preferred to a base estimate")
+        eq(q.value, 8000)
+    end)
+
     test("Only exact auction quotes can approve a variant, even before its first price", function()
         for _, mode in ipairs({ "ordinary", "auctionator", "naowh", "missing", "stale", "mixed" }) do
             local e, n, b = setup(false)

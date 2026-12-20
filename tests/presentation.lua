@@ -5,6 +5,42 @@ return function(test, eq, boot)
         end
     end
 
+    test("Both languages can set the first goal from the micro bar or slash command without starting a session", function()
+        for _, locale in ipairs({ "deDE", "enUS" }) do
+            local e, n = boot({ locale = locale })
+            n.HUD.SetShown(true)
+            n.HUD.SetMode("micro")
+            local f = find(e, "gphHit")
+            f.gphHit._scripts.OnEnter(f.gphHit)
+            assert(table.concat(e.GameTooltip.lines):find(n.L.TIP_GOAL_SET, 1, true))
+            f.gphHit:Click()
+            eq(f.goalEdit:IsShown(), true)
+            f.goalEdit:SetText("80")
+            f.goalEdit._scripts.OnEnterPressed(f.goalEdit)
+            eq(n.db.hud.goldGoal, 80)
+            n.db.session.goalAlerted = true
+            n.HandleSlash("goal 150")
+            eq(n.db.session.goalAlerted, false)
+            eq(n.db.hud.goldGoal, 150)
+            eq(f.goalTrack:IsShown(), true)
+            for _, command in ipairs({ "goal", "goal -1", "goal 10.5", "goal abc", "goal 0 gold", "goal 100001" }) do
+                n.HandleSlash(command)
+                eq(n.db.hud.goldGoal, 150, command)
+            end
+            n.HandleSlash("GOAL 100000")
+            eq(n.db.hud.goldGoal, 100000)
+            n.HandleSlash("goal 0")
+            eq(n.db.hud.goldGoal, 0)
+            eq(f.goalTrack:IsShown(), false)
+            e.state.combat = true
+            e.FireEvent("PLAYER_REGEN_DISABLED")
+            f.gphHit:Click()
+            eq(f.goalEdit:IsShown(), false)
+            eq(n.db.session.running, false)
+            eq(n.db.session.startedAt, nil)
+        end
+    end)
+
     local function visit(e, id, name)
         e.state.inInstance = id ~= nil
         e.state.instanceType = id and "party" or "none"
@@ -55,6 +91,30 @@ return function(test, eq, boot)
         eq(alt.RunReview.Typical("429").typical, 150000)
         alt.Tracker.ResetLifetime()
         eq(alt.RunReview.Typical("429"), nil)
+    end)
+
+    test("Stats tooltip shows only the median sample, newest first, with estimates and late corrections", function()
+        for _, locale in ipairs({ "deDE", "enUS" }) do
+            local e, n = boot({ locale = locale })
+            n.Tracker.StartSession()
+            run(e, 0)
+            run(e, 0)
+            local z = n.db.lifetime.zones["inst:349"]
+            n.Window.Show("stats")
+            local row = find(e, "clearBtn").rows[1]
+            local function tooltip()
+                row._scripts.OnEnter(row)
+                return table.concat(e.GameTooltip.lines, "\n")
+            end
+            assert(not tooltip():find(n.L.RUN_NEWEST_FIRST, 1, true))
+            for i = 1, 4 do n.RunReview.Record(z, e.state.now + i, i * 10000, i * 10000) end
+            assert(tooltip():find(n.L.RUN_NEWEST_FIRST .. "  4g 00s · 3g 00s · 2g 00s · 1g 00s · 0g", 1, true))
+            n.RunReview.Amend(z, { at = e.state.now + 3, copper = 55000, confirmed = 30000 })
+            assert(tooltip():find("4g 00s · 5g 50s* · 2g 00s · 1g 00s · 0g", 1, true))
+            e.GameTooltip:ClearLines()
+            n.RunReview.AddTypical(e.GameTooltip, "349")
+            assert(not table.concat(e.GameTooltip.lines):find(n.L.RUN_NEWEST_FIRST, 1, true))
+        end
     end)
 
     test("Delayed results preserve chronological ordering and separate safe and estimated median", function()
@@ -234,6 +294,49 @@ return function(test, eq, boot)
         eq(n.Tracker.GetStats().gross, 150000)
         p.newBtn:Click()
         eq(n.Tracker.GetStats().gross, 0)
+    end)
+
+    test("A running instance clock explains when loot starts, with matching pause and resume actions", function()
+        for _, locale in ipairs({ "deDE", "enUS" }) do
+            local e, n = boot({ locale = locale })
+            n.HUD.SetShown(true)
+            local tile, bar = find(e, "runBlock"), find(e, "runHit")
+            visit(e, 209, "Zul'Farrak")
+            eq(tile.splitLbl1:GetText(), n.L.HUD_RUN_READY_HINT)
+            eq(n.db.session.running, false)
+            n.HUD.SetMode("micro")
+            bar.runHit._scripts.OnEnter(bar.runHit)
+            assert(table.concat(e.GameTooltip.lines):find(n.L.HUD_RUN_READY_HINT, 1, true))
+            n.HUD.SetMode("compact")
+            n.Tracker.StartSession()
+            assert(tile.splitLbl1:GetText() ~= n.L.HUD_RUN_READY_HINT)
+            e.state.now = e.state.now + 15
+            n.Tracker.PauseSession()
+            n.Window.Show("session")
+            local session = find(e, "slotRows")
+            eq(session.lootEmpty:GetText(), n.L.LOOT_PAUSED)
+            eq(session.playBtn.label:GetText(), n.L.BTN_RESUME)
+            eq(tile.playBtn.label:GetText(), n.L.BTN_RESUME)
+            tile.playBtn._scripts.OnEnter(tile.playBtn)
+            assert(table.concat(e.GameTooltip.lines):find(n.L.TIP_RESUME, 1, true))
+            n.Tracker.StartSession()
+            eq(session.lootEmpty:GetText(), n.L.LOOT_WAIT)
+        end
+    end)
+
+    test("English and German messages keep all format placeholders in the same order", function()
+        local _, en = boot({ locale = "enUS" })
+        local _, de = boot({ locale = "deDE" })
+        local function placeholders(s)
+            local fields = {}
+            for spec in s:gmatch("%%[%d.]*[sdif%%]") do fields[#fields + 1] = spec end
+            return table.concat(fields)
+        end
+        for k, s in pairs(en.L) do
+            local translated = assert(rawget(de.L, k), k)
+            eq(placeholders(translated), placeholders(s), k)
+        end
+        for k in pairs(de.L) do assert(rawget(en.L, k), k) end
     end)
 
     test("Idle ticker skips stats and active clock ticks skip loot sorting and price source probes", function()

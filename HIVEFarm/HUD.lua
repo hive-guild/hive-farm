@@ -195,7 +195,11 @@ local function showRunTooltip(owner)
         tip:AddLine(L.TIP_RUN_FIRST, C.text3[1], C.text3[2], C.text3[3])
     end
 
-    ns.RunReview.AddValue(tip, run)
+    if not run.paused and ns.Tracker.GetSessionDotState() == "ready" then
+        tip:AddLine(L.HUD_RUN_READY_HINT, C.amber[1], C.amber[2], C.amber[3], true)
+    else
+        ns.RunReview.AddValue(tip, run)
+    end
     ns.RunReview.AddTypical(tip, run.key)
     if lockCount >= 3 then
         UI.TipSpacer(tip)
@@ -288,20 +292,12 @@ local function showGphTooltip(owner)
         else
             tip:AddLine(L.TIP_GOAL_ETA_WAIT, C.text3[1], C.text3[2], C.text3[3])
         end
-        if L.TIP_GOAL_CLICK and owner ~= (compactBox and compactBox.gphBlock) then
-            UI.TipSpacer(tip)
-            UI.TipHint(tip, L.TIP_KEY_LCLICK or "Left-click", L.TIP_GOAL_CLICK)
-        end
+    end
+    if not inCombat and ((microBox and owner == microBox.gphHit) or (compactBox and owner == compactBox.goalRow)) then
+        UI.TipSpacer(tip)
+        UI.TipHint(tip, L.TIP_KEY_LCLICK or "Left-click", goalGold > 0 and L.TIP_GOAL_CLICK or L.TIP_GOAL_SET)
     end
     tip:Show()
-end
-
-local function applyGoldGoal(raw)
-    if not ns.db or not ns.db.hud then return end
-    local v = tonumber(tostring(raw or ""):match("%d+")) or 0
-    v = math.max(0, math.min(100000, math.floor(v + 0.5)))
-    ns.db.hud.goldGoal = v
-    ns.Emit("HUD_CHANGED")
 end
 
 local function createGoalEditBox(parent, width, height, onClose)
@@ -329,7 +325,7 @@ local function createGoalEditBox(parent, width, height, onClose)
         eb:Hide()
         if eb.ClearFocus then eb:ClearFocus() end
         if commit then
-            applyGoldGoal(txt)
+            ns.SetGoldGoal(txt)
         end
         if onClose then onClose() end
     end
@@ -470,12 +466,16 @@ local function applyRunIcon(f, record, isPaused, vecSize, iconSize)
     return vecSize
 end
 
-local function wireTip(btn, titleFn, bodyFn)
-    btn:HookScript("OnEnter", function(self)
-        showTip(self, type(titleFn) == "function" and titleFn() or titleFn,
-            type(bodyFn) == "function" and bodyFn() or bodyFn)
-    end)
+local function wireTip(btn, title, body)
+    btn:HookScript("OnEnter", function(self) showTip(self, title, body) end)
     btn:HookScript("OnLeave", hideTip)
+end
+
+local function showPlayTip(btn)
+    local state, L = ns.Tracker.GetSessionDotState(), ns.L
+    if state == "running" then showTip(btn, L.BTN_PAUSE, L.TIP_PAUSE)
+    elseif state == "paused" then showTip(btn, L.BTN_RESUME, L.TIP_RESUME)
+    else showTip(btn, L.BTN_START, L.TIP_START) end
 end
 
 -- ---------------------------------------------------------------------------
@@ -720,9 +720,8 @@ local function buildCompact(parent)
         ns.Tracker.TogglePause()
     end)
     f.playBtn:SetPoint("LEFT", 0, 0)
-    wireTip(f.playBtn,
-        function() return ns.Tracker.GetStats().running and L.BTN_PAUSE or L.BTN_START end,
-        function() return ns.Tracker.GetStats().running and L.TIP_PAUSE or L.TIP_START end)
+    f.playBtn:HookScript("OnEnter", showPlayTip)
+    f.playBtn:HookScript("OnLeave", hideTip)
 
     f.newBtn = UI.ActionButton(f.ctrlBlock, 90, 28, "clear", L.BTN_NEW_SHORT, "stone", handleNewSessionClick)
     f.newBtn:SetPoint("RIGHT", 0, 0)
@@ -1087,9 +1086,8 @@ local function buildMicro(parent)
         ns.Tracker.TogglePause()
     end, false)
     f.playBtn:SetPoint("LEFT", f.icon, "RIGHT", 5, 0)
-    wireTip(f.playBtn,
-        function() return ns.Tracker.GetStats().running and L.BTN_PAUSE or L.BTN_START end,
-        function() return ns.Tracker.GetStats().running and L.TIP_PAUSE or L.TIP_START end)
+    f.playBtn:HookScript("OnEnter", showPlayTip)
+    f.playBtn:HookScript("OnLeave", hideTip)
 
     f.sep1 = UI.VRule(f.row1, 14)
     UI.SetColor(f.sep1, C.edge2, 0.72)
@@ -1135,14 +1133,13 @@ local function buildMicro(parent)
         f.goalEdit:SetFrameLevel((f.gphHit:GetFrameLevel() or 1) + 5)
     end
     f.gphHit:SetScript("OnClick", function()
-        if ns.db and ns.db.hud and (tonumber(ns.db.hud.goldGoal) or 0) > 0 then
-            hideTip()
-            openGoalEdit(f.goalEdit, function()
-                f.dotSep:Hide()
-                f.total:Hide()
-            end)
-            HUD.Refresh()
-        end
+        if inCombat then return end
+        hideTip()
+        openGoalEdit(f.goalEdit, function()
+            f.dotSep:Hide()
+            f.total:Hide()
+        end)
+        HUD.Refresh()
     end)
 
     -- 3 borderless ghost controls anchored cleanly to right edge
@@ -1655,7 +1652,7 @@ local function styleCompactButtons(f, stats, confirming, frameless)
         f.playBtn:SetAction("pause", L.BTN_PAUSE)
         f.playBtn:SetPalette(C.stone2, C.stone3, C.edge2, C.gold, C.text, C.gold, 0.65)
     else
-        f.playBtn:SetAction("play", stats.hasData and L.BTN_RESUME or L.BTN_START)
+        f.playBtn:SetAction("play", (stats.hasData or stats.autoPauseReason) and L.BTN_RESUME or L.BTN_START)
         f.playBtn:SetPalette(C.okBg, PLAY_HOVER_OK, C.ok, C.okText, frameless and C.okText or C.white, C.okText, 0.75)
     end
     f.playBtn:SetFrameless(frameless)
@@ -1896,7 +1893,7 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
         f.bagIco:SetVertexColor(c[1], c[2], c[3], 1)
     end
 
-    local hint = cfg.showSplit and not isLiveOrData
+    local hint = cfg.showSplit and not isLiveOrData and not stats.autoPauseReason
     local showSplit = cfg.showSplit and not hint
     f.splitLbl1:SetShown(cfg.showSplit)
     f.splitVal1:SetShown(showSplit)
@@ -1905,8 +1902,10 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
     f.splitVal2:SetShown(showSplit)
     local wellH = cfg.showSessionTotal and 66 or 58
     if hint then
-        f.splitLbl1:SetText(L.HUD_READY_HINT)
-        f.splitLbl1:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
+        local timerOnly = run.active and not run.paused
+        local hintCol = timerOnly and C.amber or metaCol
+        f.splitLbl1:SetText(timerOnly and L.HUD_RUN_READY_HINT or L.HUD_READY_HINT)
+        f.splitLbl1:SetTextColor(hintCol[1], hintCol[2], hintCol[3], 1)
         wellH = 88
     elseif showSplit then
         local wholeSplit = math.abs(stats.gross or 0) >= 1000000

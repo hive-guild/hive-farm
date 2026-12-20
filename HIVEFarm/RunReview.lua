@@ -41,11 +41,15 @@ function Review.Amend(zone, run)
     end
 end
 
--- Only sort on demand in the stats window or a tooltip, never on a HUD tick.
-function Review.Typical(key)
+local function samplesFor(key)
     local lt = ns.db and ns.db.lifetime
     local zone = key and lt and lt.zones and lt.zones["inst:" .. key]
-    local list = zone and zone.samples
+    return zone and zone.samples
+end
+
+-- Only sort on demand in the stats window or a tooltip, never on a HUD tick.
+function Review.Typical(key)
+    local list = samplesFor(key)
     if not list or #list == 0 then return end
     if cache[list] then return cache[list] end
     local row = { n = #list }
@@ -61,14 +65,18 @@ function Review.Typical(key)
     return row
 end
 
-function Review.Amount(run)
-    if (run.pendingCount or 0) > 0 then return ns.L.PRICE_PENDING end
-    if not run.measured and (run.copper or 0) == 0 then return "–" end
+local function measuredAmount(run)
     local mark = run.confirmed and (run.copper or 0) > run.confirmed and "*" or ""
     return ns.FormatGold(run.copper or 0, true) .. mark
 end
 
-function Review.AddTypical(tip, key)
+function Review.Amount(run)
+    if (run.pendingCount or 0) > 0 then return ns.L.PRICE_PENDING end
+    if not run.measured and (run.copper or 0) == 0 then return "–" end
+    return measuredAmount(run)
+end
+
+function Review.AddTypical(tip, key, showValues)
     local row = Review.Typical(key)
     if not row then return end
     local L, UI, C = ns.L, ns.UI, ns.UI.COLOR
@@ -79,6 +87,13 @@ function Review.AddTypical(tip, key)
             UI.TipRow(tip, L.RUN_MEDIAN_SAFE, ns.FormatGold(row.confirmed, true), C.text2, C.okText)
         end
         UI.TipRow(tip, L.RUN_RANGE, ns.FormatGold(row.low, true) .. " – " .. ns.FormatGold(row.high, true), C.text3, C.text2)
+        if showValues then
+            -- Only build the list when hovering a dungeon in Stats. Median
+            -- sorts a copy, so these still follow the original finish times.
+            local list, values = samplesFor(key), {}
+            for i = 1, row.n do values[i] = measuredAmount(list[i]) end
+            tip:AddLine(L.RUN_NEWEST_FIRST .. "  " .. table.concat(values, " · "), C.text2[1], C.text2[2], C.text2[3], true)
+        end
     else
         UI.TipRow(tip, L.RUN_TYPICAL, L.RUN_SAMPLE:format(row.n), C.text2, C.text3)
     end

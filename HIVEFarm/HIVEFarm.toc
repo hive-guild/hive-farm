@@ -1,9 +1,9 @@
 ## Interface: 16001
 ## Title: HIVE |cff949dacFarm|r
-## Notes: Track gold per hour, compare dungeon runs and check the five-instance hourly limit. Right-click the HIVE Farm minimap icon or type /hf.
-## Notes-deDE: Miss dein Gold pro Stunde, vergleiche Runs und behalte das Limit von 5 Instanzen pro Stunde im Blick. Rechtsklick auf das Minimap-Symbol oder /hf.
+## Notes: See gold per hour and loot for each run. Check the five-instance hourly limit before you reset. Open the menu with /hf.
+## Notes-deDE: Vergleiche Gold pro Stunde und Beute pro Run. Schau vor dem Reset nach, wie viele Instanzen schon zählen. Das Menü öffnest du mit /hf.
 ## Category: Gold
-## Version: 1.1.2
+## Version: 1.1.3-rc.1
 ## Author: HIVE Guild
 ## X-License: MIT
 ## X-Curse-Project-ID: 1863739

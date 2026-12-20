@@ -725,6 +725,13 @@ local function hudSet(locale, mode)
         n.HUD.SetMode(mode)
         refreshAll(n)
         snapshot(e, prefix .. "a-ready-" .. tag, HUD_FOCUS)
+        if mode == "compact" then
+            e.state.inInstance, e.state.instanceType = true, "party"
+            e.state.instanceID, e.state.instanceName = 209, "Zul'Farrak"
+            e.FireEvent("ZONE_CHANGED_NEW_AREA")
+            assert(n.Tracker.GetRunState().active and not n.db.session.running)
+            snapshot(e, prefix .. "timer-only-" .. tag, HUD_FOCUS)
+        end
     end
     -- (b) running session with gold + loot, split & loot ticker on
     do

@@ -4,7 +4,7 @@ local ADDON_NAME, ns = ...
 
 ns.NAME = ADDON_NAME or "HIVEFarm"
 ns.TITLE = "HIVE Farm"
-ns.VERSION = "1.1.2"
+ns.VERSION = "1.1.3-rc.1"
 ns.FOREVER_CAP = 5
 ns.LOCKOUT_WINDOW = 3600
 ns.DEFAULT_MIN_PROFIT_PCT = 5
@@ -472,6 +472,19 @@ end
 -- ---------------------------------------------------------------------------
 -- Slash commands: /hf and /hivefarm
 -- ---------------------------------------------------------------------------
+-- The two editors and the slash command share the alert and refresh rules.
+function ns.SetGoldGoal(value)
+    if not ns.db or not ns.db.hud then return end
+    local v = max(0, math.min(100000, floor((tonumber(value) or 0) + 0.5)))
+    local prev = ns.db.hud.goldGoal or 0
+    if v ~= prev then
+        ns.db.hud.goldGoal = v
+        if ns.db.session and (v == 0 or v > prev) then ns.db.session.goalAlerted = false end
+        ns.Emit("HUD_CHANGED")
+    end
+    return v
+end
+
 function ns.HandleSlash(raw)
     local trimmed = (raw or ""):lower():match("^%s*(.-)%s*$") or ""
     local cmd, arg1, arg2 = trimmed:match("^(%S*)%s*(%S*)%s*(%S*)")
@@ -493,6 +506,16 @@ function ns.HandleSlash(raw)
         if ns.HUD then ns.HUD.SwapMode() end
     elseif cmd == "start" then
         if ns.Tracker then ns.Tracker.StartSession() end
+    elseif cmd == "goal" then
+        local gold = arg1:match("^%d+$") and tonumber(arg1)
+        if gold and gold <= 100000 and arg2 == "" then
+            ns.SetGoldGoal(gold)
+        elseif arg1 ~= "" then
+            ns.Print(L.SLASH_GOAL_USAGE)
+            return
+        end
+        local value = ns.db.hud.goldGoal
+        ns.Print(L.GOLD_GOAL_LABEL .. " · " .. (value > 0 and value .. "g" or L.GOAL_OFF))
     elseif cmd == "pause" or cmd == "stop" then
         if ns.Tracker then ns.Tracker.PauseSession() end
     elseif cmd == "new" or cmd == "clear" then
@@ -581,6 +604,7 @@ function ns.HandleSlash(raw)
         if L.SLASH_HELP_4 then
             printRaw("  " .. L.SLASH_HELP_4)
         end
+        printRaw("  " .. L.SLASH_GOAL_USAGE)
     end
 end
 
