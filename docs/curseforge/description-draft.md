@@ -1,6 +1,6 @@
 <p style="font-size:18px;line-height:1.5"><strong>HIVE Farm</strong> tracks loot and gold per hour in WoW Forever. Type <strong>/hf start</strong> before your first pull. The HUD times each run and counts your visits toward the five-instance limit per hour.</p>
 
-<p><strong>Gold received.</strong> Type <strong>/hf gold</strong> to see the coins you looted and what vendors paid for this session’s drops. Unsold loot has its own total. An asterisk marks estimates. Vendor prices work without an auction addon.</p>
+<p><strong>Gold received.</strong> Type <strong>/hf gold</strong> to see the coins you looted and what vendors paid for this session’s drops. That’s your income before expenses. Unsold loot is listed separately. An asterisk marks estimates. Vendor prices work without an auction addon.</p>
 
 <p><strong>Compare runs.</strong> Open <strong>/hf stats</strong> to compare farming spots by gold per hour. After three full runs of the same dungeon, you’ll also see the median loot value of your last three to five runs. HIVE Farm keeps your best times too.</p>
 

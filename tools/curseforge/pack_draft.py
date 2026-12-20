@@ -50,6 +50,10 @@ def main():
     categories = project["categories"]
     if not all(item in listing for item in (project["summary"], project["title"], *categories)):
         raise SystemExit("Update the project fields in LISTING.md.")
+    gallery_guide = listing[listing.index("## Galerie in dieser Reihenfolge"):listing.index("Die Ansichten stammen")]
+    if re.findall(r"\]\(art/([^)]+)\)", gallery_guide) != [entry["file"] for entry in gallery]:
+        raise SystemExit("Check the picture order in LISTING.md.")
+    files["Bilderplan.md"] = (gallery_guide.rstrip() + "\n").encode()
     launch = listing[listing.index("## Aufmerksamkeit"):listing.index("## Lokal bauen")]
     submission = re.findall(r"^> ?(.*)$", launch, re.M)
     if not submission or url not in submission:

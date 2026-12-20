@@ -3,7 +3,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ROOT, readProjectId } from "./_browser.mjs";
+import { ROOT, readProjectId, sleep } from "./_browser.mjs";
 
 export const PROJECT = 1863739;
 const BASE = join(ROOT, "docs", "curseforge");
@@ -113,4 +113,15 @@ export async function attachments(page) {
   }, PROJECT);
   if (!Array.isArray(result)) throw Error("Unbekanntes Galerieformat.");
   return result;
+}
+
+// Different replicas can briefly omit a new upload. Repeat only the reads,
+// never a file upload, and still reject conflicting identities immediately.
+export async function readGallery(page, entries) {
+  for (let n = 0; n < 4; n++) {
+    if (n) await sleep(1500);
+    const current = await attachments(page);
+    if (!matchGallery(entries, current).missing.length) return current;
+  }
+  throw Error("Die neuen Bilder sind noch nicht vollständig in der Galerie sichtbar.");
 }

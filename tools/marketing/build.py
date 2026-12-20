@@ -232,7 +232,7 @@ def docs(root, posts, media):
     write(root / "Reddit.md", "\n\n".join(reddit))
     guide = read(DOCS / "README.md").split("Zum Neubau den")[0]
     guide = guide.replace("../curseforge/vorschau.html", "curseforge/vorschau.html").replace(
-        "../curseforge/LISTING.md", "curseforge/gallery.json")
+        "../curseforge/LISTING.md", "curseforge/Bilderplan.md")
     write(root / "Leitfaden.md", guide)
     for file in ("Inter-Regular.ttf", "Inter-SemiBold.ttf", "OFL.txt"):
         shutil.copyfile(ROOT / "HIVEFarm/Media/Fonts" / file, root / file)

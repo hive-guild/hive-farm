@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { connectBrowser, sleep } from "./_browser.mjs";
-import { PROJECT, attachments, publicDescription, readDraft, verifyGallery } from "./listing.mjs";
+import { PROJECT, publicDescription, readDraft, readGallery, verifyGallery } from "./listing.mjs";
 
 const HOME = `https://authors.curseforge.com/#/projects/${PROJECT}/description`;
 // Use the same HTML parser as the offline preview. It understands entities,
@@ -37,10 +37,16 @@ export async function syncDescription(page, draft, apply = false, force = false)
   if (current.status !== 200) throw Error("Beschreibung nicht lesbar.");
   const field = Object.keys(current.body).find(k => k.toLowerCase() === "description");
   if (typeof current.body[field] !== "string") throw Error("Unbekanntes Beschreibungsformat.");
-  const verified = await verifyGallery(draft.entries, await attachments(page));
+  const verified = await verifyGallery(draft.entries, await readGallery(page, draft.entries));
   const html = publicDescription(draft.body, verified);
   const expected = fingerprint(html);
-  const same = fingerprint(current.body[field]) === expected;
+  let same = fingerprint(current.body[field]) === expected;
+  for (let i = 0; !apply && !same && i < 3; i++) {
+    await sleep(1500);
+    const snapshot = await get(page);
+    if (snapshot.status !== 200 || typeof snapshot.body[field] !== "string") throw Error("Beschreibung nicht lesbar.");
+    same = fingerprint(snapshot.body[field]) === expected;
+  }
   if (!apply || (same && !force)) {
     console.log(same ? "Beschreibung, Links und Bildadressen stimmen." : "Die Beschreibung weicht ab.");
     return same;

@@ -224,16 +224,30 @@ def image_path(filename):
 def sync_hub(check):
     """WowUp reads actual image files from .previews at the release tag."""
     dest = Path(ROOT) / ".previews"
+    sources = [DOCS / image_path(item["file"]) for item in load_json("gallery.json")[:4]]
+    targets = {dest / f"{i:02d}-{source.name}": source for i, source in enumerate(sources, 1)}
+    if dest.is_symlink() or any(target.is_symlink() for target in targets):
+        raise SystemExit("Check symbolic links in .previews before syncing WowUp images.")
+    stale = sorted(set(dest.glob("*.png")) - targets.keys())
+    for path in stale:
+        # Never delete unknown artwork or edited copies. A managed slot is
+        # disposable only if an identical source image remains in docs.
+        slot = re.fullmatch(r"0[1-4]-([a-z0-9-]+\.png)", path.name)
+        original = DOCS / "art" / slot[1] if slot else None
+        if (check or original is None or path.is_symlink() or not path.is_file()
+                or not original.is_file() or path.read_bytes() != original.read_bytes()):
+            raise SystemExit(f"Unexpected WowUp image: {path.name}. Check .previews before syncing.")
     if not check:
         dest.mkdir(exist_ok=True)
-    for i, item in enumerate(load_json("gallery.json")[:4], 1):
-        source = DOCS / image_path(item["file"])
-        target = dest / f"{i:02d}-{source.name}"
+    for target, source in targets.items():
         if target.is_file() and target.read_bytes() == source.read_bytes():
             continue
         if check:
             raise SystemExit(f"WowUp image out of sync: {target.name}. Run sync_vorschau.py")
         target.write_bytes(source.read_bytes())
+    if not check:
+        for path in stale:
+            path.unlink()
 
 
 def render():

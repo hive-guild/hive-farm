@@ -26,7 +26,7 @@ Das Titelbild steht über dem Einstieg. Der Abschnitt zu Zul’Farrak zeigt alle
 
 1. [Gold pro Stunde](art/gallery-farms-en.png) zeigt die Kompakt-Kachel mit Beutewert, erhaltenem Gold und der Dauer des letzten Runs.
 2. [Sul’thraze](art/gallery-sulthraze-en.png) zeigt das Anlegen von Jang’thraze, den Countdown und den zweiten Klick zum Kombinieren. Das Symbol zeigt in allen drei Schritten das fertige Schwert.
-3. [Erhalten](art/gallery-received-en.png) zeigt dieselbe Session vor und nach dem Verkauf. Die Einnahmen steigen von 12g 90s auf 30g 66s. Der Wert der Session bleibt hier bei 32g 56s, weil die verkauften Stücke schon zum Händlerpreis erfasst waren.
+3. [Erhalten](art/gallery-received-en.png) zeigt dieselbe Session vor und nach dem Verkauf. Die Einnahmen vor Abzug der Kosten steigen von 12g 90s auf 30g 66s. Der Wert der Session bleibt hier bei 32g 56s, weil die verkauften Stücke schon zum Händlerpreis erfasst waren.
 4. [Farmspots](art/showcase-overview-en.png) vergleicht Dungeons und offene Gebiete nach Gold pro Stunde. Ab 100 Gold zeigen die kompakten Zeilen nur ganze Goldstücke. Die Gesamtsumme berücksichtigt auch Silber und Kupfer.
 5. [Verkauf](art/gallery-session-en.png) zeigt die Beuteliste und drei Zustände am Händler. Zwei Klicks verkaufen 14 Stücke, die 20 Magiestoff bleiben.
 6. [Run-Timer](art/gallery-timer-en.png) zeigt die Micro-Leiste bei 10:15 und vier gezählten Besuchen.
@@ -82,7 +82,9 @@ Die [acht bestätigten CDN-Dateien](verified-cdn.json) vom 20.12.2026 sind von F
 
 Für neue Motive die [Offline-Vorschau](../../tools/preview/README.md) mit Originalsymbolen erzeugen. `tools/curseforge/build_showcase.py` baut die gesamte Galerie neu. Für reine Textänderungen genügen die Befehle oben.
 
-Der Galerieabgleich speichert die komplette Reihenfolge in einem Durchgang. Ältere Bilder behalten ihre Beschriftungen und ihre Reihenfolge untereinander. Die Markierung als Titelbild wechselt von der vorherigen HIVE-Farm-Kachel auf die aktuelle. Ist ein anderes Motiv als Titelbild markiert, meldet das Werkzeug die Abweichung. Nach dem Speichern kann die öffentliche Galerie noch einige Minuten lang den alten Stand zeigen. Prüfe zuerst die Reihenfolge im Autorenportal und lade die Bilder in der Zwischenzeit kein zweites Mal hoch.
+Der Galerieabgleich speichert die komplette Reihenfolge in einem Durchgang. Ältere Bilder behalten ihre Beschriftungen und ihre Reihenfolge untereinander. Die Markierung als Titelbild wechselt von der vorherigen HIVE-Farm-Kachel auf die aktuelle. Ist ein anderes Motiv als Titelbild markiert, meldet das Werkzeug die Abweichung. Nach dem Speichern kann die öffentliche Galerie noch einige Minuten lang den alten Stand zeigen. Das Werkzeug prüft die gespeicherte Reihenfolge zweimal. Prüfe bei abweichenden Angaben mit `--check` nach und lade die Bilder in der Zwischenzeit kein zweites Mal hoch.
+
+Für WowUp entfernt der Vorschauabgleich veraltete nummerierte Kopien aus `.previews` nur dann, wenn das zugehörige Original noch bytegleich unter `art/` liegt. Bei eigenen oder veränderten Bildern hält er an. Sichere diese Dateien vor einem Wechsel der Bildfolge.
 
 ## Erst nach Freigabe
 

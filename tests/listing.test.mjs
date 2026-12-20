@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { arrange, checkOrder, labelChanges, mode, planMoves, verifyOrder } from "../tools/curseforge/gallery.mjs";
-import { asset, fileInput, matchGallery, path, publicDescription, readDraft, verifiedBytes, verifyGallery } from "../tools/curseforge/listing.mjs";
+import { arrange, checkOrder, confirmAttachments, labelChanges, mode, planMoves, verifyOrder } from "../tools/curseforge/gallery.mjs";
+import { asset, fileInput, matchGallery, path, publicDescription, readDraft, readGallery, verifiedBytes, verifyGallery } from "../tools/curseforge/listing.mjs";
 import { fingerprint, mode as descriptionMode, syncDescription } from "../tools/curseforge/description.mjs";
 
 const draft = readDraft();
@@ -119,6 +119,48 @@ test("the editor saves the full order once, never a partial or concurrent change
   assert.equal(replies.length, 0);
   await assert.rejects(verifyOrder(page, found, current), /noch nicht bestätigt/);
   assert.deepEqual(clicks, Array(9).fill("Cancel"));
+
+  clicks.length = 0;
+  const timeout = Object.assign(new Error("Reorder gallery"), {name: "TimeoutError"});
+  let loads = 0;
+  page.reload = () => { if (++loads === 2) throw timeout; };
+  page.evaluate = () => loads === 3 ? expected.slice(1) : expected;
+  await verifyOrder(page, found, current);
+  assert.equal(loads, 5);
+  assert.deepEqual(clicks, Array(5).fill("Cancel"));
+
+  clicks.length = loads = 0;
+  page.evaluate = () => loads === 1 ? ["", ...expected.slice(1)] : expected;
+  await arrange(page, found, current);
+  assert.equal(loads, 3);
+  assert.deepEqual(clicks, Array(3).fill("Cancel"));
+  page.evaluate = () => [expected[1], ...expected.slice(1)];
+  await assert.rejects(arrange(page, found, current), /zwischenzeitlich/);
+  assert.equal(loads, 4);
+  page.reload = () => { throw Error("Session ended"); };
+  await assert.rejects(verifyOrder(page, found, current), /Session ended/);
+});
+
+test("retry missing images and stale labels without replaying writes or accepting replaced cards", async t => {
+  t.mock.method(globalThis, "setTimeout", resolve => resolve());
+  const { found } = matchGallery(entries, upload);
+  const stale = upload.map((a, i) => i ? a : {...a, isFeatured: false});
+  const replies = [upload.slice(1), upload, stale, upload.slice(1), upload];
+  const page = {evaluate(_, id) {
+    assert.equal(id, 1863739);
+    return replies.shift() ?? stale;
+  }};
+  assert.deepEqual(await readGallery(page, entries), upload);
+  assert.deepEqual(await confirmAttachments(page, upload, found), upload);
+  assert.equal(replies.length, 0);
+  await assert.rejects(confirmAttachments(page, upload, found), /noch nicht bestätigt/);
+  for (const bad of [[...upload, previous], [upload[1], ...upload.slice(1)], [{...upload[0],url:previous.url}, ...upload.slice(1)]]) {
+    replies.push(bad, upload);
+    await assert.rejects(confirmAttachments(page, upload), /zwischenzeitlich/);
+    assert.deepEqual(replies.shift(), upload);
+  }
+  page.evaluate = () => upload.slice(1);
+  await assert.rejects(readGallery(page, entries), /nicht vollständig/);
 });
 
 test("only the current cover is featured and old captions are not overwritten", () => {
@@ -142,7 +184,7 @@ test("the featured HUD, Sul’thraze and actual receipts match the current proje
     "gallery-sulthraze-en.png", "gallery-received-en.png", "showcase-overview-en.png",
   ]);
   assert.match(entries[1].description, /Jang.thraze.*30 seconds.*Sang.thraze.*Sul.thraze.*consumed/);
-  assert.match(entries[2].description, /confirmed vendor sales.*session/);
+  assert.match(entries[2].description, /confirmed vendor sales.*session.*before expenses/);
   assert.equal(entries[0].file, "gallery-farms-en.png");
   assert.equal(entries[0].featured, true);
   assert.ok(!draft.body.includes(entries[0].file));
@@ -155,7 +197,7 @@ test("the featured HUD, Sul’thraze and actual receipts match the current proje
   assert.ok(html.indexOf(entries[0].file) < headline && headline < inlineImage);
   const news = html.slice(headline, inlineImage).replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
   assert.match(news, /gold per hour.*\/hf start.*five-instance limit/);
-  assert.match(news, /\/hf gold.*coins.*vendors paid.*session.*Unsold loot.*asterisk marks estimates/);
+  assert.match(news, /\/hf gold.*coins.*vendors paid.*session.*before expenses.*Unsold loot.*asterisk marks estimates/);
   assert.match(news, /\/hf stats.*three full runs.*median.*three to five runs/);
   assert.match(news, /clams.*disenchant.*vendor/);
   assert.match(news, /Jang.thraze.*Sang.thraze.*combining pays more.*Equip sword.*30-second cooldown.*Combine.*Sul.thraze the Lasher.*usual weapon/);
@@ -242,8 +284,9 @@ test("HTML normalization keeps the full destination, order and scope of each lin
 
 test("simulate read-only, approved, repeated and conflicting description updates", async t => {
   t.mock.method(globalThis, "fetch", cdn);
+  t.mock.method(globalThis, "setTimeout", resolve => resolve());
   const author = "https://authors.curseforge.com";
-  let html = "<p>Existing page</p>", changes = 0, concurrent = false;
+  let html = "<p>Existing page</p>", changes = 0, concurrent = false, staleReads = 0;
   const page = {
     async goto(url) { assert.equal(new URL(url).origin, author); },
     async evaluate(fn, arg) {
@@ -253,6 +296,10 @@ test("simulate read-only, approved, repeated and conflicting description updates
         changes++;
         html = arg.html;
         return true;
+      }
+      if (staleReads > 0) {
+        staleReads--;
+        return { status: 200, body: { Description: "<p>Previous revision</p>" } };
       }
       const result = { status: 200, body: { Description: html } };
       if (concurrent) html += " edit";
@@ -267,6 +314,9 @@ test("simulate read-only, approved, repeated and conflicting description updates
   concurrent = false;
   assert.equal(await syncDescription(page, draft, true), true);
   assert.equal(await syncDescription(page, draft, true), true);
+  staleReads = 2;
+  assert.equal(await syncDescription(page, draft), true);
+  assert.equal(staleReads, 0);
   assert.equal(changes, 1);
   const original = html;
   for (const changed of [

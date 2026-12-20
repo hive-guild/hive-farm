@@ -16,6 +16,34 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import release as r  # noqa: E402
 from curseforge import visibility as v  # noqa: E402
+from curseforge import sync_vorschau as preview  # noqa: E402
+
+
+class HubPreviewTests(unittest.TestCase):
+    def test_only_retire_unchanged_generated_slots(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(preview, "ROOT", tmp):
+            preview.sync_hub(False)
+            dest = Path(tmp) / ".previews"
+            original = sorted(dest.glob("*.png"))
+            self.assertEqual(len(original), 4)
+            stale = dest / ("04-" + original[0].name[3:])
+            stale.write_bytes(original[0].read_bytes())
+            with self.assertRaisesRegex(SystemExit, "Unexpected WowUp image"):
+                preview.sync_hub(True)
+            self.assertTrue(stale.is_file())
+            preview.sync_hub(False)
+            self.assertEqual(sorted(dest.glob("*.png")), original)
+            preview.sync_hub(True)
+            for path in (stale, dest / "my-preview.png"):
+                path.write_bytes(b"unsaved edits")
+                with self.assertRaisesRegex(SystemExit, "Unexpected WowUp image"):
+                    preview.sync_hub(False)
+                self.assertEqual(path.read_bytes(), b"unsaved edits")
+                path.unlink()
+            stale.symlink_to(original[0])
+            with self.assertRaisesRegex(SystemExit, "Unexpected WowUp image"):
+                preview.sync_hub(False)
+            self.assertTrue(stale.is_symlink())
 
 
 class VisibilityTests(unittest.TestCase):
