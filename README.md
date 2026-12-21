@@ -8,7 +8,7 @@ Gold per hour, loot value, dungeon run times, and 5/hour instance lockouts for *
 
 ![Sample HIVE Farm session showing 52g 74s split into 31g 67s from coins and vendor loot and 21g 07s in estimates](docs/curseforge/art/gallery-farms-en.png)
 
-[Compare farms](docs/curseforge/art/showcase-overview-en.png) · [Received gold](docs/curseforge/art/gallery-received-en.png) · [Vendor preview](docs/curseforge/art/gallery-session-en.png) · [Zul'Farrak swords](docs/curseforge/art/gallery-sulthraze-en.png) · [Run timer & lockouts](docs/curseforge/art/gallery-timer-en.png) · [Switch layouts](docs/curseforge/art/gallery-hud-en.png) · [Price settings](docs/curseforge/art/gallery-prices-hud-en.png)
+[Compare farms](docs/curseforge/art/showcase-overview-en.png) · [Item price rules](docs/curseforge/art/gallery-item-rules-en.png) · [Received gold](docs/curseforge/art/gallery-received-en.png) · [Vendor preview](docs/curseforge/art/gallery-session-en.png) · [Zul'Farrak swords](docs/curseforge/art/gallery-sulthraze-en.png) · [Run timer & lockouts](docs/curseforge/art/gallery-timer-en.png) · [Switch layouts](docs/curseforge/art/gallery-hud-en.png) · [Price settings](docs/curseforge/art/gallery-prices-hud-en.png)
 
 *All screenshots use sample data. In-game menus and tooltips support English and German (`deDE`).*
 
@@ -42,6 +42,10 @@ Gold per hour, loot value, dungeon run times, and 5/hour instance lockouts for *
 ## Prices, runes & Zul'Farrak swords
 
 - **Price source order:** Under **Prices**, drag **TradeSkillMaster**, **Auctionator**, **NaowhForever**, **Goldwright**, **AuctionDB (AHDB)**, **Auctioneer**, **auxForever**, and the **Vendor sell price** fallback into your preferred order. The first available price wins. Under TradeSkillMaster you can pick `DBMinBuyout`, `DBMarket`, `DBRegionSaleAvg`, or `AHDBMinBuyout`.
+- **Per-item price rules (right-click & `/hf price`):** Right-click any item in the **Session** loot list or compact HUD drop list to switch it between **Automatic**, **Market value (AH)**, **Vendor price**, or a **Custom price** (`2g 50s`, `1.5`, `50s`, or click **0g** to ignore clams and containers you open instead of selling).
+  - **Vendor price** updates your session and gold per hour without authorizing automatic vendor sales or disenchanting. Turn on **Also offer at merchant** inside the same menu (or Shift-click a row) only when you want the vendor button to sell that item for you.
+  - **Market value** and **Custom price** rules persist across sessions, keep the item protected at the merchant and from low-bag junk deletion, and apply exact custom copper with no 5% auction cut (counted as an estimate when above `0g`).
+  - Open **Prices → Item rules** to review, edit, or clear every saved rule, drag an item straight from your bags onto the drop bar to price it before your first pull, or run `/hf price [Item] auto | ah | vendor | sell | 2g50s | 0`.
 - **Auction and disenchant margin:** **Prices → Minimum profit for auctions and disenchanting** controls both checks together. Fresh installs start at **5%**, while updates keep your previous disenchant margin (including 0%). Hover any percentage button to see an example using your current fee setting.
   - When the 5% auction cut is enabled, it comes off both the item's auction price and the estimated disenchant material value once before comparing. Vendor value has no fee.
   - For example, with a 1g vendor value and a 5% minimum profit, an auction must clear at least 1g 05s after fees. A 1g 10s listing only nets 1g 04s 50c after the 5% cut, so it stays at vendor value.
@@ -61,7 +65,7 @@ Gold per hour, loot value, dungeon run times, and 5/hour instance lockouts for *
 - **Review soulbound gear:** If an older session lost track of a soulbound drop, this list offers possible matches from your instance runs. Check every piece carefully, because older gear can look identical. Nothing is preselected; **Add to sale** adds your picks to the preview for this visit, and selling takes a separate click. Closing the vendor clears the selection, and this list never allows disenchanting.
 - **Review unpriced loot:** Lets you pick common drops and tradeable white or green gear that have no known auction price (this also works without a price addon). Picking unpriced gear labels the sell button **Sell without AH prices**; when both review lists apply, the button reads **Review loot**. Materials, recipes, and tradeable blue gear without a reliable price remain in your bags.
 - **Unpriced & random-suffix gear:** Unpriced green gear stays in your bags if its disenchant material value beats vendor by your minimum profit margin. If a previously known price drops out, your active price source cannot price the materials, or an item has a random enchantment with only a base-item price, HIVE Farm keeps it out of automatic sales.
-- **Manual overrides in Session:** **Left-click** a loot row to use its vendor price for the current session (click again to restore automatic pricing; the vendor offer does not change). **Shift-click** to permanently offer that exact variant (including random bonus) at the vendor, even if auction or disenchant prices are higher (Shift-click again to clear; unclear variants cannot get a permanent rule).
+- **Manual overrides in Session:** **Right-click** any loot row to open the pricing menu (**Automatic**, **Market value**, **Vendor price**, **Custom price / 0g**, **Also offer at merchant**, or **Remove from session**). **Left-click** still works as a quick toggle for session-only vendor pricing, and **Shift-click** toggles a permanent sale rule for that exact variant (unclear variants stay session-only).
 - **Filter and confirmed sales:** The minimum quality setting filters stats only; hidden drops can still appear in HUD or vendor actions. Confirmed vendor sales lock in their vendor value for the running session, so later auction price updates only affect unsold loot. Group rolls won after leaving a dungeon still credit the run they came from.
 
 </details>
@@ -85,6 +89,7 @@ Gold per hour, loot value, dungeon run times, and 5/hour instance lockouts for *
 | Print loaded version, session summary, and lockout count in chat | `/hf status` |
 | Show looted coins, vendor sales, and remaining loot value to the copper | `/hf gold` |
 | Set, check, or clear a gold goal (click the gold figure on the micro bar) | `/hf goal 150` · `/hf goal` · `/hf goal 0` |
+| Open **Prices → Item rules** or set a per-item price rule in chat | `/hf price` · `/hf price [Item] auto\|ah\|vendor\|sell\|2g50s\|0` |
 | **Reset** outside an instance and combat, solo or as group leader | `/hf reset` (opens the button) |
 | Left-click the minimap button to show or hide the HUD | `/hf show` · `/hf hide` · `/hf toggle` |
 | Arrows next to the gear icon or Shift-click the minimap button | `/hf swap` · `/hf compact` · `/hf micro` |

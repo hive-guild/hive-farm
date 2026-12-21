@@ -230,6 +230,71 @@ local function resolveItemID(itemLink, itemID)
     return nil
 end
 
+local MAX_CUSTOM_COPPER = 9999999999 -- 999,999g 99s 99c
+
+function Prices.ParseMoney(raw)
+    if ns.PlainNum(raw) then
+        if raw < 0 or raw > MAX_CUSTOM_COPPER then return nil end
+        return math.floor(raw + 0.5)
+    end
+    if not ns.PlainStr(raw) then return nil end
+    local s = raw:match("^%s*(.-)%s*$"):lower()
+    if s == "" then return nil end
+    local plain = s:gsub(",", ".")
+    if plain:match("^%d+%.?%d*$") or plain:match("^%.%d+$") then
+        local n = tonumber(plain)
+        if not n or n < 0 then return nil end
+        local c = math.floor(n * 10000 + 0.5)
+        if c < 0 or c > MAX_CUSTOM_COPPER then return nil end
+        return c
+    end
+    local pos, len, total = 1, #plain, 0
+    local seenG, seenS, seenC, found = false, false, false, false
+    while pos <= len do
+        pos = plain:match("^%s*()", pos)
+        if pos > len then break end
+        local numStr, unit, nextPos = plain:match("^(%d+%.?%d*)%s*([gsck])()", pos)
+        if not numStr then
+            numStr, unit, nextPos = plain:match("^(%.%d+)%s*([gsck])()", pos)
+        end
+        if not numStr then return nil end
+        local n = tonumber(numStr)
+        if not n or n < 0 then return nil end
+        if unit == "g" then
+            if seenG then return nil end
+            seenG = true
+            total = total + n * 10000
+        elseif unit == "s" then
+            if seenS then return nil end
+            seenS = true
+            total = total + n * 100
+        else
+            if seenC then return nil end
+            seenC = true
+            total = total + n
+        end
+        found = true
+        pos = nextPos
+    end
+    if not found then return nil end
+    local c = math.floor(total + 0.5)
+    if c < 0 or c > MAX_CUSTOM_COPPER then return nil end
+    return c
+end
+
+function Prices.FormatInputMoney(copper)
+    if not ns.PlainNum(copper) or copper <= 0 then return "0" end
+    local c = math.floor(copper + 0.5)
+    local g = math.floor(c / 10000)
+    local s = math.floor((c % 10000) / 100)
+    local k = c % 100
+    local parts = {}
+    if g > 0 then parts[#parts + 1] = g .. "g" end
+    if s > 0 then parts[#parts + 1] = s .. "s" end
+    if k > 0 then parts[#parts + 1] = k .. "c" end
+    return #parts > 0 and table.concat(parts, " ") or "0"
+end
+
 -- Old numeric rules cover only the ordinary, suffix-free item. A random
 -- enchantment needs an explicit rule for this exact variant.
 local function overrideKey(id, key)
@@ -243,6 +308,28 @@ local function ruleVariant(key)
     local s = ns.db and ns.db.session
     local entry = key and s and s.items and s.items[key]
     return entry and entry.variantKey or key
+end
+
+local function revokePendingVendor(id, rule)
+    if not ns.db or type(ns.db.pendingVendor) ~= "table" then return end
+    for _, saved in pairs(ns.db.pendingVendor) do
+        if type(saved) == "table" then
+            for guid, record in pairs(saved) do
+                if type(record) == "table" and record.id == id and overrideKey(id, record.key) == rule then
+                    saved[guid] = nil
+                end
+            end
+        end
+    end
+end
+
+local function ruleItemID(rk)
+    if ns.PlainNum(rk) and rk > 0 then return math.floor(rk) end
+    if type(rk) == "string" then
+        local id = tonumber(rk:match("^item:(%d+)"))
+        if id and id > 0 then return id end
+    end
+    return nil
 end
 
 function Prices.IsVendorOverride(itemID, key)
@@ -259,6 +346,56 @@ function Prices.IsVendorOverride(itemID, key)
     return overrides[overrideKey(id, key)] == true
 end
 
+function Prices.GetItemRule(itemID, key)
+    local prices = ns.db and ns.db.prices
+    if type(prices) ~= "table" then return nil end
+    local id = ns.PlainNum(itemID) and math.floor(itemID) or nil
+    if not id or id <= 0 then return nil end
+    local overrides = prices.vendorOverrides
+    local rules = prices.itemRules
+    local hasVnd = type(overrides) == "table" and next(overrides) ~= nil
+    local hasRule = type(rules) == "table" and next(rules) ~= nil
+    if not hasVnd and not hasRule then return nil end
+    local rk = overrideKey(id, ruleVariant(key))
+    if not rk then return nil end
+    if hasVnd and overrides[rk] == true then
+        local meta = type(prices.itemRuleMeta) == "table" and prices.itemRuleMeta[rk] or nil
+        return {
+            mode = "vendor",
+            sell = true,
+            ruleKey = rk,
+            name = meta and meta.name or nil,
+            link = meta and meta.link or nil,
+            quality = meta and meta.quality or nil,
+            icon = meta and meta.icon or nil,
+        }
+    end
+    local rec = hasRule and rules[rk]
+    if type(rec) == "table" and (rec.mode == "market" or rec.mode == "vendor" or rec.mode == "custom") then
+        return {
+            mode = rec.mode,
+            sell = false,
+            copper = rec.mode == "custom" and (rec.copper or 0) or nil,
+            ruleKey = rk,
+            name = rec.name,
+            link = rec.link,
+            quality = rec.quality,
+            icon = rec.icon,
+        }
+    end
+    return nil
+end
+
+function Prices.GetEntryRule(entry)
+    if not entry or entry.ambiguousVariant then return nil end
+    return Prices.GetItemRule(entry.id, entry.key)
+end
+
+function Prices.IsVendorValued(itemID, key)
+    local r = Prices.GetItemRule(itemID, key)
+    return r ~= nil and r.mode == "vendor"
+end
+
 function Prices.IsDemonicRuneProxy(itemID)
     return itemID == Prices.DEMONIC_RUNE_ID
         and ns.db ~= nil and ns.db.prices ~= nil and ns.db.prices.demonicRuneAsDarkRune == true
@@ -270,28 +407,331 @@ function Prices.HasEntryRule(entry)
     return entry and not entry.ambiguousVariant and Prices.IsVendorOverride(entry.id, entry.key)
 end
 
-function Prices.ToggleVendorOverride(itemID, key)
+local function storeRuleMeta(rk, meta)
+    if not meta then return end
+    if type(ns.db.prices.itemRuleMeta) ~= "table" then ns.db.prices.itemRuleMeta = {} end
+    ns.db.prices.itemRuleMeta[rk] = {
+        name = ns.PlainStr(meta.name) and meta.name or nil,
+        link = ns.PlainStr(meta.link) and meta.link or nil,
+        quality = ns.PlainNum(meta.quality) and meta.quality or nil,
+        icon = ns.Plain(meta.icon) and meta.icon or nil,
+    }
+end
+
+function Prices.CanUseMarketRule(meta)
+    if not meta then return true end
+    return meta.bindType ~= 1 and meta.bindType ~= 4
+end
+
+function Prices.CanUseSellRule(meta)
+    if not meta then return true end
+    return (meta.sellPrice or 0) > 0
+        and (meta.quality or 1) >= 0 and (meta.quality or 1) < 4
+        and meta.bindType ~= 4 and meta.classID ~= 12
+end
+
+function Prices.SetItemRule(itemID, key, mode, copper, sell, meta)
+    if not ns.db then ns.InitDB() end
+    local id = ns.PlainNum(itemID) and math.floor(itemID) or nil
+    if not id or id <= 0 then return false, "invalid" end
+    if type(ns.db.prices.vendorOverrides) ~= "table" then ns.db.prices.vendorOverrides = {} end
+    if type(ns.db.prices.itemRules) ~= "table" then ns.db.prices.itemRules = {} end
+    if type(ns.db.prices.itemRuleMeta) ~= "table" then ns.db.prices.itemRuleMeta = {} end
+    local rk = overrideKey(id, ruleVariant(key))
+    if not rk then return false, "invalid" end
+
+    if not mode or mode == "auto" then
+        local hadSell = ns.db.prices.vendorOverrides[rk] == true
+        ns.db.prices.vendorOverrides[rk] = nil
+        ns.db.prices.itemRules[rk] = nil
+        ns.db.prices.itemRuleMeta[rk] = nil
+        if hadSell then revokePendingVendor(id, rk) end
+        Prices.InvalidateCache()
+        ns.Emit("PRICES_UPDATED")
+        return true
+    end
+
+    if mode ~= "market" and mode ~= "vendor" and mode ~= "custom" then
+        return false, "invalid"
+    end
+
+    local cleanCopper
+    if mode == "custom" then
+        local c = tonumber(copper)
+        if not ns.PlainNum(c) or c < 0 or c > MAX_CUSTOM_COPPER then
+            return false, "invalid"
+        end
+        cleanCopper = math.floor(c + 0.5)
+    end
+
+    local metaLink = meta and ns.PlainStr(meta.link) and meta.link or nil
+    local live = Prices.GetItemMeta and Prices.GetItemMeta(metaLink, id) or nil
+    local classID = live and live.classID or nil
+    if not classID then
+        local instFn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+        if type(instFn) == "function" then
+            local okI, _, _, _, _, _, instClassID = pcall(instFn, metaLink or id)
+            if okI and ns.PlainNum(instClassID) then classID = instClassID end
+        end
+    end
+    if (classID == 2 or classID == 4) and metaLink
+        and ns.Tracker and ns.Tracker.HasGearVariant and not ns.Tracker.HasGearVariant(metaLink) then
+        return false, "ambiguous"
+    end
+    if mode == "market" or (mode == "vendor" and sell == true) then
+        if not live or not live.saleDataReady then
+            if C_Item and type(C_Item.RequestLoadItemDataByID) == "function" then
+                pcall(C_Item.RequestLoadItemDataByID, id)
+            end
+            return false, "loading"
+        end
+        if mode == "market" and not Prices.CanUseMarketRule(live) then
+            return false, "bound"
+        end
+        if mode == "vendor" and sell == true and not Prices.CanUseSellRule(live) then
+            return false, "unsellable"
+        end
+    end
+
+    local canonicalKey = type(rk) == "string" and rk or ("item:" .. id .. ":0")
+    local liveLink = live and ns.PlainStr(live.link) and live.link or nil
+    if liveLink and type(rk) == "string" and ns.Tracker and ns.Tracker.ItemKey
+        and ns.Tracker.ItemKey(liveLink, id) ~= canonicalKey then
+        liveLink = nil
+    end
+    local resolvedMeta = {
+        name = (meta and ns.PlainStr(meta.name) and meta.name) or (live and live.name) or nil,
+        link = metaLink or liveLink,
+        quality = (meta and ns.PlainNum(meta.quality) and meta.quality) or (live and live.quality) or nil,
+        icon = (meta and ns.Plain(meta.icon) and meta.icon) or (live and live.icon) or nil,
+    }
+
+    if mode == "vendor" and sell == true then
+        ns.db.prices.vendorOverrides[rk] = true
+        ns.db.prices.itemRules[rk] = nil
+        storeRuleMeta(rk, resolvedMeta)
+        Prices.InvalidateCache()
+        ns.Emit("PRICES_UPDATED")
+        return true
+    end
+
+    local hadSell = ns.db.prices.vendorOverrides[rk] == true
+    ns.db.prices.vendorOverrides[rk] = nil
+    ns.db.prices.itemRuleMeta[rk] = nil
+    if hadSell then revokePendingVendor(id, rk) end
+
+    if mode == "market" or mode == "vendor" then
+        ns.db.prices.itemRules[rk] = {
+            mode = mode,
+            name = resolvedMeta.name,
+            link = resolvedMeta.link,
+            quality = resolvedMeta.quality,
+            icon = resolvedMeta.icon,
+        }
+    else
+        ns.db.prices.itemRules[rk] = {
+            mode = "custom",
+            copper = cleanCopper,
+            name = resolvedMeta.name,
+            link = resolvedMeta.link,
+            quality = resolvedMeta.quality,
+            icon = resolvedMeta.icon,
+        }
+    end
+
+    Prices.InvalidateCache()
+    ns.Emit("PRICES_UPDATED")
+    return true
+end
+
+function Prices.ClearAllItemRules()
+    if not ns.db or type(ns.db.prices) ~= "table" then return 0 end
+    local removed = 0
+    if type(ns.db.prices.vendorOverrides) == "table" then
+        for rk, v in pairs(ns.db.prices.vendorOverrides) do
+            if v == true then
+                local id = ruleItemID(rk)
+                if id then revokePendingVendor(id, rk) end
+                removed = removed + 1
+            end
+            ns.db.prices.vendorOverrides[rk] = nil
+        end
+    end
+    if type(ns.db.prices.itemRules) == "table" then
+        for rk in pairs(ns.db.prices.itemRules) do
+            ns.db.prices.itemRules[rk] = nil
+            removed = removed + 1
+        end
+    end
+    if type(ns.db.prices.itemRuleMeta) == "table" then
+        for rk in pairs(ns.db.prices.itemRuleMeta) do
+            ns.db.prices.itemRuleMeta[rk] = nil
+        end
+    end
+    if removed > 0 then
+        Prices.InvalidateCache()
+        ns.Emit("PRICES_UPDATED")
+    end
+    return removed
+end
+
+function Prices.ClearItemRuleByKey(rk)
+    if not ns.db or rk == nil then return false end
+    local id = ruleItemID(rk)
+    local hadSell = ns.db.prices.vendorOverrides and ns.db.prices.vendorOverrides[rk] == true
+    if ns.db.prices.vendorOverrides then ns.db.prices.vendorOverrides[rk] = nil end
+    if ns.db.prices.itemRules then ns.db.prices.itemRules[rk] = nil end
+    if ns.db.prices.itemRuleMeta then ns.db.prices.itemRuleMeta[rk] = nil end
+    if hadSell and id then revokePendingVendor(id, rk) end
+    Prices.InvalidateCache()
+    ns.Emit("PRICES_UPDATED")
+    return true
+end
+
+function Prices.CountItemRules()
+    local prices = ns.db and ns.db.prices
+    if type(prices) ~= "table" then return 0 end
+    local seen, count = {}, 0
+    if type(prices.vendorOverrides) == "table" then
+        for rk, v in pairs(prices.vendorOverrides) do
+            if v == true and not seen[rk] then
+                seen[rk] = true
+                count = count + 1
+            end
+        end
+    end
+    if type(prices.itemRules) == "table" then
+        for rk, rec in pairs(prices.itemRules) do
+            if type(rec) == "table" and not seen[rk] then
+                seen[rk] = true
+                count = count + 1
+            end
+        end
+    end
+    return count
+end
+
+function Prices.ListItemRules()
+    local prices = ns.db and ns.db.prices
+    if type(prices) ~= "table" then return {} end
+    local seen, out = {}, {}
+    local function push(rk, mode, sell, copper, savedMeta)
+        if seen[rk] then return end
+        local id = ruleItemID(rk)
+        if not id then return end
+        seen[rk] = true
+        local key = type(rk) == "string" and rk or ("item:" .. id .. ":0")
+        local link = savedMeta and savedMeta.link or nil
+        local live = Prices.GetItemMeta and Prices.GetItemMeta(link, id)
+        local name = (live and live.name) or (savedMeta and savedMeta.name) or ("Item #" .. tostring(id))
+        local quality = (live and live.quality) or (savedMeta and savedMeta.quality) or 1
+        local icon = (live and live.icon) or (savedMeta and savedMeta.icon) or 134400
+        local liveLink = live and ns.PlainStr(live.link) and live.link or nil
+        if liveLink and type(rk) == "string" and ns.Tracker and ns.Tracker.ItemKey
+            and ns.Tracker.ItemKey(liveLink, id) ~= key then
+            liveLink = nil
+        end
+        local fullLink = link or liveLink
+        out[#out + 1] = {
+            ruleKey = rk,
+            id = id,
+            key = key,
+            mode = mode,
+            sell = sell and true or false,
+            copper = copper,
+            name = name,
+            link = fullLink,
+            quality = quality,
+            icon = icon,
+            sellPrice = live and live.sellPrice or nil,
+        }
+    end
+    if type(prices.vendorOverrides) == "table" then
+        for rk, v in pairs(prices.vendorOverrides) do
+            if v == true then
+                local meta = type(prices.itemRuleMeta) == "table" and prices.itemRuleMeta[rk] or nil
+                push(rk, "vendor", true, nil, meta)
+            end
+        end
+    end
+    if type(prices.itemRules) == "table" then
+        for rk, rec in pairs(prices.itemRules) do
+            if type(rec) == "table" and (rec.mode == "market" or rec.mode == "vendor" or rec.mode == "custom") then
+                push(rk, rec.mode, false, rec.mode == "custom" and (rec.copper or 0) or nil, rec)
+            end
+        end
+    end
+    table.sort(out, function(a, b)
+        local na, nb = (a.name or ""):lower(), (b.name or ""):lower()
+        if na ~= nb then return na < nb end
+        return tostring(a.ruleKey) < tostring(b.ruleKey)
+    end)
+    return out
+end
+
+function Prices.ToggleVendorOverride(itemID, key, meta)
     if not ns.db then ns.InitDB() end
     local id = ns.PlainNum(itemID) and math.floor(itemID) or nil
     if not id or id <= 0 then return false end
     if type(ns.db.prices.vendorOverrides) ~= "table" then
         ns.db.prices.vendorOverrides = {}
     end
+    if type(ns.db.prices.itemRules) ~= "table" then
+        ns.db.prices.itemRules = {}
+    end
     local rule = overrideKey(id, ruleVariant(key))
     if not rule then return false end
-    local on = ns.db.prices.vendorOverrides[rule] ~= true
-    ns.db.prices.vendorOverrides[rule] = on and true or nil
-    if not on then
-        -- A revoked instruction must also stop queued sales from previous sessions.
-        for _, saved in pairs(ns.db.pendingVendor) do
-            if type(saved) == "table" then
-                for guid, record in pairs(saved) do
-                    if type(record) == "table" and record.id == id and overrideKey(id, record.key) == rule then
-                        saved[guid] = nil
-                    end
-                end
+    local hadSell = ns.db.prices.vendorOverrides[rule] == true
+    local metaLink = meta and ns.PlainStr(meta.link) and meta.link or nil
+    local live = Prices.GetItemMeta and Prices.GetItemMeta(metaLink, id) or nil
+    if not hadSell then
+        local classID = live and live.classID or nil
+        if not classID then
+            local instFn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+            if type(instFn) == "function" then
+                local okI, _, _, _, _, _, instClassID = pcall(instFn, metaLink or id)
+                if okI and ns.PlainNum(instClassID) then classID = instClassID end
             end
         end
+        if (classID == 2 or classID == 4) and metaLink
+            and ns.Tracker and ns.Tracker.HasGearVariant and not ns.Tracker.HasGearVariant(metaLink) then
+            return false, "ambiguous"
+        end
+        if not live or not live.saleDataReady then
+            if C_Item and type(C_Item.RequestLoadItemDataByID) == "function" then
+                pcall(C_Item.RequestLoadItemDataByID, id)
+            end
+            return false, "loading"
+        end
+    end
+    if not hadSell and live and not Prices.CanUseSellRule(live) then
+        -- Unsellable items (Epics, 0c clams, quest items) clamp cleanly to a
+        -- valuation-only vendor toggle instead of creating a dead Sale rule.
+        local cur = ns.db.prices.itemRules[rule]
+        if cur and cur.mode == "vendor" then
+            ns.db.prices.itemRules[rule] = nil
+            Prices.InvalidateCache()
+            ns.Emit("PRICES_UPDATED")
+            return false
+        end
+        return Prices.SetItemRule(id, key, "vendor", nil, false, meta)
+    end
+    local on = not hadSell
+    ns.db.prices.vendorOverrides[rule] = on and true or nil
+    if on then
+        ns.db.prices.itemRules[rule] = nil
+    elseif ns.db.prices.itemRules[rule] and ns.db.prices.itemRules[rule].mode == "vendor" then
+        ns.db.prices.itemRules[rule] = nil
+    end
+    if on then
+        local resolved = meta or live
+        storeRuleMeta(rule, resolved)
+    else
+        if type(ns.db.prices.itemRuleMeta) == "table" then
+            ns.db.prices.itemRuleMeta[rule] = nil
+        end
+        -- A revoked instruction must also stop queued sales from previous sessions.
+        revokePendingVendor(id, rule)
     end
     Prices.InvalidateCache()
     ns.Emit("PRICES_UPDATED")
@@ -1029,25 +1469,51 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreR
         if ok then vendor = safeNum(v) or vendor end
     end
     local q = { value = vendor, saleValue = vendor, source = "VND", isAH = false, stale = false, meta = meta }
-    if meta.bindType == 4 or meta.quality == 0 then
-        quotes[key] = q
-        return q
-    end
-
     local bound = meta.bindType == 1
     local equipment = meta.classID == 2 or meta.classID == 4
     local gear = (meta.quality == 2 or meta.quality == 3) and equipment
     local overrides = db.vendorOverrides
-    local hasOverrides = type(overrides) == "table" and next(overrides) ~= nil
-    local itemKey = (id and (equipment or hasOverrides)) and ns.Tracker.ItemKey(itemLink or meta.link, id) or nil
-    if id and hasOverrides and not ignoreRule and (not equipment or ns.Tracker.HasGearVariant(itemLink))
-        and Prices.IsVendorOverride(id, itemKey) then
+    local rules = db.itemRules
+    local hasRules = (type(overrides) == "table" and next(overrides) ~= nil)
+        or (type(rules) == "table" and next(rules) ~= nil)
+    local itemKey = (id and (equipment or hasRules)) and ns.Tracker.ItemKey(itemLink or meta.link, id) or nil
+    local rule
+    if id and hasRules and not ignoreRule and (not equipment or ns.Tracker.HasGearVariant(itemLink)) then
+        rule = Prices.GetItemRule(id, itemKey)
+    end
+    if rule and rule.mode == "custom" then
+        local c = math.max(0, math.floor(tonumber(rule.copper) or 0))
+        q.value = c
+        q.source = "CUSTOM"
+        q.isAH = c > 0
+        q.priceRule = "custom"
+        q.customCopper = c
+        q.saleValue = math.max(vendor, c)
+        if gear and canDisenchant == nil and ns.Disenchant then canDisenchant = ns.Disenchant.IsEnchanter() end
+        if gear and canDisenchant and c > 0 then
+            local de, _, status = Prices.GetDisenchantValue(itemLink, id, meta, scan)
+            q.deValue, q.deStatus = de, status
+        end
         quotes[key] = q
         return q
     end
+    if rule and rule.mode == "vendor" and rule.sell then
+        q.priceRule = "vendor_sell"
+        quotes[key] = q
+        return q
+    end
+    if meta.bindType == 4 or (meta.quality == 0 and not (rule and rule.mode == "market")) then
+        if rule and rule.mode == "vendor" then q.priceRule = "vendor" end
+        quotes[key] = q
+        return q
+    end
+    local vendorRule = rule and rule.mode == "vendor" and not rule.sell
+    local marketRule = rule and rule.mode == "market"
+    if vendorRule then q.priceRule = "vendor" end
+    if marketRule then q.priceRule = "market" end
     -- Optional replacement valuation: price soulbound Demonic Runes at the full
     -- Dark Rune AH buy price (no 5% seller cut) while keeping saleValue at vendor.
-    if id == Prices.DEMONIC_RUNE_ID and db.demonicRuneAsDarkRune == true then
+    if id == Prices.DEMONIC_RUNE_ID and db.demonicRuneAsDarkRune == true and not vendorRule then
         local darkMeta = getItemInfoSafe(nil, Prices.DARK_RUNE_ID)
         local gross, src, stale, rate = queryAuction(darkMeta and darkMeta.link or nil, Prices.DARK_RUNE_ID, db)
         if gross and gross > vendor then
@@ -1080,16 +1546,35 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreR
         if gross then
             local net = auctionProceeds(gross)
             local worthListing = Prices.MeetsMinProfit(net, vendor)
-            lowDemand = gear and db.protectTrashBoE ~= false
-                and (stale or (ns.PlainNum(rate) and rate < 0.03))
-            q.stale, q.saleRate = q.stale or stale == true, rate
-            q.hasQuote = not q.stale and not q.missingAuction
-            q.ahBelowMinimum = q.hasQuote and not worthListing
-            -- A slow market can temper the GPH estimate. It must never
-            -- discount the intact item when selling or disenchanting it.
-            if worthListing then q.saleValue = net end
-            if worthListing and not lowDemand then q.value, q.source, q.isAH = net, src, true end
+            local isStale = q.stale or stale == true
+            q.saleRate = rate
+            q.hasQuote = not isStale and not q.missingAuction
+            if marketRule then
+                q.stale = isStale
+                if net > 0 then
+                    q.saleValue = math.max(vendor, net)
+                    q.value, q.source, q.isAH = net, src, true
+                end
+            elseif vendorRule then
+                q.marketStale = isStale
+                q.stale = false
+                q.ahBelowMinimum = q.hasQuote and not worthListing
+                if worthListing then q.saleValue = net end
+            else
+                lowDemand = gear and db.protectTrashBoE ~= false
+                    and (stale or (ns.PlainNum(rate) and rate < 0.03))
+                q.stale = isStale
+                q.ahBelowMinimum = q.hasQuote and not worthListing
+                -- A slow market can temper the GPH estimate. It must never
+                -- discount the intact item when selling or disenchanting it.
+                if worthListing then q.saleValue = net end
+                if worthListing and not lowDemand then q.value, q.source, q.isAH = net, src, true end
+            end
+        elseif marketRule then
+            q.marketMissing = true
         end
+    elseif marketRule then
+        q.marketMissing = true
     end
 
     -- For ordinary tradeable gear the tracker counts the intact item. The
@@ -1099,12 +1584,43 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreR
     if gear and canDisenchant then
         local de, src, status = Prices.GetDisenchantValue(itemLink, id, meta, scan)
         q.deValue, q.deStatus = de, status
-        if (lowDemand or (bound and db.bopUseDisenchant)) and status ~= "stale" and Prices.MeetsMinProfit(de, vendor) then
+        if not vendorRule and not (marketRule and q.isAH)
+            and (lowDemand or (bound and db.bopUseDisenchant))
+            and status ~= "stale" and Prices.MeetsMinProfit(de, vendor) then
             q.value, q.source, q.isAH = de, src, false
         end
     end
     quotes[key] = q
     return q
+end
+
+-- Live AH preview for the right-click pricing menu (independent of active rule).
+-- Returns: netCopper, srcShort, stale, isBound, isFallback
+function Prices.GetMarketPreview(itemLink, itemID)
+    local db = ns.db and ns.db.prices or {}
+    local id = resolveItemID(itemLink, itemID)
+    local meta = getItemInfoSafe(itemLink, id)
+    if not meta then return nil, nil, false, false, false end
+    if meta.bindType == 1 or meta.bindType == 4 then
+        return nil, nil, false, true, false
+    end
+    local equipment = meta.classID == 2 or meta.classID == 4
+    local itemKey = (id and equipment) and ns.Tracker.ItemKey(itemLink or meta.link, id) or nil
+    local variant = equipment and id and itemKey ~= "item:" .. id .. ":0"
+    local gross, src, stale, rank, fallback
+    if variant then gross, src, stale, rank = queryVariant(itemLink or meta.link, id, db) end
+    if stale and rank and rank > 1 then
+        local est, estSrc, old = queryAuction(itemLink or meta.link, id, db, rank - 1)
+        if est and not old then
+            gross, src, stale, fallback = est, estSrc, true, true
+        end
+    end
+    if not gross then
+        gross, src, stale = queryAuction(itemLink or meta.link, id, db)
+        if variant and gross then fallback = true end
+    end
+    if not gross then return nil, nil, false, false, false end
+    return auctionProceeds(gross), src, stale == true, false, fallback == true
 end
 
 -- Returns: unitValue (copper), sourceShort, isAH, stale, saleRate, meta, quote

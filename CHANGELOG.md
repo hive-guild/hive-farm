@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.0
+
+### English
+
+- **Right-click per-item pricing (Market, Vendor, Custom & 0g Ignore).** Right-click any drop in the **Session** loot list or the compact HUD drop list to open the new HIVE pricing menu instead of deleting the row on accident. Pick **Automatic**, **Market value (AH)**, **Vendor price**, or enter a **Custom price** right inside the menu (`2g 50s`, `1.5`, `50s`, `75c`, or hit the **0g** button to ignore clams and containers you open instead of selling).
+- **Safe separation between valuation and vendor sales.** Setting an item to **Vendor price** updates your gold per hour and keeps it out of automatic vendor sales and disenchanting. Flip **Also offer at merchant** inside the same menu (or Shift-click a row) only when you actually want the vendor button to sell that item for you. Market and custom rules protect items at the merchant and from low-bag junk deletion too.
+- **Item price rules manager & `/hf price`.** Open **Prices → Item rules** to review, edit, or clear every saved rule in one place, drag any item straight from your bags onto the drop bar before your first pull, or set rules in chat with `/hf price [Item] auto | ah | vendor | sell | 2g50s | 0`.
+
+### Deutsch
+
+- **Preisregeln pro Item per Rechtsklick (Marktwert, Händler, Eigener Preis & 0g).** Ein Rechtsklick auf Beute in der **Session**-Liste oder im kompakten HUD öffnet jetzt das neue HIVE-Preismenü, statt die Zeile versehentlich zu löschen. Wähl dort direkt **Automatisch**, **Marktwert (AH)**, **Händlerpreis** oder trag einen **Eigenen Preis** ein (`2g 50s`, `1,5`, `50s`, `75c` oder per 1-Klick-Knopf **0g** für Muscheln und Behälter, die du öffnest statt verkaufst).
+- **Klare Trennung zwischen Bewertung und Händlerverkauf.** Mit **Händlerpreis** zählt ein Item konservativ zum Händlerwert, bleibt beim Händler und Entzaubern aber geschützt. Erst wenn du zusätzlich **Auch beim Händler anbieten** einschaltest (oder Shift-Klick nutzt), bietet der Händler-Knopf das Item automatisch zum Verkauf an. Markt- und eigene Regeln schützen das Item genauso beim Händler und vor dem Plunder-Löschen.
+- **Item-Regeln verwalten & `/hf price`.** Unter **Preise → Item-Regeln** siehst, änderst oder löschst du alle gespeicherten Regeln an einem Ort, ziehst Items direkt aus der Tasche in die Leiste (schon vor dem ersten Pull) oder setzt Regeln im Chat mit `/hf price [Item] auto | ah | vendor | sell | 2g50s | 0`.
+
 ## 1.1.4
 
 ### English

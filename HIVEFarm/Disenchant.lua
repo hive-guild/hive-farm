@@ -133,13 +133,23 @@ function DE.SkipNext()
     end
 end
 
+local function isSkippedByPriceRule(id, key)
+    local r = ns.Prices.GetItemRule(id, key)
+    if not r then return false end
+    return r.mode == "vendor" or (r.mode == "custom" and (r.copper or 0) == 0)
+end
+
 local function quote(link, id, bound, record, refresh, scan)
     if not record then return end
     local q = ns.Prices.GetQuote(link, id, refresh, scan)
     if not q or not q.meta.saleDataReady or (bound and q.meta.bindType == 2) then return end
     ns.Prices.RememberQuotes(record, q)
-    if q.stale or q.deStatus == "stale" then return end
-    if not bound and q.meta.bindType ~= 1 and not q.hasQuote then return end
+    if q.stale or q.marketStale or q.deStatus == "stale" then return end
+    if q.priceRule == "custom" then
+        if (q.customCopper or 0) <= 0 then return end
+    elseif not bound and q.meta.bindType ~= 1 and not q.hasQuote then
+        return
+    end
     -- The known part of a fresh material estimate is a lower bound. It can
     -- justify keeping the gear for disenchanting, never selling it for less.
     if ns.Prices.MeetsMinProfit(q.deValue, q.saleValue) then
@@ -180,7 +190,7 @@ function DE.Scan(refresh)
             local key = row.key
             local sessEntry = key and sessionItems[key]
             if sessEntry and not skips[key] and ID.Record(guid, key, 1)
-                and not ns.Prices.IsVendorOverride(row.id, key)
+                and not isSkippedByPriceRule(row.id, key)
                 and isEquippableGear(row.link, row.id) then
                 candidates[#candidates + 1] = row
             end
@@ -226,7 +236,7 @@ function DE.Scan(refresh)
                     heldCombine = true
                 end
                 if not heldCombine and record and allowed > used and not skips[key]
-                    and not ns.Prices.IsVendorOverride(info.itemID, key) and isEquippableGear(link, info.itemID)
+                    and not isSkippedByPriceRule(info.itemID, key) and isEquippableGear(link, info.itemID)
                     and not info.hasLoot and not ID.QuestProtected(bag, slot) and not ID.GearProtected(bag, slot, link) then
                     local qKey = link or info.itemID
                     local doRefresh = refresh and not (scan and scan[qKey])
@@ -949,7 +959,7 @@ function DE.CreateSecureButton(name, width, height)
             DE.Scan(true)
             if self._mode ~= "disenchant" or not self._target or self._target.guid ~= item.guid then return false end
         end
-        if not queue[1] or queue[1].guid ~= item.guid or ns.Prices.IsVendorOverride(item.id, item.key) then return false end
+        if not queue[1] or queue[1].guid ~= item.guid or isSkippedByPriceRule(item.id, item.key) then return false end
         if not DE.IsEnchanter() or not isEquippableGear(item.link, item.id) then return false end
         if info.hasLoot or ID.QuestProtected(item.bag, item.slot) or ID.GearProtected(item.bag, item.slot, info.hyperlink) then return false end
         local _, de, alt = quote(item.link, item.id, info.isBound, ID.Origin(item), true)

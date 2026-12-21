@@ -65,6 +65,7 @@ local unlockQueued = false
 local forReview, selected, reviewPanel = {}, {}
 
 local cheapestJunk = nil
+local junkRuleSkipped = false
 local scannedLowBags = false
 local openQueue = {}
 local openCount = 0
@@ -246,6 +247,12 @@ function BA.PrunePendingVendor()
     end
 end
 
+local function isRuleProtected(id, key)
+    local r = ns.Prices and ns.Prices.GetItemRule and ns.Prices.GetItemRule(id, key)
+    if not r then return false end
+    return r.mode == "market" or r.mode == "custom" or (r.mode == "vendor" and not r.sell)
+end
+
 -- Match the decision to the current price, not to the valuation when the item
 -- dropped. A fresh quote can move either way while the player is farming.
 local function holdForValue(link, id, meta, bound, record, entry, refreshedQuotes)
@@ -257,10 +264,11 @@ local function holdForValue(link, id, meta, bound, record, entry, refreshedQuote
     local q = ns.Prices.GetQuote(link, id, doRefresh, refreshedQuotes)
     local live = q and q.meta
     if not live or not live.saleDataReady or live.sellPrice ~= meta.sellPrice then return "waiting" end
+    if q.priceRule == "market" or q.priceRule == "custom" or q.priceRule == "vendor" then return "protected" end
     ns.Prices.RememberQuotes(record, q)
     local reviewPrice
     if not bound then
-        if q.stale then return "unknown" end
+        if q.stale or q.marketStale then return "unknown" end
         if q.saleValue > meta.sellPrice then return "better" end
         -- A current quote below the vendor threshold counts for all tradeable
         -- classes. An outage must never downgrade a prior quote into a sale.
@@ -364,6 +372,7 @@ local function checkSlot(bag, slot, info, session, saved, used, copies, refreshe
     local bound = meta.bindType == 1 or info.isBound == true
     local gear = meta.classID == 2 or meta.classID == 4
     if gear and ID.GearProtected(bag, slot, link, manualReview) then return nil, "protected" end
+    if gray and isRuleProtected(id, key) then return nil, "protected" end
     if not gray then
         if session.skipDE and session.skipDE[key] then return nil, "protected" end
         if (owned or manualReview) and (entry.pendingQualityCheck or count > ID.LootedCount(entry) - (used[key] or 0)) then
@@ -493,6 +502,8 @@ local function carryOffer(s, owner, guid, row)
         or row.count <= 0 or row.count > ID.LootedCount(entry) then return end
     local variant = ns.Tracker.ItemKey(entry.link, entry.id)
     if not variant or variant ~= (entry.variantKey or row.key) then return end
+    local rule = ns.Prices.GetItemRule(entry.id, variant)
+    if rule and (rule.mode == "market" or rule.mode == "custom" or (rule.mode == "vendor" and not rule.sell)) then return end
     local manual = ns.Prices.IsVendorOverride(entry.id, variant)
     -- Either a live offer or an updated vendor valuation can preserve
     -- the receipt. Only fresh prices on the owner can release it for sale.
@@ -1236,6 +1247,10 @@ local function considerJunkSlot(best, bag, slot, info, knownGuid, knownKey)
     local link = ns.PlainStr(info.hyperlink) and info.hyperlink or nil
     local meta = ns.Prices and ns.Prices.GetItemMeta and ns.Prices.GetItemMeta(link, info.itemID)
     if not isSafeGray(meta, bag, slot, link) then return best end
+    if isRuleProtected(info.itemID, knownKey or itemKey(link, info.itemID)) then
+        junkRuleSkipped = true
+        return best
+    end
     local guid = not ID.QuestProtected(bag, slot) and (knownGuid or ID.GUID(bag, slot))
     if not guid then return best end
     local count = stackOf(info)
@@ -1262,6 +1277,7 @@ end
 
 function BA.ScanJunk()
     local best = nil
+    junkRuleSkipped = false
     if not C_Container or type(C_Container.GetContainerNumSlots) ~= "function"
         or type(C_Container.GetContainerItemInfo) ~= "function" then
         cheapestJunk = nil
@@ -1337,6 +1353,10 @@ function BA.DropJunk(cand)
     local link = ns.PlainStr(info.hyperlink) and info.hyperlink or nil
     local meta = ns.Prices and ns.Prices.GetItemMeta and ns.Prices.GetItemMeta(link, info.itemID)
     if not isSafeGray(meta, target.bag, target.slot, link) then
+        BA.ScanHudActions()
+        return false, "unsafe"
+    end
+    if isRuleProtected(info.itemID, target.key or itemKey(link, info.itemID)) then
         BA.ScanHudActions()
         return false, "unsafe"
     end
@@ -1710,7 +1730,9 @@ local function combineCandidate(session, recipe, matches, refresh)
         end
         if m.id == weapon.id then weapon.useName = q.meta.name end
         local value = q.value or 0
-        if enchanter then
+        local deExcluded = q.priceRule == "vendor" or q.priceRule == "vendor_sell"
+            or (q.priceRule == "custom" and (q.customCopper or 0) <= 0)
+        if enchanter and not deExcluded then
             if q.deStatus or (not q.deValue and entry and entry.hadDE) then return nil, true end
             value = math.max(value, q.deValue or 0)
         end
@@ -2070,6 +2092,12 @@ end
 
 ns.On("SESSION_ITEMS_CHANGED", onDataChanged)
 ns.On("PRICES_UPDATED", function()
+    if (cheapestJunk and isRuleProtected(cheapestJunk.id, cheapestJunk.key))
+        or (junkRuleSkipped and scannedLowBags) then
+        BA.ScanJunk()
+        scannedLowBags = true
+        ns.Emit("BAG_CONTEXT_CHANGED")
+    end
     if combineCand then
         BA.ScanHudActions(true)
     elseif hasSessionContext() and ns.Tracker and ns.Tracker.CanProcessLoot and ns.Tracker.CanProcessLoot() then

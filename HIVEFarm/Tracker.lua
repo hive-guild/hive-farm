@@ -897,8 +897,8 @@ end
 
 local function demonicRunePart(entry, est)
     if entry.id == ns.Prices.DEMONIC_RUNE_ID and not entry.pendingQualityCheck
-        and not entry.forcedVendor and not ns.Prices.HasEntryRule(entry)
-        and entry.source and entry.source ~= "VND" and est > 0 then
+        and not entry.forcedVendor and not ns.Prices.GetEntryRule(entry)
+        and entry.source and entry.source ~= "VND" and entry.source ~= "CUSTOM" and est > 0 then
         local count = math.max(0, (entry.count or 0) - (entry.soldCount or 0))
         if count > 0 then return count, est end
     end
@@ -1789,8 +1789,39 @@ function Tracker.ToggleVendorOverride(key, itemID)
         id = tonumber(entry.link:match("item:(%d+)"))
     end
     if not ns.PlainNum(id) then return false end
-    if entry and ns.Prices.IsVendorOverride(id, key) then entry.forcedVendor, entry.autoVendor = nil, nil end
-    return ns.Prices.ToggleVendorOverride(id, key)
+    local meta = entry and { name = entry.name, link = entry.link, quality = entry.quality, icon = entry.icon } or nil
+    local prevForced, prevAuto = entry and entry.forcedVendor, entry and entry.autoVendor
+    if entry then entry.forcedVendor, entry.autoVendor = nil, nil end
+    local on, err = ns.Prices.ToggleVendorOverride(id, key, meta)
+    if err and entry then
+        entry.forcedVendor, entry.autoVendor = prevForced, prevAuto
+    end
+    return on, err
+end
+
+function Tracker.SetItemRule(key, itemID, mode, copper, sell, itemLink)
+    local s = ensureSession()
+    local entry = key and s.items[key]
+    if entry and entry.ambiguousVariant then return false, "ambiguous" end
+    local id = itemID or (entry and entry.id)
+    if not ns.PlainNum(id) and (itemLink or (entry and entry.link)) then
+        id = tonumber(tostring(itemLink or entry.link):match("item:(%d+)"))
+    end
+    if not ns.PlainNum(id) or id <= 0 then return false, "invalid" end
+    local meta = entry and {
+        name = entry.name,
+        link = entry.link or itemLink,
+        quality = entry.quality,
+        icon = entry.icon,
+    } or (itemLink and { link = itemLink } or nil)
+    local prevForced, prevAuto = entry and entry.forcedVendor, entry and entry.autoVendor
+    if entry then entry.forcedVendor, entry.autoVendor = nil, nil end
+    local ok, err = ns.Prices.SetItemRule(id, key, mode, copper, sell, meta)
+    if not ok then
+        if entry then entry.forcedVendor, entry.autoVendor = prevForced, prevAuto end
+        return false, err or "invalid"
+    end
+    return true
 end
 
 function Tracker.RemoveItem(key, filtered)
@@ -2029,7 +2060,7 @@ end
 local function sessionPrice(entry, link, id, scan, canDE)
     local value, source, _, stale, rate, meta, quote =
         ns.Prices.Evaluate(link, id, false, scan, canDE, entry and entry.ambiguousVariant)
-    if entry and entry.forcedVendor and meta then
+    if entry and entry.forcedVendor and meta and not (quote and quote.priceRule) then
         entry.autoVendor = source == "VND" and not stale
         return meta.sellPrice or 0, "VND", false, nil, meta, quote
     end
@@ -2054,6 +2085,9 @@ function Tracker.RevalueAllItems(pendingOnly, itemID)
             rememberPriceData(s, entry, meta)
             if meta then
                 changed = true
+                if quote and quote.priceRule and entry.forcedVendor then
+                    entry.forcedVendor, entry.autoVendor = nil, nil
+                end
                 entry.name, entry.quality, entry.icon = meta.name, meta.quality, meta.icon
                 entry.unitValue, entry.source, entry.stale, entry.saleRate = unitVal, src, stale, saleRate
                 if quote then ns.Prices.RememberQuotes(entry, quote) end
@@ -2064,7 +2098,8 @@ function Tracker.RevalueAllItems(pendingOnly, itemID)
                     if entry.pendingDropAlertQty then
                         local q = entry.pendingDropAlertQty
                         entry.pendingDropAlertQty = nil
-                        if not entry.forcedVendor and not ns.Prices.HasEntryRule(entry) then
+                        local eRule = ns.Prices.GetEntryRule(entry)
+                        if not entry.forcedVendor and not (eRule and eRule.mode == "vendor") then
                             maybeEmitBigDrop(entry.name, entry.quality, entry.icon, q, unitVal * q, src)
                         end
                     end
@@ -2358,8 +2393,9 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed)
         addLateRoll(followup.finished, entry, qty)
     end
     if not followup and not isPushed then Tracker.MarkRunActivity() end
-    local isVndOverride = ns.Prices.HasEntryRule(entry)
-    if meta and not isVndOverride and not (existing and existing.forcedVendor) then
+    local entryRule = ns.Prices.GetEntryRule(entry)
+    local isVndRule = entryRule and entryRule.mode == "vendor"
+    if meta and not isVndRule and not (existing and existing.forcedVendor) then
         maybeEmitBigDrop(entry.name, entry.quality, entry.icon, qty, unitVal * qty, src)
     end
     -- Most loot messages precede a single delayed bag event. Nothing in
@@ -2456,7 +2492,7 @@ end
 
 local function evaluateStandaloneDropAlert(itemLink, itemID, qty)
     if not (ns.db and ns.db.hud and ns.db.hud.dropAlert == true) then return end
-    if itemID and ns.Prices.IsVendorOverride(itemID, Tracker.ItemKey(itemLink, itemID)) then return end
+    if itemID and ns.Prices.IsVendorValued(itemID, Tracker.ItemKey(itemLink, itemID)) then return end
     local unitVal, src, _, _, _, meta = ns.Prices.Evaluate(itemLink, itemID)
     if not meta then
         if itemID then
@@ -3215,7 +3251,7 @@ function Tracker.OnItemDataLoaded(itemID, success)
             for _, entry in pairs(s.items) do
                 if entry.id == ns.Prices.DEMONIC_RUNE_ID and (entry.count or 0) > 0
                     and (not entry.source or entry.source == "VND")
-                    and not entry.forcedVendor and not ns.Prices.HasEntryRule(entry) then
+                    and not entry.forcedVendor and not ns.Prices.GetEntryRule(entry) then
                     darkProxyRefresh = true
                     break
                 end
@@ -3239,9 +3275,9 @@ function Tracker.OnItemDataLoaded(itemID, success)
         local unitVal, src, _, _, _, meta = ns.Prices.Evaluate(standalone.link, itemID)
         if meta then
             pendingStandaloneAlerts[itemID] = nil
-            local isVndOverride = ns.Prices.IsVendorOverride(itemID, Tracker.ItemKey(standalone.link, itemID))
+            local isVndRule = ns.Prices.IsVendorValued(itemID, Tracker.ItemKey(standalone.link, itemID))
             local minQ = (ns.db and ns.db.prices and ns.db.prices.minQuality) or 0
-            if not isVndOverride and meetsQualityFilter(itemID, meta.quality, minQ) then
+            if not isVndRule and meetsQualityFilter(itemID, meta.quality, minQ) then
                 maybeEmitBigDrop(meta.name, meta.quality, meta.icon, standalone.qty, unitVal * standalone.qty, src)
             end
         end

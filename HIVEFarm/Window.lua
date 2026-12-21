@@ -374,15 +374,32 @@ local function buildSessionTab(parent)
     -- Keep both gestures visible. Follow the hovered item when a click changes
     -- its price, the row under the pointer changes, or a sale is confirmed.
     local function lootHints(it)
-        local permanent = ns.Prices.HasEntryRule(it)
+        local entryRule = ns.Prices.GetEntryRule(it)
+        local permanent = entryRule ~= nil and entryRule.mode == "vendor" and entryRule.sell
+        local meta = it and ns.Prices.GetItemMeta(it.link, it.id) or nil
+        local unsellable = meta ~= nil and not ns.Prices.CanUseSellRule(meta)
+        local clampedClear = entryRule ~= nil and entryRule.mode == "vendor" and not permanent and unsellable
+        local hasAnyRule = entryRule ~= nil
         local sold = it and it.soldCount == it.count and it.count > 0
-        local action = not permanent and not sold and (it and it.forcedVendor and L.TIP_ACT_VENDOR_AUTO or L.TIP_ACT_VENDOR_SESSION)
-        local rule = permanent and L.TIP_ACT_VENDOR_CLEAR or (sold and L.TIP_ACT_VENDOR_FUTURE or L.TIP_ACT_VENDOR_PERM)
+        local action = not hasAnyRule and not sold and (it and it.forcedVendor and L.TIP_ACT_VENDOR_AUTO or L.TIP_ACT_VENDOR_SESSION)
+        local rule = (permanent or clampedClear) and L.TIP_ACT_VENDOR_CLEAR
+            or (unsellable and L.TIP_ACT_VENDOR_RULE)
+            or (sold and L.TIP_ACT_VENDOR_FUTURE or L.TIP_ACT_VENDOR_PERM)
         if it and it.ambiguousVariant then rule = L.TIP_RULE_UNCLEAR end
+        local ruleDesc = L.LOOT_RULE_PRICE
+        if entryRule and not permanent then
+            if entryRule.mode == "market" then
+                ruleDesc = L.RULE_MODE_MARKET
+            elseif entryRule.mode == "vendor" then
+                ruleDesc = L.RULE_MODE_VENDOR
+            elseif entryRule.mode == "custom" then
+                ruleDesc = (entryRule.copper or 0) == 0 and L.RULE_MODE_IGNORE or L.RULE_MODE_CUSTOM
+            end
+        end
         p.lootKey:SetText(action and L.TIP_KEY_LCLICK or L.LOOT_PRICE)
-        p.lootHint:SetText(action or (sold and L.LOOT_SOLD_PRICE or L.LOOT_RULE_PRICE))
+        p.lootHint:SetText(action or (sold and L.LOOT_SOLD_PRICE or ruleDesc))
         p.ruleHint:SetText(rule)
-        return action, rule, permanent
+        return action, rule, permanent, entryRule
     end
 
     p.lootRows = {}
@@ -433,7 +450,7 @@ local function buildSessionTab(parent)
 
         function r:ShowLootTip()
             UI.SetColor(self.hl, C.stone2, 0.95)
-            local action, rule, permanent = lootHints(self._entry)
+            local action, rule, permanent, entryRule = lootHints(self._entry)
             local tip = _G.GameTooltip
             if tip and self._entry then
                 local it = self._entry
@@ -465,13 +482,21 @@ local function buildSessionTab(parent)
                 end
                 if permanent then
                     tip:AddLine(L.TIP_PERM_VENDOR_ACTIVE, C.amber[1], C.amber[2], C.amber[3], true)
+                elseif entryRule and entryRule.mode == "vendor" then
+                    tip:AddLine(L.TIP_VENDOR_RULE_ACTIVE, C.gold[1], C.gold[2], C.gold[3], true)
+                elseif entryRule and entryRule.mode == "market" then
+                    tip:AddLine(L.TIP_MARKET_RULE_ACTIVE, C.sky[1], C.sky[2], C.sky[3], true)
+                elseif entryRule and entryRule.mode == "custom" then
+                    local note = (entryRule.copper or 0) == 0 and L.TIP_IGNORE_RULE_ACTIVE or L.TIP_CUSTOM_RULE_ACTIVE
+                    local nc = (entryRule.copper or 0) == 0 and C.text2 or C.sky
+                    tip:AddLine(note, nc[1], nc[2], nc[3], true)
                 elseif action then
                     tip:AddLine(L.TIP_VENDOR_SCOPE, C.text2[1], C.text2[2], C.text2[3], true)
                 end
                 UI.TipSpacer(tip)
                 if action then UI.TipHint(tip, L.TIP_KEY_LCLICK, action) end
                 UI.TipHint(tip, L.TIP_KEY_SHIFT, rule)
-                UI.TipHint(tip, L.TIP_KEY_RCLICK, L.TIP_ACT_REMOVE_ROW)
+                UI.TipHint(tip, L.TIP_KEY_RCLICK, L.TIP_ACT_PRICE_MENU)
                 tip:Show()
             end
         end
@@ -489,10 +514,21 @@ local function buildSessionTab(parent)
             self.pressedItem, self.pressedSession = nil, nil
             if not self._entry or (session and (session ~= ns.db.session or item ~= self._entry)) then return end
             if btn == "RightButton" then
-                ns.Tracker.RemoveItem(self._entry.key)
+                ns.ItemRules.ShowPopover(self, {
+                    id = self._entry.id,
+                    key = self._entry.key,
+                    link = self._entry.link,
+                    name = self._entry.name,
+                    quality = self._entry.quality,
+                    icon = self._entry.icon,
+                    vendorPrice = self._entry.vendorPrice,
+                    ambiguousVariant = self._entry.ambiguousVariant,
+                    entry = self._entry,
+                    session = ns.db.session,
+                }, false)
             elseif type(IsShiftKeyDown) == "function" and IsShiftKeyDown() then
                 ns.Tracker.ToggleVendorOverride(self._entry.key, self._entry.id)
-            elseif (self._entry.soldCount or 0) < self._entry.count and not ns.Prices.HasEntryRule(self._entry) then
+            elseif (self._entry.soldCount or 0) < self._entry.count and not ns.Prices.GetEntryRule(self._entry) then
                 ns.Tracker.ToggleForceVendorItem(self._entry.key)
             end
         end)
@@ -1165,7 +1201,8 @@ local function buildSessionTab(parent)
                     local qr, qg, qb = UI.QualityTextColor(q)
                     r.name:SetTextColor(qr, qg, qb, 1)
 
-                    local isPermVnd = ns.Prices.HasEntryRule(it)
+                    local entryRule = ns.Prices.GetEntryRule(it)
+                    local isPermVnd = entryRule ~= nil and entryRule.mode == "vendor" and entryRule.sell
                     local rawSrc = it.source or "VND"
                     local isDeSrc = (type(rawSrc) == "string" and rawSrc:find("%-DE$")) and true or false
                     local ahChip = L.SRC_CHIP_AH or "AH"
@@ -1174,6 +1211,7 @@ local function buildSessionTab(parent)
                     -- Unified frameless flat-chip grammar for ALL sources (plain player-facing labels, full addon in tooltip)
                     r.srcBorder:SetColor(C.edge, 0)
                     r._isRuneProxy = false
+                    local isIgnored = entryRule and entryRule.mode == "custom" and (entryRule.copper or 0) == 0
                     if it.pendingQualityCheck then
                         r._badgeTxt, r._tipSrc, r._badgeCol = "…", L.PRICE_PENDING, C.amber
                         UI.SetColor(r.srcBg, C.stone2, 0.45)
@@ -1182,16 +1220,42 @@ local function buildSessionTab(parent)
                         r._badgeTxt, r._tipSrc, r._badgeCol = L.SRC_CHIP_SOLD, vndChip, C.okText
                         UI.SetColor(r.srcBg, C.okBg, 0.95)
                         r.src:SetTextColor(C.okText[1], C.okText[2], C.okText[3], 1)
+                    elseif entryRule and entryRule.mode == "custom" then
+                        if isIgnored then
+                            r._badgeTxt, r._tipSrc, r._badgeCol = L.SRC_CHIP_IGNORED, L.RULE_MODE_IGNORE, C.textDim
+                            UI.SetColor(r.srcBg, C.stone2, 0.45)
+                            r.src:SetTextColor(C.textDim[1], C.textDim[2], C.textDim[3], 1)
+                        else
+                            r._badgeTxt, r._tipSrc, r._badgeCol = L.SRC_CHIP_CUSTOM, L.RULE_MODE_CUSTOM, C.sky
+                            UI.SetColor(r.srcBg, C.skyBg, 0.95)
+                            r.src:SetTextColor(C.sky[1], C.sky[2], C.sky[3], 1)
+                        end
+                    elseif isPermVnd then
+                        r._badgeTxt, r._tipSrc, r._badgeCol = L.SRC_CHIP_RULE, L.LOOT_RULE_PRICE, C.amber
+                        UI.SetColor(r.srcBg, C.amberBg, 0.95)
+                        r.src:SetTextColor(C.amber[1], C.amber[2], C.amber[3], 1)
+                    elseif entryRule and entryRule.mode == "vendor" then
+                        r._badgeTxt, r._tipSrc, r._badgeCol = vndChip, L.RULE_MODE_VENDOR, C.gold
+                        UI.SetColor(r.srcBg, C.stone2, 0.92)
+                        r.srcBorder:SetColor(C.gold, 0.65)
+                        r.src:SetTextColor(C.gold[1], C.gold[2], C.gold[3], 1)
+                    elseif entryRule and entryRule.mode == "market" then
+                        if rawSrc == "VND" then
+                            r._badgeTxt, r._tipSrc, r._badgeCol = ahChip .. "?", L.RULE_MARKET_MISSING, C.amber
+                            UI.SetColor(r.srcBg, C.amberBg, 0.95)
+                            r.src:SetTextColor(C.amber[1], C.amber[2], C.amber[3], 1)
+                        else
+                            local srcTip = L.RULE_MODE_MARKET .. " · " .. (fullSrcMap[rawSrc] or ahChip) .. (it.stale and "!" or "")
+                            r._badgeTxt, r._tipSrc, r._badgeCol = ahChip .. (it.stale and "!" or ""), srcTip, it.stale and C.amber or C.sky
+                            UI.SetColor(r.srcBg, it.stale and C.amberBg or C.skyBg, 0.95)
+                            r.src:SetTextColor(r._badgeCol[1], r._badgeCol[2], r._badgeCol[3], 1)
+                        end
                     elseif isDeSrc then
                         local deBase = isDeSrc and rawSrc:match("^(.-)%-DE$") or nil
                         local deTip = (deBase and fullSrcMap[deBase]) and (L.DE_BTN_NAME .. " · " .. fullSrcMap[deBase]) or L.DE_BTN_NAME
                         r._badgeTxt, r._tipSrc, r._badgeCol = deChip, deTip, C.arcane
                         UI.SetColor(r.srcBg, C.arcaneBg, 0.95)
                         r.src:SetTextColor(C.arcane[1], C.arcane[2], C.arcane[3], 1)
-                    elseif isPermVnd then
-                        r._badgeTxt, r._tipSrc, r._badgeCol = L.SRC_CHIP_RULE, L.LOOT_RULE_PRICE, C.amber
-                        UI.SetColor(r.srcBg, C.amberBg, 0.95)
-                        r.src:SetTextColor(C.amber[1], C.amber[2], C.amber[3], 1)
                     elseif it.forcedVendor then
                         r._badgeTxt, r._tipSrc, r._badgeCol = vndChip, L.TIP_VENDOR_FIXED, C.gold
                         UI.SetColor(r.srcBg, C.stone2, 0.92)
@@ -1221,7 +1285,7 @@ local function buildSessionTab(parent)
                     r.src:SetText(r._badgeTxt)
 
                     local totalV = it.totalValue or 0
-                    local vc = UI.MoneyColor(totalV, false)
+                    local vc = isIgnored and C.textDim or UI.MoneyColor(totalV, false)
                     r.val:SetText(it.pendingQualityCheck and "–" or ns.FormatGold(totalV, true))
                     r.val:SetTextColor(vc[1], vc[2], vc[3], 1)
                     if hover then r:ShowLootTip() end
@@ -1976,14 +2040,31 @@ local function buildPricesTab(parent)
     local L = ns.L
     local p = CreateFrame("Frame", nil, parent)
     p:SetAllPoints(parent)
-    addCenterDivider(p)
+
+    local sView = CreateFrame("Frame", nil, p)
+    sView:SetAllPoints(p)
+    p.settingsView = sView
+    local viewMode = "settings"
+
+    p.rulesView = ns.ItemRules.BuildManager(p, WIN_W, WIN_H - 74, function()
+        p.SetView("settings")
+    end)
+
+    function p.SetView(mode)
+        viewMode = (mode == "rules") and "rules" or "settings"
+        sView:SetShown(viewMode == "settings")
+        p.rulesView:SetShown(viewMode == "rules")
+        p:Refresh()
+    end
+
+    addCenterDivider(sView)
 
     local LX, LW = SET_LX, SET_LW
     local RX, RW = SET_RX, SET_RW
 
-    groupHeading(p, LX, -14, L.SEC_PRICE_ORDER, "coins", C.gold)
+    groupHeading(sView, LX, -14, L.SEC_PRICE_ORDER, "coins", C.gold)
 
-    local hint = UI.Hint(p, 13, C.text2)
+    local hint = UI.Hint(sView, 13, C.text2)
     hint:SetPoint("TOPLEFT", LX, -37)
     hint:SetWidth(LW)
     hint:SetJustifyH("LEFT")
@@ -1993,12 +2074,12 @@ local function buildPricesTab(parent)
     local ROW_TOP, ROW_H, ROW_STEP = 70, 33, 34
     local dragFrom, dragTarget = nil, nil
 
-    local dropLine = p:CreateTexture(nil, "OVERLAY")
+    local dropLine = sView:CreateTexture(nil, "OVERLAY")
     dropLine:SetSize(LW, 2)
     UI.SetColor(dropLine, C.gold, 1)
     dropLine:Hide()
 
-    local dragGhost = CreateFrame("Frame", nil, p)
+    local dragGhost = CreateFrame("Frame", nil, sView)
     dragGhost:SetSize(LW, ROW_H)
     if dragGhost.SetFrameLevel and p.GetFrameLevel then
         dragGhost:SetFrameLevel((p:GetFrameLevel() or 10) + 20)
@@ -2026,7 +2107,7 @@ local function buildPricesTab(parent)
         end
         local clampedY = math.max(0, math.min((NUM_SRC - 1) * ROW_STEP, relY - ROW_H / 2))
         dragGhost:ClearAllPoints()
-        dragGhost:SetPoint("TOPLEFT", p, "TOPLEFT", LX, -(ROW_TOP + math.floor(clampedY + 0.5)))
+        dragGhost:SetPoint("TOPLEFT", sView, "TOPLEFT", LX, -(ROW_TOP + math.floor(clampedY + 0.5)))
 
         local target = math.max(1, math.min(NUM_SRC, math.floor(relY / ROW_STEP) + 1))
         dragTarget = target
@@ -2035,7 +2116,7 @@ local function buildPricesTab(parent)
                 and (ROW_TOP + (target - 1) * ROW_STEP - 2)
                 or (ROW_TOP + (target - 1) * ROW_STEP + ROW_H + 1)
             dropLine:ClearAllPoints()
-            dropLine:SetPoint("TOPLEFT", p, "TOPLEFT", LX, -lineY)
+            dropLine:SetPoint("TOPLEFT", sView, "TOPLEFT", LX, -lineY)
             dropLine:Show()
         else
             dropLine:Hide()
@@ -2105,7 +2186,7 @@ local function buildPricesTab(parent)
 
     p.srcRows = {}
     for i = 1, NUM_SRC do
-        local r = CreateFrame("Frame", nil, p)
+        local r = CreateFrame("Frame", nil, sView)
         r:SetSize(LW, ROW_H)
         r:SetPoint("TOPLEFT", LX, -ROW_TOP - (i - 1) * ROW_STEP)
         -- Flat obsidian list rows separated by 1px hairlines (zero stacked inner boxes)
@@ -2209,12 +2290,12 @@ local function buildPricesTab(parent)
     end
 
     -- Left footer: Active cascade + TSM price source (unified 12px strong subheading tier across Prices & HUD tabs)
-    addGroupRule(p, LX, -349, LW)
-    local cascLbl = UI.Text(p, 13, C.text2, "strong")
+    addGroupRule(sView, LX, -349, LW)
+    local cascLbl = UI.Text(sView, 13, C.text2, "strong")
     cascLbl:SetPoint("TOPLEFT", LX, -355)
     cascLbl:SetText(L.ACTIVE_CASCADE)
 
-    p.cascadeFs = UI.Text(p, 13, C.text2, "body")
+    p.cascadeFs = UI.Text(sView, 13, C.text2, "body")
     p.cascadeFs:SetPoint("TOPLEFT", LX, -373)
     p.cascadeFs:SetWidth(LW)
     p.cascadeFs:SetJustifyH("LEFT")
@@ -2222,13 +2303,13 @@ local function buildPricesTab(parent)
     p.cascadeFs:SetWordWrap(true)
     if p.cascadeFs.SetMaxLines then p.cascadeFs:SetMaxLines(2) end
 
-    local tsmLbl = UI.Text(p, 13, C.text2, "strong")
+    local tsmLbl = UI.Text(sView, 13, C.text2, "strong")
     tsmLbl:SetPoint("TOPLEFT", LX, -414)
     tsmLbl:SetText(L.OPT_TSM_SOURCE)
     p.tsmLbl = tsmLbl
 
-    p.tsmHint = UI.Hint(p, 12)
-    p.tsmHint:SetPoint("TOPRIGHT", p, "TOPLEFT", LX + LW, -414)
+    p.tsmHint = UI.Hint(sView, 12)
+    p.tsmHint:SetPoint("TOPRIGHT", sView, "TOPLEFT", LX + LW, -414)
     p.tsmHint:SetJustifyH("RIGHT")
     p.tsmHint:SetText(L.TSM_INACTIVE)
 
@@ -2238,7 +2319,7 @@ local function buildPricesTab(parent)
         { value = "DBRegionSaleAvg", label = "RegionSale", tipKey = "TIP_TSM_REGION" },
         { value = "AHDBMinBuyout",   label = "AHDBMin",    tipKey = "TIP_TSM_AHDB" },
     }
-    p.tsmSeg = UI.Segmented(p, LW, 24, tsmOptions, function() return ns.db.prices.tsmSource end, function(v)
+    p.tsmSeg = UI.Segmented(sView, LW, 24, tsmOptions, function() return ns.db.prices.tsmSource end, function(v)
         ns.db.prices.tsmSource = v
         ns.Prices.InvalidateCache()
         ns.Emit("PRICES_UPDATED")
@@ -2265,9 +2346,9 @@ local function buildPricesTab(parent)
     end
 
     -- Right column: Costs & Fees -> Hairline -> Valuation & Filter (unique C.gold section icons across all 4 tabs)
-    groupHeading(p, RX, -14, L.SEC_COSTS_FEES, "chart", C.gold)
+    groupHeading(sView, RX, -14, L.SEC_COSTS_FEES, "chart", C.gold)
 
-    p.tAH = UI.Toggle(p, RW, L.OPT_AH_CUT, L.OPT_AH_CUT_SUB,
+    p.tAH = UI.Toggle(sView, RW, L.OPT_AH_CUT, L.OPT_AH_CUT_SUB,
         function() return ns.db.prices.deductAHCut end,
         function(v)
             ns.db.prices.deductAHCut = v
@@ -2276,7 +2357,7 @@ local function buildPricesTab(parent)
         end, 38)
     p.tAH:SetPoint("TOPLEFT", RX, -40)
 
-    p.tRep = UI.Toggle(p, RW, L.OPT_REPAIRS, L.OPT_REPAIRS_SUB,
+    p.tRep = UI.Toggle(sView, RW, L.OPT_REPAIRS, L.OPT_REPAIRS_SUB,
         function() return ns.db.prices.deductRepairs end,
         function(v)
             ns.db.prices.deductRepairs = v
@@ -2284,7 +2365,7 @@ local function buildPricesTab(parent)
         end, 38)
     p.tRep:SetPoint("TOPLEFT", RX, -84)
 
-    p.tCons = UI.Toggle(p, RW, L.OPT_CONSUMABLES, L.OPT_CONSUMABLES_SUB,
+    p.tCons = UI.Toggle(sView, RW, L.OPT_CONSUMABLES, L.OPT_CONSUMABLES_SUB,
         function() return ns.db.prices.deductConsumables end,
         function(v)
             ns.db.prices.deductConsumables = v
@@ -2295,11 +2376,16 @@ local function buildPricesTab(parent)
         end, 38)
     p.tCons:SetPoint("TOPLEFT", RX, -128)
 
-    addGroupRule(p, RX, -176, RW)
+    addGroupRule(sView, RX, -176, RW)
 
-    groupHeading(p, RX, -190, L.SEC_VALUATION_FILTER, "disenchant", C.gold)
+    groupHeading(sView, RX, -190, L.SEC_VALUATION_FILTER, "disenchant", C.gold)
 
-    p.tBoP = UI.Toggle(p, RW, L.OPT_BOP_DE, L.OPT_BOP_DE_SUB,
+    p.rulesBtn = UI.ActionButton(sView, 126, 22, "coins", L.RULES_BTN, "stone", function()
+        p.SetView("rules")
+    end)
+    p.rulesBtn:SetPoint("TOPRIGHT", sView, "TOPLEFT", RX + RW, -186)
+
+    p.tBoP = UI.Toggle(sView, RW, L.OPT_BOP_DE, L.OPT_BOP_DE_SUB,
         function() return ns.db.prices.bopUseDisenchant end,
         function(v)
             ns.db.prices.bopUseDisenchant = v
@@ -2308,7 +2394,7 @@ local function buildPricesTab(parent)
         end, 38)
     p.tBoP:SetPoint("TOPLEFT", RX, -216)
 
-    p.tTrashBoE = UI.Toggle(p, RW, L.OPT_TRASH_BOE, L.OPT_TRASH_BOE_SUB,
+    p.tTrashBoE = UI.Toggle(sView, RW, L.OPT_TRASH_BOE, L.OPT_TRASH_BOE_SUB,
         function() return ns.db.prices.protectTrashBoE ~= false end,
         function(v)
             ns.db.prices.protectTrashBoE = v
@@ -2317,7 +2403,7 @@ local function buildPricesTab(parent)
         end, 38)
     p.tTrashBoE:SetPoint("TOPLEFT", RX, -260)
 
-    p.tDemonicRune = UI.Toggle(p, RW, L.OPT_DEMONIC_RUNE, L.OPT_DEMONIC_RUNE_SUB,
+    p.tDemonicRune = UI.Toggle(sView, RW, L.OPT_DEMONIC_RUNE, L.OPT_DEMONIC_RUNE_SUB,
         function() return ns.db.prices.demonicRuneAsDarkRune == true end,
         function(v)
             ns.db.prices.demonicRuneAsDarkRune = v
@@ -2326,7 +2412,7 @@ local function buildPricesTab(parent)
         end, 38)
     p.tDemonicRune:SetPoint("TOPLEFT", RX, -304)
 
-    local profitLbl = UI.Text(p, 13, C.text2, "strong")
+    local profitLbl = UI.Text(sView, 13, C.text2, "strong")
     profitLbl:SetPoint("TOPLEFT", RX, -355)
     profitLbl:SetText(L.OPT_MIN_PROFIT)
 
@@ -2337,7 +2423,7 @@ local function buildPricesTab(parent)
         { value = 20, label = "20%" },
         { value = 30, label = "30%" },
     }
-    p.profitSeg = UI.Segmented(p, RW, 24, margins, ns.Prices.GetMinProfitPct, function(v)
+    p.profitSeg = UI.Segmented(sView, RW, 24, margins, ns.Prices.GetMinProfitPct, function(v)
         ns.db.prices.deMinMarginPct = v
         ns.Prices.InvalidateCache()
         ns.Emit("PRICES_UPDATED")
@@ -2361,11 +2447,11 @@ local function buildPricesTab(parent)
         button:HookScript("OnLeave", hideTip)
     end
 
-    local qLbl = UI.Text(p, 13, C.text2, "strong")
+    local qLbl = UI.Text(sView, 13, C.text2, "strong")
     qLbl:SetPoint("TOPLEFT", RX, -412)
     qLbl:SetText(L.OPT_MIN_QUALITY)
 
-    p.qSeg = UI.Segmented(p, RW, 26, {
+    p.qSeg = UI.Segmented(sView, RW, 26, {
         { value = 0, label = L.QUALITY_0, dotColor = UI.QUALITY[0] },
         { value = 1, label = L.QUALITY_1, dotColor = UI.QUALITY[1] },
         { value = 2, label = L.QUALITY_2, dotColor = UI.QUALITY[2] },
@@ -2376,6 +2462,18 @@ local function buildPricesTab(parent)
     p.qSeg:SetPoint("TOPLEFT", RX, -431)
 
     function p:Refresh()
+        if viewMode == "rules" then
+            p.rulesView:Refresh()
+            return
+        end
+        local ruleCount = ns.Prices.CountItemRules()
+        if ruleCount > 0 then
+            p.rulesBtn:SetAction("coins", L.RULES_BTN_FMT:format(ruleCount))
+            p.rulesBtn:SetPalette(C.stone2, C.stone3, C.gold, C.gold, C.gold, C.gold, 0.70)
+        else
+            p.rulesBtn:SetAction("coins", L.RULES_BTN)
+            p.rulesBtn:SetPalette(C.stone2, C.stone3, C.edge, C.edge2, C.text2, C.text3, 0.70)
+        end
         local prio = ns.db.prices.priority
         local primaryIdx = nil
         local cascadeParts = {}
@@ -2736,6 +2834,7 @@ local pageBuilders = { session = buildSessionTab, stats = buildStatsTab, prices 
 
 function Window.SelectTab(id)
     if not built or not pageBuilders[id] then return end
+    if ns.ItemRules then ns.ItemRules.HidePopover() end
     if not pages[id] then pages[id] = pageBuilders[id](body) end
     activeTab = id
     if id ~= "session" and winDeBtn then
@@ -2776,6 +2875,7 @@ local function build()
         if winDeBtn then ns.Disenchant.HideSecureOverlay(winDeBtn) end
     end)
     frame:HookScript("OnHide", function()
+        if ns.ItemRules then ns.ItemRules.HidePopover() end
         if pages and pages[activeTab] then pages[activeTab]:Hide() end
         if winDeBtn then ns.Disenchant.HideSecureOverlay(winDeBtn) end
     end)
@@ -3057,10 +3157,18 @@ local function build()
 end
 
 function Window.Show(tab)
+    if ns.ItemRules and ns.ItemRules.HidePopover then ns.ItemRules.HidePopover() end
     if not built then build() end
     if not frame then return end
     frame:Show()
     Window.SelectTab(pageBuilders[tab] and tab or activeTab)
+end
+
+function Window.ShowItemRules()
+    Window.Show("prices")
+    if pages and pages.prices and pages.prices.SetView then
+        pages.prices.SetView("rules")
+    end
 end
 
 function Window.RequestNew()

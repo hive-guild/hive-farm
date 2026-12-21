@@ -6,6 +6,12 @@
     "featured": true
   },
   {
+    "file": "gallery-item-rules-en.png",
+    "title": "Right-click any item to set its price",
+    "description": "Right-click a drop to pick Market value, Vendor price or a Custom price like 0g for Big-mouth Clams you open instead of selling. Vendor auto-sell stays off until you opt in.",
+    "featured": false
+  },
+  {
     "file": "gallery-sulthraze-en.png",
     "title": "Combine the Zul’Farrak swords",
     "description": "If combining pays more, equip Jang’thraze from the HUD. After 30 seconds, click Combine to turn it and Sang’thraze into Sul’thraze the Lasher. Both swords are consumed.",
@@ -43,8 +49,8 @@
   },
   {
     "file": "gallery-prices-hud-en.png",
-    "title": "Set your minimum profit",
-    "description": "Choose one minimum profit for auctions and disenchanting. Here the auction cut and the minimum profit are both set to 5%.",
+    "title": "Eight price sources and custom item rules",
+    "description": "Drag TradeSkillMaster, Auctionator, NaowhForever, Goldwright, AuctionDB (AHDB), Auctioneer, auxForever and Vendor into your order, set fees and minimum profit, and manage saved item rules.",
     "featured": false
   }
 ]

@@ -532,16 +532,19 @@ def collect_focus_rect(scene):
 def draw_list(scene):
     items = []
     for n in scene.order:
-        if not n.region:
-            continue
         if not n.visible:
             continue
-        if n.d.get("layer") == "HIGHLIGHT":
-            continue
-        p = n.parent
-        key = (STRATA_RANK.get(p.strata, 2), p.level, p.order,
-               LAYER_RANK.get(n.d.get("layer") or "ARTWORK", 2), n.d.get("sublevel") or 0, n.order)
-        items.append((key, n))
+        if n.region:
+            if n.d.get("layer") == "HIGHLIGHT":
+                continue
+            p = n.parent
+            key = (STRATA_RANK.get(p.strata, 2), p.level, p.order,
+                   LAYER_RANK.get(n.d.get("layer") or "ARTWORK", 2), n.d.get("sublevel") or 0, n.order)
+            items.append((key, n))
+        elif n.kind == "EditBox" and (n.d.get("text") or "").strip():
+            key = (STRATA_RANK.get(n.strata, 2), n.level, n.order,
+                   LAYER_RANK["OVERLAY"], 1, n.order)
+            items.append((key, n))
     items.sort(key=lambda kv: kv[0])
     return [n for _, n in items]
 
@@ -642,6 +645,10 @@ def render_text(cv, scene, n):
         return
     k = cv.k
     s = n.scale
+    insets = d.get("textInsets")
+    if insets and len(insets) >= 4:
+        r = (r[0] + (insets[0] or 0) * s, r[1] + (insets[3] or 0) * s,
+             r[2] - (insets[1] or 0) * s, r[3] - (insets[2] or 0) * s)
     lines = n.lines if n.lines is not None else scene.wrap_lines(n, None)
     font, _ = scene.text_font(n, s * k)
     flags = ((d.get("font") or ["", 12, ""])[2] or "").upper()

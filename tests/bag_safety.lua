@@ -2803,6 +2803,8 @@ return function(test, eq, boot)
             local entry = row._entry
             row:Click(btn)
             eq(next(n.db.prices.vendorOverrides), nil, mode)
+            eq(next(n.db.prices.itemRules), nil, mode)
+            eq(e.HIVEFarmItemPriceMenu and e.HIVEFarmItemPriceMenu:IsShown() or false, false, mode)
             eq(entry.forcedVendor, nil, mode)
             eq(n.db.session.items[entry.key], entry, mode)
         end

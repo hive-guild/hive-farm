@@ -496,6 +496,8 @@ return function(test, eq, boot)
                 assert(first)
                 eq(#n.BagActions.ScanMerchant(), 1)
                 first:Click("RightButton")
+                assert(e.HIVEFarmItemPriceMenu and e.HIVEFarmItemPriceMenu:IsShown())
+                e.HIVEFarmItemPriceMenu.removeBtn:Click()
                 eq(#n.Tracker.GetSortedItems(), 1)
                 eq(#n.BagActions.ScanMerchant(), 1, "removing the other row preserves the active character's offer")
             end
@@ -525,7 +527,7 @@ return function(test, eq, boot)
                 eq(p.lootHint:GetText(), action)
                 eq(p.ruleHint:GetText(), rule)
                 local tip = table.concat(e.GameTooltip.lines, "\n")
-                assert(tip:find(rule, 1, true) and tip:find(L.TIP_ACT_REMOVE_ROW, 1, true))
+                assert(tip:find(rule, 1, true) and tip:find(L.TIP_ACT_PRICE_MENU, 1, true))
                 if p.lootKey:GetText() == L.TIP_KEY_LCLICK then
                     assert(tip:find(action, 1, true) and tip:find(L.TIP_VENDOR_SCOPE, 1, true))
                 else

@@ -7336,6 +7336,7 @@ dofile("tests/receipts.lua")(test, eq, boot)
 dofile("tests/run_values.lua")(test, eq, boot)
 dofile("tests/transitions.lua")(test, eq, boot)
 dofile("tests/presentation.lua")(test, eq, boot)
+dofile("tests/item_rules.lua")(test, eq, boot)
 dofile("tests/instances.lua")(test, eq, boot)
 
 if failed > 0 then

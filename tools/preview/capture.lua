@@ -146,6 +146,7 @@ enrich = function(w, env)
     function w:SetJustifyH(v) self._justifyH = v end
     function w:SetJustifyV(v) self._justifyV = v end
     function w:SetWordWrap(v) self._wordWrap = v and true or false end
+    function w:SetTextInsets(l, r, t, b) self._textInsets = { l or 0, r or 0, t or 0, b or 0 } end
     function w:SetTexCoord(...) self._texCoord = { ... } end
     function w:SetShadowColor(r, g, b, a) self._shadowColor = { r, g, b, a } end
     function w:SetDrawLayer(layer, sub) self._layer = layer; self._sublevel = sub or 0 end
@@ -338,6 +339,14 @@ local function exportWidget(w)
         o.justifyV = w._justifyV
         o.wordWrap = w._wordWrap
         o.measured = measure(w)
+    elseif w._kind == "EditBox" then
+        o.text = stripCodes(tostring(w._text or ""))
+        o.font = w._font
+        o.textColor = w._textColor
+        o.justifyH = w._justifyH or "LEFT"
+        o.justifyV = w._justifyV or "MIDDLE"
+        o.wordWrap = false
+        o.textInsets = w._textInsets
     end
     local kids = {}
     for i = 1, #w._children do
@@ -416,7 +425,7 @@ local ITEMS = {
     [15234] = { "Stiefel des Affen", "Boots of the Monkey", 2, 132539, 8000, 2, 4, 9000, 25000 },
     [10002] = { "Gürtel des Ödnisläufers", "Wastewalker Belt", 2, 132493, 7000, 2, 4, 8000, 22000 },
     [647]   = { "Schicksal", "Destiny", 4, 135317, 35000, 2, 2, 4350000 },
-    [7973]  = { "Großmaulmuschel", "Big-mouth Clam", 1, 134433, 46, 0, 15, nil },
+    [7973]  = { "Großmaulmuschel", "Big-mouth Clam", 1, 134433, 0, 0, 15, nil },
 }
 
 local QCOL = { [0] = "9d9d9d", [1] = "ffffff", [2] = "1eff00", [3] = "0070dd", [4] = "a335ee" }
@@ -1065,6 +1074,45 @@ local function priceHintSet(locale)
     snapshot(e, "window-session-rule-" .. locale, WIN_FOCUS)
 end
 
+local function itemRulesSet(locale)
+    local e, n = worldEnv(locale)
+    n.Tracker.StartSession()
+    enterInstance(e, 209, "Zul'Farrak")
+    e.state.now = e.state.now + 740
+    money(e, 4, 25, 0)
+    loot(e, 7973, 5)  -- Big-mouth Clam
+    loot(e, 4338, 18) -- Mageweave Cloth
+    loot(e, 15215, 1) -- Green BoE
+    loot(e, 9639, 1)
+    loot(e, 3928, 3)
+    n.Tracker.SetItemRule("item:7973:0", 7973, "custom", 0, false, link(e, 7973))
+    n.Tracker.SetItemRule("item:4338:0", 4338, "market", nil, false, link(e, 4338))
+    n.Tracker.SetItemRule("item:3928:0", 3928, "custom", 15000, false, link(e, 3928))
+    n.Tracker.SetItemRule("item:15215:0", 15215, "vendor", nil, true, link(e, 15215))
+
+    n.Window.Show("session")
+    local page
+    for _, f in ipairs(e.state.frames) do
+        if f.slotRows and f.lootRows then page = f; break end
+    end
+    local targetRow = page.lootRows[1]
+    for i = 1, #page.lootRows do
+        if page.lootRows[i]._entry and page.lootRows[i]._entry.id == 7973 then
+            targetRow = page.lootRows[i]
+            break
+        end
+    end
+    targetRow:Click("RightButton")
+    assert(e.HIVEFarmItemPriceMenu and e.HIVEFarmItemPriceMenu:IsShown())
+    snapshot(e, "window-session-pricemenu-" .. locale, { "HIVEFarmWindow", "HIVEFarmItemPriceMenu" }, { margin = 24 })
+    n.ItemRules.HidePopover()
+
+    n.Window.Show("prices")
+    snapshot(e, "window-prices-with-rules-btn-" .. locale, WIN_FOCUS)
+    n.Window.ShowItemRules()
+    snapshot(e, "window-prices-rules-" .. locale, WIN_FOCUS)
+end
+
 local function merchantSet(locale)
     local e, n = worldEnv(locale)
     e.state.bags[0] = { slots = 16, bagType = 0, items = {} }
@@ -1396,6 +1444,7 @@ for _, locale in ipairs({ "deDE", "enUS" }) do
     tourSet(locale)
     merchantSet(locale)
     priceHintSet(locale)
+    itemRulesSet(locale)
     merchantValueSet(locale)
     deniedSet(locale)
     combineSet(locale)

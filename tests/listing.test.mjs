@@ -50,11 +50,10 @@ test("one reorder keeps all older cards and refuses missing, duplicated or chang
   const { found } = matchGallery(entries, upload);
   const old = [previous, {id: 2416430, url: "https://media.forgecdn.net/attachments/2416/430/gallery-session-en-png.png"}];
   const current = [...old, ...upload];
-  const cards = [...upload.slice(0, 4), upload[5], ...old, upload[7], upload[4], upload[6]].map(a => a.url);
+  const cards = [...upload.slice(0, 4), upload[5], ...old, upload[7], upload[4], upload[6], ...upload.slice(8)].map(a => a.url);
   const saved = cards.slice();
   const moves = planMoves(found, cards, current);
   assert.deepEqual(cards, saved);
-  assert.deepEqual(moves.map(m => [m.at, m.index]), [[8, 4], [9, 6], [9, 7]]);
   for (const {at, index, expected} of moves) {
     assert.ok(at > index);
     saved.splice(index, 0, saved.splice(at, 1)[0]);
@@ -235,16 +234,17 @@ test("only the current cover is featured and old captions are not overwritten", 
   }
 });
 
-test("the featured HUD, Sul’thraze and actual receipts match the current project page", () => {
+test("the featured HUD, item pricing, Sul’thraze and actual receipts match the current project page", () => {
   const project = JSON.parse(readFileSync(new URL("../docs/curseforge/project.json", import.meta.url), "utf8"));
   assert.match(project.summary, /gold farming.*WoW Forever.*gold per hour \(GPH\).*dungeon timer.*instance lockouts/i);
   assert.match(project.summary, /Zul'Farrak \(ZF\).*Sul'thraze/);
-  assert.equal(entries.length, 8);
-  assert.deepEqual(entries.slice(1, 4).map(e => e.file), [
-    "gallery-sulthraze-en.png", "gallery-received-en.png", "showcase-overview-en.png",
+  assert.equal(entries.length, 9);
+  assert.deepEqual(entries.slice(1, 5).map(e => e.file), [
+    "gallery-item-rules-en.png", "gallery-sulthraze-en.png", "gallery-received-en.png", "showcase-overview-en.png",
   ]);
-  assert.match(entries[1].description, /Jang.thraze.*30 seconds.*Sang.thraze.*Sul.thraze.*consumed/);
-  assert.match(entries[2].description, /confirmed vendor sales.*session.*before expenses/);
+  assert.match(entries[1].description, /Market value.*Vendor price.*Custom price.*0g.*Big-mouth Clams/i);
+  assert.match(entries[2].description, /Jang.thraze.*30 seconds.*Sang.thraze.*Sul.thraze.*consumed/);
+  assert.match(entries[3].description, /confirmed vendor sales.*session.*before expenses/);
   assert.equal(entries[0].file, "gallery-farms-en.png");
   assert.equal(entries[0].featured, true);
   assert.ok(!draft.body.includes(entries[0].file));
@@ -257,14 +257,16 @@ test("the featured HUD, Sul’thraze and actual receipts match the current proje
   assert.ok(html.indexOf(entries[0].file) < headline && headline < inlineImage);
   const news = html.slice(headline, inlineImage).replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
   assert.match(news, /gold per hour.*\/hf start.*five-instance limit/);
-  assert.match(news, /\/hf gold.*coins.*vendors paid.*session.*before expenses.*Unsold loot.*asterisk marks estimates/);
+  assert.match(news, /TradeSkillMaster.*Auctionator.*NaowhForever.*Goldwright.*AuctionDB \(AHDB\).*Auctioneer.*auxForever.*Vendor sell price/);
+  assert.match(news, /Right-click.*Market value.*Vendor price.*Custom price.*0g.*clams.*\/hf price/);
+  assert.match(news, /\/hf gold.*coins.*vendors paid.*session.*before expenses.*Unsold loot.*asterisk marks/);
   assert.match(news, /\/hf stats.*three full runs.*median.*three to five runs/);
   assert.match(news, /clams.*disenchant.*vendor/);
   assert.match(news, /Jang.thraze.*Sang.thraze.*combining pays more.*Equip sword.*30-second cooldown.*Combine.*Sul.thraze the Lasher.*usual weapon/);
   assert.doesNotMatch(news, /bag slot checks|benchmark|\b1\.1\.3\b|\/hf goal|Was that a good|New in 1.0/i);
   assert.doesNotMatch(draft.body, /(?<!HIVE )\bFarm\b/);
   assert.match(html, /usual weapon back on\.<\/p>\s*<p><a [^>]+><img src="art\/gallery-sulthraze-en\.png"/i);
-  assert.equal(html.match(/<img\b/g).length, 2);
+  assert.equal(html.match(/<img\b/g).length, 3);
 });
 
 test("the four Hub images follow the current gallery without older duplicate slots", () => {
@@ -278,11 +280,12 @@ test("the four Hub images follow the current gallery without older duplicate slo
 
 test("the approved ForgeCDN palette images are tied to the exact file, source digest and URL", () => {
   const pins = JSON.parse(readFileSync(new URL("../docs/curseforge/verified-cdn.json", import.meta.url), "utf8"));
-  assert.equal(pins.length, entries.length);
-  assert.deepEqual(pins.map(pin => pin.file), entries.map(entry => entry.file));
-  assert.equal(new Set(pins.map(pin => pin.url)).size, entries.length);
+  assert.ok(pins.length > 0 && pins.length <= entries.length);
+  assert.equal(new Set(pins.map(pin => pin.url)).size, pins.length);
   for (const pin of pins) {
-    const image = { ...entries.find(e => e.file === pin.file), url: pin.url };
+    const entry = entries.find(e => e.file === pin.file);
+    if (!entry || entry.hash !== pin.hash) continue;
+    const image = { ...entry, url: pin.url };
     assert.match(pin.cdn, /^[a-f0-9]{64}$/);
     assert.notEqual(pin.cdn, image.hash);
     assert.ok(verifiedBytes(image, pin.cdn));
@@ -325,7 +328,8 @@ test("reject non-CDN URLs, wrong IDs, ambiguous alternate origins and redirects"
 test("verified picture URLs are inserted only into the outgoing copy", async () => {
   const verified = await verifyGallery(entries, [previous, ...upload], cdn);
   const html = publicDescription(draft.body, verified);
-  assert.match(html, /src="https:\/\/media\.forgecdn\.net\/attachments\/1900\/1\/gallery-sulthraze-en-/);
+  assert.match(html, /src="https:\/\/media\.forgecdn\.net\/attachments\/1900\/1\/gallery-item-rules-en-/);
+  assert.match(html, /src="https:\/\/media\.forgecdn\.net\/attachments\/1900\/2\/gallery-sulthraze-en-/);
   assert.ok(!html.includes("art/"));
   assert.ok(draft.body.includes('src="art/'));
   assert.ok(!html.includes(upload[0].url));

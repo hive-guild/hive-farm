@@ -425,15 +425,23 @@ local function showLootRowTooltip(owner)
         local qr, qg, qb = UI.QualityTextColor(it.quality)
         tip:AddLine(it.name or "Item", qr, qg, qb)
     end
-    if ns.PlainNum(it.totalValue) and it.totalValue > 0 then
+    if ns.PlainNum(it.totalValue) then
         local L = ns.L or {}
         local isRuneProxy = entry and entry.id == ns.Prices.DEMONIC_RUNE_ID
-            and it.source and it.source ~= "VND" and not entry.forcedVendor and not ns.Prices.HasEntryRule(entry)
-        local srcTag = it.source and (" (" .. (isRuneProxy and (L.DARK_RUNE_NAME .. " · ") or "") .. tostring(it.source) .. ")") or ""
-        UI.TipSpacer(tip)
-        UI.TipRow(tip, L.TIP_VALUATION or ns.TITLE, ns.FormatGold(it.totalValue, true) .. srcTag, C.text3, UI.MoneyColor(it.totalValue, false))
-        if isRuneProxy and L.TIP_DEMONIC_RUNE_PROXY then
-            tip:AddLine(L.TIP_DEMONIC_RUNE_PROXY, C.text2[1], C.text2[2], C.text2[3], true)
+            and it.source and it.source ~= "VND" and it.source ~= "CUSTOM"
+            and not entry.forcedVendor and not ns.Prices.GetEntryRule(entry)
+        local srcLbl = it.source
+        if srcLbl == "CUSTOM" then
+            srcLbl = (it.totalValue == 0) and L.SRC_CHIP_IGNORED or L.SRC_CHIP_CUSTOM
+        end
+        local srcTag = srcLbl and (" (" .. (isRuneProxy and (L.DARK_RUNE_NAME .. " · ") or "") .. tostring(srcLbl) .. ")") or ""
+        if it.totalValue > 0 or it.source == "CUSTOM" then
+            UI.TipSpacer(tip)
+            UI.TipRow(tip, L.TIP_VALUATION or ns.TITLE, ns.FormatGold(it.totalValue, true) .. srcTag, C.text3,
+                (it.source == "CUSTOM" and it.totalValue == 0) and C.textDim or UI.MoneyColor(it.totalValue, false))
+            if isRuneProxy and L.TIP_DEMONIC_RUNE_PROXY then
+                tip:AddLine(L.TIP_DEMONIC_RUNE_PROXY, C.text2[1], C.text2[2], C.text2[3], true)
+            end
         end
     end
     local character = entry and ns.Tracker.LootCharacter(entry)
@@ -445,6 +453,10 @@ local function showLootRowTooltip(owner)
             ns.FormatGold(cand.deValue, true),
             ns.FormatGold(cand.altValue, true)
         ), C.arcane[1], C.arcane[2], C.arcane[3], true)
+    end
+    if entry and not (type(InCombatLockdown) == "function" and InCombatLockdown()) and ns.L and ns.L.TIP_ACT_PRICE_MENU then
+        UI.TipSpacer(tip)
+        UI.TipHint(tip, ns.L.TIP_KEY_RCLICK, ns.L.TIP_ACT_PRICE_MENU)
     end
     tip:Show()
 end
@@ -939,6 +951,36 @@ local function buildCompact(parent)
         r:SetScript("OnLeave", function(self)
             UI.SetColor(self.hl, C.stone3, 0)
             hideTip()
+        end)
+        r:SetScript("OnMouseDown", function(self, btn)
+            if btn == "RightButton" then
+                self._pressedKey = self._item and self._item.key
+                self._pressedSession = ns.db and ns.db.session
+            end
+        end)
+        r:SetScript("OnMouseUp", function(self, btn)
+            if btn ~= "RightButton" then return end
+            local pKey, pSess = self._pressedKey, self._pressedSession
+            self._pressedKey, self._pressedSession = nil, nil
+            if self.IsMouseOver and not self:IsMouseOver() then return end
+            if type(InCombatLockdown) == "function" and InCombatLockdown() then return end
+            local it = self._item
+            local s = ns.db and ns.db.session
+            if not it or not s or s ~= pSess or it.key ~= pKey then return end
+            local entry = s.items and s.items[it.key]
+            if not entry or not ns.ItemRules then return end
+            ns.ItemRules.ShowPopover(self, {
+                id = entry.id,
+                key = entry.key,
+                link = entry.link,
+                name = entry.name,
+                quality = entry.quality,
+                icon = entry.icon,
+                vendorPrice = entry.vendorPrice,
+                ambiguousVariant = entry.ambiguousVariant,
+                entry = entry,
+                session = s,
+            }, true)
         end)
         r.icon = UI.ItemIcon(r, 16)
         r.icon:SetPoint("LEFT", 1, 0)
@@ -2738,6 +2780,9 @@ end
 function HUD.SetShown(shown)
     if not ns.db then return end
     ns.db.hud.shown = shown and true or false
+    if not ns.db.hud.shown and ns.ItemRules and ns.ItemRules.HideHUDPopover then
+        ns.ItemRules.HideHUDPopover()
+    end
     ns.Emit("HUD_CHANGED")
 end
 
@@ -2750,6 +2795,9 @@ function HUD.SetMode(mode)
     if not ns.db then return end
     if mode ~= "compact" and mode ~= "micro" then return end
     ns.db.hud.mode = mode
+    if mode == "micro" and ns.ItemRules and ns.ItemRules.HideHUDPopover then
+        ns.ItemRules.HideHUDPopover()
+    end
     ns.Emit("HUD_CHANGED")
 end
 

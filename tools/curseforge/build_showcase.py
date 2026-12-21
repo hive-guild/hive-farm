@@ -66,7 +66,7 @@ def crop_exact(preview_dir, name, frame_ids=None, pad_px=0):
         min(im.size[0], max(xs1) + pad_px),
         min(im.size[1], max(ys1) + pad_px),
     )
-    if name.startswith("window-"):
+    if name.startswith("window-") and "pricemenu" not in name:
         # Use the real top edge of the footer so the crop follows UI changes.
         # Release branding and the version line belong outside the gallery.
         footers = [n.parent for n in scene.order if n.visible and n.kind == "FontString"
@@ -79,13 +79,17 @@ def crop_exact(preview_dir, name, frame_ids=None, pad_px=0):
 
 
 def journal(file_id):
-    """Use only the painted portion of the client's journal atlas."""
+    """Use only the painted portion of the client's journal atlas (falls back to repo Zul'Farrak crop)."""
     cache = os.getenv("HIVEFARM_ICON_CACHE")
     path = Path(cache or "") / f"zone-{file_id}.png"
-    if not cache or not path.is_file():
-        raise SystemExit(f"Missing original journal art in HIVEFARM_ICON_CACHE: {path.name}")
-    with Image.open(path) as texture:
-        return texture.crop((9, 10, 386, 413)).convert("RGB")
+    if cache and path.is_file():
+        with Image.open(path) as texture:
+            return texture.crop((9, 10, 386, 413)).convert("RGB")
+    zf = SOURCES / "zul-farrak.png"
+    if zf.is_file():
+        with Image.open(zf) as texture:
+            return texture.convert("RGB")
+    raise SystemExit(f"Missing original journal art in HIVEFARM_ICON_CACHE: {path.name}")
 
 
 def make_backdrop(w, h, file_id):
@@ -348,23 +352,71 @@ def build_session_and_helpers(preview_dir):
 
 
 def build_prices(preview_dir):
-    panel = "window-prices-enUS"
+    panel = "window-prices-with-rules-btn-enUS"
+    if not (Path(preview_dir) / f"{panel}@2x.png").is_file():
+        panel = "window-prices-enUS"
     require_labels(preview_dir, panel, "Subtract 5% auction cut", "5%",
-                   "Minimum profit for auctions and disenchanting")
+                   "Minimum profit for auctions and disenchanting", "AuctionDB (AHDB)")
     canvas = make_backdrop(1440, 808, 608161)
     draw = ImageDraw.Draw(canvas)
     label(draw, 46, 77, "Choose how to value your loot", 54)
-    label(draw, 49, 119, "Set your price sources, fees and minimum profit.", 24, MUTED, regular=True)
+    label(draw, 49, 119, "Eight price sources, custom item rules, fees and minimum profit.", 24, MUTED, regular=True)
     paste_panel(canvas, crop_exact(preview_dir, panel), 48, 151, 882)
     x = 983
-    label(draw, x, 232, "Auction cut", 27, MUTED)
-    label(draw, x - 4, 321, "5%", 82, WHITE)
-    label(draw, x, 370, "Applied before the comparison", 23, WHITE, regular=True)
-    draw.line((x, 440, 1388, 440), fill="#534d47", width=1)
-    label(draw, x, 528, "Minimum profit", 27, MUTED)
-    label(draw, x - 4, 644, "5%", 108, GOLD)
-    label(draw, x, 694, "Auctions and disenchanting", 24, WHITE, regular=True)
+    label(draw, x, 224, "Price sources", 27, MUTED)
+    label(draw, x - 4, 313, "8", 84, GOLD)
+    label(draw, x, 362, "TSM, Auctionator, Naowh, Goldwright,", 21, WHITE, regular=True)
+    label(draw, x, 392, "AHDB, Auctioneer, auxForever & Vendor", 21, MUTED, regular=True)
+    draw.line((x, 444, 1388, 444), fill="#534d47", width=1)
+    label(draw, x, 524, "Cut & minimum profit", 27, MUTED)
+    label(draw, x - 4, 622, "5%", 84, WHITE)
+    label(draw, x, 672, "Plus per-item rules and /hf price", 23, WHITE, regular=True)
     save_canvas(canvas, "gallery-prices-hud-en.png")
+
+
+def build_item_rules(preview_dir):
+    panel = "window-session-pricemenu-enUS"
+    require_labels(preview_dir, panel, "Big-mouth Clam", "Market value (AH)",
+                   "Vendor price", "Custom price", "0g", "Ignored", "4g 50s")
+    canvas = make_backdrop(1440, 808, 608191)
+    draw = ImageDraw.Draw(canvas)
+    label(draw, 46, 77, "Right-click any item to price it", 54)
+    label(draw, 49, 119, "Pick Market, Vendor, or a Custom price like 0g for clams you open.", 24, MUTED, regular=True)
+    # Composite the main window (above its version footer) and the floating popover cleanly with zero backdrop bleed.
+    win = crop_exact(preview_dir, panel, ["HIVEFarmWindow"])
+    pop = crop_exact(preview_dir, panel, ["HIVEFarmItemPriceMenu"])
+    # Strip the version footer from HIVEFarmWindow just like the other gallery slides.
+    doc = json.loads((Path(preview_dir) / ".work/json" / (panel + ".json")).read_text(encoding="utf-8"))
+    scene = render.Scene(doc)
+    crop = render.collect_focus_rect(scene)
+    cv = render.Canvas(crop, 2, scene.H)
+    w_node = next(n for n in scene.order if n.visible and n.d.get("name") == "HIVEFarmWindow")
+    p_node = next(n for n in scene.order if n.visible and n.d.get("name") == "HIVEFarmItemPriceMenu")
+    wx0, wy0, _, _ = cv.px(scene.rect(w_node))
+    px0, py0, _, _ = cv.px(scene.rect(p_node))
+    footers = [n.parent for n in scene.order if n.visible and n.kind == "FontString"
+               and n.d.get("text", "").startswith("HIVE Farm ") and "WoW Forever" in n.d["text"]]
+    if len(footers) == 1:
+        f_top = cv.px(scene.rect(footers[0]))[1]
+        win = win.crop((0, 0, win.width, max(1, f_top - wy0)))
+    target_w = 860
+    scale = target_w / win.width
+    paste_panel(canvas, win, 48, 151, target_w)
+    pop_x = 48 + round((px0 - wx0) * scale) + 18
+    pop_y = 151 + round((py0 - wy0) * scale) - 34
+    paste_panel(canvas, pop, pop_x, pop_y, round(pop.width * scale))
+    x = 966
+    label(draw, x, 218, "Clams & containers", 27, MUTED)
+    label(draw, x - 4, 304, "0g", 82, GOLD)
+    label(draw, x, 352, "One click ignores opened drops", 22, WHITE, regular=True)
+    draw.line((x, 404, 1388, 404), fill="#534d47", width=1)
+    label(draw, x, 468, "Custom & market", 27, MUTED)
+    label(draw, x - 4, 542, "4g 50s", 62, WHITE)
+    label(draw, x, 588, "Exact custom value, no 5% AH cut", 22, WHITE, regular=True)
+    draw.line((x, 634, 1388, 634), fill="#534d47", width=1)
+    label(draw, x, 694, "Safe by default", 27, MUTED)
+    label(draw, x, 734, "Vendor sales stay off until you opt in.", 21, WHITE, regular=True)
+    save_canvas(canvas, "gallery-item-rules-en.png")
 
 
 def mark_switch(preview_dir, name):
@@ -470,6 +522,7 @@ def main():
     build_timer(sys.argv[1])
     build_overview(sys.argv[1])
     build_session_and_helpers(sys.argv[1])
+    build_item_rules(sys.argv[1])
     build_prices(sys.argv[1])
     build_layouts(sys.argv[1])
 

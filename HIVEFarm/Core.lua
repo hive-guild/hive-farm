@@ -4,7 +4,7 @@ local ADDON_NAME, ns = ...
 
 ns.NAME = ADDON_NAME or "HIVEFarm"
 ns.TITLE = "HIVE Farm"
-ns.VERSION = "1.1.4"
+ns.VERSION = "1.2.0"
 ns.FOREVER_CAP = 5
 ns.LOCKOUT_WINDOW = 3600
 ns.DEFAULT_MIN_PROFIT_PCT = 5
@@ -269,6 +269,8 @@ local DEFAULTS = {
         -- Reuse the saved disenchant setting for both comparisons, including a deliberate 0%.
         deMinMarginPct = ns.DEFAULT_MIN_PROFIT_PCT,
         vendorOverrides = {},
+        itemRules = {},
+        itemRuleMeta = {},
         minQuality = 0,          -- 0 = Poor (all), 1 = Common, 2 = Uncommon, 3 = Rare
         staleDays = 2,
     },
@@ -363,6 +365,33 @@ function ns.InitDB()
     HIVEFarmDB.prices.deMinMarginPct = max(0, math.min(100, floor(margin + 0.5)))
     if type(HIVEFarmDB.prices.vendorOverrides) ~= "table" then
         HIVEFarmDB.prices.vendorOverrides = {}
+    end
+    if type(HIVEFarmDB.prices.itemRules) ~= "table" then
+        HIVEFarmDB.prices.itemRules = {}
+    else
+        for rk, rec in pairs(HIVEFarmDB.prices.itemRules) do
+            if HIVEFarmDB.prices.vendorOverrides[rk] == true
+                or type(rec) ~= "table"
+                or (rec.mode ~= "market" and rec.mode ~= "vendor" and rec.mode ~= "custom") then
+                HIVEFarmDB.prices.itemRules[rk] = nil
+            elseif rec.mode == "custom" then
+                local c = tonumber(rec.copper)
+                if not ns.PlainNum(c) or c < 0 then
+                    HIVEFarmDB.prices.itemRules[rk] = nil
+                else
+                    rec.copper = math.min(9999999999, floor(c + 0.5))
+                end
+            end
+        end
+    end
+    if type(HIVEFarmDB.prices.itemRuleMeta) ~= "table" then
+        HIVEFarmDB.prices.itemRuleMeta = {}
+    else
+        for rk in pairs(HIVEFarmDB.prices.itemRuleMeta) do
+            if HIVEFarmDB.prices.vendorOverrides[rk] ~= true then
+                HIVEFarmDB.prices.itemRuleMeta[rk] = nil
+            end
+        end
     end
     if HIVEFarmDB.hud.mode ~= "compact" and HIVEFarmDB.hud.mode ~= "micro" then
         HIVEFarmDB.hud.mode = "compact"
@@ -539,6 +568,72 @@ function ns.HandleSlash(raw)
             ns.Window.Show("session")
             ns.Print(L.MSG_CLICK_RESET)
         end
+    elseif cmd == "price" or cmd == "prices" then
+        local origTrim = (raw or ""):match("^%s*(.-)%s*$") or ""
+        local rest = origTrim:match("^%S+%s*(.-)%s*$") or ""
+        if rest == "" then
+            if ns.Window and ns.Window.ShowItemRules then
+                ns.Window.ShowItemRules()
+            elseif ns.Window then
+                ns.Window.Show("prices")
+            end
+            return
+        end
+        local itemLink, tail = rest:match("^(|c%x%x%x%x%x%x%x%x|Hitem:[^|]+|h%[.-%]|h|r)%s*(.-)%s*$")
+        if not itemLink then
+            itemLink, tail = rest:match("^(|cn[^:]*:|Hitem:[^|]+|h%[.-%]|h|r)%s*(.-)%s*$")
+        end
+        if not itemLink then
+            itemLink, tail = rest:match("^(|Hitem:[^|]+|h%[.-%]|h)%s*(.-)%s*$")
+        end
+        local itemID
+        if itemLink then
+            itemID = tonumber(itemLink:match("item:(%d+)"))
+        else
+            local idStr
+            idStr, tail = rest:match("^(%d+)%s*(.-)%s*$")
+            itemID = idStr and tonumber(idStr) or nil
+        end
+        if not itemID or itemID <= 0 or not tail or tail == "" then
+            ns.Print(L.SLASH_PRICE_USAGE)
+            return
+        end
+        local itemKey = ns.Tracker and ns.Tracker.ItemKey(itemLink, itemID) or ("item:" .. itemID .. ":0")
+        local act = tail:lower()
+        local ok, err, label
+        if act == "auto" or act == "clear" or act == "reset" or act == "default" then
+            ok, err = ns.Tracker.SetItemRule(itemKey, itemID, "auto")
+            label = L.RULE_MODE_AUTO
+        elseif act == "ah" or act == "market" or act == "markt" then
+            ok, err = ns.Tracker.SetItemRule(itemKey, itemID, "market", nil, false, itemLink)
+            label = L.RULE_MODE_MARKET
+        elseif act == "vendor" or act == "vnd" or act == "haendler" or act == "händler" then
+            ok, err = ns.Tracker.SetItemRule(itemKey, itemID, "vendor", nil, false, itemLink)
+            label = L.RULE_MODE_VENDOR
+        elseif act == "sell" or act == "sale" or act == "verkauf" then
+            ok, err = ns.Tracker.SetItemRule(itemKey, itemID, "vendor", nil, true, itemLink)
+            label = L.RULE_MODE_SELL
+        else
+            local copper = ns.Prices.ParseMoney(tail)
+            if not copper then
+                ns.Print(L.SLASH_PRICE_USAGE)
+                return
+            end
+            ok, err = ns.Tracker.SetItemRule(itemKey, itemID, "custom", copper, false, itemLink)
+            label = copper == 0 and L.RULE_MODE_IGNORE or ns.FormatGold(copper, true)
+        end
+        if not ok then
+            local msg = (err == "ambiguous" and L.TIP_RULE_UNCLEAR)
+                or (err == "bound" and L.MSG_PRICE_RULE_BOUND)
+                or (err == "unsellable" and L.MSG_PRICE_RULE_UNSELLABLE)
+                or (err == "loading" and L.MSG_PRICE_RULE_LOADING)
+                or L.SLASH_PRICE_USAGE
+            ns.Print(msg)
+            return
+        end
+        local meta = ns.Prices.GetItemMeta(itemLink, itemID)
+        local display = itemLink or (meta and (meta.link or meta.name)) or ("Item #" .. itemID)
+        ns.Print((L.MSG_PRICE_RULE_SET or "%s · %s"):format(display, label))
     elseif cmd == "stats" then
         if ns.Window then ns.Window.Show("stats") end
     elseif cmd == "lock" or cmd == "unlock" then
@@ -616,6 +711,9 @@ function ns.HandleSlash(raw)
         printRaw("  " .. (L.SLASH_HELP_3 or "|cffffcf54/hf reset|r instances · |cffffcf54/hf lock / unlock|r position · |cffffcf54/hf tour|r"))
         if L.SLASH_HELP_4 then
             printRaw("  " .. L.SLASH_HELP_4)
+        end
+        if L.SLASH_PRICE_USAGE then
+            printRaw("  " .. L.SLASH_PRICE_USAGE)
         end
         printRaw("  " .. L.SLASH_GOAL_USAGE)
         printRaw("  " .. L.SLASH_GOLD)
