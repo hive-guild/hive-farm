@@ -23,18 +23,46 @@ local SWORD_CLASSES = {
     WARLOCK = true,
 }
 
-local COMBINE_THEME = {
-    bg = { 0.165, 0.125, 0.047 },      -- warm obsidian gold tint
-    bgAlpha = 0.56,
-    hoverBg = { 0.220, 0.165, 0.063 },
-    border = { 1.000, 0.812, 0.329 },  -- #ffcf54 (HIVE gold, hover only)
-    borderAlpha = 0,
-    hoverBorder = { 1.000, 0.863, 0.490 },
-    hoverBorderAlpha = 0.78,
-    accentBar = { 1.000, 0.812, 0.329 },
-    blizzIcon = COMBINE_ICON_FALLBACK,
-    icoCol = { 1.000, 0.812, 0.329 },
-    textCol = { 0.933, 0.941, 0.953 }, -- #eef0f3
+local COMBINE_THEMES = {
+    equip = {
+        bg = { 0.165, 0.125, 0.047 },      -- warm obsidian gold tint
+        bgAlpha = 0.56,
+        hoverBg = { 0.220, 0.165, 0.063 },
+        border = { 1.000, 0.812, 0.329 },  -- #ffcf54 (HIVE gold, hover only)
+        borderAlpha = 0,
+        hoverBorder = { 1.000, 0.863, 0.490 },
+        hoverBorderAlpha = 0.78,
+        accentBar = { 1.000, 0.812, 0.329 },
+        blizzIcon = COMBINE_ICON_FALLBACK,
+        textCol = { 0.933, 0.941, 0.953 }, -- #eef0f3
+    },
+    cooldown = {
+        bg = { 0.125, 0.094, 0.047 },      -- muted warm obsidian amber while waiting
+        bgAlpha = 0.42,
+        hoverBg = { 0.150, 0.114, 0.058 },
+        border = { 0.961, 0.620, 0.141 },  -- #f59e24
+        borderAlpha = 0,
+        hoverBorder = { 0.961, 0.620, 0.141 },
+        hoverBorderAlpha = 0.30,
+        accentBar = { 0.820, 0.530, 0.145 },
+        blizzIcon = COMBINE_ICON_FALLBACK,
+        textCol = { 0.745, 0.773, 0.816 }, -- #bec5d0 (subdued while ticking down)
+        hoverTextCol = { 0.745, 0.773, 0.816 },
+    },
+    ready = {
+        bg = { 0.090, 0.265, 0.170 },      -- rich HIVE emerald well: ready to combine now
+        bgAlpha = 0.86,
+        hoverBg = { 0.130, 0.355, 0.228 },
+        border = { 0.227, 0.816, 0.471 },  -- #3ad078 (visible resting rim)
+        borderAlpha = 0.78,
+        hoverBorder = { 0.620, 0.945, 0.755 },
+        hoverBorderAlpha = 0.98,
+        accentBar = { 0.227, 0.816, 0.471 },
+        blizzIcon = COMBINE_ICON_FALLBACK,
+        textCol = { 0.620, 0.945, 0.755 }, -- #9ef1c1 (distinct in obsidian & frameless)
+        hoverTextCol = { 1.000, 1.000, 1.000 },
+        framelessHoverCol = { 0.780, 0.980, 0.860 },
+    },
 }
 
 local OPEN_THEME = {
@@ -72,6 +100,7 @@ local openCount = 0
 local combineCand = nil
 local combinePaused = false
 local waitingCombineItems = {}
+local combineSwap = { slots = { 16, 17 }, last = {}, pending = nil, lastTryAt = nil }
 local lastHudSig = ""
 local pendingOpen, pendingDrop
 local opened = {}
@@ -282,7 +311,7 @@ local function holdForValue(link, id, meta, bound, record, entry, refreshedQuote
             reviewPrice = true
         end
     end
-    if gear and meta.quality >= 2 and ns.Disenchant.IsEnchanter() then
+    if gear and (meta.quality == 2 or meta.quality == 3) and ns.Disenchant.IsEnchanter() then
         local value, status = q.deValue, q.deStatus
         if bound and ns.Prices.IsVendorOverride(id, ns.Tracker.ItemKey(link, id)) then
             -- A rule for proven loot cannot bypass price checks in manual review.
@@ -365,7 +394,8 @@ local function checkSlot(bag, slot, info, session, saved, used, copies, refreshe
         or pending.stackCount ~= count or not ID.EquipmentReady(id)) then pending = nil end
     local manualReview = not gray and not owned and not pending and "bound" or nil
     if manualReview and not reviewable(info, meta, entry, key, guid) then return nil, "unmatched" end
-    if meta.sellPrice <= 0 or meta.quality >= 4 or meta.bindType == 4 or meta.classID == 12
+    local combineResult = (owned or pending) and ns.Tracker.IsCombineResult and ns.Tracker.IsCombineResult(id)
+    if meta.sellPrice <= 0 or (meta.quality >= 4 and not combineResult) or meta.bindType == 4 or meta.classID == 12
         or (meta.bindType == 2 and info.isBound) or info.hasLoot or info.hasNoValue or ID.QuestProtected(bag, slot) then
         return nil, "protected"
     end
@@ -496,8 +526,9 @@ end
 -- sale by themselves: the owner must pass the usual live checks again.
 local function carryOffer(s, owner, guid, row)
     local entry = type(row) == "table" and s.items[row.key]
+    local combineResult = entry and ns.Tracker.IsCombineResult and ns.Tracker.IsCombineResult(entry.id)
     if not entry or entry.pendingQualityCheck or (s.skipDE and s.skipDE[row.key])
-        or not ns.PlainNum(entry.quality) or entry.quality <= 0 or entry.quality >= 4
+        or not ns.PlainNum(entry.quality) or entry.quality <= 0 or (entry.quality >= 4 and not combineResult)
         or (entry.vendorPrice or 0) <= 0 or not ns.PlainNum(row.count)
         or row.count <= 0 or row.count > ID.LootedCount(entry) then return end
     local variant = ns.Tracker.ItemKey(entry.link, entry.id)
@@ -1798,10 +1829,303 @@ function BA.GetCombineHold(allowPaused, refresh)
     return holdCounts, waitingCounts
 end
 
+local function readEquippedSlot(slot)
+    if not ns.PlainNum(slot) or type(GetInventoryItemID) ~= "function" or type(GetInventoryItemLink) ~= "function" then
+        return false
+    end
+    local okI, id = pcall(GetInventoryItemID, "player", slot)
+    if not okI or ns.IsSecret(id) then return false end
+    if not id then return nil end
+    if not ns.PlainNum(id) then return false end
+    local okL, link = pcall(GetInventoryItemLink, "player", slot)
+    if not okL or not ns.PlainStr(link) then return false end
+    local guid = ID.GUID(nil, slot)
+    if not ns.PlainStr(guid) or guid == "" then return false end
+    return { guid = guid, id = id, link = link, name = link:match("%[(.-)%]") }
+end
+
+local function snapshotEquippedWeapons()
+    local p = combineSwap.pending
+    local recentClick = p and (ns.Now() - p.at) <= 5
+    for i = 1, #combineSwap.slots do
+        local slot = combineSwap.slots[i]
+        local cur = readEquippedSlot(slot)
+        if cur == nil then
+            if not recentClick then combineSwap.last[slot] = nil end
+        elseif type(cur) == "table" and not ns.Tracker.IsCombineUseItem(cur.id) then
+            combineSwap.last[slot] = cur
+        end
+    end
+end
+
+local function getCombineRestore()
+    local s = ns.db and ns.db.session
+    local map = s and s.combineRestore
+    local rec = type(map) == "table" and map[ns.CharKey()] or nil
+    if type(rec) == "table" and type(rec.prev) == "table" and ns.PlainNum(rec.slot) then
+        return rec
+    end
+end
+
+local function monoTime()
+    if type(GetTime) == "function" then
+        local t = GetTime()
+        if ns.PlainNum(t) then return t end
+    end
+    return ns.Now()
+end
+
+local function clearCombineRestore()
+    combineSwap.lastTryAt = nil
+    local s = ns.db and ns.db.session
+    if type(s) == "table" and type(s.combineRestore) == "table" then
+        s.combineRestore[ns.CharKey()] = nil
+        if not next(s.combineRestore) then s.combineRestore = nil end
+    end
+end
+
+local function trackCombineRestore(cand)
+    if not cand or not cand.equipSlot then return end
+    local s = ns.db and ns.db.session
+    if type(s) ~= "table" then return end
+    local char = ns.CharKey()
+    local existing = getCombineRestore()
+    if existing and existing.useGuid == cand.guid and (existing.useSlot or existing.slot) == cand.equipSlot then
+        existing.resultID = cand.resultID
+        existing.spellID = cand.recipe and cand.recipe.spellID or existing.spellID
+        return
+    end
+    local prev
+    local restoreSlot = cand.equipSlot
+    local p = combineSwap.pending
+    if p and p.useGuid == cand.guid and (ns.Now() - p.at) <= 15 then
+        prev = p.slots and p.slots[cand.equipSlot]
+        combineSwap.pending = nil
+    end
+    if type(prev) ~= "table" then
+        prev = combineSwap.last[cand.equipSlot]
+    end
+    -- Dual-wielding a 2H weapon in slot 16 and dragging Jang'thraze into off-hand (slot 17)
+    -- moves the 2H from slot 16 to bags while leaving slot 16 empty.
+    if type(prev) ~= "table" and cand.equipSlot == 17 then
+        local prev16 = combineSwap.last[16]
+        if type(prev16) == "table" and prev16.guid and prev16.guid ~= cand.guid
+            and not ns.Tracker.IsCombineUseItem(prev16.id) and readEquippedSlot(16) == nil
+            and C_Item and type(C_Item.GetItemLocation) == "function" then
+            local okL, loc = pcall(C_Item.GetItemLocation, prev16.guid)
+            if okL and ns.Plain(loc) and loc.IsBagAndSlot and loc:IsBagAndSlot() then
+                prev = prev16
+                restoreSlot = 16
+            end
+        end
+    end
+    if type(prev) ~= "table" or not prev.guid or prev.guid == cand.guid or ns.Tracker.IsCombineUseItem(prev.id) then
+        return
+    end
+    if type(s.combineRestore) ~= "table" then s.combineRestore = {} end
+    s.combineRestore[char] = {
+        resultID = cand.resultID,
+        spellID = cand.recipe and cand.recipe.spellID or nil,
+        useGuid = cand.guid,
+        useID = cand.id,
+        useSlot = cand.equipSlot,
+        slot = restoreSlot,
+        prev = { guid = prev.guid, id = prev.id, link = prev.link, name = prev.name },
+        armed = false,
+        attempts = 0,
+    }
+end
+
+local function findRestoreBagSlot(prev)
+    if not prev or not prev.guid or not C_Container then return nil, nil, true end
+    if C_Item and type(C_Item.GetItemLocation) == "function" then
+        local okL, loc = pcall(C_Item.GetItemLocation, prev.guid)
+        if okL and ns.Plain(loc) and loc.IsBagAndSlot and loc:IsBagAndSlot() then
+            local bag, slot = loc:GetBagAndSlot()
+            if ns.PlainNum(bag) and ns.PlainNum(slot) then
+                local okI, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
+                if okI and ID.Readable(info) and info.itemID == prev.id and ID.GUID(bag, slot) == prev.guid then
+                    if info.isLocked then return nil, nil, true end
+                    return bag, slot, false
+                end
+                return nil, nil, true
+            end
+        end
+    end
+    local sawUnreadable = false
+    for bag = 0, ID.LastBag do
+        local slots = ID.BagSize(bag)
+        if not ns.PlainNum(slots) then
+            sawUnreadable = true
+        else
+            for slot = 1, slots do
+                local okI, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
+                if not okI or ns.IsSecret(info) then
+                    sawUnreadable = true
+                elseif info then
+                    if not ID.Readable(info) then
+                        sawUnreadable = true
+                    elseif info.itemID == prev.id and ID.GUID(bag, slot) == prev.guid then
+                        if info.isLocked then return nil, nil, true end
+                        return bag, slot, false
+                    end
+                end
+            end
+        end
+    end
+    return nil, nil, sawUnreadable
+end
+
+local function cursorHasItem()
+    if type(CursorHasItem) ~= "function" then return false end
+    local ok, has = pcall(CursorHasItem)
+    return not ok or ns.IsSecret(has) or has == true
+end
+
+local function equipSlotLocked(slot)
+    if C_Item and type(C_Item.IsLocked) == "function" and ItemLocation and type(ItemLocation.CreateFromEquipmentSlot) == "function" then
+        local ok, locked = pcall(function()
+            local loc = ItemLocation:CreateFromEquipmentSlot(slot)
+            if C_Item.DoesItemExist and not C_Item.DoesItemExist(loc) then return false end
+            return C_Item.IsLocked(loc)
+        end)
+        if not ok or ns.IsSecret(locked) or locked then return true end
+    end
+    return false
+end
+
+local function tryRestoreCombineWeapon()
+    local restore = getCombineRestore()
+    if not restore or not restore.armed then return false end
+    local now = ns.Now()
+    if restore.armedAt and (now - restore.armedAt) > 120 then
+        clearCombineRestore()
+        return false
+    end
+    local useSlot = restore.useSlot or restore.slot
+    local useCur = readEquippedSlot(useSlot)
+    if useCur == false then return false end
+    if type(useCur) == "table" and useCur.id == restore.useID and useCur.guid == restore.useGuid then
+        -- If only UNIT_SPELLCAST_SUCCEEDED armed this (no COMBINE_COMPLETED yet) and the
+        -- sword is still worn after 3s, disarm so a later manual unequip will not misfire.
+        if restore.armedBySpell and restore.armedAt and (now - restore.armedAt) > 3 then
+            restore.armed = false
+            restore.armedBySpell = nil
+            restore.armedAt = nil
+        end
+        return false
+    end
+    local cur = (useSlot == restore.slot) and useCur or readEquippedSlot(restore.slot)
+    if cur == false then return false end
+    if type(cur) == "table" then
+        -- Either our previous weapon is back on, or the player equipped something else.
+        clearCombineRestore()
+        return cur.guid == restore.prev.guid
+    end
+    if inCombat() or ID.CursorBusy() or ID.Blocked() or equipSlotLocked(restore.slot) then return false end
+    if type(UnitIsDeadOrGhost) == "function" then
+        local okD, dead = pcall(UnitIsDeadOrGhost, "player")
+        if not okD or ns.IsSecret(dead) or dead then return false end
+    end
+    local mono = monoTime()
+    if combineSwap.lastTryAt and (mono - combineSwap.lastTryAt) < 0.4 then return false end
+    local bag, slot, wait = findRestoreBagSlot(restore.prev)
+    if not bag then
+        if not wait and restore.armedAt and (now - restore.armedAt) >= 2 then
+            clearCombineRestore()
+        end
+        return false
+    end
+    if (restore.attempts or 0) >= 3 then
+        clearCombineRestore()
+        return false
+    end
+    restore.attempts = (restore.attempts or 0) + 1
+    combineSwap.lastTryAt = mono
+    local ok = false
+    if type(C_Container.PickupContainerItem) == "function" and type(EquipCursorItem) == "function" then
+        local okP = pcall(C_Container.PickupContainerItem, bag, slot)
+        if okP and cursorHasItem() then
+            local okE = pcall(EquipCursorItem, restore.slot)
+            if cursorHasItem() and type(ClearCursor) == "function" then
+                pcall(ClearCursor)
+            elseif okE then
+                ok = true
+            end
+        elseif cursorHasItem() and type(ClearCursor) == "function" then
+            pcall(ClearCursor)
+        end
+    elseif C_Item and type(C_Item.EquipItemByName) == "function" and restore.prev.link then
+        ok = pcall(C_Item.EquipItemByName, restore.prev.link, restore.slot)
+    end
+    if ok then
+        local after = readEquippedSlot(restore.slot)
+        if type(after) == "table" and after.guid == restore.prev.guid then
+            clearCombineRestore()
+            return true
+        end
+        if C_Timer and type(C_Timer.After) == "function" then
+            C_Timer.After(0.5, tryRestoreCombineWeapon)
+        end
+        return true
+    elseif (restore.attempts or 0) >= 3 then
+        clearCombineRestore()
+    elseif C_Timer and type(C_Timer.After) == "function" then
+        C_Timer.After(0.5, tryRestoreCombineWeapon)
+    end
+    return false
+end
+
+local function armCombineRestore(resultID, spellID)
+    local restore = getCombineRestore()
+    if not restore then return end
+    local matchResult = resultID and restore.resultID == resultID
+    local matchSpell = spellID and restore.spellID == spellID
+    if not matchResult and not matchSpell then return end
+    if matchResult then restore.armedBySpell = nil end
+    if not restore.armed then
+        restore.armed = true
+        restore.armedBySpell = (not matchResult) and true or nil
+        restore.armedAt = ns.Now()
+        restore.attempts = 0
+        combineSwap.lastTryAt = nil
+    end
+    tryRestoreCombineWeapon()
+end
+
+local function reconcileCombineRestore()
+    local restore = getCombineRestore()
+    if not restore then return end
+    if restore.armed then
+        tryRestoreCombineWeapon()
+        return
+    end
+    local cur = readEquippedSlot(restore.useSlot or restore.slot)
+    if cur == false then return end
+    if type(cur) == "table" then
+        if cur.guid ~= restore.useGuid then
+            clearCombineRestore()
+        end
+        return
+    end
+    -- Slot is empty while unarmed: if the combine sword returned to bags, the player unequipped it manually.
+    if C_Item and type(C_Item.GetItemLocation) == "function" and restore.useGuid then
+        local ok, loc = pcall(C_Item.GetItemLocation, restore.useGuid)
+        if ok and ns.Plain(loc) and loc.IsBagAndSlot and loc:IsBagAndSlot() then
+            clearCombineRestore()
+        end
+    end
+end
+
 function BA.ScanCombine()
     combinePaused = not ns.Tracker.CanProcessLoot()
     local best = evaluateCombine(false)
     combineCand = best
+    if best and best.equipSlot then
+        trackCombineRestore(best)
+    elseif ns.Tracker and ns.Tracker.GetSessionCombineRecipes and ns.Tracker.GetSessionCombineRecipes() then
+        snapshotEquippedWeapons()
+    end
     return best
 end
 
@@ -1821,6 +2145,10 @@ end
 function BA.SkipCombine(resultID)
     local id = resultID or (combineCand and combineCand.resultID)
     if not id then return end
+    local restore = getCombineRestore()
+    if restore and restore.resultID == id and not restore.armed then
+        clearCombineRestore()
+    end
     local skips = getSkipCombineMap()
     if skips then
         skips[id] = true
@@ -1875,7 +2203,13 @@ function BA.ShowCombineTooltip(owner)
             UI.TipSpacer(tip)
             UI.TipHint(tip, L.COMBINE_KEY_WAIT or "Cooldown", (L.COMBINE_ACT_WAIT or "Ready in %ds"):format(sec))
         else
-            tip:AddLine((L.COMBINE_TIP_READY or "%s ready to forge %s."):format(useName, resName), C.okText[1], C.okText[2], C.okText[3], true)
+            local restore = getCombineRestore()
+            local prevName = restore and restore.useGuid == cand.guid and restore.prev and restore.prev.name
+            if prevName and L.COMBINE_TIP_READY_RESTORE then
+                tip:AddLine(L.COMBINE_TIP_READY_RESTORE:format(useName, resName, prevName), C.okText[1], C.okText[2], C.okText[3], true)
+            else
+                tip:AddLine((L.COMBINE_TIP_READY or "%s ready to forge %s."):format(useName, resName), C.okText[1], C.okText[2], C.okText[3], true)
+            end
             UI.TipSpacer(tip)
             UI.TipHint(tip, L.TIP_KEY_LCLICK or "Left-click", L.COMBINE_ACT_COMBINE or "Combine swords")
         end
@@ -1952,12 +2286,36 @@ local function onOpenLeftClick(btn)
         entry = s.items[item.key], origin = ID.Origin(item) }
 end
 
+local function onCombineLeftClick(btn)
+    local item = (btn and btn._target) or combineCand
+    if not item or item.stage ~= "equip" then return end
+    local slots = {}
+    for i = 1, #combineSwap.slots do
+        local s = combineSwap.slots[i]
+        local cur = readEquippedSlot(s)
+        if type(cur) == "table" and not ns.Tracker.IsCombineUseItem(cur.id) then
+            slots[s] = cur
+            combineSwap.last[s] = cur
+        elseif cur == false and type(combineSwap.last[s]) == "table" then
+            slots[s] = combineSwap.last[s]
+        end
+    end
+    combineSwap.pending = {
+        session = ns.db and ns.db.session or nil,
+        resultID = item.resultID,
+        useGuid = item.guid,
+        useID = item.id,
+        at = ns.Now(),
+        slots = slots,
+    }
+end
+
 local junkAct = { kind = "junk" }
 local deAct = { kind = "disenchant" }
 local combineSpec = {
     mode = "combine",
-    theme = COMBINE_THEME,
-    onLeftClick = function() end,
+    theme = COMBINE_THEMES.equip,
+    onLeftClick = onCombineLeftClick,
     onRightClick = function() BA.SkipCombine() end,
     onSkip = function() BA.SkipCombine() end,
     onTooltip = BA.ShowCombineTooltip,
@@ -1986,18 +2344,21 @@ local function buildCombineAction(hudCfg)
     combineSpec.frameless = hudCfg and hudCfg.frameless and true or false
     combineSpec.countText = nil
     if cand.stage == "equip" then
+        combineSpec.theme = COMBINE_THEMES.equip
         combineSpec.label = L.HUD_COMBINE_EQUIP or "Equip sword"
         combineSpec.valText = "+" .. ns.FormatGold(cand.gain or 0, true)
         combineSpec.valCol = UI and UI.MoneyColor(cand.gain or 0, true) or nil
         combineSpec.macro = ("/use %d %d"):format(cand.bag, cand.slot)
         combineSpec.disabled = false
     elseif cand.stage == "cooldown" then
+        combineSpec.theme = COMBINE_THEMES.cooldown
         combineSpec.label = L.HUD_COMBINE_NAME or "Combine"
         combineSpec.valText = cand.cooldownRem and ("%ds"):format(cand.cooldownRem) or "…"
         combineSpec.valCol = C and C.amber or nil
         combineSpec.macro = nil
         combineSpec.disabled = true
     else
+        combineSpec.theme = COMBINE_THEMES.ready
         combineSpec.label = L.HUD_COMBINE_NAME or "Combine"
         combineSpec.valText = "+" .. ns.FormatGold(cand.gain or 0, true)
         combineSpec.valCol = UI and UI.MoneyColor(cand.gain or 0, true) or nil
@@ -2084,6 +2445,9 @@ local function onDataChanged()
         if receipt.session ~= ns.db.session then opened[guid] = nil end
     end
     if pendingDrop and pendingDrop.session ~= ns.db.session then pendingDrop = nil end
+    if combineSwap.pending and ns.db and ns.db.session and combineSwap.pending.session ~= ns.db.session then
+        combineSwap.pending = nil
+    end
     BA.ScanHudActions(true)
     if merchantOpen then
         BA.RefreshMerchantButton()
@@ -2126,8 +2490,15 @@ ns.On("TRACKER_UPDATED", function()
     end
 end)
 
+ns.On("COMBINE_COMPLETED", function(resultID, recipe)
+    armCombineRestore(resultID, recipe and recipe.spellID)
+end)
+ns.On("BAG_CONTEXT_CHANGED", reconcileCombineRestore)
+
 ns.On("LOGIN_DATA", function()
     ns.RegisterEvent("PLAYER_ENTERING_WORLD", function()
+        snapshotEquippedWeapons()
+        reconcileCombineRestore()
         BA.PrunePendingVendor()
         BA.ScanHudActions()
     end)
@@ -2149,6 +2520,7 @@ ns.On("LOGIN_DATA", function()
         if pendingDrop then pendingDrop = finishConsumption(pendingDrop, pendingDrop.item.stackCount) end
         BA.PrunePendingVendor()
         BA.ScanHudActions()
+        reconcileCombineRestore()
         if merchantOpen then
             BA.RefreshMerchantButton()
         end
@@ -2173,6 +2545,7 @@ ns.On("LOGIN_DATA", function()
         elseif hasSessionContext() then
             ID.WithBagScan(refreshActions)
         end
+        reconcileCombineRestore()
     end
     local function queueRefresh()
         if unlockQueued or (not merchantOpen and not awaitingSale and not hasSessionContext()) then return end
@@ -2190,12 +2563,18 @@ ns.On("LOGIN_DATA", function()
     end)
     ns.RegisterEvent("ITEM_UNLOCKED", queueRefresh)
     ns.RegisterEvent("PLAYER_EQUIPMENT_CHANGED", function()
+        reconcileCombineRestore()
         if hasSessionContext() then
             -- Reconcile the equipped GUID before rebuilding the merchant list.
             if ns.Tracker.GetSessionCombineRecipes() then ID.Refresh() end
             BA.ScanHudActions(true)
             if merchantOpen then BA.RefreshMerchantButton() end
         end
+        snapshotEquippedWeapons()
+    end)
+    ns.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", function(_, unit, _, spellID)
+        if not ns.PlainStr(unit) or unit ~= "player" or not ns.PlainNum(spellID) then return end
+        armCombineRestore(nil, spellID)
     end)
     ns.RegisterEvent("EQUIPMENT_SETS_CHANGED", queueRefresh)
     ns.RegisterEvent("BAG_UPDATE_COOLDOWN", function()
@@ -2231,7 +2610,10 @@ ns.On("LOGIN_DATA", function()
         BA.PrunePendingVendor()
         BA.RefreshMerchantButton()
     end)
-    ns.RegisterEvent("MERCHANT_CLOSED", closeMerchant)
+    ns.RegisterEvent("MERCHANT_CLOSED", function()
+        closeMerchant()
+        reconcileCombineRestore()
+    end)
     local function onPayment()
         if not awaitingSale then return end
         settleSales(false)

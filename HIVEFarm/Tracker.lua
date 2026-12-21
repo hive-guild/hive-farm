@@ -93,6 +93,10 @@ function Tracker.IsCombineInput(itemID)
     return COMBINE_INPUT_ITEMS[itemID] == true
 end
 
+function Tracker.IsCombineResult(itemID)
+    return ns.PlainNum(itemID) and COMBINE_RECIPES[itemID] ~= nil
+end
+
 local lootPatterns = nil
 local moneyPatterns = nil
 
@@ -2922,6 +2926,7 @@ local function applyCombine(s, link, id, qty, matches)
     }, false)
     pendingCombine = nil
     recentCombine = { session = s, id = id, expires = monoNow() + 3 }
+    ns.Emit("COMBINE_COMPLETED", id, COMBINE_RECIPES[id])
     return true
 end
 

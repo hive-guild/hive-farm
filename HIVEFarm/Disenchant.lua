@@ -702,10 +702,13 @@ function DE.CreateSecureButton(name, width, height)
         local th = btn._theme or DE_THEME
         if hover then
             if btn._frameless then
-                btn.label:SetTextColor(1, 1, 1, 1)
+                local tc = th.framelessHoverCol or th.hoverTextCol or C.white
+                btn.label:SetTextColor(tc[1], tc[2], tc[3], 1)
             else
                 UI.SetColor(btn.bg, th.hoverBg or DE_THEME.hoverBg, 1)
                 btn.border:SetColor(th.hoverBorder or DE_THEME.hoverBorder, th.hoverBorderAlpha or 0.95)
+                local tc = th.hoverTextCol or th.textCol or DE_THEME.textCol
+                btn.label:SetTextColor(tc[1], tc[2], tc[3], 1)
             end
         else
             local bgA, bdA = restAlphas(btn, th)

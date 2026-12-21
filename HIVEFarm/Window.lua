@@ -377,7 +377,7 @@ local function buildSessionTab(parent)
         local entryRule = ns.Prices.GetEntryRule(it)
         local permanent = entryRule ~= nil and entryRule.mode == "vendor" and entryRule.sell
         local meta = it and ns.Prices.GetItemMeta(it.link, it.id) or nil
-        local unsellable = meta ~= nil and not ns.Prices.CanUseSellRule(meta)
+        local unsellable = meta ~= nil and not ns.Prices.CanUseSellRule(meta, it and it.id)
         local clampedClear = entryRule ~= nil and entryRule.mode == "vendor" and not permanent and unsellable
         local hasAnyRule = entryRule ~= nil
         local sold = it and it.soldCount == it.count and it.count > 0

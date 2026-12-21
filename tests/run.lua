@@ -5962,9 +5962,11 @@ test("Sul'thraze combine replaces both ZF swords with higher-value epic in sessi
         eq(#ns.db.session.recent, 1, locale .. ": recent list replaced both swords with Sul'thraze")
         eq(ns.db.session.recent[1].name, "Sul'thraze the Lasher", locale .. ": recent entry shows Sul'thraze")
 
-        -- Epic Sul'thraze must remain protected at merchant and never appear in DE queue
+        -- Freshly combined Sul'thraze is offered at the vendor, while never appearing in the DE queue
         local cands = ns.BagActions.ScanMerchant()
-        eq(#cands, 0, locale .. ": Epic Sul'thraze is never auto-sold at merchant")
+        eq(#cands, 1, locale .. ": freshly combined Sul'thraze is offered in merchant vendor loot")
+        eq(cands[1].id, 9372, locale .. ": merchant candidate is Sul'thraze")
+        eq(cands[1].totalValue, 63136, locale .. ": merchant value matches Sul'thraze 6g 31s 36c")
         local deQ = ns.Disenchant.GetQueue()
         eq(#deQ, 0, locale .. ": Epic Sul'thraze is never queued for disenchant")
 

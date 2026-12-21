@@ -429,10 +429,12 @@ function Prices.CanUseMarketRule(meta)
     return meta.bindType ~= 1 and meta.bindType ~= 4
 end
 
-function Prices.CanUseSellRule(meta)
+function Prices.CanUseSellRule(meta, itemID)
     if not meta then return true end
+    local id = itemID or meta.id
+    local combineRes = ns.Tracker and ns.Tracker.IsCombineResult and ns.Tracker.IsCombineResult(id)
     return (meta.sellPrice or 0) > 0
-        and (meta.quality or 1) >= 0 and (meta.quality or 1) < 4
+        and (meta.quality or 1) >= 0 and ((meta.quality or 1) < 4 or combineRes)
         and meta.bindType ~= 4 and meta.classID ~= 12
 end
 
@@ -494,7 +496,7 @@ function Prices.SetItemRule(itemID, key, mode, copper, sell, meta)
         if mode == "market" and not Prices.CanUseMarketRule(live) then
             return false, "bound"
         end
-        if mode == "vendor" and sell == true and not Prices.CanUseSellRule(live) then
+        if mode == "vendor" and sell == true and not Prices.CanUseSellRule(live, id) then
             return false, "unsellable"
         end
     end
@@ -710,7 +712,7 @@ function Prices.ToggleVendorOverride(itemID, key, meta)
             return false, "loading"
         end
     end
-    if not hadSell and live and not Prices.CanUseSellRule(live) then
+    if not hadSell and live and not Prices.CanUseSellRule(live, id) then
         -- Unsellable items (Epics, 0c clams, quest items) clamp cleanly to a
         -- valuation-only vendor toggle instead of creating a dead Sale rule.
         local cur = ns.db.prices.itemRules[rule]

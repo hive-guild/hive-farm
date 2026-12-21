@@ -594,6 +594,28 @@ function M.CreateEnv(opts)
         return state.cursorItem ~= nil
     end
 
+    env.ClearCursor = function()
+        state.cursorItem = nil
+    end
+
+    env.EquipCursorItem = function(slot)
+        local cur = state.cursorItem
+        if not cur or not slot then return end
+        local b = state.bags[cur.bag]
+        if not b or not b.items or b.items[cur.slot] ~= cur.info then return end
+        local prev = state.equipment[slot]
+        state.equipment[slot] = cur.info
+        b.items[cur.slot] = prev
+        state.cursorItem = nil
+        state.equippedItems = state.equippedItems or {}
+        state.equippedItems[#state.equippedItems + 1] = {
+            slot = slot,
+            itemID = cur.info.itemID,
+            guid = cur.info.guid,
+            hyperlink = cur.info.hyperlink,
+        }
+    end
+
     env.DeleteCursorItem = function()
         local cur = state.cursorItem
         if not cur then return end
@@ -662,6 +684,10 @@ function M.CreateEnv(opts)
         DoesItemExist = function(location) return locate(location) ~= nil end,
         GetItemID = function(location) return locate(location).itemID end,
         GetItemGUID = function(location) return itemGuid(locate(location)) end,
+        IsLocked = function(location)
+            local it = locate(location)
+            return it and it.isLocked == true or false
+        end,
         GetStackCount = function(location) return locate(location).stackCount or 1 end,
         GetItemLocation = function(guid)
             for bag, data in pairs(state.bags) do

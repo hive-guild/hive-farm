@@ -483,4 +483,423 @@ return function(test, eq, boot, registerItems)
         x.Tracker.ResetSession()
         eq(x.Tracker.GetSessionCombineRecipes(), nil)
     end)
+
+    test("Combine button highlights ready stage distinctly from equip and cooldown stages", function()
+        local e, n, items, btn = pair()
+        local equipAct = n.BagActions.GetHudAction()
+        eq(equipAct.item.stage, "equip")
+        local equipTheme = equipAct.spec.theme
+        eq(equipTheme.borderAlpha, 0, "equip stage has no resting border")
+        local equipBg = equipTheme.bg
+
+        e.state.equipCooldowns[16] = { start = e.GetTime(), duration = 30 }
+        equip(e, items, 16)
+        local cdAct = n.BagActions.GetHudAction()
+        eq(cdAct.item.stage, "cooldown")
+        local cdTheme = cdAct.spec.theme
+        eq(cdTheme.borderAlpha, 0, "cooldown stage has no resting border")
+        assert(cdTheme ~= equipTheme, "cooldown uses distinct muted theme")
+
+        -- Simulate cursor hovering over the button while cooldown finishes
+        btn.IsMouseOver = function() return true end
+        btn._scripts.OnEnter(btn)
+        e.state.now = e.state.now + 31
+        e.FireEvent("BAG_UPDATE_COOLDOWN")
+        local readyAct = n.BagActions.GetHudAction()
+        eq(readyAct.item.stage, "ready")
+        local readyTheme = readyAct.spec.theme
+        assert(readyTheme ~= equipTheme and readyTheme ~= cdTheme,
+            "ready stage uses its own highlight theme")
+        assert(readyTheme.borderAlpha > 0.5, "ready stage shows a resting emerald border")
+        assert(readyTheme.bg[2] > equipBg[2], "ready stage shifts to emerald green")
+        assert(readyTheme.accentBar[2] > readyTheme.accentBar[1], "ready accent bar is emerald")
+        -- Frameless mode distinguishes cooldown vs ready even while hovered
+        n.db.hud.frameless = true
+        e.state.equipCooldowns[16] = { start = e.GetTime(), duration = 30 }
+        e.FireEvent("BAG_UPDATE_COOLDOWN")
+        n.HUD.Refresh(true, e.state.now)
+        btn.IsMouseOver = function() return true end
+        btn._scripts.OnEnter(btn)
+        local cdCol = btn.label._textColor
+        e.state.now = e.state.now + 31
+        e.FireEvent("BAG_UPDATE_COOLDOWN")
+        n.HUD.Refresh(true, e.state.now)
+        local readyCol = btn.label._textColor
+        assert(readyCol and cdCol and readyCol[2] > cdCol[2] and readyCol[2] > readyCol[1],
+            "frameless hover shifts distinctly to mint-emerald when ready")
+        btn.IsMouseOver = function() return false end
+        btn._scripts.OnLeave(btn)
+        eq(btn._theme, readyTheme)
+    end)
+
+    test("Combining automatically re-equips previous weapon across main-hand, 1H+shield, off-hand and /reload", function()
+        local function weaponItem(e, id, name, guid)
+            local link = "|cffa335ee|Hitem:" .. id .. "::::::::60:::::::|h[" .. name .. "]|h|r"
+            e.state.items[id] = { id = id, name = name, link = link, quality = 4, classID = 2, sellPrice = 50000 }
+            return { itemID = id, stackCount = 1, hyperlink = link, quality = 4, isBound = true, guid = guid }
+        end
+
+        -- 1) Standard HUD equip click -> 30s cooldown -> combine -> restores 2H weapon in slot 16
+        do
+            local e, n, items, btn = pair()
+            local _, _, sul = registerItems(e)
+            local staff = weaponItem(e, 18842, "Staff of Dominance", "Item-staff-16")
+            e.state.equipment[16] = staff
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+
+            btn._scripts.OnMouseDown(btn, "LeftButton")
+            btn:Click()
+            -- Swap staff to bag slot 2 and Jang'thraze to equipment slot 16
+            items[2], e.state.equipment[16] = e.state.equipment[16], items[2]
+            e.state.equipCooldowns[16] = { start = e.GetTime(), duration = 30 }
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+
+            e.state.now = e.state.now + 31
+            e.FireEvent("BAG_UPDATE_COOLDOWN")
+            n.BagActions.ShowCombineTooltip(btn)
+            local tip = table.concat(e.GameTooltip.lines, " ")
+            assert(tip:find("Staff of Dominance", 1, true), "ready tooltip names the weapon that will be re-equipped")
+
+            -- Complete Call of Sul'thraze
+            e.FireEvent("UNIT_SPELLCAST_START", "player", "Cast-1", 11654)
+            e.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-1", 11654)
+            e.state.equipment[16] = nil
+            items[1] = nil
+            items[3] = { itemID = 9372, stackCount = 1, hyperlink = sul, quality = 4, isBound = true, guid = "Item-sul-1" }
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, false)
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_CREATED_SELF:format(sul))
+            e.FireEvent("BAG_UPDATE_DELAYED")
+
+            eq(e.state.equipment[16] and e.state.equipment[16].guid, "Item-staff-16", "previous 2H re-equipped into slot 16")
+            eq(items[2], nil, "previous weapon moved out of bag")
+            eq(e.CursorHasItem(), false, "cursor left clean")
+            eq(n.db.session.combineRestore, nil, "restore record cleaned up after success")
+        end
+
+        -- 2) 1H + Shield, manual equip, weapon moved to another bag, equipment-empty arrives BEFORE spellcast event
+        do
+            local e, _, items = pair()
+            local _, _, sul = registerItems(e)
+            local blade = weaponItem(e, 17103, "Azuresong Mageblade", "Item-blade-16")
+            local shield = weaponItem(e, 17066, "Drillborer Disk", "Item-shield-17")
+            e.state.equipment[16] = blade
+            e.state.equipment[17] = shield
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+
+            -- Manual equip without clicking HUD button, then move blade to bag 1 slot 3
+            e.state.equipment[16], items[2] = items[2], nil
+            e.state.bags[1] = { slots = 16, bagType = 0, items = { [3] = blade } }
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+
+            -- Equipment clears BEFORE UNIT_SPELLCAST_SUCCEEDED / CHAT_MSG_LOOT arrives
+            e.state.equipment[16] = nil
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, false)
+            eq(e.state.equipment[16], nil, "unarmed empty slot waits for combine confirmation")
+
+            items[1] = nil
+            items[4] = { itemID = 9372, stackCount = 1, hyperlink = sul, quality = 4, isBound = true, guid = "Item-sul-2" }
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_CREATED_SELF:format(sul))
+
+            eq(e.state.equipment[16] and e.state.equipment[16].guid, "Item-blade-16", "1H restored from bag 1 slot 3")
+            eq(e.state.equipment[17] and e.state.equipment[17].guid, "Item-shield-17", "shield in off-hand stays untouched")
+            eq(e.state.bags[1].items[3], nil)
+        end
+
+        -- 3) Persists across /reload during 30s cooldown & works for off-hand (slot 17)
+        do
+            local e, n, items = pair()
+            local _, _, sul = registerItems(e)
+            local mh = weaponItem(e, 19019, "Thunderfury", "Item-mh-16")
+            local oh = weaponItem(e, 19169, "Nightfall Dagger", "Item-oh-17")
+            e.state.equipment[16] = mh
+            e.state.equipment[17] = oh
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 17, true)
+
+            items[2], e.state.equipment[17] = e.state.equipment[17], items[2]
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 17, true)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.FireEvent("PLAYER_LOGOUT")
+
+            -- Reload UI with persisted SavedVariables and same equipped/bag state
+            local e2, n2 = boot({ savedDB = n.db, now = e.state.now + 32, class = "PALADIN" })
+            registerItems(e2)
+            weaponItem(e2, 19019, "Thunderfury", "Item-mh-16")
+            weaponItem(e2, 19169, "Nightfall Dagger", "Item-oh-17")
+            e2.state.equipment[16] = mh
+            e2.state.equipment[17] = e.state.equipment[17]
+            e2.state.bags[0] = { slots = 16, bagType = 0, items = { [1] = items[1], [2] = oh } }
+            e2.FireEvent("PLAYER_ENTERING_WORLD", false, true)
+            e2.FireEvent("BAG_UPDATE_DELAYED")
+
+            e2.state.equipment[17] = nil
+            e2.state.bags[0].items[1] = nil
+            e2.state.bags[0].items[3] = { itemID = 9372, stackCount = 1, hyperlink = sul, quality = 4, isBound = true, guid = "Item-sul-3" }
+            e2.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-reload", 11654)
+            e2.FireEvent("PLAYER_EQUIPMENT_CHANGED", 17, false)
+
+            eq(e2.state.equipment[16] and e2.state.equipment[16].guid, "Item-mh-16", "main-hand untouched after reload")
+            eq(e2.state.equipment[17] and e2.state.equipment[17].guid, "Item-oh-17", "off-hand restored after /reload")
+            eq(n2.db.session.combineRestore, nil)
+        end
+    end)
+
+    test("Auto-re-equip respects combat, locks, manual overrides, interrupted casts and cursor safety", function()
+        local function weaponItem(e, id, name, guid)
+            local link = "|cffa335ee|Hitem:" .. id .. "::::::::60:::::::|h[" .. name .. "]|h|r"
+            e.state.items[id] = { id = id, name = name, link = link, quality = 4, classID = 2, sellPrice = 50000 }
+            return { itemID = id, stackCount = 1, hyperlink = link, quality = 4, isBound = true, guid = guid }
+        end
+
+        -- 1) Combat + locked bag item defer restore until clear; interrupted cast does not arm
+        do
+            local e, _, items = pair()
+            local _, _, sul = registerItems(e)
+            local sword = weaponItem(e, 19364, "Ashkandi", "Item-ash-16")
+            e.state.equipment[16] = sword
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+
+            items[2], e.state.equipment[16] = e.state.equipment[16], items[2]
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+
+            -- Interrupted cast must not arm restore
+            e.FireEvent("UNIT_SPELLCAST_START", "player", "Cast-int", 11654)
+            e.FireEvent("UNIT_SPELLCAST_INTERRUPTED", "player", "Cast-int", 11654)
+            eq(e.state.equipment[16].itemID, 11086)
+
+            -- Combine finishes while in combat and with bag item briefly locked
+            e.state.inCombat = true
+            sword.isLocked = true
+            e.state.equipment[16] = nil
+            items[1] = nil
+            items[3] = { itemID = 9372, stackCount = 1, hyperlink = sul, quality = 4, isBound = true, guid = "Item-sul-4" }
+            e.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-ok", 11654)
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, false)
+            eq(e.state.equipment[16], nil, "waits while in combat")
+
+            e.state.inCombat = false
+            e.FireEvent("PLAYER_REGEN_ENABLED")
+            eq(e.state.equipment[16], nil, "still waits while bag item is locked")
+
+            sword.isLocked = false
+            e.FireEvent("ITEM_UNLOCKED", 0, 2)
+            e.state.timers[#e.state.timers].cb()
+            eq(e.state.equipment[16] and e.state.equipment[16].guid, "Item-ash-16", "re-equips once combat and lock clear")
+        end
+
+        -- 2) Manual weapon override is never clobbered
+        do
+            local e, n, items = pair()
+            local _, _, sul = registerItems(e)
+            local oldWep = weaponItem(e, 19364, "Ashkandi", "Item-old-16")
+            local newWep = weaponItem(e, 19334, "The Untamed Blade", "Item-new-16")
+            e.state.equipment[16] = oldWep
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+
+            items[2], e.state.equipment[16] = e.state.equipment[16], items[2]
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+
+            -- Combine finishes in combat; player manually equips a different weapon before restore runs
+            e.state.inCombat = true
+            e.state.equipment[16] = nil
+            items[1] = nil
+            items[3] = { itemID = 9372, stackCount = 1, hyperlink = sul, quality = 4, isBound = true, guid = "Item-sul-5" }
+            e.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-man", 11654)
+            e.state.equipment[16] = newWep
+            e.state.inCombat = false
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+
+            eq(e.state.equipment[16].guid, "Item-new-16", "manual weapon is preserved")
+            eq(n.db.session.combineRestore, nil, "restore record cleared after manual override")
+        end
+
+        -- 3) Failed EquipCursorItem clears cursor cleanly so nothing stays stuck
+        do
+            local e, _, items = pair()
+            local _, _, sul = registerItems(e)
+            local oldWep = weaponItem(e, 19364, "Ashkandi", "Item-stuck-16")
+            e.state.equipment[16] = oldWep
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+
+            items[2], e.state.equipment[16] = e.state.equipment[16], items[2]
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+
+            -- Failed EquipCursorItem clears cursor cleanly and schedules 0.5s retry via GetTime()
+            local calls = 0
+            local origEquip = e.EquipCursorItem
+            e.EquipCursorItem = function(slot)
+                calls = calls + 1
+                if calls == 1 then return end -- attempt 1 fails, leaves item on cursor
+                if calls == 2 then
+                    -- attempt 2 succeeds asynchronously (clears cursor, server applies on timer/next)
+                    e.ClearCursor()
+                    return
+                end
+                origEquip(slot)
+            end
+            e.state.equipment[16] = nil
+            items[1] = nil
+            items[3] = { itemID = 9372, stackCount = 1, hyperlink = sul, quality = 4, isBound = true, guid = "Item-sul-6" }
+            e.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-fail", 11654)
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, false)
+
+            eq(calls, 1, "first attempt ran")
+            eq(e.CursorHasItem(), false, "cursor cleared after failed equip attempt")
+            eq(items[2].guid, "Item-stuck-16", "weapon remains safely in bag")
+
+            -- Advance sub-second GetTime() by 0.5s while integer ns.Now() stays unchanged
+            local mono = e.GetTime()
+            e.GetTime = function() return mono + 0.5 end
+            e.state.timers[#e.state.timers].cb()
+            eq(calls, 2, "0.5s retry fired even within the same integer second")
+
+            -- Another 0.5s later, attempt 3 completes the equip
+            e.GetTime = function() return mono + 1.0 end
+            e.state.timers[#e.state.timers].cb()
+            eq(calls, 3, "async follow-up timer retried cleanly")
+            eq(e.state.equipment[16] and e.state.equipment[16].guid, "Item-stuck-16", "weapon equipped on retry")
+        end
+
+        -- 4) 2H weapon in slot 16 displaced by dragging Jang'thraze into off-hand (slot 17) restores to slot 16
+        do
+            local e, _, items = pair()
+            local _, _, sul = registerItems(e)
+            local twoHand = weaponItem(e, 19364, "Ashkandi", "Item-2h-16")
+            e.state.equipment[16] = twoHand
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+
+            -- WoW moves 2H from slot 16 into bags when equipping 1H into slot 17
+            e.state.equipment[16] = nil
+            e.state.equipment[17] = items[2]
+            items[2] = twoHand
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, false)
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 17, true)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+
+            e.state.equipment[17] = nil
+            items[1] = nil
+            items[3] = { itemID = 9372, stackCount = 1, hyperlink = sul, quality = 4, isBound = true, guid = "Item-sul-7" }
+            e.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-2h-oh", 11654)
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 17, false)
+
+            eq(e.state.equipment[16] and e.state.equipment[16].guid, "Item-2h-16", "displaced 2H restored to slot 16")
+            eq(e.state.equipment[17], nil)
+        end
+
+        -- 5) Bank close (BAG_CONTEXT_CHANGED) triggers deferred restore immediately, and stale spell-only arm disarms after 3s
+        do
+            local e, _, items = pair()
+            local _, _, sul = registerItems(e)
+            local sword = weaponItem(e, 19364, "Ashkandi", "Item-bank-16")
+            e.state.equipment[16] = sword
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+
+            items[2], e.state.equipment[16] = e.state.equipment[16], items[2]
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+
+            -- Spurious spell success where sword was NOT consumed disarms after >3s
+            e.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-stale", 11654)
+            e.state.now = e.state.now + 4
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            -- Manual unequip into bag now must NOT auto-equip old weapon
+            e.state.equipment[16], items[4] = nil, e.state.equipment[16]
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, false)
+            eq(e.state.equipment[16], nil, "disarmed stale spell success does not misfire on later unequip")
+
+            -- Re-equip Jang'thraze and test bank close recovery
+            e.state.equipment[16] = sword
+            items[2] = nil
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+            items[2], e.state.equipment[16] = e.state.equipment[16], items[4]
+            items[4] = nil
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+
+            e.FireEvent("BANKFRAME_OPENED")
+            e.state.equipment[16] = nil
+            items[1] = nil
+            items[3] = { itemID = 9372, stackCount = 1, hyperlink = sul, quality = 4, isBound = true, guid = "Item-sul-8" }
+            e.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-bank", 11654)
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, false)
+            eq(e.state.equipment[16], nil, "restore pauses while bank is open")
+
+            e.FireEvent("BANKFRAME_CLOSED")
+            eq(e.state.equipment[16] and e.state.equipment[16].guid, "Item-bank-16", "closing bank immediately triggers restore")
+        end
+    end)
+
+    test("Freshly combined Sul'thraze is offered in vendor loot while other epics and old copies stay protected", function()
+        for _, enchanter in ipairs({ false, true }) do
+            local e, n, items = pair(false, enchanter)
+            local _, _, sul = registerItems(e)
+            -- Add a freshly looted ordinary BoP Epic to confirm only verified combine results bypass epic protection
+            local otherEpicLink = "|cffa335ee|Hitem:17104::::::::60:::::::|h[Spinal Reaper]|h|r"
+            e.state.items[17104] = { id = 17104, name = "Spinal Reaper", link = otherEpicLink, quality = 4,
+                classID = 2, subClassID = 1, ilvl = 65, bindType = 1, sellPrice = 95000 }
+            items[4] = { itemID = 17104, stackCount = 1, hyperlink = otherEpicLink, quality = 4, isBound = true, guid = "Item-other-epic" }
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(otherEpicLink))
+            e.FireEvent("BAG_UPDATE_DELAYED")
+
+            -- Forge Sul'thraze
+            equip(e, items, 16)
+            e.FireEvent("UNIT_SPELLCAST_START", "player", "Cast-v", 11654)
+            e.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-v", 11654)
+            e.state.equipment[16] = nil
+            items[1] = nil
+            items[3] = { itemID = 9372, stackCount = 1, hyperlink = sul, quality = 4, isBound = true, guid = "Item-sul-sell" }
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, false)
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_CREATED_SELF:format(sul))
+            e.FireEvent("BAG_UPDATE_DELAYED")
+
+            local cands = n.BagActions.ScanMerchant()
+            eq(#cands, 1, "only freshly combined Sul'thraze is offered at merchant (enchanter=" .. tostring(enchanter) .. ")")
+            eq(cands[1].id, 9372)
+            eq(cands[1].totalValue, 63136)
+            eq(#n.Disenchant.GetQueue(), 0, "Sul'thraze is never queued for disenchant")
+
+            -- Equipment set protects even a freshly combined Sul'thraze
+            items[3].inSet = true
+            eq(#n.BagActions.ScanMerchant(), 0, "equipment set protects Sul'thraze")
+            items[3].inSet = false
+
+            -- A vendor-keep or custom price rule protects Sul'thraze, while Shift-click sell rule works cleanly
+            local sulKey = n.Tracker.ItemKey(sul, 9372)
+            eq(n.Prices.CanUseSellRule(n.Prices.GetItemMeta(sul, 9372), 9372), true, "Sul'thraze allows sell rule")
+            eq(n.Prices.CanUseSellRule(n.Prices.GetItemMeta(otherEpicLink, 17104), 17104), false, "other epics block sell rule")
+            eq(n.Prices.ToggleVendorOverride(9372, sulKey), true, "Shift-click sets sell rule on Sul'thraze instead of vendor-keep")
+            eq(#n.BagActions.ScanMerchant(), 1, "Shift-click sell rule keeps Sul'thraze in merchant offer")
+            n.Prices.SetItemRule(9372, sulKey, "vendor", nil, false)
+            eq(#n.BagActions.ScanMerchant(), 0, "vendor-keep price rule protects Sul'thraze")
+            n.Prices.SetItemRule(9372, sulKey, "custom", 70000)
+            eq(#n.BagActions.ScanMerchant(), 0, "custom price rule protects Sul'thraze")
+            n.Prices.SetItemRule(9372, sulKey, "auto")
+
+            -- Pressing New before visiting the vendor carries Sul'thraze into pendingVendor
+            n.Tracker.ResetSession()
+            local afterReset = n.BagActions.ScanMerchant()
+            eq(#afterReset, 1, "Sul'thraze persists in pendingVendor across New")
+            eq(afterReset[1].id, 9372)
+
+            -- Selling at merchant actually sells Sul'thraze
+            e.FireEvent("MERCHANT_SHOW")
+            eq(n.BagActions.SellBatch(), 1)
+            eq(e.state.soldItems[#e.state.soldItems].itemID, 9372)
+            e.FireEvent("MERCHANT_CLOSED")
+        end
+
+        -- Pre-existing Sul'thraze without a combine receipt is never offered at the vendor
+        local e2, n2 = boot({ now = 1700760000, class = "PALADIN" })
+        local _, _, sul2 = registerItems(e2)
+        e2.state.bags[0] = { slots = 16, bagType = 0, items = {
+            [1] = { itemID = 9372, stackCount = 1, hyperlink = sul2, quality = 4, isBound = true, guid = "Item-old-sul" },
+        } }
+        n2.Tracker.StartSession()
+        e2.FireEvent("BAG_UPDATE_DELAYED")
+        eq(#n2.BagActions.ScanMerchant(), 0, "pre-existing Sul'thraze stays protected")
+    end)
 end

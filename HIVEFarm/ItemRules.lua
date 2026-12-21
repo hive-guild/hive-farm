@@ -92,8 +92,8 @@ local function resolveRuleTarget(target)
         ambiguous = true
     end
     local canSellRule = not ambiguous and ns.Prices.CanUseSellRule({
-        sellPrice = sellPrice, quality = quality, bindType = bindType, classID = classID,
-    })
+        id = id, sellPrice = sellPrice, quality = quality, bindType = bindType, classID = classID,
+    }, id)
     local isBound = bindType == 1 or bindType == 4
     local liveLink = meta and ns.PlainStr(meta.link) and meta.link or nil
     if liveLink and type(key) == "string" and key ~= ("item:" .. id .. ":0")

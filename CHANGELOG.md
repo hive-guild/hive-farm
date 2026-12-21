@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.1
+
+### English
+
+- **Clear ready highlight for Zul'Farrak sword combining.** Once **Jang'thraze** is equipped and its 30-second cooldown finishes, the HUD **Combine** button now stands out in HIVE emerald green with a resting border (and mint text in frameless mode), clearly separated from the warm gold **Equip sword** prompt and the muted amber cooldown state.
+- **Automatic weapon re-equip after combining.** HIVE Farm remembers the weapon you wore before equipping **Jang'thraze** (main-hand or off-hand, even across a `/reload` during the cooldown) and puts that exact weapon back on once **Sul'thraze the Lasher** is forged. Combat, locked bags, cursor items, and manually equipped weapons are always respected.
+- **Combined Sul'thraze included in vendor loot.** A **Sul'thraze the Lasher** freshly forged in your session is now offered automatically on the vendor sell button (and carried over if you press **New** before selling), while all other epics, older Sul'thraze copies, equipment sets, and custom price rules stay protected.
+
+### Deutsch
+
+- **Klares Ready-Highlight beim Kombinieren der Zul'Farrak-Schwerter.** Sobald **Jang'thraze** angelegt und die 30-Sekunden-Abklingzeit abgelaufen ist, hebt sich der **Kombinieren**-Button im HUD jetzt deutlich in HIVE-Smaragdgrün mit festem Rahmen (und Mint-Text im rahmenlosen Modus) von der goldenen **Schwert anlegen**-Stufe und dem gedimmten Amber-Cooldown ab.
+- **Vorige Waffe automatisch wieder anlegen.** HIVE Farm merkt sich die Waffe, die du vor **Jang'thraze** getragen hast (Waffenhand oder Nebenhand, auch über ein `/reload` während des Cooldowns hinweg), und zieht genau diese Waffe direkt nach dem Schmieden von **Sul'thraze der Peitscher** wieder an. Kampf, gesperrte Taschenplätze, belegter Cursor und manuell angelegte Waffen werden dabei sauber respektiert.
+- **Kombiniertes Sul'thraze landet im Vendor-Verkauf.** Ein frisch in der Session geschmiedetes **Sul'thraze der Peitscher** wird jetzt automatisch im Händler-Verkaufsbutton angeboten (und bleibt auch bei **Neu** vor dem Händlerbesuch erhalten), während alle anderen Epics, ältere Sul'thraze-Kopien, Ausrüstungssets und eigene Preisregeln geschützt bleiben.
+
 ## 1.2.0
 
 ### English
