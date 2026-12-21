@@ -2217,7 +2217,11 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
                 ns.Media.SetTex(r.icon, it.icon or 134400)
                 local hasQty = (it.qty and it.qty > 1)
                 r.name:SetText(it.name or "?")
-                if fl and it.quality == 0 then
+                local val = it.totalValue or 0
+                local ignored = it.source == "CUSTOM" and val == 0
+                if ignored then
+                    r.name:SetTextColor(C.textDim[1], C.textDim[2], C.textDim[3], 1)
+                elseif fl and it.quality == 0 then
                     r.name:SetTextColor(0.80, 0.83, 0.88, 1)
                 elseif fl and it.quality == 3 then
                     r.name:SetTextColor(0.42, 0.76, 1.0, 1)
@@ -2225,9 +2229,8 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
                     local qr, qg, qb = UI.QualityTextColor(it.quality)
                     r.name:SetTextColor(qr, qg, qb, 1)
                 end
-                local val = it.totalValue or 0
                 r.val:SetText(ns.FormatGold(val, true))
-                local vc = UI.MoneyColor(val, false)
+                local vc = ignored and C.textDim or UI.MoneyColor(val, false)
                 r.val:SetTextColor(vc[1], vc[2], vc[3], 1)
                 r.qty:SetText(hasQty and (it.qty .. "×") or "")
                 r.qty:SetShown(hasQty)

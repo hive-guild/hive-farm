@@ -249,10 +249,11 @@ function Prices.ParseMoney(raw)
         return c
     end
     local pos, len, total = 1, #plain, 0
-    local seenG, seenS, seenC, found = false, false, false, false
+    local seenG, seenS, seenC, seenK, found = false, false, false, false, false
     while pos <= len do
         pos = plain:match("^%s*()", pos)
         if pos > len then break end
+        if seenK then return nil end
         local numStr, unit, nextPos = plain:match("^(%d+%.?%d*)%s*([gsck])()", pos)
         if not numStr then
             numStr, unit, nextPos = plain:match("^(%.%d+)%s*([gsck])()", pos)
@@ -268,8 +269,13 @@ function Prices.ParseMoney(raw)
             if seenS then return nil end
             seenS = true
             total = total + n * 100
+        elseif unit == "k" and not seenG and not seenS and not seenC then
+            -- Standalone "1k" / "1.5k" means thousands of gold, matching WoW/TSM notation.
+            seenK = true
+            total = total + n * 1000 * 10000
         else
-            if seenC then return nil end
+            -- Copper ("c", or German "k" after g/s like "1g 25s 50k") must be a whole number.
+            if seenC or numStr:find(".", 1, true) then return nil end
             seenC = true
             total = total + n
         end

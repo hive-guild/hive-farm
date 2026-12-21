@@ -19,10 +19,18 @@ return function(test, eq, boot)
         eq(P.ParseMoney("2g50s"), 25000)
         eq(P.ParseMoney("1g 25s 50c"), 12550)
         eq(P.ParseMoney("1g 25s 50k"), 12550)
+        eq(P.ParseMoney("1k"), 10000000)
+        eq(P.ParseMoney("1.5k"), 15000000)
+        eq(P.ParseMoney("1,5k"), 15000000)
+        eq(P.ParseMoney("0k"), 0)
         eq(P.ParseMoney("50s"), 5000)
         eq(P.ParseMoney("75c"), 75)
         eq(P.ParseMoney("2,5g"), 25000)
         eq(P.ParseMoney("  1.25g  "), 12500)
+        eq(P.ParseMoney("1.5c"), nil)
+        eq(P.ParseMoney("1g 1.5k"), nil)
+        eq(P.ParseMoney("1k 50s"), nil)
+        eq(P.ParseMoney("1000k"), nil)
         eq(P.ParseMoney(""), nil)
         eq(P.ParseMoney("   "), nil)
         eq(P.ParseMoney("-5"), nil)
@@ -590,7 +598,7 @@ return function(test, eq, boot)
         e.state.shiftDown = true
         clamRow:Click()
         e.state.shiftDown = false
-        eq(p.ruleHint:GetText(), n.L.TIP_ACT_VENDOR_CLEAR, "0c clam shows clear hint after Shift-click")
+        eq(p.ruleHint:GetText(), n.L.TIP_ACT_VENDOR_RULE_CLEAR, "0c clam shows neutral vendor rule clear hint after Shift-click")
 
         -- 5. Opening Window.Show() closes a HUD-opened popover cleanly without duplicate UISpecialFrames
         e.HIVEFarmWindow:Hide()
@@ -610,5 +618,46 @@ return function(test, eq, boot)
         e.HIVEFarmItemPriceMenu.optMarket:Click()
         assert(#e.state.chat > chatBefore, "cold-cache popover click prints loading message")
         e.HIVEFarmItemPriceMenu:Hide()
+
+        -- 7. Shift-click on cold-cache row reports loading message in chat
+        e.state.items[88888] = nil
+        n.db.session.items["item:88888:0"] = {
+            key = "item:88888:0", id = 88888, name = "Cold Drop", quality = 2, count = 1,
+            unitValue = 0, totalValue = 0, source = "VND",
+        }
+        n.Emit("TRACKER_UPDATED")
+        local coldRow
+        for _, r in ipairs(p.lootRows) do
+            if r._entry and r._entry.id == 88888 then coldRow = r; break end
+        end
+        assert(coldRow)
+        local chatBeforeShift = #e.state.chat
+        e.state.shiftDown = true
+        coldRow:Click()
+        e.state.shiftDown = false
+        assert(#e.state.chat > chatBeforeShift, "Shift-click on cold-cache row prints loading message")
+
+        -- 8. Ignored 0g custom drop dims value and name in compact HUD
+        assert(n.Tracker.SetItemRule("item:7973:0", 7973, "custom", 0, false, clamLink))
+        n.db.hud.showLootTicker = true
+        n.db.hud.lootLines = 5
+        n.db.hud.mode = "compact"
+        n.HUD.SetShown(true)
+        n.Emit("HUD_CHANGED")
+        local hud = find(e, "runBlock")
+        local clamHudRow
+        for _, r in ipairs((hud and hud.lootRows) or {}) do
+            if r:IsShown() and r._item and r._item.key == "item:7973:0" then clamHudRow = r; break end
+        end
+        assert(clamHudRow, "clam row visible in compact HUD")
+        eq(clamHudRow.val._textColor[1], n.UI.COLOR.textDim[1], "HUD dims 0g ignored custom drop value")
+        eq(clamHudRow.name._textColor[1], n.UI.COLOR.textDim[1], "HUD dims 0g ignored custom drop name")
+
+        -- 9. Hot-update /reload resilience when ns.ItemRules is absent
+        local savedItemRules = n.ItemRules
+        n.ItemRules = nil
+        p.lootRows[1]:Click("RightButton")
+        n.Window.Show("prices")
+        n.ItemRules = savedItemRules
     end)
 end

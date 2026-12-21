@@ -16,8 +16,7 @@ local function syncEscapeSlot(open)
         if escSwapped or escInserted then return end
         for i = 1, #UISpecialFrames do
             if UISpecialFrames[i] == "HIVEFarmWindow" then
-                table.remove(UISpecialFrames, i)
-                table.insert(UISpecialFrames, i, "HIVEFarmItemPriceMenu")
+                rawset(UISpecialFrames, i, "HIVEFarmItemPriceMenu")
                 escSwapped = true
                 return
             end
@@ -28,8 +27,7 @@ local function syncEscapeSlot(open)
         if escSwapped then
             for i = 1, #UISpecialFrames do
                 if UISpecialFrames[i] == "HIVEFarmItemPriceMenu" then
-                    table.remove(UISpecialFrames, i)
-                    table.insert(UISpecialFrames, i, "HIVEFarmWindow")
+                    rawset(UISpecialFrames, i, "HIVEFarmWindow")
                     break
                 end
             end

@@ -14,7 +14,7 @@ Gold per hour, loot value, dungeon run times, and 5/hour instance lockouts for *
 
 ## Getting started
 
-> **Updating from 1.1.2 or earlier?** Restart WoW once so the client loads the new file for vendor sales. Confirm your version with `/hf status`.
+> **Updating from 1.1.4 or earlier?** Restart WoW once so the client loads the new file for item price rules. Confirm your version with `/hf status`.
 
 1. **Start your session:** Press **Start** or type `/hf start` before your first pull. The dungeon timer starts automatically at the portal, while loot tracking only runs after you start a session. HIVE Farm waits until at least 60 seconds have passed before projecting gold per hour.
 2. **Keep farming across reloads:** Active sessions survive `/reload`, logouts, and quick character swaps. Click **New** then **Sure?** when you want a fresh session; your best times and lifetime stats stay untouched.

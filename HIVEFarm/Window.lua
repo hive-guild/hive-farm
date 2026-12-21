@@ -382,7 +382,8 @@ local function buildSessionTab(parent)
         local hasAnyRule = entryRule ~= nil
         local sold = it and it.soldCount == it.count and it.count > 0
         local action = not hasAnyRule and not sold and (it and it.forcedVendor and L.TIP_ACT_VENDOR_AUTO or L.TIP_ACT_VENDOR_SESSION)
-        local rule = (permanent or clampedClear) and L.TIP_ACT_VENDOR_CLEAR
+        local rule = permanent and L.TIP_ACT_VENDOR_CLEAR
+            or (clampedClear and L.TIP_ACT_VENDOR_RULE_CLEAR)
             or (unsellable and L.TIP_ACT_VENDOR_RULE)
             or (sold and L.TIP_ACT_VENDOR_FUTURE or L.TIP_ACT_VENDOR_PERM)
         if it and it.ambiguousVariant then rule = L.TIP_RULE_UNCLEAR end
@@ -514,20 +515,28 @@ local function buildSessionTab(parent)
             self.pressedItem, self.pressedSession = nil, nil
             if not self._entry or (session and (session ~= ns.db.session or item ~= self._entry)) then return end
             if btn == "RightButton" then
-                ns.ItemRules.ShowPopover(self, {
-                    id = self._entry.id,
-                    key = self._entry.key,
-                    link = self._entry.link,
-                    name = self._entry.name,
-                    quality = self._entry.quality,
-                    icon = self._entry.icon,
-                    vendorPrice = self._entry.vendorPrice,
-                    ambiguousVariant = self._entry.ambiguousVariant,
-                    entry = self._entry,
-                    session = ns.db.session,
-                }, false)
+                if ns.ItemRules and ns.ItemRules.ShowPopover then
+                    ns.ItemRules.ShowPopover(self, {
+                        id = self._entry.id,
+                        key = self._entry.key,
+                        link = self._entry.link,
+                        name = self._entry.name,
+                        quality = self._entry.quality,
+                        icon = self._entry.icon,
+                        vendorPrice = self._entry.vendorPrice,
+                        ambiguousVariant = self._entry.ambiguousVariant,
+                        entry = self._entry,
+                        session = ns.db.session,
+                    }, false)
+                end
             elseif type(IsShiftKeyDown) == "function" and IsShiftKeyDown() then
-                ns.Tracker.ToggleVendorOverride(self._entry.key, self._entry.id)
+                local _, err = ns.Tracker.ToggleVendorOverride(self._entry.key, self._entry.id)
+                if err and ns.Print then
+                    local msg = err == "loading" and L.MSG_PRICE_RULE_LOADING
+                        or err == "ambiguous" and L.TIP_RULE_UNCLEAR
+                        or nil
+                    if msg then ns.Print(msg) end
+                end
             elseif (self._entry.soldCount or 0) < self._entry.count and not ns.Prices.GetEntryRule(self._entry) then
                 ns.Tracker.ToggleForceVendorItem(self._entry.key)
             end
@@ -2046,14 +2055,14 @@ local function buildPricesTab(parent)
     p.settingsView = sView
     local viewMode = "settings"
 
-    p.rulesView = ns.ItemRules.BuildManager(p, WIN_W, WIN_H - 74, function()
+    p.rulesView = ns.ItemRules and ns.ItemRules.BuildManager and ns.ItemRules.BuildManager(p, WIN_W, WIN_H - 74, function()
         p.SetView("settings")
-    end)
+    end) or nil
 
     function p.SetView(mode)
-        viewMode = (mode == "rules") and "rules" or "settings"
+        viewMode = (mode == "rules" and p.rulesView) and "rules" or "settings"
         sView:SetShown(viewMode == "settings")
-        p.rulesView:SetShown(viewMode == "rules")
+        if p.rulesView then p.rulesView:SetShown(viewMode == "rules") end
         p:Refresh()
     end
 
@@ -2384,6 +2393,7 @@ local function buildPricesTab(parent)
         p.SetView("rules")
     end)
     p.rulesBtn:SetPoint("TOPRIGHT", sView, "TOPLEFT", RX + RW, -186)
+    p.rulesBtn:SetShown(p.rulesView ~= nil)
 
     p.tBoP = UI.Toggle(sView, RW, L.OPT_BOP_DE, L.OPT_BOP_DE_SUB,
         function() return ns.db.prices.bopUseDisenchant end,
@@ -2462,7 +2472,7 @@ local function buildPricesTab(parent)
     p.qSeg:SetPoint("TOPLEFT", RX, -431)
 
     function p:Refresh()
-        if viewMode == "rules" then
+        if viewMode == "rules" and p.rulesView then
             p.rulesView:Refresh()
             return
         end
