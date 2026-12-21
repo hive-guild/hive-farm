@@ -25,13 +25,14 @@ Titel, Adresse, Avatar und Kategorien bleiben unverändert. Die Vorschau zeigt b
 Das Titelbild steht über dem Einstieg. Der Abschnitt zu Zul’Farrak zeigt alle drei Zustände des Knopfs. Die [Vorlage](description-draft.md) nutzt einen relativen Bildpfad. Die Fassung fürs Portal in der Werbemappe enthält die geprüfte Adresse von ForgeCDN.
 
 1. [Gold pro Stunde](art/gallery-farms-en.png) zeigt die Kompakt-Kachel mit Beutewert, erhaltenem Gold und der Dauer des letzten Runs.
-2. [Sul’thraze](art/gallery-sulthraze-en.png) zeigt das Anlegen von Jang’thraze, den Countdown und den zweiten Klick zum Kombinieren. Das Symbol zeigt in allen drei Schritten das fertige Schwert.
-3. [Erhalten](art/gallery-received-en.png) zeigt dieselbe Session vor und nach dem Verkauf. Die Einnahmen vor Abzug der Kosten steigen von 12g 90s auf 30g 66s. Der Wert der Session bleibt hier bei 32g 56s, weil die verkauften Stücke schon zum Händlerpreis erfasst waren.
-4. [Farmspots](art/showcase-overview-en.png) vergleicht Dungeons und offene Gebiete nach Gold pro Stunde. Ab 100 Gold zeigen die kompakten Zeilen nur ganze Goldstücke. Die Gesamtsumme berücksichtigt auch Silber und Kupfer.
-5. [Verkauf](art/gallery-session-en.png) zeigt die Beuteliste und drei Zustände am Händler. Zwei Klicks verkaufen 14 Stücke, die 20 Magiestoff bleiben.
-6. [Run-Timer](art/gallery-timer-en.png) zeigt die Micro-Leiste bei 10:15 und vier gezählten Besuchen.
-7. [Ansicht wechseln](art/gallery-hud-en.png) zeigt Kachel und Micro-Leiste mit derselben Beute im gleichen Maßstab. Die Kreise markieren die Schaltflächen neben dem Zahnrad.
-8. [Preise](art/gallery-prices-hud-en.png) zeigt die Auktionsgebühr und den gewählten Mindestgewinn. Beide stehen im Beispiel auf 5 %.
+2. [Preisregeln pro Item](art/gallery-item-rules-en.png) zeigt das Rechtsklick-Preismenü auf Big-mouth Clam (`0g` ignoriert) zusammen mit eigenen Preisen, Marktwert, Händlerpreis und Verkaufsregel.
+3. [Sul’thraze](art/gallery-sulthraze-en.png) zeigt das Anlegen von Jang’thraze, den Countdown und den zweiten Klick zum Kombinieren. Das Symbol zeigt in allen drei Schritten das fertige Schwert.
+4. [Erhalten](art/gallery-received-en.png) zeigt dieselbe Session vor und nach dem Verkauf. Die Einnahmen vor Abzug der Kosten steigen von 12g 90s auf 30g 66s. Der Wert der Session bleibt hier bei 32g 56s, weil die verkauften Stücke schon zum Händlerpreis erfasst waren.
+5. [Farmspots](art/showcase-overview-en.png) vergleicht Dungeons und offene Gebiete nach Gold pro Stunde. Ab 100 Gold zeigen die kompakten Zeilen nur ganze Goldstücke. Die Gesamtsumme berücksichtigt auch Silber und Kupfer.
+6. [Verkauf](art/gallery-session-en.png) zeigt die Beuteliste und drei Zustände am Händler. Zwei Klicks verkaufen 14 Stücke, die 20 Magiestoff bleiben.
+7. [Run-Timer](art/gallery-timer-en.png) zeigt die Micro-Leiste bei 10:15 und vier gezählten Besuchen.
+8. [Ansicht wechseln](art/gallery-hud-en.png) zeigt Kachel und Micro-Leiste mit derselben Beute im gleichen Maßstab. Die Kreise markieren die Schaltflächen neben dem Zahnrad.
+9. [Preise](art/gallery-prices-hud-en.png) zeigt alle acht Preisquellen, die Auktionsgebühr, den gewählten Mindestgewinn (beide 5 %) und den neuen Item-Regeln-Button.
 
 Die Ansichten stammen aus dem Addon mit simulierten Beutedaten. Das Timerbild nutzt einen anonymisierten Spielausschnitt. Die übrigen Hintergründe kommen aus dem Instanzjournal. Die großen Zahlen müssen jeweils auch in der gezeigten Ansicht stehen. Das prüft der Bildbau anhand der eingeblendeten Beschriftungen. Alle Erträge sind Beispiele. Für die Auswahl der Routen siehe [Solo-Farmen](../FARM-1.0.md#solo-farmen-im-vergleich).
 
