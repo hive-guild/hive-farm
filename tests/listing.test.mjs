@@ -280,11 +280,12 @@ test("the four Hub images follow the current gallery without older duplicate slo
 
 test("the approved ForgeCDN palette images are tied to the exact file, source digest and URL", () => {
   const pins = JSON.parse(readFileSync(new URL("../docs/curseforge/verified-cdn.json", import.meta.url), "utf8"));
-  assert.ok(pins.length > 0 && pins.length <= entries.length);
+  assert.equal(pins.length, entries.length);
   assert.equal(new Set(pins.map(pin => pin.url)).size, pins.length);
-  for (const pin of pins) {
-    const entry = entries.find(e => e.file === pin.file);
-    if (!entry || entry.hash !== pin.hash) continue;
+  for (const [i, pin] of pins.entries()) {
+    const entry = entries[i];
+    assert.equal(pin.file, entry.file);
+    assert.equal(pin.original, entry.hash);
     const image = { ...entry, url: pin.url };
     assert.match(pin.cdn, /^[a-f0-9]{64}$/);
     assert.notEqual(pin.cdn, image.hash);
