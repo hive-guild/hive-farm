@@ -202,6 +202,7 @@ function Lockouts.GetSlots(now)
     return list, math.min(CAP, count), math.max(0, CAP - count), nextFreeIn, false
 end
 
+-- What the bare count leaves open: how long the limit holds, or that WoW refused. Otherwise "".
 function Lockouts.StartText(count, nextIn, short)
     local L = ns.L
     -- The hour belongs to observed visits. Only WoW can confirm admission.
@@ -214,9 +215,13 @@ function Lockouts.StartText(count, nextIn, short)
         end
         return L.LOCKOUTS_FULL
     end
-    if count == 0 then return L.NO_VISITS end
-    if count == CAP - 1 then return L.START_LAST end
-    return L.PAST_HOUR
+    return ""
+end
+
+-- "4/5", at the limit "5/5 · free in 07:30".
+function Lockouts.CountText(count, nextIn)
+    local note = Lockouts.StartText(count, nextIn)
+    return ("%d/%d"):format(count, CAP) .. (note ~= "" and " · " .. note or "")
 end
 
 function Lockouts.RecordSlot(name, instanceID, enteredAt, current)
@@ -822,9 +827,8 @@ function Lockouts.ShowLockoutTooltip(owner)
     UI.TipHeader(tip, L.TIP_LOCKOUT_TITLE or L.LOCKOUTS_LABEL, C.gold, ("%d/%d"):format(count, CAP), cntCol)
     if denied then
         tip:AddLine(L.TIP_LOCKOUT_SERVER, C.emberRim[1], C.emberRim[2], C.emberRim[3], true)
-    else
-        local c = count >= CAP and C.emberRim or (count == CAP - 1 and C.amber or C.okText)
-        tip:AddLine(Lockouts.StartText(count, nextIn), c[1], c[2], c[3])
+    elseif count >= CAP then
+        tip:AddLine(Lockouts.StartText(count, nextIn), C.emberRim[1], C.emberRim[2], C.emberRim[3])
     end
     if altAtRisk(count) and isFarmInstance() == false then
         tip:AddLine(L.MSG_ALT_RESET_RISK, C.amber[1], C.amber[2], C.amber[3], true)

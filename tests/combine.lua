@@ -489,7 +489,7 @@ return function(test, eq, boot, registerItems)
         local equipAct = n.BagActions.GetHudAction()
         eq(equipAct.item.stage, "equip")
         local equipTheme = equipAct.spec.theme
-        eq(equipTheme.borderAlpha, 0, "equip stage has no resting border")
+        eq(equipTheme.border, n.UI.COLOR.edge, "equip stage keeps the calm frame of every bag button")
         local equipBg = equipTheme.bg
 
         e.state.equipCooldowns[16] = { start = e.GetTime(), duration = 30 }
@@ -497,7 +497,7 @@ return function(test, eq, boot, registerItems)
         local cdAct = n.BagActions.GetHudAction()
         eq(cdAct.item.stage, "cooldown")
         local cdTheme = cdAct.spec.theme
-        eq(cdTheme.borderAlpha, 0, "cooldown stage has no resting border")
+        eq(cdTheme.border, n.UI.COLOR.edge, "cooldown stage keeps the calm frame")
         assert(cdTheme ~= equipTheme, "cooldown uses distinct muted theme")
 
         -- Simulate cursor hovering over the button while cooldown finishes
@@ -512,7 +512,7 @@ return function(test, eq, boot, registerItems)
             "ready stage uses its own highlight theme")
         assert(readyTheme.borderAlpha > 0.5, "ready stage shows a resting emerald border")
         assert(readyTheme.bg[2] > equipBg[2], "ready stage shifts to emerald green")
-        assert(readyTheme.accentBar[2] > readyTheme.accentBar[1], "ready accent bar is emerald")
+        assert(readyTheme.border[2] > readyTheme.border[1], "ready border is emerald")
         -- Frameless mode distinguishes cooldown vs ready even while hovered
         n.db.hud.frameless = true
         e.state.equipCooldowns[16] = { start = e.GetTime(), duration = 30 }

@@ -178,6 +178,7 @@ return function(test, eq, boot)
     test("Session views, net losses, estimates and pricing gaps agree in English and German", function()
         for _, locale in ipairs({ "deDE", "enUS" }) do
             local e, n = boot({ locale = locale })
+            n.db.hud.showSplit = true
             n.HUD.SetShown(true)
             n.Tracker.StartSession()
             local l = "|cff1eff00|Hitem:12364::::::::60:::::::|h[Emerald]|h|r"
@@ -311,7 +312,7 @@ return function(test, eq, boot)
                 end
             end
             local cfg, c = n.db.hud, n.UI.COLOR
-            cfg.showLootTicker = true
+            cfg.showLootTicker, cfg.showSplit = true, true
             n.HUD.SetShown(true)
             local tile = find(e, "runBlock")
             for _, scale in ipairs({ 0.70, 0.85, 1, 1.25, 1.50 }) do
@@ -319,10 +320,9 @@ return function(test, eq, boot)
                 for _, floating in ipairs({ true, false }) do
                     cfg.frameless = floating
                     n.HUD.Refresh()
-                    hint(tile.readyHint, 14, floating and 1 or 0, not floating and c.text2)
+                    hint(tile.readyHint, 14, floating and 1 or 0, false)
                     hint(tile.lootEmpty, 13, floating and 1 or 0, floating and c.text2 or c.text3)
-                    eq(tile.readyHint:IsShown(), true)
-                    eq(tile.readyHint:GetText(), n.L.HUD_READY_HINT)
+                    eq(tile.readyHint:IsShown(), false, "the green Start needs no sentence beside it")
                     eq(tile.lootEmpty:IsShown(), true)
                     eq(tile.splitLbl1:IsShown(), false)
                     eq(tile.splitVal2:IsShown(), false)
@@ -334,7 +334,7 @@ return function(test, eq, boot)
             eq(tile.splitLbl1:IsShown(), false)
             cfg.showSplit = true
             n.HUD.Refresh()
-            eq(tile.readyHint:IsShown(), true)
+            eq(tile.readyHint:IsShown(), false)
             n.Window.Show("session")
             local session = find(e, "slotRows")
             hint(session.lootEmpty, 14, 0, c.text2)
@@ -358,15 +358,52 @@ return function(test, eq, boot)
             eq(tile.totalLbl._font[2], 13)
             eq(tile.totalLbl._roundLayout, true)
             n.Tracker.ResetSession(false)
-            eq(tile.readyHint:IsShown(), true)
+            eq(tile.readyHint:IsShown(), false)
             eq(tile.splitLbl1:IsShown(), false)
         end
+    end)
+
+    test("A fresh session can start at the dungeon's door, a pause by hand stays one", function()
+        local e, n = boot()
+        visit(e, 209, "Zul'Farrak")
+        eq(n.db.session.running, false, "off unless the player wants it")
+        eq(n.db.session.startedAt, nil)
+
+        for _, reentry in ipairs({ false, true }) do
+            e, n = boot()
+            if reentry then
+                visit(e, 209, "Zul'Farrak")
+                visit(e)
+            end
+            n.db.hud.autoStart = true
+            eq(n.db.session.running, false, "the switch alone starts nothing")
+            visit(e, 209, "Zul'Farrak")
+            eq(n.db.session.running, true)
+            eq(n.db.session.activeZoneKey, "inst:209")
+            eq(n.db.run.sessionPaused, false)
+            eq(n.db.run.measured, true, "measured from its start")
+            e.state.now = e.state.now + 30
+            eq(n.Tracker.GetStats().elapsed, 30)
+        end
+
+        n.Tracker.PauseSession()
+        visit(e)
+        visit(e, 349, "Maraudon")
+        eq(n.db.session.running, false, "paused by hand")
+        n.Tracker.StartSession()
+        n.Tracker.ResetSession(false)
+        eq(n.db.session.running, false, "New inside a dungeon waits for Start")
+        visit(e)
+        eq(n.db.session.running, false, "nothing starts in the open world")
+        visit(e, 209, "Zul'Farrak")
+        eq(n.db.session.running, true)
     end)
 
     test("A running instance clock explains when loot starts, with matching pause and resume actions", function()
         for _, locale in ipairs({ "deDE", "enUS" }) do
             local e, n = boot({ locale = locale })
             n.HUD.SetShown(true)
+            n.db.hud.showSplit = true
             local tile, bar = find(e, "runBlock"), find(e, "runHit")
             visit(e, 209, "Zul'Farrak")
             eq(tile.readyHint:IsShown(), true)
@@ -419,7 +456,7 @@ return function(test, eq, boot)
         end
         n.HUD.SetShown(true)
         local hint = find(e, "runBlock").readyHint
-        eq(hint:GetText(), n.L.HUD_READY_HINT)
+        eq(hint:IsShown(), false)
         hint.SetFont = function() error("tick rebuilt the hint font") end
         local get = n.Tracker.GetStats
         n.Tracker.GetStats = function() error("idle poll") end
@@ -524,11 +561,12 @@ return function(test, eq, boot)
             local function expect(badge, action, rule)
                 eq(p.lootCount:GetText(), L.LOOT_ENTRY)
                 eq(r.src:GetText(), badge)
-                eq(p.lootHint:GetText(), action)
-                eq(p.ruleHint:GetText(), rule)
+                local click, always = p.LootHints(r._entry)
+                eq(click or false, action or false)
+                eq(always, rule)
                 local tip = table.concat(e.GameTooltip.lines, "\n")
                 assert(tip:find(rule, 1, true) and tip:find(L.TIP_ACT_PRICE_MENU, 1, true))
-                if p.lootKey:GetText() == L.TIP_KEY_LCLICK then
+                if action then
                     assert(tip:find(action, 1, true) and tip:find(L.TIP_VENDOR_SCOPE, 1, true))
                 else
                     assert(not tip:find(L.TIP_KEY_LCLICK, 1, true))
@@ -541,15 +579,13 @@ return function(test, eq, boot)
             eq(r._entry.unitValue, 250)
             eq(#n.BagActions.GetMerchantQueue(), 0, "changing the estimate cannot authorize sale")
             r._scripts.OnLeave(r)
-            eq(p.lootKey:GetText(), L.TIP_KEY_RCLICK)
-            eq(p.lootHint:GetText(), L.TIP_ACT_PRICE_MENU, "at rest the footer names the menu with every option")
             r._scripts.OnEnter(r)
             r:Click()
             expect(L.SRC_CHIP_AH, L.TIP_ACT_VENDOR_SESSION, L.TIP_ACT_VENDOR_PERM)
             eq(r._entry.unitValue, 950)
             e.state.shiftDown = true
             r:Click()
-            expect(L.SRC_CHIP_RULE, L.LOOT_RULE_PRICE, L.TIP_ACT_VENDOR_CLEAR)
+            expect(L.SRC_CHIP_RULE, false, L.TIP_ACT_VENDOR_CLEAR)
             eq(#n.BagActions.GetMerchantQueue(), 1)
             e.state.shiftDown = false
             r:Click()
@@ -561,9 +597,9 @@ return function(test, eq, boot)
             eq(#n.BagActions.GetMerchantQueue(), 0)
             r:Click()
             eq(n.BagActions.SellBatch(), 1)
-            expect(L.SRC_CHIP_SOLD, L.LOOT_SOLD_PRICE, L.TIP_ACT_VENDOR_CLEAR)
+            expect(L.SRC_CHIP_SOLD, false, L.TIP_ACT_VENDOR_CLEAR)
             r:Click()
-            expect(L.SRC_CHIP_SOLD, L.LOOT_SOLD_PRICE, L.TIP_ACT_VENDOR_FUTURE)
+            expect(L.SRC_CHIP_SOLD, false, L.TIP_ACT_VENDOR_FUTURE)
             e.state.shiftDown = false
             r:Click()
             eq(r._entry.forcedVendor, nil)
@@ -596,9 +632,7 @@ return function(test, eq, boot)
                 local micro = mode == "micro"
                 local icon = n.Media.Icon(micro and "expand" or "collapse")
                 local demo = micro and tour.demoMicro or tour.demoCompact
-                eq(tour.swapHint.ico:GetTexture(), icon)
-                eq(tour.swapHint.caption:GetText(), n.L.TOUR_LEAD)
-                eq(tour.swapHint.command:GetText(), "/hf swap")
+                eq(tour.hint:GetText(), n.L.TOUR_START)
                 eq(demo.swapBtn.ico:GetTexture(), icon)
                 eq(demo.menuBtn.ico:GetTexture(), n.Media.Icon("gear"))
                 local anchor, _, _, x, y = tour:GetPoint()
@@ -607,10 +641,10 @@ return function(test, eq, boot)
                 n.HandleSlash("help")
                 assert(e.state.chat[first]:find(icon, 1, true))
                 assert(e.state.chat[first]:find(n.Media.Icon("gear"), 1, true))
-                tour.swapHint:Click()
+                demo.swapBtn:Click()
                 eq(n.Tour.GetSelectedMode(), micro and "compact" or "micro")
                 local changed = micro and tour.demoCompact or tour.demoMicro
-                eq(tour.swapHint.ico:GetTexture(), changed.swapBtn.ico:GetTexture())
+                eq(changed:IsShown(), true)
                 eq(tour:GetPoint(), anchor)
                 eq(select(4, tour:GetPoint()), x)
                 eq(select(5, tour:GetPoint()), y)
@@ -629,34 +663,35 @@ return function(test, eq, boot)
             tour._scripts.OnDragStop(tour)
             eq(tour:GetPoint(), "TOPLEFT")
             local top = select(5, tour:GetPoint())
-            tour.swapHint:Click()
+            tour.demoCompact.swapBtn:Click()
             eq(select(5, tour:GetPoint()), top, "a dragged tour keeps its top edge too")
         end
     end)
 
-    test("Lockout text warns at four entries without promising another start or abbreviating the estimate", function()
+    test("The count alone warns at four entries, nothing repeats it in words", function()
         for _, locale in ipairs({ "deDE", "enUS" }) do
             local e, n = boot({ locale = locale })
-            local expected = locale == "deDE"
-                and { "Keine Einträge", "Letzte Stunde", "Letzte Stunde", "Letzte Stunde", "Fast am Limit" }
-                or { "No visits recorded", "Past hour", "Past hour", "Past hour", "Near the limit" }
             n.HUD.SetShown(true)
             n.Window.Show("session")
             for count = 0, 4 do
                 if count > 0 then n.Lockouts.RecordSlot("Stratholme", 329) end
-                eq(n.Lockouts.StartText(count, 240), expected[count + 1])
+                eq(n.Lockouts.StartText(count, 240), "")
+                eq(n.Lockouts.CountText(count, 240), count .. "/5")
                 eq(n.Lockouts.StartText(count, 240, true), count .. "/5")
             end
             local hud, session = find(e, "lockMeta"), find(e, "slotRows")
-            eq(hud.lockMeta:GetText(), expected[5])
-            eq(session.lockCount:GetText(), expected[5])
-            eq(session.slotRows[5].name:GetText(), n.L.OPEN_SLOT)
+            eq(hud.lockMeta:IsShown(), false)
+            eq(hud.lockCountFs:GetText(), "4/5")
+            eq(hud.lockCountFs._textColor[1], n.UI.COLOR.amber[1], "four of five is amber")
+            eq(session.lockCount:GetText(), "")
+            eq(session.slotRows[4]:IsShown(), true)
+            eq(session.slotRows[5]:IsShown(), false, "no filler for a visit that did not happen")
             n.Lockouts.ShowLockoutTooltip(hud)
             assert(table.concat(e.GameTooltip.lines):find(n.L.TIP_LOCKOUT_EST, 1, true))
             n.HUD.SetMode("micro")
             eq(find(e, "runFs").lockTxt:GetText(), "4/5")
             e.SlashCmdList.HIVEFARM("status")
-            assert(e.state.chat[#e.state.chat]:find(expected[5], 1, true))
+            assert(e.state.chat[#e.state.chat]:find("4/5", 1, true))
         end
     end)
 
@@ -1454,7 +1489,7 @@ return function(test, eq, boot)
         eq(free, 1)
         eq(#slots, 4)
         eq(nextIn, 192, "03:12 is when the oldest observed entry expires")
-        eq(hud.lockMeta:GetText(), n.L.START_LAST)
+        eq(hud.lockMeta:IsShown(), false)
         e.FireEvent("CHAT_MSG_SYSTEM", "Zul'Farrak has been reset.")
         local lines = #e.state.chat
         e.FireEvent("CHAT_MSG_SYSTEM", "You have entered too many instances recently.")
@@ -1659,32 +1694,33 @@ return function(test, eq, boot)
             eq(tex._texCoord[3] * 128, y)
             eq(tex._texCoord[4] * 128, y + h)
         end
-        rect(card.icon, 2, 1, 26, 26)
-        rect(card.title, 2, 30, 60, 14)
-        rect(micro.icon, 62, 1, 20, 20)
-        eq(card.sub._font[1], n.Media.FONT_STRONG)
-        eq(card.sub._font[2], 13)
+        rect(card.icon, 24, 1, 26, 26)
+        rect(card.title, 2, 75, 60, 14)
+        rect(micro.icon, 2, 37, 20, 20)
+        eq(card.sub._font[1], n.Media.FONT_TITLE, "FARM is written as COMBAT is in HIVE Combat")
+        eq(card.sub._textColor[1], n.UI.COLOR.gold[1])
         eq(card.totalLbl._font[2], 13)
         eq(card.clock._shadow[1], 0)
         eq(card.winBtn.ico:GetWidth(), 16)
         n.db.hud.frameless = true
         n.HUD.Refresh()
-        rect(card.icon, 32, 1, 26, 26)
-        rect(micro.icon, 86, 1, 20, 20)
+        rect(card.icon, 24, 1, 26, 26)
+        rect(micro.icon, 2, 37, 20, 20)
         eq(card.clock._shadow[1], 1)
         n.db.hud.scale = 1.5
         n.HUD.Refresh()
-        rect(card.icon, 2, 66, 39, 39)
+        rect(card.icon, 84, 37, 39, 39)
         rect(card.title, 2, 107, 90, 21)
-        rect(micro.icon, 78, 73, 30, 30)
+        rect(micro.icon, 52, 37, 30, 30)
         n.db.hud.frameless = false
         n.HUD.Refresh()
-        rect(card.icon, 74, 30, 39, 39)
-        rect(micro.icon, 44, 73, 30, 30)
+        rect(card.icon, 84, 37, 39, 39)
+        rect(micro.icon, 52, 37, 30, 30)
         eq(card.clock._shadow[1], 0)
         e.UIParent:SetScale(1.2)
         n.HUD.Refresh()
-        eq(card.icon:GetTexture(), n.Media.ICON)
+        eq(card.icon:GetTexture(), n.Media.SIGNET)
+        eq(micro.icon:GetTexture(), n.Media.ICON_FRAMELESS, "without a name beside it the horse carries its sack")
         eq(card.title:GetTexture(), n.Media.WORDMARK)
         eq(card.title._texCoord[2], 153 / 256)
     end)
@@ -1766,8 +1802,8 @@ return function(test, eq, boot)
             n.Window.Refresh()
             local hud = find(e, "lockMeta")
             local session = find(e, "slotRows")
-            local expected1 = locale == "deDE" and "Limit · frei ~17:56" or "Limit · free ~17:56"
-            local expected2 = locale == "deDE" and "Limit · frei ~17:55" or "Limit · free ~17:55"
+            local expected1 = locale == "deDE" and "frei in 17:56" or "free in 17:56"
+            local expected2 = locale == "deDE" and "frei in 17:55" or "free in 17:55"
             eq(hud.lockMeta:GetText(), expected1)
             eq(session.lockCount:GetText(), expected1)
             n.Lockouts.ShowLockoutTooltip(hud)
@@ -2026,15 +2062,8 @@ return function(test, eq, boot)
             n.HUD.SetShown(true)
             n.Window.Show("prices")
             local pricesPage = find(e, "tDemonicRune")
-            assert(pricesPage and pricesPage.tDemonicRune, loc .. ": Prices tab exposes tDemonicRune toggle")
+            assert(pricesPage and pricesPage.tDemonicRune, loc .. ": the item rules hold the Demonic Rune switch")
             eq(n.db.prices.demonicRuneAsDarkRune, false, loc .. ": toggle starts OFF")
-
-            -- Right column bottom stays aligned with left column (both end at y = -457).
-            local qPt, tsmPt = pricesPage.qSeg._points[1], pricesPage.tsmSeg._points[1]
-            local qY = type(qPt[5]) == "number" and qPt[5] or qPt[3]
-            local tsmY = type(tsmPt[5]) == "number" and tsmPt[5] or tsmPt[3]
-            eq(qY - pricesPage.qSeg:GetHeight(), tsmY - pricesPage.tsmSeg:GetHeight(),
-                loc .. ": right and left columns stay bottom-aligned")
 
             -- Start session, loot gold + 4x Demonic Rune while toggle is OFF -> no rune note in tooltips.
             n.Tracker.StartSession()

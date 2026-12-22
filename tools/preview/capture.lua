@@ -57,7 +57,8 @@ local function measure(fs)
     local font = fs._font or {}
     local face = tostring(font[1] or "")
     local size = tonumber(font[2]) or 12
-    local style = face:find("SemiBold", 1, true) and "strong" or "body"
+    local style = face:find("SemiBold", 1, true) and "strong" or face:find("BigShoulders", 1, true) and "title"
+        or face:find("Barlow", 1, true) and "section" or "body"
     if not metrics then return #text * size * 0.55 end
     local tbl = metrics[style] and metrics[style][math.floor(size + 0.5)]
     local scale = 1
@@ -1086,11 +1087,11 @@ local function priceHintSet(locale)
     row._scripts.OnEnter(row)
     snapshot(e, "window-session-auto-" .. locale, WIN_FOCUS)
     row:Click()
-    assert(row._entry.id == 4338 and row._entry.forcedVendor and page.lootHint:GetText() == n.L.TIP_ACT_VENDOR_AUTO)
+    assert(row._entry.id == 4338 and row._entry.forcedVendor and page.LootHints(row._entry) == n.L.TIP_ACT_VENDOR_AUTO)
     snapshot(e, "window-session-value-" .. locale, WIN_FOCUS)
     e.state.shiftDown = true
     row:Click()
-    assert(row.src:GetText() == n.L.SRC_CHIP_RULE and page.ruleHint:GetText() == n.L.TIP_ACT_VENDOR_CLEAR)
+    assert(row.src:GetText() == n.L.SRC_CHIP_RULE and select(2, page.LootHints(row._entry)) == n.L.TIP_ACT_VENDOR_CLEAR)
     snapshot(e, "window-session-rule-" .. locale, WIN_FOCUS)
 end
 
@@ -1337,7 +1338,7 @@ local function merchantValueSet(locale)
         if f.slotRows and f.lootRows then
             local row = f.lootRows[1]
             row._scripts.OnEnter(row)
-            assert(row.src:GetText() == n.L.SRC_CHIP_SOLD and f.lootHint:GetText() == n.L.LOOT_SOLD_PRICE)
+            assert(row.src:GetText() == n.L.SRC_CHIP_SOLD)
             snapshot(e, "window-session-sold-hover-" .. locale, WIN_FOCUS)
             break
         end

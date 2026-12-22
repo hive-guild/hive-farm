@@ -23,33 +23,24 @@ local SWORD_CLASSES = {
     WARLOCK = true,
 }
 
+-- One calm button for every bag action (Disenchant.lua). Only "ready to combine" is green:
+-- the swords wait half a minute for that moment.
+local function plainTheme(over)
+    local th = {}
+    for k, v in pairs(ns.Disenchant.THEME) do th[k] = v end
+    th.useSpellIcon = nil
+    for k, v in pairs(over) do th[k] = v end
+    return th
+end
+
 local COMBINE_THEMES = {
-    equip = {
-        bg = { 0.165, 0.125, 0.047 },      -- warm obsidian gold tint
-        bgAlpha = 0.56,
-        hoverBg = { 0.220, 0.165, 0.063 },
-        border = { 1.000, 0.812, 0.329 },  -- #ffcf54 (HIVE gold, hover only)
-        borderAlpha = 0,
-        hoverBorder = { 1.000, 0.863, 0.490 },
-        hoverBorderAlpha = 0.78,
-        accentBar = { 1.000, 0.812, 0.329 },
-        blizzIcon = COMBINE_ICON_FALLBACK,
-        textCol = { 0.933, 0.941, 0.953 }, -- #eef0f3
-    },
-    cooldown = {
-        bg = { 0.125, 0.094, 0.047 },      -- muted warm obsidian amber while waiting
-        bgAlpha = 0.42,
-        hoverBg = { 0.150, 0.114, 0.058 },
-        border = { 0.961, 0.620, 0.141 },  -- #f59e24
-        borderAlpha = 0,
-        hoverBorder = { 0.961, 0.620, 0.141 },
-        hoverBorderAlpha = 0.30,
-        accentBar = { 0.820, 0.530, 0.145 },
+    equip = plainTheme({ blizzIcon = COMBINE_ICON_FALLBACK }),
+    cooldown = plainTheme({
         blizzIcon = COMBINE_ICON_FALLBACK,
         textCol = { 0.745, 0.773, 0.816 }, -- #bec5d0 (subdued while ticking down)
         hoverTextCol = { 0.745, 0.773, 0.816 },
-    },
-    ready = {
+    }),
+    ready = plainTheme({
         bg = { 0.090, 0.265, 0.170 },      -- rich HIVE emerald well: ready to combine now
         bgAlpha = 0.86,
         hoverBg = { 0.130, 0.355, 0.228 },
@@ -57,28 +48,14 @@ local COMBINE_THEMES = {
         borderAlpha = 0.78,
         hoverBorder = { 0.620, 0.945, 0.755 },
         hoverBorderAlpha = 0.98,
-        accentBar = { 0.227, 0.816, 0.471 },
         blizzIcon = COMBINE_ICON_FALLBACK,
         textCol = { 0.620, 0.945, 0.755 }, -- #9ef1c1 (distinct in obsidian & frameless)
         hoverTextCol = { 1.000, 1.000, 1.000 },
         framelessHoverCol = { 0.780, 0.980, 0.860 },
-    },
+    }),
 }
 
-local OPEN_THEME = {
-    bg = { 0.071, 0.129, 0.188 },      -- #122130 (skyBg, subtle flat tint without boxed border)
-    bgAlpha = 0.50,
-    hoverBg = { 0.102, 0.188, 0.278 }, -- #1a3047
-    border = { 0.302, 0.639, 1.000 },  -- #4da3ff (sky, shown on hover only)
-    borderAlpha = 0,
-    hoverBorder = { 0.502, 0.761, 1.000 },
-    hoverBorderAlpha = 0.72,
-    accentBar = { 0.302, 0.639, 1.000 },
-    icon = "open",
-    blizzIcon = OPEN_ICON_FALLBACK,
-    icoCol = { 0.520, 0.820, 1.000 },
-    textCol = { 0.933, 0.941, 0.953 }, -- #eef0f3
-}
+local OPEN_THEME = plainTheme({ icon = "open", blizzIcon = OPEN_ICON_FALLBACK })
 
 local merchantOpen = false
 local merchantBtn = nil
@@ -903,7 +880,7 @@ local function showReview()
                     row.name:SetText(c.stackCount > 1 and (c.stackCount .. "× " .. c.name) or c.name)
                     row.name:SetTextColor(UI.QualityTextColor(c.quality))
                     row.price:SetText(ns.FormatGold(c.totalValue, true))
-                    UI.SetColor(row.bg, self.picks[c.guid] and C.okBg or C.stone, 0.85)
+                    UI.SetColor(row.bg, self.picks[c.guid] and C.stone3 or C.stone, 0.85)
                     row.toggle:Sync()
                 end
                 row:SetShown(c ~= nil)

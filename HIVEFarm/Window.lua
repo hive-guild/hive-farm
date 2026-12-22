@@ -1,4 +1,5 @@
--- Window.lua: Slim, calm 4-tab HIVE Farm window (Session / Stats / Prices / HUD).
+-- Window.lua: Slim, calm 4-tab HIVE Farm window (Session / Stats / Prices / HUD), in the look of
+-- HIVE Guild Tools and HIVE Combat: big page titles, small caps over plain boxes, no icons beside headings.
 -- Pages are built on first use. All settings apply immediately.
 local _, ns = ...
 
@@ -38,22 +39,24 @@ local SOURCE_NAMES = {
     vendor = "SRC_VENDOR",
 }
 
--- Window geometry (content area = WIN_H - 45 topbar - 29 footer)
-local WIN_W, WIN_H = 752, 548
+-- Window geometry. The body lies between the 53px topbar and the 29px footer.
+local WIN_W, WIN_H = 752, 596
+local BODY_H = WIN_H - 82
 local PAD = 16
 local CONTENT_W = WIN_W - PAD * 2
+local PAGE_Y = 56 -- content starts below the page title
 local KPI_CELL_W = math.floor(CONTENT_W / 4)
 local LEFT_W = 408
-local RIGHT_W = CONTENT_W - LEFT_W - 24
-local KPI_H = 80
-local ROW_Y = -(14 + KPI_H + 10)
-local LOWER_H = (WIN_H - 74) - 14 - KPI_H - 10 - PAD
+local RIGHT_W = CONTENT_W - LEFT_W - 16
+local KPI_H = 72
+local ROW_Y = -(PAGE_Y + KPI_H + 14)
+local LOWER_H = BODY_H + ROW_Y - PAD
+local HEAD_H = 28 -- a card's caption line, above its box
 
--- Shared 2-column settings geometry (kastenfrei with 1px center divider)
-local SET_LX, SET_LW = PAD, 332
-local SET_DIV_X = SET_LX + SET_LW + 16
-local SET_RX = SET_DIV_X + 16
-local SET_RW = WIN_W - PAD - SET_RX
+-- Two columns of settings
+local SET_GAP = 16
+local SET_LX, SET_LW = PAD, (CONTENT_W - SET_GAP) / 2
+local SET_RX, SET_RW = PAD + SET_LW + SET_GAP, SET_LW
 
 local function hideTip()
     if _G.GameTooltip then _G.GameTooltip:Hide() end
@@ -63,122 +66,61 @@ local function ensureWinDeBtn()
     if winDeBtn then return winDeBtn end
     if type(InCombatLockdown) == "function" and InCombatLockdown() then return nil end
     if ns.Disenchant and ns.Disenchant.CreateSecureButton then
-        winDeBtn = ns.Disenchant.CreateSecureButton("HIVEFarmWinDisenchantBtn", 96, 22)
+        winDeBtn = ns.Disenchant.CreateSecureButton("HIVEFarmWinDisenchantBtn", 104, 26)
     end
     return winDeBtn
 end
 
--- Flat KPI strip cell: zero nested box frames, subtle obsidian wash, 1px column hairlines, calm uniform top/bottom rules
-local function kpiCard(parent, i, title, valCol)
-    local cellW = KPI_CELL_W
+local function pageTitle(parent, text)
+    local fs = UI.Text(parent, 28, C.text, "title")
+    fs:SetPoint("TOPLEFT", PAD, -13)
+    fs:SetText((ns.Upper(text)))
+    return fs
+end
+
+-- Four numbers in one box, a hairline between them.
+local function kpiPanel(parent)
     local box = CreateFrame("Frame", nil, parent)
-    box:SetSize(cellW, KPI_H)
-    box:SetPoint("TOPLEFT", PAD + (i - 1) * cellW, -14)
+    box:SetSize(CONTENT_W, KPI_H)
+    box:SetPoint("TOPLEFT", PAD, -PAGE_Y)
+    UI.Panel(box)
+    return box
+end
 
-    local bg = box:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints(box)
-    UI.SetColor(bg, C.stone, 0.50)
-
+local function kpiCard(parent, i, title, valCol)
+    local box = CreateFrame("Frame", nil, parent)
+    box:SetSize(KPI_CELL_W, KPI_H)
+    box:SetPoint("TOPLEFT", (i - 1) * KPI_CELL_W, 0)
     if i > 1 then
-        local vSep = box:CreateTexture(nil, "ARTWORK")
-        vSep:SetPoint("TOPLEFT", 0, -10)
-        vSep:SetPoint("BOTTOMLEFT", 0, 10)
-        vSep:SetWidth(1)
-        UI.SetColor(vSep, C.edge, 0.50)
+        local sep = box:CreateTexture(nil, "ARTWORK")
+        sep:SetPoint("TOPLEFT", 0, -12)
+        sep:SetPoint("BOTTOMLEFT", 0, 12)
+        sep:SetWidth(1)
+        UI.SetColor(sep, C.edge, 0.70)
     end
-
-    local topRule = box:CreateTexture(nil, "ARTWORK")
-    topRule:SetPoint("TOPLEFT", 0, 0)
-    topRule:SetPoint("TOPRIGHT", 0, 0)
-    topRule:SetHeight(1)
-    UI.SetColor(topRule, C.edge, 0.45)
-
-    local botRule = box:CreateTexture(nil, "ARTWORK")
-    botRule:SetPoint("BOTTOMLEFT", 0, 0)
-    botRule:SetPoint("BOTTOMRIGHT", 0, 0)
-    botRule:SetHeight(1)
-    UI.SetColor(botRule, C.edge, 0.60)
-
-    local padL = (i == 1) and 10 or 14
-    box.lbl = UI.Text(box, 14, C.text2, "strong")
-    box.lbl:SetPoint("TOPLEFT", padL, -9)
-    box.lbl:SetWidth(cellW - padL - 8)
-    box.lbl:SetJustifyH("LEFT")
-    box.lbl:SetWordWrap(false)
-    box.lbl:SetText(title)
+    box.lbl = UI.Caption(box, title)
+    box.lbl:SetPoint("TOPLEFT", 14, -10)
+    box.lbl:SetWidth(KPI_CELL_W - 22)
 
     box.val = UI.Text(box, 22, valCol, "num")
-    box.val:SetPoint("TOPLEFT", padL, -28)
+    box.val:SetPoint("TOPLEFT", 14, -24)
 
-    box.sub = UI.Text(box, 13, C.text3, "body")
-    box.sub:SetPoint("BOTTOMLEFT", padL, 9)
-    box.sub:SetWidth(cellW - padL - 8)
+    box.sub = UI.Text(box, 12, C.text3, "body")
+    box.sub:SetPoint("BOTTOMLEFT", 14, 8)
+    box.sub:SetWidth(KPI_CELL_W - 22)
     box.sub:SetJustifyH("LEFT")
     box.sub:SetWordWrap(false)
     return box
 end
 
--- Flat section region directly on window obsidian (zero nested inner boxes): 12px icon + caps title + 1px hairline at y = -33
-local function sectionCard(parent, w, h, title, iconName, iconTint)
+-- Caption line with room for a choice on the right, the box below it.
+local function sectionCard(parent, w, h, title)
     local box = CreateFrame("Frame", nil, parent)
     box:SetSize(w, h)
-
-    if iconName then
-        local ico = UI.Unsnap(box:CreateTexture(nil, "ARTWORK"))
-        ico:SetSize(12, 12)
-        ico:SetPoint("TOPLEFT", 2, -11)
-        ns.Media.SetIcon(ico, iconName)
-        local tc = iconTint or C.text3
-        ico:SetVertexColor(tc[1], tc[2], tc[3], 0.92)
-        box.headIcon = ico
-    end
-
-    box.head = UI.Text(box, 15, C.text, "strong")
-    if box.headIcon then
-        box.head:SetPoint("LEFT", box.headIcon, "RIGHT", 6, 0)
-    else
-        box.head:SetPoint("TOPLEFT", 2, -11)
-    end
-    box.head:SetJustifyH("LEFT")
-    box.head:SetWordWrap(false)
-    if title then box.head:SetText(title) end
-
-    local div = box:CreateTexture(nil, "ARTWORK")
-    div:SetPoint("TOPLEFT", 0, -33)
-    div:SetPoint("TOPRIGHT", 0, -33)
-    div:SetHeight(1)
-    UI.SetColor(div, C.edge, 0.55)
+    UI.Panel(box, HEAD_H)
+    box.head = UI.Caption(box, title)
+    box.head:SetPoint("TOPLEFT", 0, -9)
     return box
-end
-
-local function groupHeading(parent, x, y, title, iconName, iconTint)
-    local ico = UI.Unsnap(parent:CreateTexture(nil, "ARTWORK"))
-    ico:SetSize(12, 12)
-    ico:SetPoint("TOPLEFT", x, y - 1)
-    ns.Media.SetIcon(ico, iconName)
-    local tc = iconTint or C.text3
-    ico:SetVertexColor(tc[1], tc[2], tc[3], 0.92)
-    local lbl = UI.Text(parent, 15, C.text, "strong")
-    lbl:SetPoint("LEFT", ico, "RIGHT", 6, 0)
-    lbl:SetText(title)
-    return lbl, ico
-end
-
-local function addGroupRule(parent, x, y, w)
-    local r = parent:CreateTexture(nil, "ARTWORK")
-    r:SetPoint("TOPLEFT", x, y)
-    r:SetSize(w, 1)
-    UI.SetColor(r, C.edge, 0.55)
-    return r
-end
-
-local function addCenterDivider(parent)
-    local d = parent:CreateTexture(nil, "ARTWORK")
-    d:SetPoint("TOPLEFT", SET_DIV_X, -14)
-    d:SetPoint("BOTTOMLEFT", SET_DIV_X, 14)
-    d:SetWidth(1)
-    UI.SetColor(d, C.edge, 0.45)
-    return d
 end
 
 -- The recent list shares a single line with both a timer and a gold value.
@@ -206,7 +148,8 @@ local function buildSessionTab(parent)
         GW = L.SRC_GOLDWRIGHT, AHDB = L.SRC_AHDB, AUC = L.SRC_AUCTIONEER, AUX = L.SRC_AUX, VND = L.SRC_CHIP_VND,
     }
 
-    -- 4 KPI cards across top (flat obsidian strip with subtle 1px hairlines)
+    pageTitle(p, L.TAB_SESSION)
+    local strip = kpiPanel(p)
     p.kpis = {}
     local kpiDefs = {
         { L.KPI_GPH,   C.gold },
@@ -215,7 +158,7 @@ local function buildSessionTab(parent)
         { L.KPI_TIME,  C.text },
     }
     for i = 1, 4 do
-        local box = kpiCard(p, i, kpiDefs[i][1], kpiDefs[i][2])
+        local box = kpiCard(strip, i, kpiDefs[i][1], kpiDefs[i][2])
         if i == 1 then
             box.unit = UI.Text(box, 13, C.text3, "strong")
             box.unit:SetPoint("BOTTOMLEFT", box.val, "BOTTOMRIGHT", 2, 2)
@@ -262,7 +205,7 @@ local function buildSessionTab(parent)
         elseif i == 4 then
             box.dot = box:CreateTexture(nil, "ARTWORK")
             box.dot:SetSize(6, 6)
-            box.dot:SetPoint("BOTTOMLEFT", 12, 10)
+            box.dot:SetPoint("BOTTOMLEFT", 14, 12)
             UI.SetColor(box.dot, C.textDim, 1)
             box.sub:ClearAllPoints()
             box.sub:SetPoint("LEFT", box.dot, "RIGHT", 6, 0)
@@ -271,9 +214,9 @@ local function buildSessionTab(parent)
         p.kpis[i] = box
     end
 
-    -- Left: Looted Items list (10 scrollable zebra rows + quiet footer, flat on obsidian)
-    local LOOT_ROWS = 9
-    local lootBox = sectionCard(p, LEFT_W, LOWER_H, L.SEC_LOOT, "bag", C.gold)
+    -- Left: looted items, ten rows at a time
+    local LOOT_ROWS = 10
+    local lootBox = sectionCard(p, LEFT_W, LOWER_H, L.SEC_LOOT)
     lootBox:SetPoint("TOPLEFT", PAD, ROW_Y)
     lootBox:EnableMouse(true)
     if lootBox.EnableMouseWheel then lootBox:EnableMouseWheel(true) end
@@ -289,12 +232,6 @@ local function buildSessionTab(parent)
         end
     end)
     p.lootBox = lootBox
-
-    -- Subtle 1px vertical hairline separating Loot column from Instance/Goal column
-    local colDiv = p:CreateTexture(nil, "ARTWORK")
-    colDiv:SetPoint("TOPLEFT", PAD + LEFT_W + 12, ROW_Y - 6)
-    colDiv:SetSize(1, LOWER_H - 12)
-    UI.SetColor(colDiv, C.edge, 0.45)
 
     local function showWinNewTip(self)
         local tip = _G.GameTooltip
@@ -329,7 +266,7 @@ local function buildSessionTab(parent)
         confirmSession, confirmNewUntil = nil, 0
         confirmBest = nil
     end)
-    p.newBtn = UI.ActionButton(lootBox, 86, 24, "clear", L.BTN_NEW_SHORT, "stone", function(self)
+    p.newBtn = UI.ActionButton(p, 86, 26, "plus", L.BTN_NEW_SHORT, "stone", function(self)
         if confirmSession ~= ns.db.session or ns.Now() >= confirmNewUntil then
             p:RequestNew()
             if _G.GameTooltip and _G.GameTooltip:IsOwned(self) then showWinNewTip(self) end
@@ -343,36 +280,29 @@ local function buildSessionTab(parent)
         end
         ns.Print(L.MSG_SESSION_RESET)
     end)
-    p.newBtn:SetPoint("TOPRIGHT", 0, -6)
+    p.newBtn:SetPoint("TOPRIGHT", -PAD, -15)
     p.newBtn:HookScript("OnEnter", showWinNewTip)
     p.newBtn:HookScript("OnLeave", hideTip)
 
-    p.playBtn = UI.ActionButton(lootBox, 90, 24, "play", L.BTN_START, "stone", function()
+    p.playBtn = UI.ActionButton(p, 104, 26, "play", L.BTN_START, "stone", function()
         confirmNewUntil = 0
         ns.Tracker.TogglePause()
     end)
-    p.playBtn:SetPoint("RIGHT", p.newBtn, "LEFT", -5, 0)
+    p.playBtn:SetPoint("RIGHT", p.newBtn, "LEFT", -8, 0)
 
     -- Non-secure slot for UIParent-parented 1-click Disenchant overlay (zero combat taint)
-    p.deSlot = CreateFrame("Frame", nil, lootBox)
-    p.deSlot:SetSize(96, 22)
-    p.deSlot:SetPoint("RIGHT", p.playBtn, "LEFT", -5, 0)
+    p.deSlot = CreateFrame("Frame", nil, p)
+    p.deSlot:SetSize(104, 26)
+    p.deSlot:SetPoint("RIGHT", p.playBtn, "LEFT", -8, 0)
     p.deSlot:Hide()
 
-    p.lootEmptyIco = UI.Unsnap(lootBox:CreateTexture(nil, "ARTWORK"))
-    p.lootEmptyIco:SetSize(28, 28)
-    p.lootEmptyIco:SetPoint("CENTER", 0, 12)
-    ns.Media.SetIcon(p.lootEmptyIco, "bag")
-    p.lootEmptyIco:SetVertexColor(C.textDim[1], C.textDim[2], C.textDim[3], 0.45)
-
     p.lootEmpty = UI.Hint(lootBox, 14, C.text2)
-    p.lootEmpty:SetPoint("TOP", p.lootEmptyIco, "BOTTOM", 0, -10)
+    p.lootEmpty:SetPoint("CENTER", 0, -HEAD_H / 2)
     p.lootEmpty:SetWidth(LEFT_W - 60)
     p.lootEmpty:SetJustifyH("CENTER")
     p.lootEmpty:SetText(L.NO_LOOT_YET)
 
-    -- At rest, name the menu that holds every option. Follow the hovered item
-    -- when a click changes its price, the row changes, or a sale is confirmed.
+    -- What a click does to this item. Shown in its tooltip only.
     local function lootHints(it)
         local entryRule = ns.Prices.GetEntryRule(it)
         local permanent = entryRule ~= nil and entryRule.mode == "vendor" and entryRule.sell
@@ -387,47 +317,26 @@ local function buildSessionTab(parent)
             or (unsellable and L.TIP_ACT_VENDOR_RULE)
             or (sold and L.TIP_ACT_VENDOR_FUTURE or L.TIP_ACT_VENDOR_PERM)
         if it and it.ambiguousVariant then rule = L.TIP_RULE_UNCLEAR end
-        local ruleDesc = L.LOOT_RULE_PRICE
-        if entryRule and not permanent then
-            if entryRule.mode == "market" then
-                ruleDesc = L.RULE_MODE_MARKET
-            elseif entryRule.mode == "vendor" then
-                ruleDesc = L.RULE_MODE_VENDOR
-            elseif entryRule.mode == "custom" then
-                ruleDesc = (entryRule.copper or 0) == 0 and L.RULE_MODE_IGNORE or L.RULE_MODE_CUSTOM
-            end
-        end
-        if it then
-            p.lootKey:SetText(action and L.TIP_KEY_LCLICK or L.LOOT_PRICE)
-            p.lootHint:SetText(action or (sold and L.LOOT_SOLD_PRICE or ruleDesc))
-        else
-            p.lootKey:SetText(L.TIP_KEY_RCLICK)
-            p.lootHint:SetText(L.TIP_ACT_PRICE_MENU)
-        end
-        p.ruleHint:SetText(rule)
         return action, rule, permanent, entryRule
     end
+    p.LootHints = lootHints
 
     p.lootRows = {}
     for i = 1, LOOT_ROWS do
         local r = CreateFrame("Button", nil, lootBox)
-        r:SetSize(LEFT_W, 30)
-        r:SetPoint("TOPLEFT", 0, -38 - (i - 1) * 30)
+        r:SetSize(LEFT_W - 2, 32)
+        r:SetPoint("TOPLEFT", 1, -HEAD_H - 5 - (i - 1) * 32)
         r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-
-        r.zebra = r:CreateTexture(nil, "BACKGROUND")
-        r.zebra:SetAllPoints(r)
-        UI.SetColor(r.zebra, C.stone, (i % 2 == 1) and 0.48 or 0)
 
         r.hl = r:CreateTexture(nil, "BACKGROUND", nil, 1)
         r.hl:SetAllPoints(r)
         UI.SetColor(r.hl, C.stone2, 0)
 
         r.icon = UI.ItemIcon(r, 20)
-        r.icon:SetPoint("LEFT", 6, 0)
+        r.icon:SetPoint("LEFT", 10, 0)
 
         r.val = UI.Text(r, 13, C.goldCoin, "num")
-        r.val:SetPoint("RIGHT", -6, 0)
+        r.val:SetPoint("RIGHT", -10, 0)
         r.val:SetWidth(72)
         r.val:SetJustifyH("RIGHT")
 
@@ -509,7 +418,6 @@ local function buildSessionTab(parent)
         r:SetScript("OnEnter", r.ShowLootTip)
         r:SetScript("OnLeave", function(self)
             UI.SetColor(self.hl, C.stone2, 0)
-            lootHints()
             hideTip()
         end)
         r:SetScript("OnMouseDown", function(self)
@@ -549,45 +457,25 @@ local function buildSessionTab(parent)
         p.lootRows[i] = r
     end
 
-    local lootFoot = CreateFrame("Frame", nil, lootBox)
-    lootFoot:SetPoint("BOTTOMLEFT", 0, 0)
-    lootFoot:SetPoint("BOTTOMRIGHT", 0, 0)
-    lootFoot:SetHeight(40)
-    local lootFootDiv = lootFoot:CreateTexture(nil, "ARTWORK")
-    lootFootDiv:SetPoint("TOPLEFT", 0, 0)
-    lootFootDiv:SetPoint("TOPRIGHT", 0, 0)
-    lootFootDiv:SetHeight(1)
-    UI.SetColor(lootFootDiv, C.edge, 0.55)
-
-    p.lootCount = UI.Text(lootFoot, 12, C.text3, "num")
-    p.lootCount:SetPoint("LEFT", 2, -1)
-    p.lootKey = UI.Text(lootFoot, 12, C.text2, "strong")
-    p.lootKey:SetPoint("LEFT", 87, 7)
-    p.lootHint = UI.Hint(lootFoot, 12)
-    p.lootHint:SetPoint("LEFT", 163, 7)
-    local ruleKey = UI.Text(lootFoot, 12, C.text2, "strong")
-    ruleKey:SetPoint("LEFT", 87, -10)
-    ruleKey:SetText(L.TIP_KEY_SHIFT)
-    p.ruleHint = UI.Hint(lootFoot, 12)
-    p.ruleHint:SetPoint("LEFT", 163, -10)
-    lootHints()
+    p.lootCount = UI.Text(lootBox, 12, C.text3, "body")
+    p.lootCount:SetPoint("TOPRIGHT", 0, -8)
 
     -- Right Top: 5/h Lockouts + 1-Click Reset
-    local LOCK_H, PB_H, GAP = 192, 112, 8
-    local lockBox = sectionCard(p, RIGHT_W, LOCK_H, nil, "dungeon", C.gold)
+    local LOCK_H, PB_H, GAP = 190, 108, 12
+    local lockBox = sectionCard(p, RIGHT_W, LOCK_H)
     lockBox:SetPoint("TOPRIGHT", -PAD, ROW_Y)
     p.lockHead = lockBox.head
     lockBox:EnableMouse(true)
     lockBox:SetScript("OnEnter", function(self) ns.Lockouts.ShowLockoutTooltip(self) end)
     lockBox:SetScript("OnLeave", hideTip)
 
-    -- Borderless status-colored 4/5 counter directly in section header (zero nested inner box)
+    -- Only when it matters: how long until a visit drops off, or that WoW refused.
     p.lockCount = UI.Text(lockBox, 12, C.text2, "num")
-    p.lockCount:SetPoint("TOPRIGHT", -2, -11)
+    p.lockCount:SetPoint("TOPRIGHT", 0, -8)
 
-    local slotW = RIGHT_W
+    local slotW = RIGHT_W - 16
     p.visitsEmpty = UI.Hint(lockBox)
-    p.visitsEmpty:SetPoint("CENTER", lockBox, "CENTER", 0, 3)
+    p.visitsEmpty:SetPoint("CENTER", lockBox, "CENTER", 0, 4)
     p.visitsEmpty:SetWidth(slotW - 32)
     p.visitsEmpty:SetJustifyH("CENTER")
     p.visitsEmpty:SetWordWrap(true)
@@ -595,17 +483,14 @@ local function buildSessionTab(parent)
     for i = 1, CAP do
         local r = CreateFrame("Frame", nil, lockBox)
         r:SetSize(slotW, 21)
-        r:SetPoint("TOPLEFT", 0, -38 - (i - 1) * 23)
+        r:SetPoint("TOPLEFT", 8, -HEAD_H - 7 - (i - 1) * 23)
         r.bg = r:CreateTexture(nil, "BACKGROUND")
         r.bg:SetAllPoints(r)
         UI.SetColor(r.bg, C.stone, 0.65)
         r.fill = r:CreateTexture(nil, "BACKGROUND", nil, 1)
-        r.fill:SetPoint("TOPLEFT", 2, 0)
-        r.fill:SetPoint("BOTTOMLEFT", 2, 0)
+        r.fill:SetPoint("TOPLEFT", 0, 0)
+        r.fill:SetPoint("BOTTOMLEFT", 0, 0)
         r.fill:Hide()
-        r.bar = r:CreateTexture(nil, "ARTWORK")
-        r.bar:SetSize(2, 21)
-        r.bar:SetPoint("LEFT", 0, 0)
         r.name = UI.Text(r, 13, C.text, "body")
         r.name:SetPoint("LEFT", 9, 0)
         r.name:SetWidth(slotW - 68)
@@ -619,13 +504,13 @@ local function buildSessionTab(parent)
     p.resetBtn = UI.ActionButton(lockBox, slotW, 26, "reset", L.RESET_BTN, "stone", function()
         ns.Lockouts.TriggerReset(false)
     end)
-    p.resetBtn:SetPoint("BOTTOMLEFT", 0, 7)
-    p.resetBtn:SetPalette(C.emberBg, C.emberSol, C.emberSol, C.emberRim, C.text, C.emberRim, 0.85)
+    p.resetBtn:SetPoint("BOTTOMLEFT", 8, 8)
+    p.resetBtn:SetPalette(C.stone2, C.stone3, C.edge2, C.text3, C.text, C.text2, 0.90)
     p.resetBtn:HookScript("OnEnter", function(self) ns.Lockouts.ResetTooltip(self) end)
     p.resetBtn:HookScript("OnLeave", hideTip)
 
     -- Right Middle: Runs (Best times | Recent runs) with 18x18 boss portraits
-    local pbBox = sectionCard(p, RIGHT_W, PB_H, L.SEC_RUNS, "trophy", C.gold)
+    local pbBox = sectionCard(p, RIGHT_W, PB_H, L.SEC_RUNS)
     pbBox:SetPoint("TOPRIGHT", -PAD, ROW_Y - LOCK_H - GAP)
     pbBox:EnableMouse(true)
     if pbBox.EnableMouseWheel then pbBox:EnableMouseWheel(true) end
@@ -642,15 +527,15 @@ local function buildSessionTab(parent)
         end
     end)
 
-    p.runsSeg = UI.Segmented(pbBox, 158, 24, {
+    p.runsSeg = UI.Segmented(pbBox, 150, 24, {
         { value = "best",   label = L.RUNS_TAB_BEST },
         { value = "recent", label = L.RUNS_TAB_RECENT },
     }, function() return runsMode end, function(v)
         runsMode = (v == "recent") and "recent" or "best"
         recentOffset, confirmBest = 0, nil
         p:Refresh()
-    end, "stone")
-    p.runsSeg:SetPoint("TOPRIGHT", 0, -5)
+    end)
+    p.runsSeg:SetPoint("TOPRIGHT", 0, 0)
 
     function p.SetRunsView(mode)
         runsMode = (mode == "recent") and "recent" or "best"
@@ -660,7 +545,7 @@ local function buildSessionTab(parent)
     end
 
     p.pbEmpty = UI.Hint(pbBox)
-    p.pbEmpty:SetPoint("TOPLEFT", 2, -42)
+    p.pbEmpty:SetPoint("TOPLEFT", 10, -HEAD_H - 12)
     p.pbEmpty:SetWidth(slotW - 4)
     p.pbEmpty:SetJustifyH("LEFT")
     p.pbEmpty:SetText(L.NO_RUNS_YET)
@@ -669,7 +554,7 @@ local function buildSessionTab(parent)
     for i = 1, 3 do
         local r = CreateFrame("Button", nil, pbBox)
         r:SetSize(slotW, 23)
-        r:SetPoint("TOPLEFT", 0, -37 - (i - 1) * 24)
+        r:SetPoint("TOPLEFT", 8, -HEAD_H - 4 - (i - 1) * 24)
         r:EnableMouse(true)
         if r.RegisterForClicks then r:RegisterForClicks("LeftButtonUp") end
         r.hl = r:CreateTexture(nil, "BACKGROUND")
@@ -806,33 +691,21 @@ local function buildSessionTab(parent)
         p.pbRows[i] = r
     end
 
-    -- Right Bottom: Compact Gold Goal input (0 / empty = off) + 2px progress bar
+    -- Right bottom: gold goal (0 or empty turns it off), its progress along the lower edge
     local goalBox = CreateFrame("Frame", nil, p)
-    local goalH = LOWER_H - LOCK_H - PB_H - GAP * 2
-    goalBox:SetSize(RIGHT_W, goalH)
+    goalBox:SetSize(RIGHT_W, LOWER_H - LOCK_H - PB_H - GAP * 2)
     goalBox:SetPoint("TOPRIGHT", -PAD, ROW_Y - LOCK_H - PB_H - GAP * 2)
-
-    local goalTopRule = goalBox:CreateTexture(nil, "ARTWORK")
-    goalTopRule:SetPoint("TOPLEFT", 0, 0)
-    goalTopRule:SetPoint("TOPRIGHT", 0, 0)
-    goalTopRule:SetHeight(1)
-    UI.SetColor(goalTopRule, C.edge, 0.55)
+    UI.Panel(goalBox)
 
     local goalFill = goalBox:CreateTexture(nil, "ARTWORK")
-    goalFill:SetPoint("BOTTOMLEFT", 0, 0)
+    goalFill:SetPoint("BOTTOMLEFT", 1, 1)
     goalFill:SetHeight(2)
     goalFill:Hide()
     p.goalFill = goalFill
 
-    local goalIco = UI.Unsnap(goalBox:CreateTexture(nil, "ARTWORK"))
-    goalIco:SetSize(13, 13)
-    goalIco:SetPoint("LEFT", 2, 0)
-    ns.Media.SetIcon(goalIco, "target")
-    goalIco:SetVertexColor(C.gold[1], C.gold[2], C.gold[3], 1)
-
-    local goalLbl = UI.Text(goalBox, 12, C.text2, "caps")
-    goalLbl:SetPoint("LEFT", goalIco, "RIGHT", 7, 0)
-    goalLbl:SetText(ns.Upper(L.GOLD_GOAL_LABEL))
+    local goalLbl = UI.Text(goalBox, 13, C.text, "body")
+    goalLbl:SetPoint("LEFT", 10, 0)
+    goalLbl:SetText(L.GOLD_GOAL_LABEL)
 
     p.goalEta = UI.Text(goalBox, 12, C.text2, "num")
     p.goalEta:SetPoint("LEFT", goalLbl, "RIGHT", 10, 0)
@@ -845,7 +718,7 @@ local function buildSessionTab(parent)
     end
 
     local goalUnit = UI.Text(goalBox, 13, C.gold, "strong")
-    goalUnit:SetPoint("RIGHT", -2, 0)
+    goalUnit:SetPoint("RIGHT", -10, 0)
     goalUnit:SetText("g")
 
     local eb = CreateFrame("EditBox", "HIVEFarmGoldGoalInput", goalBox)
@@ -919,7 +792,7 @@ local function buildSessionTab(parent)
 
     function p:Refresh(clockOnly, nowArg)
         local now = nowArg or ns.Now()
-        local fillMax = slotW - 2
+        local fillMax = slotW
 
         if clockOnly and sc.valid
             and not (confirmNewUntil > 0 and now >= confirmNewUntil)
@@ -1032,7 +905,7 @@ local function buildSessionTab(parent)
         syncGoalEta(useNet and stats.net or stats.gross, shownGph)
 
         local costs = stats.deductedCosts
-        p.kpis[2].lbl:SetText(costs > 0 and L.KPI_NET or L.KPI_SESSION)
+        p.kpis[2].lbl:SetText((ns.Upper(costs > 0 and L.KPI_NET or L.KPI_SESSION)))
         p.kpis[2].val:SetText(ns.FormatGold(stats.net, true))
         local amountCol = stats.net ~= 0 and UI.MoneyColor(stats.net, false) or C.textDim
         p.kpis[2].val:SetTextColor(amountCol[1], amountCol[2], amountCol[3], 1)
@@ -1049,7 +922,7 @@ local function buildSessionTab(parent)
             local mark = stats.ahEstCopper > 0 and "*" or ""
             p.kpis[3].sub:SetText(L.GOLD_UNSOLD_SHORT:format(ns.FormatGold(stats.unsoldCopper, true)) .. mark)
         end
-        local subCol = stats.pendingCount > 0 and C.amber or stats.ahEstCopper > 0 and C.goldCoin or C.text3
+        local subCol = stats.pendingCount > 0 and C.amber or C.text3
         p.kpis[3].sub:SetTextColor(subCol[1], subCol[2], subCol[3], 1)
 
         -- KPI 4: Active time + status dot
@@ -1072,9 +945,10 @@ local function buildSessionTab(parent)
         end
 
         local slots, lockCount, _, nextIn, denied = ns.Lockouts.GetSlots(now)
-        p.lockHead:SetText(("%s  %d/%d"):format(L.LOCKOUTS_LABEL, lockCount, CAP))
+        p.lockHead:SetText(("%s  %d/%d"):format((ns.Upper(L.LOCKOUTS_LABEL)), lockCount, CAP))
         p.lockCount:SetText(ns.Lockouts.StartText(lockCount, nextIn))
-        local lc = (lockCount >= CAP and C.emberRim) or (lockCount >= CAP - 1 and C.amber) or C.text2
+        local lc = (lockCount >= CAP and C.emberRim) or (lockCount >= CAP - 1 and C.amber) or C.text3
+        p.lockHead:SetTextColor(lc[1], lc[2], lc[3], 1)
         p.lockCount:SetTextColor(lc[1], lc[2], lc[3], 1)
 
         p.visitsEmpty:SetShown(#slots == 0)
@@ -1087,19 +961,18 @@ local function buildSessionTab(parent)
             for i = 1, CAP do
                 local r = p.slotRows[i]
                 local s = slots[math.max(0, #slots - CAP) + i]
-                local showRow = i <= #slots + 1
+                local showRow = i <= #slots or (denied and i == #slots + 1)
                 r:SetShown(showRow)
                 if showRow and s then
                     local left, inside = ns.Lockouts.TimeLeft(s, now)
                     local pct = math.max(0, math.min(1, left / ns.LOCKOUT_WINDOW))
                     local barCol = lockCount >= CAP and C.ember or C.gold
                     UI.SetColor(r.bg, C.stone, 0.65)
-                    UI.SetColor(r.bar, barCol, 1)
                     local fw = math.floor(fillMax * pct + 0.5)
                     r._lastLeft, r._lastFw = left, fw
                     if fw > 0 then
                         r.fill:SetWidth(fw)
-                        UI.SetColor(r.fill, barCol, 0.08)
+                        UI.SetColor(r.fill, barCol, 0.12)
                         r.fill:Show()
                     else
                         r.fill:Hide()
@@ -1112,10 +985,9 @@ local function buildSessionTab(parent)
                     r._lastLeft, r._lastFw = nil, nil
                     UI.SetColor(r.bg, C.stone, 0.25)
                     r.fill:Hide()
-                    UI.SetColor(r.bar, C.edge, 0.45)
-                    r.name:SetText(denied and L.SLOT_UNKNOWN or L.OPEN_SLOT)
+                    r.name:SetText(L.SLOT_UNKNOWN)
                     r.name:SetTextColor(C.text3[1], C.text3[2], C.text3[3], 1)
-                    r.timer:SetText(denied and "--:--" or "")
+                    r.timer:SetText("--:--")
                     r.timer:SetTextColor(C.textDim[1], C.textDim[2], C.textDim[3], 1)
                 end
             end
@@ -1147,10 +1019,10 @@ local function buildSessionTab(parent)
         end
         if now < confirmNewUntil then
             p.newBtn:SetSoftDisabled(false)
-            p.newBtn:SetAction("clear", L.BTN_CONFIRM)
+            p.newBtn:SetAction("plus", L.BTN_CONFIRM)
             p.newBtn:SetPalette(C.emberSol, C.emberHover, C.emberRim, C.emberRim, C.white, C.white, 0.90)
         else
-            p.newBtn:SetAction("clear", L.BTN_NEW_SHORT)
+            p.newBtn:SetAction("plus", L.BTN_NEW_SHORT)
             p.newBtn:SetPalette(C.stone2, C.stone3, C.edge, C.edge2, C.text2, C.text3, 0.70)
             p.newBtn:SetSoftDisabled(not stats.hasData)
         end
@@ -1172,13 +1044,11 @@ local function buildSessionTab(parent)
             local items = ns.Tracker.GetSortedItems()
             sc.sortedCount = #items
             local empty = (#items == 0)
-            p.lootEmptyIco:SetShown(empty)
             p.lootEmpty:SetShown(empty)
             if empty then p.lootEmpty:SetText(stats.running and L.LOOT_WAIT or (isPaused and L.LOOT_PAUSED or L.NO_LOOT_YET)) end
             local maxLootOff = math.max(0, #items - LOOT_ROWS)
             if lootOffset > maxLootOff then lootOffset = maxLootOff end
             if lootOffset < 0 then lootOffset = 0 end
-            lootFoot:SetShown(#items > 0)
             if #items == 0 then
                 p.lootCount:SetText("")
             elseif #items > LOOT_ROWS then
@@ -1219,7 +1089,7 @@ local function buildSessionTab(parent)
                         r.name:SetText(name)
                         ns.Media.SetFont(r.name, 13, "body")
                         -- Two lines for long names, with room for quantity, source and value.
-                        local available = LEFT_W - 34 - 5 - 64 - 6 - 72 - 6 - (hasQty and 42 or 0)
+                        local available = LEFT_W - 40 - 5 - 64 - 6 - 72 - 10 - (hasQty and 42 or 0)
                         if r.name.GetUnboundedStringWidth and r.name:GetUnboundedStringWidth() > available then
                             ns.Media.SetFont(r.name, 12, "body")
                         end
@@ -1316,7 +1186,7 @@ local function buildSessionTab(parent)
                     r.val:SetTextColor(vc[1], vc[2], vc[3], 1)
                     if hover then r:ShowLootTip() end
                 else
-                    if hover then hideTip(); lootHints() end
+                    if hover then hideTip() end
                     r:Hide()
                 end
             end
@@ -1435,7 +1305,7 @@ local function buildStatsTab(parent)
     local p = CreateFrame("Frame", nil, parent)
     p:SetAllPoints(parent)
 
-    local view = "all" -- "all" | "inst" | "log" (finished sessions)
+    local view, spotView = "all", "all" -- "all" | "inst" (spots) | "log" (finished sessions)
     -- Sessions run from new to old and compare by rate. Keep the order picked
     -- for the spots so it is still there on the way back.
     local sortBy, spotSort = "total", "total"
@@ -1446,7 +1316,8 @@ local function buildStatsTab(parent)
     local stc = {}
     p:SetScript("OnHide", function() confirmSpotKey, confirmClearUntil, confirmSpotUntil = nil, 0, 0 end)
 
-    -- 4 KPI cards matching Session tab strip; AH est* calm white (no amber/gold clash)
+    pageTitle(p, L.TAB_STATS)
+    local strip = kpiPanel(p)
     p.kpis = {}
     local kpiDefs = {
         { L.STATS_TOTAL,     C.gold },
@@ -1455,18 +1326,12 @@ local function buildStatsTab(parent)
         { L.STATS_TIME,      C.text },
     }
     for i = 1, 4 do
-        local box = kpiCard(p, i, kpiDefs[i][1], kpiDefs[i][2])
-        if i == 4 then
-            ns.Media.SetFont(box.sub, 13, "num")
-            box.sub:SetTextColor(C.goldCoin[1], C.goldCoin[2], C.goldCoin[3], 1)
-        end
-        p.kpis[i] = box
+        p.kpis[i] = kpiCard(strip, i, kpiDefs[i][1], kpiDefs[i][2])
     end
 
-    -- Spot comparison section (648x318, mouse-wheel scrollable when > 7 spots)
-    local zBox = sectionCard(p, CONTENT_W, LOWER_H, L.STATS_BY_ZONE, "chart", C.gold)
+    -- Seven rows, more with the mouse wheel
+    local zBox = sectionCard(p, CONTENT_W, LOWER_H, L.STATS_BY_ZONE)
     zBox:SetPoint("TOPLEFT", PAD, ROW_Y)
-    zBox.head:SetWidth(148)
     zBox:EnableMouse(true)
     if zBox.EnableMouseWheel then zBox:EnableMouseWheel(true) end
     zBox:SetScript("OnMouseWheel", function(_, delta)
@@ -1482,7 +1347,7 @@ local function buildStatsTab(parent)
         end
     end)
 
-    p.clearBtn = UI.ActionButton(zBox, 92, 24, "clear", L.STATS_RESET, "stone", function()
+    p.clearBtn = UI.ActionButton(p, 92, 26, "clear", L.STATS_RESET, "stone", function()
         local now = ns.Now()
         local hasData
         if view == "log" then
@@ -1509,22 +1374,32 @@ local function buildStatsTab(parent)
             ns.Print(L.MSG_STATS_CLEARED)
         end
     end)
-    p.clearBtn:SetPoint("TOPRIGHT", 0, -6)
+    p.clearBtn:SetPoint("TOPRIGHT", -PAD, -15)
 
     -- A pending confirmation belongs to the list it was given for.
     function p.SetView(v)
         statsOffset, confirmClearUntil, confirmSpotKey = 0, 0, nil
         view = v
+        if v ~= "log" then spotView = v end
         sortBy = v == "log" and "gph" or spotSort
+        p.viewSeg:Sync()
         p.filterSeg:Sync()
         p:Refresh()
     end
-    p.filterSeg = UI.Segmented(zBox, 228, 24, {
+    -- Two lists of their own. The filter and the order below belong to the spots.
+    p.viewSeg = UI.Segmented(p, 176, 26, {
+        { value = "spots", label = L.STATS_SPOTS },
+        { value = "log",   label = L.STATS_SESSIONS },
+    }, function() return view == "log" and "log" or "spots" end, function(v)
+        p.SetView(v == "log" and "log" or spotView)
+    end)
+    p.viewSeg:SetPoint("RIGHT", p.clearBtn, "LEFT", -8, 0)
+
+    p.filterSeg = UI.Segmented(zBox, 150, 24, {
         { value = "all",  label = L.STATS_ALL },
         { value = "inst", label = L.STATS_INST_ONLY },
-        { value = "log",  label = L.STATS_SESSIONS },
-    }, function() return view end, p.SetView, "stone")
-    p.filterSeg:SetPoint("RIGHT", p.clearBtn, "LEFT", -8, 0)
+    }, function() return view end, p.SetView)
+    p.filterSeg:SetPoint("TOPRIGHT", 0, 0)
 
     p.sortSeg = UI.Segmented(zBox, 202, 24, {
         { value = "total",   label = L.STATS_SORT_TOTAL },
@@ -1534,22 +1409,22 @@ local function buildStatsTab(parent)
         statsOffset = 0
         sortBy, spotSort = v, v
         p:Refresh()
-    end, "stone")
+    end)
     p.sortSeg:SetPoint("RIGHT", p.filterSeg, "LEFT", -8, 0)
 
     -- The heading supplies the unit so the numbers leave room for long spot names.
-    local BAR_W, ROW_W = 114, CONTENT_W
+    local BAR_W, ROW_W = 114, CONTENT_W - 2
     local function heading(label, offset)
-        local fs = UI.Text(zBox, 13, C.text3, "strong")
-        if offset < 0 then fs:SetPoint("RIGHT", zBox, "TOPRIGHT", offset, -48)
-        else fs:SetPoint("LEFT", zBox, "TOPLEFT", offset, -48) end
+        local fs = UI.Text(zBox, 12, C.text3, "body")
+        if offset < 0 then fs:SetPoint("RIGHT", zBox, "TOPRIGHT", offset, -HEAD_H - 16)
+        else fs:SetPoint("LEFT", zBox, "TOPLEFT", offset, -HEAD_H - 16) end
         fs:SetText(label)
         return fs
     end
     local colSplit = heading(L.STATS_COL_SPLIT, 270)
     local colTotal = heading(L.STATS_COL_TOTAL, -26)
     p.colHeads = {
-        heading(L.STATS_COL_SPOT, 6), heading(L.STATS_COL_RUNS, 229), colSplit,
+        heading(L.STATS_COL_SPOT, 10), heading(L.STATS_COL_RUNS, 229), colSplit,
         heading(L.STATS_COL_TYPICAL, -225), heading(L.STATS_COL_RATE, -126), colTotal,
     }
 
@@ -1560,12 +1435,9 @@ local function buildStatsTab(parent)
     p.rows = {}
     for i = 1, 7 do
         local r = CreateFrame("Button", nil, zBox)
-        r:SetSize(ROW_W, 34)
-        r:SetPoint("TOPLEFT", 0, -60 - (i - 1) * 36)
+        r:SetSize(ROW_W, 36)
+        r:SetPoint("TOPLEFT", 1, -HEAD_H - 28 - (i - 1) * 37)
         if r.RegisterForClicks then r:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
-        r.bg = r:CreateTexture(nil, "BACKGROUND")
-        r.bg:SetAllPoints(r)
-        UI.SetColor(r.bg, C.stone, (i % 2 == 1) and 0.45 or 0)
         r.hl = r:CreateTexture(nil, "BACKGROUND", nil, 1)
         r.hl:SetAllPoints(r)
         UI.SetColor(r.hl, C.stone3, 0)
@@ -1573,7 +1445,7 @@ local function buildStatsTab(parent)
         -- 24x24 boss / open-world icon badge (separate non-TRILINEAR vs vector textures)
         r.badge = CreateFrame("Frame", nil, r)
         r.badge:SetSize(26, 26)
-        r.badge:SetPoint("LEFT", 6, 0)
+        r.badge:SetPoint("LEFT", 9, 0)
         r.badgeBg = r.badge:CreateTexture(nil, "BACKGROUND")
         r.badgeBg:SetAllPoints(r.badge)
         UI.SetColor(r.badgeBg, C.void, 0.95)
@@ -1590,14 +1462,14 @@ local function buildStatsTab(parent)
         r.vecIco:SetPoint("CENTER", 0, 0)
         r.ico = r.vecIco
 
-        r.name = UI.Text(r, 14, C.text, "strong")
+        r.name = UI.Text(r, 13, C.text, "strong")
         r.name:SetPoint("LEFT", r.badge, "RIGHT", 9, 0)
         r.name:SetWidth(180)
         r.name:SetJustifyH("LEFT")
         r.name:SetWordWrap(true)
         if r.name.SetMaxLines then r.name:SetMaxLines(2) end
 
-        r.when = UI.Text(r, 12, C.text3, "num")
+        r.when = UI.Text(r, 12, C.text3, "body")
         r.when:SetPoint("BOTTOMLEFT", r.badge, "BOTTOMRIGHT", 9, -2)
         r.when:SetWidth(180)
         r.when:SetJustifyH("LEFT")
@@ -1801,16 +1673,10 @@ local function buildStatsTab(parent)
         p.rows[i] = r
     end
 
-    -- Honest legend + asterisk footnote at bottom of section (vertically centered in 28px strip)
-    local footDiv = zBox:CreateTexture(nil, "ARTWORK")
-    footDiv:SetPoint("BOTTOMLEFT", 0, 28)
-    footDiv:SetPoint("BOTTOMRIGHT", 0, 28)
-    footDiv:SetHeight(1)
-    UI.SetColor(footDiv, C.edge, 0.55)
-
+    -- Legend under the rows
     local dotSafe = zBox:CreateTexture(nil, "ARTWORK")
     dotSafe:SetSize(8, 8)
-    dotSafe:SetPoint("BOTTOMLEFT", 2, 10)
+    dotSafe:SetPoint("BOTTOMLEFT", 10, 13)
     UI.SetColor(dotSafe, C.ok, 1)
     local lblSafe = UI.Text(zBox, 12, C.text2, "body")
     lblSafe:SetPoint("LEFT", dotSafe, "RIGHT", 6, 0)
@@ -1824,11 +1690,10 @@ local function buildStatsTab(parent)
     lblAH:SetPoint("LEFT", dotAH, "RIGHT", 6, 0)
     lblAH:SetText(L.STATS_LEGEND_AH)
 
-    local footnote = UI.Hint(zBox, 12)
+    local footnote = UI.Text(zBox, 12, C.text3, "body")
     p.footnote = footnote
-    footnote:SetPoint("RIGHT", zBox, "BOTTOMRIGHT", -2, 14)
+    footnote:SetPoint("RIGHT", zBox, "BOTTOMRIGHT", -10, 17)
     footnote:SetJustifyH("RIGHT")
-    footnote:SetText(L.STATS_TYPICAL_NOTE)
 
     local function updateRowBars(r, z, maxMetric)
         local safeMetric, ahMetric
@@ -1997,7 +1862,7 @@ local function buildStatsTab(parent)
         end
 
         p.kpis[1].val:SetText(formatStatsMoney(dispTotal, wholeStats))
-        p.kpis[1].lbl:SetText(st.costs > 0 and L.KPI_NET or L.STATS_TOTAL)
+        p.kpis[1].lbl:SetText((ns.Upper(st.costs > 0 and L.KPI_NET or L.STATS_TOTAL)))
         local totCol = (st.total ~= 0) and UI.MoneyColor(st.total, true) or C.textDim
         p.kpis[1].val:SetTextColor(totCol[1], totCol[2], totCol[3], 1)
         local spotSub = (spotCount == 0 and "") or (spotCount == 1 and L.STATS_SPOT_ONE or L.STATS_SPOTS_FMT:format(spotCount))
@@ -2026,10 +1891,11 @@ local function buildStatsTab(parent)
         p.empty:SetShown(#zones == 0)
         p.empty:SetText(isLog and L.SESSIONS_EMPTY or L.STATS_EMPTY)
         for i = 1, #p.colHeads do p.colHeads[i]:SetShown(#zones > 0) end
-        zBox.head:SetText(isLog and L.SESSIONS_HEAD or L.STATS_BY_ZONE)
+        zBox.head:SetText((ns.Upper(isLog and L.SESSIONS_HEAD or L.STATS_BY_ZONE)))
         p.colHeads[1]:SetText(isLog and L.SESSION_LABEL or L.STATS_COL_SPOT)
         p.colHeads[4]:SetText(isLog and L.GOLD_RECEIVED or L.STATS_COL_TYPICAL)
         p.sortSeg:SetShown(not isLog)
+        p.filterSeg:SetShown(not isLog)
 
         local safeOnly = sortBy == "safeGph"
         colTotal:SetText(safeOnly and L.STATS_SORT_SAFE or L.STATS_COL_TOTAL)
@@ -2045,7 +1911,7 @@ local function buildStatsTab(parent)
             footnote:SetText(best and best.gph > 0 and #zones > 1
                 and L.SESSIONS_BEST:format(ns.FormatGPH(best.gph) .. L.GPH_UNIT_SHORT, best.name) or "")
         else
-            footnote:SetText(L.STATS_TYPICAL_NOTE)
+            footnote:SetText("")
         end
         local maxMetric = (topMetric > 0) and topMetric or 1
         local sumZone = 0
@@ -2168,6 +2034,7 @@ local function buildStatsTab(parent)
         stc.repairCopper = sess and sess.repairCopper
         stc.consumableCopper = sess and sess.consumableCopper
         p.sortSeg:Sync()
+        p.viewSeg:Sync()
         p.filterSeg:Sync()
     end
     return p
@@ -2183,7 +2050,7 @@ local function buildPricesTab(parent)
     p.settingsView = sView
     local viewMode = "settings"
 
-    p.rulesView = ns.ItemRules and ns.ItemRules.BuildManager and ns.ItemRules.BuildManager(p, WIN_W, WIN_H - 74, function()
+    p.rulesView = ns.ItemRules and ns.ItemRules.BuildManager and ns.ItemRules.BuildManager(p, WIN_W, function()
         p.SetView("settings")
     end) or nil
 
@@ -2194,24 +2061,26 @@ local function buildPricesTab(parent)
         p:Refresh()
     end
 
-    addCenterDivider(sView)
+    pageTitle(sView, L.TAB_PRICES)
 
     local LX, LW = SET_LX, SET_LW
     local RX, RW = SET_RX, SET_RW
 
-    groupHeading(sView, LX, -14, L.SEC_PRICE_ORDER, "coins", C.gold)
-
-    local hint = UI.Hint(sView, 13, C.text2)
-    hint:SetPoint("TOPLEFT", LX, -37)
-    hint:SetWidth(LW)
-    hint:SetJustifyH("LEFT")
-    hint:SetText(L.PRICE_HINT)
-
+    -- Left: the installed sources in the order they are asked. What is not installed takes one line below.
     local NUM_SRC = 8
-    local ROW_TOP, ROW_H, ROW_STEP = 76, 37, 39
+    local ROW_H = UI.ROW_H
+    local srcCount = 1
+    local srcBox = CreateFrame("Frame", nil, sView)
+    srcBox:SetPoint("TOPLEFT", LX, -PAGE_Y - 20)
+    srcBox:SetSize(LW, ROW_H)
+    UI.Panel(srcBox)
+    p.srcBox = srcBox
+    local srcHead = UI.Caption(sView, L.SEC_PRICE_ORDER)
+    srcHead:SetPoint("BOTTOMLEFT", srcBox, "TOPLEFT", 0, 6)
+
     local dragFrom, dragTarget = nil, nil
 
-    local dropLine = sView:CreateTexture(nil, "OVERLAY")
+    local dropLine = srcBox:CreateTexture(nil, "OVERLAY")
     dropLine:SetSize(LW, 2)
     UI.SetColor(dropLine, C.gold, 1)
     dropLine:Hide()
@@ -2223,41 +2092,40 @@ local function buildPricesTab(parent)
     end
     UI.Slab(dragGhost, C.stone2, 0.96, C.gold)
     dragGhost.rank = UI.Text(dragGhost, 13, C.gold, "num")
-    dragGhost.rank:SetPoint("LEFT", 20, 0)
-    dragGhost.dot = dragGhost:CreateTexture(nil, "ARTWORK")
-    dragGhost.dot:SetSize(7, 7)
-    dragGhost.dot:SetPoint("LEFT", 36, 0)
-    dragGhost.name = UI.Text(dragGhost, 13, C.white, "strong")
-    dragGhost.name:SetPoint("TOPLEFT", 50, -4)
-    dragGhost.status = UI.Text(dragGhost, 12, C.text2, "body")
-    dragGhost.status:SetPoint("TOPLEFT", 50, -20)
+    dragGhost.rank:SetPoint("LEFT", 26, 0)
+    dragGhost.name = UI.Text(dragGhost, 13, C.white, "body")
+    dragGhost.name:SetPoint("LEFT", 44, 0)
     dragGhost:Hide()
 
     local function updateDragPreview(cursorY)
         if not dragFrom then return end
-        local topY = (p.GetTop and p:GetTop()) or nil
+        local topY = (srcBox.GetTop and srcBox:GetTop()) or nil
         local relY
         if ns.PlainNum(cursorY) and ns.PlainNum(topY) and topY > 0 then
-            relY = (topY - ROW_TOP) - cursorY
+            relY = topY - cursorY
         else
-            relY = (dragFrom - 1) * ROW_STEP + ROW_H / 2
+            relY = (dragFrom - 0.5) * ROW_H
         end
-        local clampedY = math.max(0, math.min((NUM_SRC - 1) * ROW_STEP, relY - ROW_H / 2))
+        local clampedY = math.max(0, math.min((srcCount - 1) * ROW_H, relY - ROW_H / 2))
         dragGhost:ClearAllPoints()
-        dragGhost:SetPoint("TOPLEFT", sView, "TOPLEFT", LX, -(ROW_TOP + math.floor(clampedY + 0.5)))
+        dragGhost:SetPoint("TOPLEFT", srcBox, "TOPLEFT", 0, -math.floor(clampedY + 0.5))
 
-        local target = math.max(1, math.min(NUM_SRC, math.floor(relY / ROW_STEP) + 1))
+        local target = math.max(1, math.min(srcCount, math.floor(relY / ROW_H) + 1))
         dragTarget = target
         if target ~= dragFrom then
-            local lineY = (target < dragFrom)
-                and (ROW_TOP + (target - 1) * ROW_STEP - 2)
-                or (ROW_TOP + (target - 1) * ROW_STEP + ROW_H + 1)
             dropLine:ClearAllPoints()
-            dropLine:SetPoint("TOPLEFT", sView, "TOPLEFT", LX, -lineY)
+            dropLine:SetPoint("TOPLEFT", 0, 1 - (target < dragFrom and target - 1 or target) * ROW_H)
             dropLine:Show()
         else
             dropLine:Hide()
         end
+    end
+
+    -- Rows count only what is installed. The saved order keeps the others in place.
+    local function moveSource(from, to)
+        local a, b = p.srcRows[from], p.srcRows[to]
+        if from == to or to < 1 or to > srcCount or not a or not b then return end
+        ns.Prices.MovePriorityTo(a._prio, b._prio)
     end
 
     local function cancelDrag()
@@ -2277,9 +2145,7 @@ local function buildPricesTab(parent)
         p:SetScript("OnUpdate", nil)
         dragGhost:Hide()
         dropLine:Hide()
-        if fromIdx ~= toIdx then
-            ns.Prices.MovePriorityTo(fromIdx, toIdx)
-        end
+        moveSource(fromIdx, toIdx)
         p:Refresh()
     end
 
@@ -2290,12 +2156,6 @@ local function buildPricesTab(parent)
         dragTarget = idx
         dragGhost.rank:SetText(tostring(idx))
         dragGhost.name:SetText(r.name:GetText() or "")
-        dragGhost.status:SetText(r.status:GetText() or "")
-        if r._key == "vendor" then
-            UI.SetColor(dragGhost.dot, C.gold, 1)
-        else
-            UI.SetColor(dragGhost.dot, ns.Prices.IsAvailable(r._key) and C.ok or C.edge2, 1)
-        end
         r:SetAlpha(0.35)
         dragGhost:Show()
         local function tick()
@@ -2323,93 +2183,78 @@ local function buildPricesTab(parent)
 
     p.srcRows = {}
     for i = 1, NUM_SRC do
-        local r = CreateFrame("Frame", nil, sView)
-        r:SetSize(LW, ROW_H)
-        r:SetPoint("TOPLEFT", LX, -ROW_TOP - (i - 1) * ROW_STEP)
-        -- Flat obsidian list rows separated by 1px hairlines (zero stacked inner boxes)
+        local r = CreateFrame("Frame", nil, srcBox)
+        r:SetSize(LW - 2, ROW_H)
+        r:SetPoint("TOPLEFT", 1, -(i - 1) * ROW_H)
         r.bg = r:CreateTexture(nil, "BACKGROUND")
         r.bg:SetAllPoints(r)
-        UI.SetColor(r.bg, C.stone, 0)
-        if i < NUM_SRC then
-            r.sep = r:CreateTexture(nil, "ARTWORK")
-            r.sep:SetPoint("BOTTOMLEFT", 0, -1)
-            r.sep:SetPoint("BOTTOMRIGHT", 0, -1)
-            r.sep:SetHeight(1)
-            UI.SetColor(r.sep, C.edge, 0.42)
+        UI.SetColor(r.bg, C.stone2, 0)
+        if i > 1 then
+            local sep = r:CreateTexture(nil, "ARTWORK")
+            sep:SetPoint("TOPLEFT", UI.BOX_PAD, 0)
+            sep:SetPoint("TOPRIGHT", -UI.BOX_PAD, 0)
+            sep:SetHeight(1)
+            UI.SetColor(sep, C.edge, 0.70)
         end
         r:EnableMouse(true)
         r:RegisterForDrag("LeftButton")
 
-        r.accentBar = r:CreateTexture(nil, "ARTWORK")
-        r.accentBar:SetPoint("TOPLEFT", 0, 0)
-        r.accentBar:SetPoint("BOTTOMLEFT", 0, 0)
-        r.accentBar:SetWidth(2)
-        r.accentBar:Hide()
-
-        -- Subtle 6-dot drag grip on the left edge
+        -- Six dots: this row can be dragged
         r.gripDots = {}
         for col = 0, 1 do
             for row = 0, 2 do
                 local d = r:CreateTexture(nil, "ARTWORK")
                 d:SetSize(2, 2)
-                d:SetPoint("LEFT", r, "LEFT", 8 + col * 4, (1 - row) * 4)
+                d:SetPoint("LEFT", r, "LEFT", 11 + col * 4, (1 - row) * 4)
                 UI.SetColor(d, C.edge2, 0.90)
                 r.gripDots[#r.gripDots + 1] = d
             end
         end
 
         r.rank = UI.Text(r, 13, C.text3, "num")
-        r.rank:SetPoint("LEFT", 20, 0)
-        r.dot = r:CreateTexture(nil, "ARTWORK")
-        r.dot:SetSize(7, 7)
-        r.dot:SetPoint("LEFT", 35, 0)
-
-        r.name = UI.Text(r, 13, C.text, "strong")
-        r.name:SetPoint("TOPLEFT", 49, -4)
+        r.rank:SetPoint("LEFT", 26, 0)
+        r.name = UI.Text(r, 13, C.text, "body")
+        r.name:SetPoint("LEFT", 44, 0)
         r.name:SetWidth(170)
         r.name:SetJustifyH("LEFT")
         r.name:SetWordWrap(false)
 
-        r.status = UI.Text(r, 12, C.text3, "body")
-        r.status:SetPoint("TOPLEFT", 49, -20)
-
-        -- Box-free inline PRIMARY label right next to status (symmetric spacing around middot, zero nested box/chip)
-        r.primaryFs = UI.Text(r, 12, C.okText, "caps")
-        r.primaryFs:SetPoint("LEFT", r.status, "RIGHT", 0, 0)
-        r.primaryFs:SetText(" · " .. ns.Upper(L.PRIMARY_BADGE))
-        r.primaryFs:Hide()
-
-        local function setGripHover(on)
-            local col = on and C.text2 or C.edge2
-            for g = 1, #r.gripDots do
-                UI.SetColor(r.gripDots[g], col, on and 1 or 0.90)
-            end
-            if not dragFrom then
-                if on then
-                    UI.SetColor(r.bg, r._isPrimary and r._primaryBgCol or C.stone2, r._isPrimary and 0.52 or 0.55)
-                else
-                    UI.SetColor(r.bg, r._isPrimary and r._primaryBgCol or C.stone, r._isPrimary and r._primaryBgAlpha or 0)
-                end
-            end
+        -- The arrows do the same as dragging. They show under the pointer.
+        local function hover(on)
+            for g = 1, #r.gripDots do UI.SetColor(r.gripDots[g], on and C.text2 or C.edge2, on and 1 or 0.90) end
+            UI.SetColor(r.bg, C.stone2, on and not dragFrom and 0.55 or 0)
+            r.upBtn:SetAlpha(on and 1 or 0)
+            r.downBtn:SetAlpha(on and 1 or 0)
         end
-        r:SetScript("OnEnter", function() setGripHover(true) end)
-        r:SetScript("OnLeave", function() setGripHover(false) end)
-        r:SetScript("OnDragStart", function() startDrag(i) end)
+        local function enter(self)
+            hover(true)
+            local tip = _G.GameTooltip
+            if not tip or dragFrom then return end
+            tip:SetOwner(self, UI.TipAnchor(self))
+            tip:ClearLines()
+            UI.TipHeader(tip, r.name:GetText(), C.gold)
+            tip:AddLine(L.PRICE_HINT, C.text2[1], C.text2[2], C.text2[3], true)
+            tip:Show()
+        end
+        local function leave() hover(false); hideTip() end
+        r:SetScript("OnEnter", enter)
+        r:SetScript("OnLeave", leave)
+        r:SetScript("OnDragStart", function() hideTip(); startDrag(i) end)
         r:SetScript("OnDragStop", finishDrag)
 
         r.downBtn = UI.IconButton(r, 22, "chevron-down", C.text2, C.white, function()
-            ns.Prices.MovePriority(i, 1)
+            moveSource(i, i + 1)
             p:Refresh()
         end, true)
-        r.downBtn:SetPoint("RIGHT", -5, 0)
-
         r.upBtn = UI.IconButton(r, 22, "chevron-up", C.text2, C.white, function()
-            ns.Prices.MovePriority(i, -1)
+            moveSource(i, i - 1)
             p:Refresh()
         end, true)
-        r.upBtn:SetPoint("RIGHT", r.downBtn, "LEFT", -2, 0)
+        for _, b in ipairs({ r.upBtn, r.downBtn }) do
+            b:HookScript("OnEnter", function() hover(true) end)
+            b:HookScript("OnLeave", function() hover(false) end)
+        end
 
-        -- Shared UI.Switch primitive (zero copy-paste switches)
         local sw = UI.Switch(r,
             function()
                 return r._key and (r._key == "vendor" or ns.db.prices.enabled[r._key] ~= false)
@@ -2420,23 +2265,30 @@ local function buildPricesTab(parent)
                     p:Refresh()
                 end
             end)
-        sw:SetPoint("RIGHT", r.upBtn, "LEFT", -8, 0)
+        sw:SetPoint("RIGHT", -UI.BOX_PAD, 0)
+        sw:HookScript("OnEnter", function() hover(true) end)
+        sw:HookScript("OnLeave", function() hover(false) end)
         r.onBtn = sw
+        r.downBtn:SetPoint("RIGHT", -UI.BOX_PAD - 38, 0)
+        r.upBtn:SetPoint("RIGHT", r.downBtn, "LEFT", -2, 0)
+        hover(false)
 
         p.srcRows[i] = r
     end
 
-    -- Left footer: TSM price source, level with the quality filter on the right
-    addGroupRule(sView, LX, -399, LW)
-    local tsmLbl = UI.Text(sView, 13, C.text2, "strong")
-    tsmLbl:SetPoint("TOPLEFT", LX, -412)
-    tsmLbl:SetText(L.OPT_TSM_SOURCE)
-    p.tsmLbl = tsmLbl
+    p.missing = UI.Text(sView, 12, C.text3, "body")
+    p.missing:SetPoint("TOPLEFT", srcBox, "BOTTOMLEFT", 0, -8)
+    p.missing:SetWidth(LW)
+    p.missing:SetJustifyH("LEFT")
+    p.missing:SetWordWrap(true)
 
-    p.tsmHint = UI.Hint(sView, 12)
-    p.tsmHint:SetPoint("TOPRIGHT", sView, "TOPLEFT", LX + LW, -412)
+    -- TSM's own price source: only while TSM is installed and switched on
+    local tsmLbl = UI.Caption(sView, L.OPT_TSM_SOURCE)
+    p.tsmLbl = tsmLbl
+    p.tsmHint = UI.Text(sView, 12, C.amber, "body")
+    p.tsmHint:SetPoint("RIGHT", tsmLbl, "LEFT", LW, 0)
     p.tsmHint:SetJustifyH("RIGHT")
-    p.tsmHint:SetText(L.TSM_INACTIVE)
+    p.tsmHint:SetText(L.TSM_SOURCE_UNAVAILABLE)
 
     local tsmOptions = {
         { value = "DBMinBuyout",     label = "MinBuyout",  tipKey = "TIP_TSM_MINBUYOUT" },
@@ -2444,13 +2296,13 @@ local function buildPricesTab(parent)
         { value = "DBRegionSaleAvg", label = "RegionSale", tipKey = "TIP_TSM_REGION" },
         { value = "AHDBMinBuyout",   label = "AHDBMin",    tipKey = "TIP_TSM_AHDB" },
     }
-    p.tsmSeg = UI.Segmented(sView, LW, 26, tsmOptions, function() return ns.db.prices.tsmSource end, function(v)
+    p.tsmSeg = UI.Segmented(sView, LW, 28, tsmOptions, function() return ns.db.prices.tsmSource end, function(v)
         ns.db.prices.tsmSource = v
         ns.Prices.InvalidateCache()
         ns.Emit("PRICES_UPDATED")
         p:Refresh()
-    end, "stone")
-    p.tsmSeg:SetPoint("TOPLEFT", LX, -431)
+    end)
+    p.tsmSeg:SetPoint("TOPLEFT", tsmLbl, "BOTTOMLEFT", 0, -6)
     for i, button in ipairs(p.tsmSeg.buttons) do
         local option = tsmOptions[i]
         button:HookScript("OnEnter", function(self)
@@ -2460,8 +2312,7 @@ local function buildPricesTab(parent)
             tip:ClearLines()
             UI.TipHeader(tip, L.OPT_TSM_SOURCE, C.gold, option.value, C.text)
             tip:AddLine(L[option.tipKey], C.text2[1], C.text2[2], C.text2[3], true)
-            local tsmActive = ns.Prices.IsAvailable("tsm") and (ns.db.prices.enabled.tsm ~= false)
-            if tsmActive and not ns.Prices.IsTSMSourceValid(option.value) then
+            if not ns.Prices.IsTSMSourceValid(option.value) then
                 UI.TipSpacer(tip)
                 tip:AddLine(L.TIP_TSM_SOURCE_UNAVAILABLE, C.amber[1], C.amber[2], C.amber[3], true)
             end
@@ -2470,27 +2321,31 @@ local function buildPricesTab(parent)
         button:HookScript("OnLeave", hideTip)
     end
 
-    -- Right column: Costs & Fees -> Hairline -> Valuation & Filter (unique C.gold section icons across all 4 tabs)
-    groupHeading(sView, RX, -14, L.SEC_COSTS_FEES, "chart", C.gold)
+    -- Own prices per item live on a page of their own
+    p.rulesHead = UI.Caption(sView, L.SEC_ITEM_RULES)
+    p.rulesBtn = UI.Button(sView, LW, UI.ROW_H, L.RULES_BTN, "stone", function()
+        p.SetView("rules")
+    end)
+    p.rulesBtn:SetPoint("TOPLEFT", p.rulesHead, "BOTTOMLEFT", 0, -6)
+    p.rulesBtn:SetShown(p.rulesView ~= nil)
+    p.rulesHead:SetShown(p.rulesView ~= nil)
 
-    p.tAH = UI.Toggle(sView, RW, L.OPT_AH_CUT, L.OPT_AH_CUT_SUB,
+    -- Right: what is taken off, how loot is valued
+    local costs = UI.Box(sView, RX, -PAGE_Y, RW, L.SEC_COSTS_FEES)
+    p.tAH = costs:Add(UI.Toggle(costs, costs.inner, L.OPT_AH_CUT, nil,
         function() return ns.db.prices.deductAHCut end,
         function(v)
             ns.db.prices.deductAHCut = v
             ns.Prices.InvalidateCache()
             ns.Emit("PRICES_UPDATED")
-        end, 38)
-    p.tAH:SetPoint("TOPLEFT", RX, -40)
-
-    p.tRep = UI.Toggle(sView, RW, L.OPT_REPAIRS, L.OPT_REPAIRS_SUB,
+        end))
+    p.tRep = costs:Add(UI.Toggle(costs, costs.inner, L.OPT_REPAIRS, nil,
         function() return ns.db.prices.deductRepairs end,
         function(v)
             ns.db.prices.deductRepairs = v
             ns.Emit("TRACKER_UPDATED")
-        end, 38)
-    p.tRep:SetPoint("TOPLEFT", RX, -84)
-
-    p.tCons = UI.Toggle(sView, RW, L.OPT_CONSUMABLES, L.OPT_CONSUMABLES_SUB,
+        end))
+    p.tCons = costs:Add(UI.Toggle(costs, costs.inner, L.OPT_CONSUMABLES, nil,
         function() return ns.db.prices.deductConsumables end,
         function(v)
             ns.db.prices.deductConsumables = v
@@ -2498,49 +2353,27 @@ local function buildPricesTab(parent)
                 ns.Tracker.SnapshotConsumables()
             end
             ns.Emit("TRACKER_UPDATED")
-        end, 38)
-    p.tCons:SetPoint("TOPLEFT", RX, -128)
+        end))
 
-    addGroupRule(sView, RX, -176, RW)
-
-    groupHeading(sView, RX, -190, L.SEC_VALUATION_FILTER, "disenchant", C.gold)
-
-    p.rulesBtn = UI.ActionButton(sView, 126, 22, "coins", L.RULES_BTN, "stone", function()
-        p.SetView("rules")
-    end)
-    p.rulesBtn:SetPoint("TOPRIGHT", sView, "TOPLEFT", RX + RW, -186)
-    p.rulesBtn:SetShown(p.rulesView ~= nil)
-
-    p.tBoP = UI.Toggle(sView, RW, L.OPT_BOP_DE, L.OPT_BOP_DE_SUB,
+    local value = UI.Box(sView, RX, -PAGE_Y - 20 - costs.used - 18, RW, L.SEC_VALUATION_FILTER)
+    p.tBoP = value:Add(UI.Toggle(value, value.inner, L.OPT_BOP_DE, L.OPT_BOP_DE_SUB,
         function() return ns.db.prices.bopUseDisenchant end,
         function(v)
             ns.db.prices.bopUseDisenchant = v
             ns.Prices.InvalidateCache()
             ns.Emit("PRICES_UPDATED")
-        end, 38)
-    p.tBoP:SetPoint("TOPLEFT", RX, -216)
-
-    p.tTrashBoE = UI.Toggle(sView, RW, L.OPT_TRASH_BOE, L.OPT_TRASH_BOE_SUB,
+        end))
+    p.tTrashBoE = value:Add(UI.Toggle(value, value.inner, L.OPT_TRASH_BOE, L.OPT_TRASH_BOE_SUB,
         function() return ns.db.prices.protectTrashBoE ~= false end,
         function(v)
             ns.db.prices.protectTrashBoE = v
             ns.Prices.InvalidateCache()
             ns.Emit("PRICES_UPDATED")
-        end, 38)
-    p.tTrashBoE:SetPoint("TOPLEFT", RX, -260)
+        end))
 
-    p.tDemonicRune = UI.Toggle(sView, RW, L.OPT_DEMONIC_RUNE, L.OPT_DEMONIC_RUNE_SUB,
-        function() return ns.db.prices.demonicRuneAsDarkRune == true end,
-        function(v)
-            ns.db.prices.demonicRuneAsDarkRune = v
-            ns.Prices.InvalidateCache()
-            ns.Emit("PRICES_UPDATED")
-        end, 38)
-    p.tDemonicRune:SetPoint("TOPLEFT", RX, -304)
-
-    local profitLbl = UI.Text(sView, 13, C.text2, "strong")
-    profitLbl:SetPoint("TOPLEFT", RX, -355)
-    profitLbl:SetText(L.OPT_MIN_PROFIT)
+    local belowValue = -PAGE_Y - 40 - costs.used - 18 - value.used - 18
+    local profitLbl = UI.Caption(sView, L.OPT_MIN_PROFIT)
+    profitLbl:SetPoint("TOPLEFT", RX, belowValue)
 
     local margins = {
         { value = 0,  label = "0%" },
@@ -2549,12 +2382,12 @@ local function buildPricesTab(parent)
         { value = 20, label = "20%" },
         { value = 30, label = "30%" },
     }
-    p.profitSeg = UI.Segmented(sView, RW, 24, margins, ns.Prices.GetMinProfitPct, function(v)
+    p.profitSeg = UI.Segmented(sView, RW, 28, margins, ns.Prices.GetMinProfitPct, function(v)
         ns.db.prices.deMinMarginPct = v
         ns.Prices.InvalidateCache()
         ns.Emit("PRICES_UPDATED")
-    end, "stone")
-    p.profitSeg:SetPoint("TOPLEFT", RX, -374)
+    end)
+    p.profitSeg:SetPoint("TOPLEFT", RX, belowValue - 20)
     for i, button in ipairs(p.profitSeg.buttons) do
         local option = margins[i]
         button:HookScript("OnEnter", function(self)
@@ -2573,19 +2406,18 @@ local function buildPricesTab(parent)
         button:HookScript("OnLeave", hideTip)
     end
 
-    local qLbl = UI.Text(sView, 13, C.text2, "strong")
-    qLbl:SetPoint("TOPLEFT", RX, -412)
-    qLbl:SetText(L.OPT_MIN_QUALITY)
+    local qLbl = UI.Caption(sView, L.OPT_MIN_QUALITY)
+    qLbl:SetPoint("TOPLEFT", RX, belowValue - 66)
 
-    p.qSeg = UI.Segmented(sView, RW, 26, {
+    p.qSeg = UI.Segmented(sView, RW, 28, {
         { value = 0, label = L.QUALITY_0, dotColor = UI.QUALITY[0] },
         { value = 1, label = L.QUALITY_1, dotColor = UI.QUALITY[1] },
         { value = 2, label = L.QUALITY_2, dotColor = UI.QUALITY[2] },
         { value = 3, label = L.QUALITY_3, dotColor = UI.QUALITY[3] },
     }, function() return ns.db.prices.minQuality end, function(v)
         ns.db.prices.minQuality = v
-    end, "stone")
-    p.qSeg:SetPoint("TOPLEFT", RX, -431)
+    end)
+    p.qSeg:SetPoint("TOPLEFT", RX, belowValue - 86)
 
     function p:Refresh()
         if viewMode == "rules" and p.rulesView then
@@ -2593,109 +2425,69 @@ local function buildPricesTab(parent)
             return
         end
         local ruleCount = ns.Prices.CountItemRules()
-        if ruleCount > 0 then
-            p.rulesBtn:SetAction("coins", L.RULES_BTN_FMT:format(ruleCount))
-            p.rulesBtn:SetPalette(C.stone2, C.stone3, C.gold, C.gold, C.gold, C.gold, 0.70)
-        else
-            p.rulesBtn:SetAction("coins", L.RULES_BTN)
-            p.rulesBtn:SetPalette(C.stone2, C.stone3, C.edge, C.edge2, C.text2, C.text3, 0.70)
-        end
-        local prio = ns.db.prices.priority
-        local primaryIdx = nil
+        p.rulesBtn.label:SetText(ruleCount > 0 and L.RULES_BTN_FMT:format(ruleCount) or L.RULES_BTN)
+
+        local prio, missing = ns.db.prices.priority, {}
+        srcCount = 0
         for i = 1, #prio do
             local key = prio[i]
-            if ns.Prices.IsAvailable(key) and (key == "vendor" or ns.db.prices.enabled[key] ~= false) then
-                primaryIdx = i
-                break
-            end
-        end
-
-        for i = 1, NUM_SRC do
-            local r = p.srcRows[i]
-            local key = prio[i]
-            r._key = key
-            r.upBtn:SetSoftDisabled(i == 1)
-            r.downBtn:SetSoftDisabled(i == #prio)
-            local avail = ns.Prices.IsAvailable(key)
-            local on = (key == "vendor") or (ns.db.prices.enabled[key] ~= false)
-            local isPrimary = (i == primaryIdx)
-
-            r.rank:SetText(tostring(i))
-            r.name:SetText(L[SOURCE_NAMES[key]] or key)
-
-            if key == "vendor" then
-                UI.SetColor(r.dot, C.gold, 1)
-                r.status:SetText(L.STATUS_FALLBACK)
-                r.status:SetTextColor(C.text3[1], C.text3[2], C.text3[3], 1)
-                r.onBtn:Hide()
-            else
-                UI.SetColor(r.dot, avail and C.ok or C.edge2, 1)
-                r.status:SetText(avail and L.STATUS_READY or L.STATUS_MISSING)
-                local sc = avail and C.okText or C.text3
-                r.status:SetTextColor(sc[1], sc[2], sc[3], 1)
-                r.onBtn:Show()
-                r.onBtn:SetUnavailable(not avail)
-                r.onBtn:Sync()
-            end
-
-            if isPrimary then
-                local isVnd = (key == "vendor")
-                local accCol = isVnd and C.gold or C.ok
-                local txtCol = isVnd and C.gold or C.okText
-                r._isPrimary = true
-                r._primaryBgCol = C.stone
-                r._primaryBgAlpha = 0.36
-                UI.SetColor(r.bg, C.stone, 0.36)
-                UI.SetColor(r.accentBar, accCol, 0.95)
-                r.accentBar:Show()
-                r.primaryFs:SetTextColor(txtCol[1], txtCol[2], txtCol[3], 1)
-                r.primaryFs:Show()
-                r.name:SetTextColor(C.white[1], C.white[2], C.white[3], 1)
-                r.rank:SetTextColor(accCol[1], accCol[2], accCol[3], 1)
+            if key == "vendor" or ns.Prices.IsAvailable(key) then
+                srcCount = srcCount + 1
+                local r = p.srcRows[srcCount]
+                local on = key == "vendor" or ns.db.prices.enabled[key] ~= false
+                r._key, r._prio = key, i
+                r.rank:SetText(tostring(srcCount))
+                r.name:SetText(L[SOURCE_NAMES[key]] or key)
+                local nc = on and C.text or C.text3
+                r.name:SetTextColor(nc[1], nc[2], nc[3], 1)
                 r:SetAlpha(1)
+                r.onBtn:SetShown(key ~= "vendor")
+                r.onBtn:Sync()
+                r:Show()
             else
-                r._isPrimary = false
-                r._primaryBgCol = nil
-                r._primaryBgAlpha = nil
-                UI.SetColor(r.bg, C.stone, 0)
-                r.accentBar:Hide()
-                r.primaryFs:Hide()
-                r.rank:SetTextColor(C.text3[1], C.text3[2], C.text3[3], 1)
-                if not avail and key ~= "vendor" then
-                    r.name:SetTextColor(C.text2[1], C.text2[2], C.text2[3], 1)
-                    r:SetAlpha(0.83)
-                elseif not on then
-                    r.name:SetTextColor(C.text3[1], C.text3[2], C.text3[3], 1)
-                    r:SetAlpha(0.77)
-                else
-                    r.name:SetTextColor(C.text[1], C.text[2], C.text[3], 1)
-                    r:SetAlpha(1)
-                end
+                missing[#missing + 1] = L[SOURCE_NAMES[key]] or key
             end
         end
+        for i = srcCount + 1, NUM_SRC do
+            p.srcRows[i]._key = nil
+            p.srcRows[i]:Hide()
+        end
+        for i = 1, srcCount do
+            p.srcRows[i].upBtn:SetSoftDisabled(i == 1)
+            p.srcRows[i].downBtn:SetSoftDisabled(i == srcCount)
+        end
+        srcBox:SetHeight(srcCount * ROW_H)
+        p.missing:SetShown(#missing > 0)
+        p.missing:SetText(#missing > 0 and L.PRICE_MISSING:format(table.concat(missing, ", ")) or "")
 
         local tsmActive = ns.Prices.IsAvailable("tsm") and (ns.db.prices.enabled.tsm ~= false)
-        local tsmSrcOk = (not tsmActive) or ns.Prices.IsTSMSourceValid(ns.db.prices.tsmSource)
-        p.tsmSeg:SetSoftDisabled(not tsmActive)
+        p.tsmLbl:SetShown(tsmActive)
+        p.tsmSeg:SetShown(tsmActive)
+        p.tsmHint:SetShown(tsmActive and not ns.Prices.IsTSMSourceValid(ns.db.prices.tsmSource))
         p.tsmSeg:Sync()
-        if not tsmActive then
-            p.tsmHint:SetText(L.TSM_INACTIVE)
-            p.tsmHint:SetTextColor(C.text3[1], C.text3[2], C.text3[3], 1)
-            p.tsmHint:Show()
-        elseif not tsmSrcOk then
-            p.tsmHint:SetText(L.TSM_SOURCE_UNAVAILABLE)
-            p.tsmHint:SetTextColor(C.amber[1], C.amber[2], C.amber[3], 1)
-            p.tsmHint:Show()
-        else
-            p.tsmHint:Hide()
+
+        -- Below the sources everything moves up with them
+        local y = -PAGE_Y - 20 - srcCount * ROW_H
+        if #missing > 0 then
+            -- The client may not have measured a fresh text yet: never less than its width asks for.
+            local h = p.missing.GetStringHeight and p.missing:GetStringHeight() or 0
+            local w = p.missing.GetUnboundedStringWidth and p.missing:GetUnboundedStringWidth() or 0
+            local lines = ns.PlainNum(w) and math.ceil(w * 1.05 / LW) or 1
+            y = y - 8 - math.max(15 * math.max(1, lines), ns.PlainNum(h) and math.ceil(h) or 0)
         end
+        if tsmActive then
+            tsmLbl:ClearAllPoints()
+            tsmLbl:SetPoint("TOPLEFT", LX, y - 18)
+            y = y - 18 - 20 - 28
+        end
+        p.rulesHead:ClearAllPoints()
+        p.rulesHead:SetPoint("TOPLEFT", LX, y - 18)
 
         p.tAH:Sync()
         p.tRep:Sync()
         p.tCons:Sync()
         p.tBoP:Sync()
         p.tTrashBoE:Sync()
-        p.tDemonicRune:Sync()
         p.profitSeg:Sync()
         p.qSeg:Sync()
     end
@@ -2706,60 +2498,45 @@ local function buildHudTab(parent)
     local L = ns.L
     local p = CreateFrame("Frame", nil, parent)
     p:SetAllPoints(parent)
-    addCenterDivider(p)
-
     local function changed() ns.Emit("HUD_CHANGED") end
     local LX, LW = SET_LX, SET_LW
     local RX, RW = SET_RX, SET_RW
 
-    -- Left column: Appearance -> Hairline -> Behavior (unified icon + C.text2 caps headings)
-    groupHeading(p, LX, -14, L.SEC_HUD_MODE, "expand", C.gold)
+    -- The page's own switch stands beside its title
+    local title = pageTitle(p, L.TAB_HUD)
+    p.tShow = UI.Switch(p, function() return ns.db.hud.shown end, function(v) ns.HUD.SetShown(v) end)
+    p.tShow:SetPoint("LEFT", title, "RIGHT", 14, 0)
 
-    -- Unified calm stone + 2px HIVE-Ember underline language across all segmented controls
-    p.modeSeg = UI.Segmented(p, LW, 28, {
+    local look = UI.Box(p, LX, -PAGE_Y, LW, L.SEC_HUD_MODE)
+    p.modeSeg = UI.Segmented(look, look.inner, 28, {
         { value = "compact", label = L.MODE_COMPACT },
         { value = "micro", label = L.MODE_MICRO },
     }, function() return ns.db.hud.mode end, function(v)
         ns.HUD.SetMode(v)
-    end, "stone")
-    p.modeSeg:SetPoint("TOPLEFT", LX, -72)
-    p.tShow = UI.Toggle(p, LW, L.OPT_SHOW_HUD, nil,
-        function() return ns.db.hud.shown end,
-        function(v) ns.HUD.SetShown(v) end)
-    p.tShow:SetPoint("TOPLEFT", LX, -38)
+    end)
+    look:Add(p.modeSeg, 44)
 
-    p.scaleSl = UI.Slider(p, LW, L.OPT_SCALE, 0.70, 1.50, 0.05,
+    p.scaleSl = UI.Slider(look, look.inner, L.OPT_SCALE, 0.70, 1.50, 0.05,
         function(v) return ("%d%%"):format(math.floor(v * 100 + 0.5)) end,
         function() return ns.db.hud.scale end,
         function(v) ns.db.hud.scale = v; changed() end, 1.0)
-    p.scaleSl:SetPoint("TOPLEFT", LX, -114)
+    look:Add(p.scaleSl, 50)
 
-    p.alphaSl = UI.Slider(p, LW, L.OPT_OPACITY, 0.0, 1.0, 0.05,
+    p.alphaSl = UI.Slider(look, look.inner, L.OPT_OPACITY, 0.0, 1.0, 0.05,
         function(v) return ("%d%%"):format(math.floor(v * 100 + 0.5)) end,
         function() return ns.db.hud.bgAlpha end,
         function(v) ns.db.hud.bgAlpha = v; changed() end)
-    p.alphaSl:SetPoint("TOPLEFT", LX, -162)
+    look:Add(p.alphaSl, 50)
 
-    p.tFrame = UI.Toggle(p, LW, L.OPT_FRAMELESS, nil,
+    p.tFrame = look:Add(UI.Toggle(look, look.inner, L.OPT_FRAMELESS, nil,
         function() return ns.db.hud.frameless end,
-        function(v) ns.db.hud.frameless = v; changed() end)
-    p.tFrame:SetPoint("TOPLEFT", LX, -210)
+        function(v) ns.db.hud.frameless = v; changed() end))
 
-    addGroupRule(p, LX, -243, LW)
-
-    groupHeading(p, LX, -258, L.SEC_HUD_BEHAVIOR, "lock", C.gold)
-
-    p.tLock = UI.Toggle(p, LW, L.OPT_LOCK_HUD, nil,
-        function() return ns.db.hud.locked end,
-        function(v) ns.db.hud.locked = v; changed() end)
-    p.tLock:SetPoint("TOPLEFT", LX, -284)
-
-    p.tClick = UI.Toggle(p, LW, L.OPT_COMBAT_CLICK, L.OPT_COMBAT_CLICK_SUB,
-        function() return ns.db.hud.clickThroughCombat end,
-        function(v) ns.db.hud.clickThroughCombat = v; changed() end)
-    p.tClick:SetPoint("TOPLEFT", LX, -318)
-
-    p.tAutoPause = UI.Toggle(p, LW, L.OPT_AUTO_PAUSE, nil,
+    local behave = UI.Box(p, LX, -PAGE_Y - 20 - look.used - 18, LW, L.SEC_HUD_BEHAVIOR)
+    p.tAutoStart = behave:Add(UI.Toggle(behave, behave.inner, L.OPT_AUTO_START, nil,
+        function() return ns.db.hud.autoStart == true end,
+        function(v) ns.db.hud.autoStart = v; changed() end))
+    p.tAutoPause = behave:Add(UI.Toggle(behave, behave.inner, L.OPT_AUTO_PAUSE, nil,
         function() return ns.db.hud.autoPauseIdle end,
         function(v)
             ns.db.hud.autoPauseIdle = v
@@ -2767,70 +2544,55 @@ local function buildHudTab(parent)
                 ns.Tracker.CheckIdleAutoPause()
             end
             changed()
-        end)
-    p.tAutoPause:SetPoint("TOPLEFT", LX, -380)
-
-    p.tMini = UI.Toggle(p, LW, L.OPT_MINIMAP, nil,
+        end))
+    p.tClick = behave:Add(UI.Toggle(behave, behave.inner, L.OPT_COMBAT_CLICK, nil,
+        function() return ns.db.hud.clickThroughCombat end,
+        function(v) ns.db.hud.clickThroughCombat = v; changed() end))
+    p.tLock = behave:Add(UI.Toggle(behave, behave.inner, L.OPT_LOCK_HUD, nil,
+        function() return ns.db.hud.locked end,
+        function(v) ns.db.hud.locked = v; changed() end))
+    p.tMini = behave:Add(UI.Toggle(behave, behave.inner, L.OPT_MINIMAP, nil,
         function() return ns.db.minimap.show end,
         function(v)
             ns.db.minimap.show = v
             if ns.MinimapButton then ns.MinimapButton.Refresh() end
-        end)
-    p.tMini:SetPoint("TOPLEFT", LX, -416)
+        end))
 
-    -- Right column: Shown in HUD -> Hairline -> Instances & Alerts
-    groupHeading(p, RX, -14, L.SEC_HUD_PARTS, "gear", C.gold)
-
-    p.microHint = UI.Hint(p, 12, C.amber)
-    p.microHint:SetPoint("TOPRIGHT", p, "TOPLEFT", RX + RW, -14)
-    p.microHint:SetJustifyH("RIGHT")
-    p.microHint:SetText(L.MICRO_MODE_ACTIVE)
-    p.microHint:Hide()
-
+    local shown = UI.Box(p, RX, -PAGE_Y, RW, L.SEC_HUD_PARTS)
     local parts = {
         { key = "showSessionTotal", label = L.PART_TOTAL },
         { key = "showSplit",        label = L.PART_SPLIT, tileOnly = true },
+        { key = "showLootTicker",   label = L.PART_LOOT,  tileOnly = true },
         { key = "showRunTimer",     label = L.PART_RUN },
         { key = "showResetBtn",     label = L.PART_RESET },
         { key = "showDisenchant",   label = L.PART_DE },
         { key = "showBagActions",   label = L.PART_BAG_ACTIONS },
-        { key = "showLootTicker",   label = L.PART_LOOT,  tileOnly = true },
     }
     p.partToggles = {}
     p.partDefs = parts
     for i = 1, #parts do
         local def = parts[i]
-        local t = UI.Toggle(p, RW, def.label, nil,
+        p.partToggles[i] = shown:Add(UI.Toggle(shown, shown.inner, def.label, nil,
             function() return ns.db.hud[def.key] end,
-            function(v) ns.db.hud[def.key] = v; changed() end)
-        t:SetPoint("TOPLEFT", RX, -38 - (i - 1) * 32)
-        p.partToggles[i] = t
+            function(v) ns.db.hud[def.key] = v; changed() end))
     end
-
-    addGroupRule(p, RX, -269, RW)
-
-    groupHeading(p, RX, -284, L.SEC_HUD_INSTANCES_ALERTS, "dungeon", C.gold)
-
-    local lLbl = UI.Text(p, 13, C.text2, "strong")
-    lLbl:SetPoint("TOPLEFT", RX, -315)
-    lLbl:SetText(L.PART_LOCKOUTS)
-
-    p.lockSeg = UI.Segmented(p, RW, 24, {
+    local lockRow = shown:Add(UI.Row(shown, shown.inner, L.PART_LOCKOUTS, 40))
+    p.lockSeg = UI.Segmented(lockRow, 162, 26, {
         { value = "auto",   label = L.LOCK_AUTO },
         { value = "always", label = L.LOCK_ALWAYS },
         { value = "off",    label = L.LOCK_OFF },
     }, function() return ns.db.hud.lockoutDisplay end, function(v)
         ns.db.hud.lockoutDisplay = v
         changed()
-    end, "stone")
-    p.lockSeg:SetPoint("TOPLEFT", RX, -336)
+    end)
+    p.lockSeg:SetPoint("RIGHT", 0, 0)
 
-    p.tDrop = UI.Toggle(p, RW, L.PART_DROP_ALERT, nil,
+    local drops = UI.Box(p, RX, -PAGE_Y - 20 - shown.used - 18, RW, L.SEC_HUD_INSTANCES_ALERTS)
+    p.tDrop = drops:Add(UI.Toggle(drops, drops.inner, L.PART_DROP_ALERT, nil,
         function() return ns.db.hud.dropAlert end,
-        function(v) ns.db.hud.dropAlert = v; changed() end)
-    p.tDrop:SetPoint("TOPLEFT", RX, -374)
-
-    p.dropSeg = UI.Segmented(p, RW, 24, {
+        function(v) ns.db.hud.dropAlert = v; changed() end))
+    local dropRow = drops:Add(UI.Row(drops, drops.inner, L.PART_DROP_FROM, 40))
+    p.dropSeg = UI.Segmented(dropRow, 184, 26, {
         { value = 10,  label = "10g" },
         { value = 20,  label = "20g" },
         { value = 50,  label = "50g" },
@@ -2838,8 +2600,8 @@ local function buildHudTab(parent)
     }, function() return ns.db.hud.dropAlertGold end, function(v)
         ns.db.hud.dropAlertGold = v
         changed()
-    end, "stone")
-    p.dropSeg:SetPoint("TOPLEFT", RX, -411)
+    end)
+    p.dropSeg:SetPoint("RIGHT", 0, 0)
 
     function p:Refresh()
         local isMicro = (ns.db.hud.mode == "micro")
@@ -2853,7 +2615,7 @@ local function buildHudTab(parent)
         p.tClick:Sync()
         p.tMini:Sync()
         p.tAutoPause:Sync()
-        p.microHint:SetShown(isMicro)
+        p.tAutoStart:Sync()
         for i = 1, #p.partToggles do
             local t = p.partToggles[i]
             if p.partDefs[i].tileOnly then
@@ -2955,7 +2717,6 @@ function Window.SelectTab(id)
         if pages[k] then pages[k]:SetShown(on) end
         if btn then
             btn.line:SetShown(on)
-            btn.activeBg:SetShown(on)
             btn._active = on
             if on then
                 UI.SetColor(btn.hover, C.stone2, 0)
@@ -2977,7 +2738,7 @@ local function build()
     frame:SetPoint("CENTER", 0, 20)
     frame:SetFrameStrata("DIALOG")
     frame:Hide()
-    UI.Slab(frame, C.night, 0.97, C.edge)
+    UI.Slab(frame, C.void, 0.98, C.edge)
     UI.OuterKeyline(frame, 0.85)
     UI.MakeDraggable(frame, nil, function()
         Window.Refresh()
@@ -2994,16 +2755,11 @@ local function build()
         table.insert(UISpecialFrames, "HIVEFarmWindow")
     end
 
-    -- Topbar (44px) with Obsidian sheen, vertical brand rule, text-only tabs & live status pill
+    -- Topbar: mark with the written name, the four pages, live rate or Share, close
     local top = CreateFrame("Frame", nil, frame)
     top:SetPoint("TOPLEFT", 1, -1)
     top:SetPoint("TOPRIGHT", -1, -1)
-    top:SetHeight(44)
-    local topBg = top:CreateTexture(nil, "BACKGROUND")
-    topBg:SetAllPoints(top)
-    UI.SetColor(topBg, C.void, 1)
-    local topSheen = UI.AddSheen(top, 22)
-    topSheen:SetAlpha(0.85)
+    top:SetHeight(52)
     local topDiv = top:CreateTexture(nil, "ARTWORK")
     topDiv:SetPoint("BOTTOMLEFT", 0, 0)
     topDiv:SetPoint("BOTTOMRIGHT", 0, 0)
@@ -3011,18 +2767,13 @@ local function build()
     UI.SetColor(topDiv, C.edge, 1)
 
     local icon = UI.Unsnap(top:CreateTexture(nil, "ARTWORK"))
-    icon:SetPoint("LEFT", 12, 0)
-
+    icon:SetPoint("LEFT", PAD - 2, 0)
     local wm = UI.Unsnap(top:CreateTexture(nil, "ARTWORK"))
-    wm:SetPoint("LEFT", icon, "RIGHT", 8, 0)
+    wm:SetPoint("TOPLEFT", icon, "TOPRIGHT", 8, -2)
     ns.Media.SetHeader(top, icon, wm, "window")
-
-    local sub = UI.Text(top, 13, C.text2, "caps")
-    sub:SetPoint("LEFT", wm, "RIGHT", 7, 0)
+    local sub = UI.Text(top, 16, C.gold, "title")
+    sub:SetPoint("TOPLEFT", wm, "BOTTOMLEFT", 0, -2)
     sub:SetText(L.ADDON_SUB)
-
-    local brandRule = UI.VRule(top, 18)
-    brandRule:SetPoint("LEFT", top, "LEFT", 166, 0)
 
     local close = UI.IconButton(top, 26, "close", C.text2, C.emberRim, function() frame:Hide() end, true)
     close:SetPoint("RIGHT", -10, 0)
@@ -3168,7 +2919,7 @@ local function build()
         { id = "prices",  label = L.TAB_PRICES },
         { id = "hud",     label = L.TAB_HUD },
     }
-    local tabX = 180
+    local tabX = 138
     for i = 1, #tabDefs do
         local def = tabDefs[i]
         local b = CreateFrame("Button", nil, top)
@@ -3178,15 +2929,9 @@ local function build()
         local tw = b.fs.GetStringWidth and b.fs:GetStringWidth() or 0
         if not ns.PlainNum(tw) or tw <= 0 then tw = #tostring(def.label) * 7 end
         local bw = math.max(64, math.ceil(tw) + 28)
-        b:SetSize(bw, 44)
+        b:SetSize(bw, 52)
         b:SetPoint("LEFT", tabX, 0)
         tabX = tabX + bw + 2
-
-        b.activeBg = b:CreateTexture(nil, "BACKGROUND")
-        b.activeBg:SetPoint("TOPLEFT", 2, -5)
-        b.activeBg:SetPoint("BOTTOMRIGHT", -2, 2)
-        UI.SetColor(b.activeBg, C.stone, 0.65)
-        b.activeBg:Hide()
 
         b.hover = b:CreateTexture(nil, "BACKGROUND", nil, 1)
         b.hover:SetPoint("TOPLEFT", 2, -5)
@@ -3218,19 +2963,16 @@ local function build()
 
     -- Content container
     body = CreateFrame("Frame", nil, frame)
-    body:SetPoint("TOPLEFT", 0, -45)
+    body:SetPoint("TOPLEFT", 0, -53)
     body:SetPoint("BOTTOMRIGHT", 0, 29)
 
     pages = {}
 
-    -- Footer (28px, Regular 12px meta + ghost Quick Tour button)
+    -- Footer: version, command, tour
     local foot = CreateFrame("Frame", nil, frame)
     foot:SetPoint("BOTTOMLEFT", 1, 1)
     foot:SetPoint("BOTTOMRIGHT", -1, 1)
     foot:SetHeight(28)
-    local footBg = foot:CreateTexture(nil, "BACKGROUND")
-    footBg:SetAllPoints(foot)
-    UI.SetColor(footBg, C.void, 1)
     local footDiv = foot:CreateTexture(nil, "ARTWORK")
     footDiv:SetPoint("TOPLEFT", 0, 0)
     footDiv:SetPoint("TOPRIGHT", 0, 0)
@@ -3238,11 +2980,11 @@ local function build()
     UI.SetColor(footDiv, C.edge, 0.80)
 
     local footTxt = UI.Text(foot, 12, C.text3, "body")
-    footTxt:SetPoint("LEFT", 14, 0)
-    footTxt:SetText("HIVE Farm " .. ns.VERSION .. " · WoW Forever")
+    footTxt:SetPoint("LEFT", PAD - 1, 0)
+    footTxt:SetText(ns.VERSION .. " · /hf")
 
     local tourBtn = CreateFrame("Button", nil, foot)
-    tourBtn:SetSize(88, 22)
+    tourBtn:SetSize(64, 22)
     tourBtn:SetPoint("RIGHT", -10, 0)
     tourBtn.bg = tourBtn:CreateTexture(nil, "BACKGROUND")
     tourBtn.bg:SetAllPoints(tourBtn)

@@ -1,5 +1,5 @@
--- Media.lua: OFL 1.1 Inter typography (crisp on WoW UI scales — never Expressway),
--- chosen 2C brand logo (128x128 TGA), 64x64 vector UI icons and obsidian sheen.
+-- Media.lua: the HIVE window faces (OFL 1.1: Inter, Big Shoulders, Barlow; never Expressway),
+-- the family mark (horse with a money sack), 64x64 vector UI icons and obsidian sheen.
 local _, ns = ...
 
 local Media = {}
@@ -8,10 +8,15 @@ ns.Media = Media
 local BASE = "Interface\\AddOns\\HIVEFarm\\Media\\"
 Media.FONT_BODY   = BASE .. "Fonts\\Inter-Regular.ttf"
 Media.FONT_STRONG = BASE .. "Fonts\\Inter-SemiBold.ttf"
+-- Titles and small caps of the window, as in HIVE Guild Tools and HIVE Combat. Only for HIVE's own
+-- words: item, zone and player names stay on Inter.
+Media.FONT_TITLE  = BASE .. "Fonts\\BigShouldersDisplay-Black.ttf"
+Media.FONT_SECTION = BASE .. "Fonts\\BarlowCondensed-BoldCaps.ttf"
 
 Media.ICON = BASE .. "Brand\\icon"
 Media.ICON_ROUND = BASE .. "Brand\\icon-round"
 Media.ICON_FRAMELESS = BASE .. "Brand\\icon-frameless"
+Media.SIGNET = BASE .. "Brand\\signet"
 Media.CHAT_ICON = BASE .. "Brand\\icon-64"
 Media.HEADER = BASE .. "Brand\\header"
 Media.WORDMARK = BASE .. "Brand\\wordmark"
@@ -63,35 +68,38 @@ local function smallRect(tex, x, y, w, h)
     return true
 end
 
-function Media.SetHeader(parent, icon, title, mode, floating)
+-- Beside the written name stands the horse alone. The micro bar has no name, so there it carries its sack.
+local HORSE = { { 23, 2, 1, 20 }, { 28, 24, 1, 26 }, { 32, 52, 1, 30 }, { 36.5, 84, 1, 34 }, { 46, 84, 37, 39 } }
+local SACK = { { 23, 2, 37, 20 }, { 28, 24, 37, 26 }, { 36, 52, 37, 30 } }
+local HEAD_SIZE = { micro = 20, compact = 26, window = 34 }
+
+function Media.SetHeader(parent, icon, title, mode)
     local scale = 1 / ns.UI.Pixel(parent)
-    local size = mode == "micro" and 20 or 26
+    local size = HEAD_SIZE[mode] or 26
     local pixels = size * scale
-    local x, y, side
-    if pixels < 23 then
-        x, y, side = floating and 86 or 62, 1, 20
-    elseif pixels < 28 then
-        x, y, side = floating and 32 or 2, 1, 26
-    elseif pixels < 35 then
-        x, y, side = floating and 78 or 44, 73, 30
-    else
-        x, y, side = floating and 2 or 74, floating and 66 or 30, 39
+    local rects = mode == "micro" and SACK or HORSE
+    local set
+    for i = 1, #rects do
+        local r = rects[i]
+        if pixels < r[1] then
+            set = smallRect(icon, r[2], r[3], r[4], r[4])
+            break
+        end
     end
     icon:SetSize(size, size)
-    if pixels > 46 or not smallRect(icon, x, y, side, side) then
-        Media.SetTex(icon, floating and Media.ICON_FRAMELESS or Media.ICON)
+    if not set then
+        Media.SetTex(icon, mode == "micro" and Media.ICON_FRAMELESS or Media.SIGNET)
         icon:SetTexCoord(0, 1, 0, 1)
     end
     if not title then return end
-    local large = mode == "window"
-    local w, h = large and 68 or 60, large and 16 or 14
+    local w, h = 60, 14
     title:SetSize(w, h)
     local width = w * scale
     local sourceW, top, sourceH
     if width < 64 then
-        sourceW, top, sourceH = 60, 30, 14
+        sourceW, top, sourceH = 60, 75, 14
     elseif width < 79 then
-        sourceW, top, sourceH = 68, 47, 16
+        sourceW, top, sourceH = 68, 90, 16
     else
         sourceW, top, sourceH = 90, 107, 21
     end
@@ -197,15 +205,23 @@ function Media.SetZone(tex, name, key)
     return true
 end
 
--- style: "body" (default) | "strong" | "num" | "caps"
+-- style: "body" (default) | "strong" | "num" | "caps" | "title" | "section"
 function Media.SetFont(fs, size, style, flags)
     if not fs or not fs.SetFont then return end
     local sz = math.max(12, size or 13)
     local face = Media.FONT_BODY
     if style == true or style == "num" or style == "strong" or style == "caps" then
         face = Media.FONT_STRONG
+    elseif style == "title" then
+        face = Media.FONT_TITLE
+    elseif style == "section" then
+        face = Media.FONT_SECTION
     end
     local ok, applied = pcall(fs.SetFont, fs, face, sz, flags or "")
+    if (not ok or applied == false) and (style == "title" or style == "section") then
+        -- Right after an update the client knows the new files only once it was restarted.
+        ok, applied = pcall(fs.SetFont, fs, Media.FONT_STRONG, sz, flags or "")
+    end
     if not ok or applied == false then
         local fallback = _G.GameFontNormal and _G.GameFontNormal:GetFont()
         if fallback then pcall(fs.SetFont, fs, fallback, sz, flags or "") end

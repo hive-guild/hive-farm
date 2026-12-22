@@ -594,11 +594,11 @@ return function(test, eq, boot)
         end
         assert(clamRow)
         clamRow._scripts.OnEnter(clamRow)
-        eq(p.ruleHint:GetText(), n.L.TIP_ACT_VENDOR_RULE, "0c clam shows valuation hint instead of sale hint before Shift-click")
+        eq(select(2, p.LootHints(clamRow._entry)), n.L.TIP_ACT_VENDOR_RULE, "0c clam shows valuation hint instead of sale hint before Shift-click")
         e.state.shiftDown = true
         clamRow:Click()
         e.state.shiftDown = false
-        eq(p.ruleHint:GetText(), n.L.TIP_ACT_VENDOR_RULE_CLEAR, "0c clam shows neutral vendor rule clear hint after Shift-click")
+        eq(select(2, p.LootHints(clamRow._entry)), n.L.TIP_ACT_VENDOR_RULE_CLEAR, "0c clam shows neutral vendor rule clear hint after Shift-click")
 
         -- 5. Opening Window.Show() closes a HUD-opened popover cleanly without duplicate UISpecialFrames
         e.HIVEFarmWindow:Hide()

@@ -293,20 +293,21 @@ function DE.GetCandidate(key)
     return key and ns.Tracker.CanProcessLoot() and byKey[key] or nil
 end
 
+local PALETTE = ns.UI.COLOR
 local DE_THEME = {
-    bg = { 0.110, 0.078, 0.165 },      -- #1c142a (arcaneBg, subtle flat tint without boxed border)
-    bgAlpha = 0.50,
-    hoverBg = { 0.157, 0.110, 0.239 }, -- #281c3d
-    border = { 0.639, 0.361, 0.922 },  -- #a35ceb (arcaneEdge, shown on hover only)
-    borderAlpha = 0,
-    hoverBorder = { 0.780, 0.520, 1.000 },
-    hoverBorderAlpha = 0.72,
-    accentBar = { 0.639, 0.361, 0.922 },
+    bg = PALETTE.stone2,
+    bgAlpha = 0.90,
+    hoverBg = PALETTE.stone3,
+    border = PALETTE.edge,
+    borderAlpha = 0.80,
+    hoverBorder = PALETTE.text3,
+    hoverBorderAlpha = 0.95,
     icon = "disenchant",
     useSpellIcon = true,
-    icoCol = { 0.800, 0.580, 1.000 },
-    textCol = { 0.933, 0.941, 0.953 }, -- #eef0f3 (crisp white label, arcane count, gold payout)
+    icoCol = PALETTE.text2,
+    textCol = PALETTE.text,
 }
+DE.THEME = DE_THEME
 
 -- A cast produces one material stack. Chat, the bag change and the spell
 -- result can arrive in any order. Keep the receipt on the verified target
@@ -652,12 +653,6 @@ function DE.CreateSecureButton(name, width, height)
     UI.SetColor(btn.bg, DE_THEME.bg, DE_THEME.bgAlpha)
     btn.border = UI.Border(btn, DE_THEME.border, DE_THEME.borderAlpha)
 
-    btn.accentBar = btn:CreateTexture(nil, "ARTWORK")
-    btn.accentBar:SetPoint("TOPLEFT", btn, "TOPLEFT", 1, -1)
-    btn.accentBar:SetPoint("BOTTOMLEFT", btn, "BOTTOMLEFT", 1, 1)
-    btn.accentBar:SetWidth(2)
-    UI.SetColor(btn.accentBar, DE_THEME.accentBar, 0.95)
-
     -- Separate Blizzard-icon vs addon-TRILINEAR texture objects so neither ever switches filter mode
     btn.spellIco = UI.Unsnap(btn:CreateTexture(nil, "ARTWORK"))
     btn.spellIco:SetSize(16, 16)
@@ -848,8 +843,7 @@ function DE.CreateSecureButton(name, width, height)
                 self._lastSkipIco = icoSz
             end
             if not self.skipBtn:IsShown() then self.skipBtn:Show() end
-            local ac = (self._theme and self._theme.accentBar) or DE_THEME.accentBar
-            UI.SetColor(self.skipSep, ac, 0.35)
+            UI.SetColor(self.skipSep, C.edge2, 0.80)
             self.skipSep:SetShown(not self._frameless)
             return -(skipW + (compactBtn and 5 or 7)), skipW + 2
         end
@@ -944,9 +938,6 @@ function DE.CreateSecureButton(name, width, height)
         self._onTooltip = spec and spec.onTooltip or nil
         self._onSkip = spec and spec.onSkip or nil
         self._onSkipTooltip = spec and spec.onSkipTooltip or nil
-        local ac = th.accentBar or th.border or DE_THEME.accentBar
-        UI.SetColor(self.accentBar, ac, 0.95)
-        self.accentBar:SetShown(not self._frameless)
         applyIcon(self, th, spec)
         if spec and spec.label ~= nil then
             self:SetLabelText(spec.label, spec.valText, spec.valCol, spec.countText)

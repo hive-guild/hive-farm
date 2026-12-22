@@ -4,7 +4,7 @@ local ADDON_NAME, ns = ...
 
 ns.NAME = ADDON_NAME or "HIVEFarm"
 ns.TITLE = "HIVE Farm"
-ns.VERSION = "1.3.0"
+ns.VERSION = "1.4.0"
 ns.FOREVER_CAP = 5
 ns.LOCKOUT_WINDOW = 3600
 ns.DEFAULT_MIN_PROFIT_PCT = 5
@@ -252,7 +252,7 @@ end
 local DEFAULT_PRIORITY = { "tsm", "auctionator", "naowh", "goldwright", "ahdb", "auctioneer", "aux", "vendor" }
 
 local DEFAULTS = {
-    schema = 3,
+    schema = 4,
     tourSeen = false,
     hud = {
         shown = false,
@@ -263,7 +263,7 @@ local DEFAULTS = {
         frameless = false,
         clickThroughCombat = true,
         showSessionTotal = true,
-        showSplit = true,
+        showSplit = false,       -- earnings split and gold received, also in the tooltip
         showRunTimer = true,
         lockoutDisplay = "auto", -- "auto" | "always" | "off"
         showResetBtn = true,
@@ -274,6 +274,7 @@ local DEFAULTS = {
         showLootTicker = false,
         lootLines = 3,
         autoPauseIdle = true,
+        autoStart = false,       -- start a fresh session on entering an instance
         goldGoal = 0,
         point = "TOPRIGHT",
         relPoint = "TOPRIGHT",
@@ -377,8 +378,13 @@ function ns.InitDB()
     -- Schema 3: enable AFK/city auto-pause by default once for existing installs (future opt-outs stay respected)
     if (oldSchema > 0 and oldSchema < 3) or (isExistingInstall and oldSchema == 0) then
         HIVEFarmDB.hud.autoPauseIdle = true
-        HIVEFarmDB.schema = 3
     end
+    -- Schema 4 (1.4.0): the tile shows the rate and the session's value; the split moved to its tooltip.
+    -- Turned off once for existing installs, a later choice stays.
+    if isExistingInstall and oldSchema < 4 then
+        HIVEFarmDB.hud.showSplit = false
+    end
+    HIVEFarmDB.schema = 4
     HIVEFarmDB.prices.priority = sanitizePriority(HIVEFarmDB.prices.priority)
     HIVEFarmDB.prices.enabled.vendor = true
     if HIVEFarmDB.prices.protectTrashBoE == nil then
@@ -709,8 +715,7 @@ function ns.HandleSlash(raw)
             stateTxt = "|cffa2acbb" .. (L.READY or "Ready") .. "|r"
         end
         stateTxt = "|cff949dac" .. ns.VERSION .. "|r · " .. stateTxt
-        local lockStr = ("%s %d/%d · %s"):format(L.LOCKOUTS_LABEL, lCount, ns.FOREVER_CAP,
-            ns.Lockouts.StartText(lCount, nextIn))
+        local lockStr = L.LOCKOUTS_LABEL .. " " .. ns.Lockouts.CountText(lCount, nextIn)
         if st.hasData or st.running or st.autoPauseReason then
             local useNet = ns.db and ns.db.prices and (ns.db.prices.deductRepairs or ns.db.prices.deductConsumables)
             local shownGph = useNet and (st.netGph or st.gph or 0) or (st.gph or 0)

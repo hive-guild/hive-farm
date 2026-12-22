@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes dist/HIVEFarm-<version>.zip: the addon as a player installs it.
 
-The package holds only HIVEFarm/, with its Lua modules, Inter OFL fonts, brand/icon/zone media,
+The package holds only HIVEFarm/, with its Lua modules, OFL fonts, brand/icon/zone media,
 and licences. No docs, tests, tools, or local status files are shipped.
 
 usage: python3 -I tools/package.py [--out DIR]
@@ -85,11 +85,13 @@ def check_addon(root):
             fail("the TOC lists a file that is not there: " + name)
 
     fonts_dir = os.path.join(addon_dir, "Media", "Fonts")
-    for req in ("Inter-Regular.ttf", "Inter-SemiBold.ttf", "OFL.txt"):
+    for req in ("Inter-Regular.ttf", "Inter-SemiBold.ttf", "BigShouldersDisplay-Black.ttf",
+                "BarlowCondensed-BoldCaps.ttf", "OFL.txt"):
         if not os.path.isfile(os.path.join(fonts_dir, req)):
             fail("required font/licence file missing: Media/Fonts/" + req)
 
-    known_fonts = {"inter-regular.ttf", "inter-semibold.ttf"}
+    known_fonts = {"inter-regular.ttf", "inter-semibold.ttf",
+                   "bigshouldersdisplay-black.ttf", "barlowcondensed-boldcaps.ttf"}
     toc_set = {name.replace("\\", "/") for name in listed}
     doc_allow = {
         ADDON + ".toc",
@@ -97,6 +99,8 @@ def check_addon(root):
         "Media/Fonts/OFL.txt",
         "Media/Fonts/Inter-Regular.ttf",
         "Media/Fonts/Inter-SemiBold.ttf",
+        "Media/Fonts/BigShouldersDisplay-Black.ttf",
+        "Media/Fonts/BarlowCondensed-BoldCaps.ttf",
     }
 
     corpus_parts = [Path(toc_path).read_text(encoding="utf-8", errors="ignore")]

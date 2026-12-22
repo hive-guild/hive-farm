@@ -147,8 +147,7 @@ local function showTooltip(owner, anchor, withDrag)
     if ns.Lockouts and ns.Lockouts.GetSlots then
         local _, lockCount, _, nextIn = ns.Lockouts.GetSlots(now)
         local lc = (lockCount >= CAP and C.emberRim) or (lockCount >= CAP - 1 and C.amber) or C.text2
-        local lockTxt = ("%d/%d · %s"):format(lockCount, CAP, ns.Lockouts.StartText(lockCount, nextIn))
-        UI.TipRow(tip, L.LOCKOUTS_LABEL, lockTxt, C.text2, lc)
+        UI.TipRow(tip, L.LOCKOUTS_LABEL, ns.Lockouts.CountText(lockCount, nextIn), C.text2, lc)
     end
 
     UI.TipSpacer(tip)

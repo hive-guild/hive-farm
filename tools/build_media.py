@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Builds visual assets for HIVE Farm:
-1. Crops the master logo (docs/art/logo-2c-ohne-text-ecke.png) tightly to its rounded obsidian card
-   and extracts the transparent motif -> docs/art/logo-512.png & HIVEFarm/Media/Brand/ variants:
-   icon.tga (128x128), icon-64.tga (64x64), icon-round.tga (128x128 minimap medallion), and
-   icon-frameless.tga (128x128), and header.tga (128x128, native-size marks based on the logo
-   and the static HIVEFarm/Media/Brand/wordmark.tga).
-2. Renders 20 64x64 white-on-transparent vector UI icons from one 24-unit grid (uniform 2.25 stroke,
+1. The mark, one family with HIVE Guild Tools and HIVE Combat: the same horse in the same size and place,
+   HIVE Farm's carries a money sack. Never move or scale the horse here alone. Sources in docs/art/:
+   logo.svg (40 px and more), logo-small.svg (below), minimap.svg (round button, no plate), avatar.svg (CurseForge).
+   Built from them: docs/art/logo-512.png, docs/art/icon-256.png, docs/curseforge/art/avatar.png and
+   HIVEFarm/Media/Brand/: icon.tga (128), icon-64.tga (chat), icon-round.tga (minimap), icon-frameless.tga
+   (no plate), signet.tga (the horse alone, beside the written name) and header.tga (native-size marks and
+   wordmarks for the window, HUD and tour, see Media.SetHeader). wordmark.tga is static.
+2. Renders 21 64x64 white-on-transparent vector UI icons from one 24-unit grid (uniform 2.25 stroke,
    round caps, tinted in WoW via SetVertexColor, mipmapped down to 12-16 px) into
-   HIVEFarm/Media/Icons/*.tga: play, pause, reset, clear, collapse, expand, gear, close, disenchant,
+   HIVEFarm/Media/Icons/*.tga: play, pause, reset, clear, plus, collapse, expand, gear, close, disenchant,
    dungeon, world, bag, chevron-up, chevron-down, coins, open, target, trophy, lock, chart
 3. Generates HIVEFarm/Media/Shapes/ assets: 64x32 obsidian top-sheen gradient (sheen.tga) and
    128x128 minimap button shapes (circle.tga, ring.tga)
@@ -16,22 +18,19 @@
 
 usage: python3 -I tools/build_media.py
 """
-from collections import deque
 import io
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-LOGO_SRC = os.path.join(ROOT, "docs", "art", "logo-2c-ohne-text-ecke.png")
-OUT_PNG = os.path.join(ROOT, "docs", "art", "logo-512.png")
-OUT_TGA = os.path.join(ROOT, "HIVEFarm", "Media", "Brand", "icon.tga")
-OUT_TGA_CHAT = os.path.join(ROOT, "HIVEFarm", "Media", "Brand", "icon-64.tga")
-OUT_TGA_ROUND = os.path.join(ROOT, "HIVEFarm", "Media", "Brand", "icon-round.tga")
-OUT_TGA_FRAMELESS = os.path.join(ROOT, "HIVEFarm", "Media", "Brand", "icon-frameless.tga")
+ART_DIR = os.path.join(ROOT, "docs", "art")
+AVATAR = os.path.join(ROOT, "docs", "curseforge", "art", "avatar.png")
+BRAND_DIR = os.path.join(ROOT, "HIVEFarm", "Media", "Brand")
 ICON_DIR = os.path.join(ROOT, "HIVEFarm", "Media", "Icons")
 SHAPE_DIR = os.path.join(ROOT, "HIVEFarm", "Media", "Shapes")
 ZONE_SRC_DIR = os.path.join(ROOT, "docs", "art", "zones")
@@ -100,6 +99,7 @@ ICONS = {
         '<path d="M6.75 6.75 V18 A2.25 2.25 0 0 0 9 20.25 H15 A2.25 2.25 0 0 0 17.25 18 V6.75"/>'
     ),
     # Two chevrons pressing onto a centre line: "squeeze into the one-line bar".
+    "plus": _stroke('<path d="M12 5.25 V18.75 M5.25 12 H18.75"/>', 2.5),
     "collapse": _stroke(
         '<path d="M7.5 3 L12 7.5 L16.5 3"/>'
         '<path d="M7.5 21 L12 16.5 L16.5 21"/>'
@@ -187,40 +187,6 @@ ICONS = {
 }
 
 
-def detect_card_bounds(img):
-    rgb = img.convert("RGB")
-    w, h = rgb.size
-    px = rgb.load()
-    min_x, max_x, min_y, max_y = w, 0, h, 0
-    for y in range(h):
-        for x in range(w):
-            r, g, b = px[x, y]
-            if r > 28 or g > 30 or b > 36:
-                if x < min_x: min_x = x
-                if x > max_x: max_x = x
-                if y < min_y: min_y = y
-                if y > max_y: max_y = y
-    pad = 2
-    x0 = max(0, min_x - pad)
-    y0 = max(0, min_y - pad)
-    x1 = min(w, max_x + pad + 1)
-    y1 = min(h, max_y + pad + 1)
-    side = max(x1 - x0, y1 - y0)
-    cx = (x0 + x1) // 2
-    cy = (y0 + y1) // 2
-    x0 = max(0, cx - side // 2)
-    y0 = max(0, cy - side // 2)
-    return (x0, y0, min(w, x0 + side), min(h, y0 + side))
-
-
-def round_mask(size, radius):
-    ss = size * 4
-    mask = Image.new("L", (ss, ss), 0)
-    draw = ImageDraw.Draw(mask)
-    draw.rounded_rectangle([0, 0, ss - 1, ss - 1], radius=radius * 4, fill=255)
-    return mask.resize((size, size), Image.Resampling.LANCZOS)
-
-
 def circle_mask(size, radius):
     ss = size * 4
     mask = Image.new("L", (ss, ss), 0)
@@ -231,114 +197,61 @@ def circle_mask(size, radius):
     return mask.resize((size, size), Image.Resampling.BOX)
 
 
-def extract_motif_transparent(png512):
-    """Extracts the HIVE knight + golden coins without the obsidian card or left yellow bar."""
-    w, h = png512.size
-    # Strip the left vertical card stripe (x < 42) and outer card bezel (14px)
-    sub = png512.crop((42, 14, w - 14, h - 14)).convert("RGBA")
-    sw, sh = sub.size
-    px = sub.load()
-    visited = [[False] * sw for _ in range(sh)]
-    q = deque()
-    for x in range(sw):
-        for y in (0, sh - 1):
-            r, g, b, _ = px[x, y]
-            if max(r, g, b) < 48:
-                visited[y][x] = True
-                q.append((x, y))
-    for y in range(sh):
-        for x in (0, sw - 1):
-            if not visited[y][x]:
-                r, g, b, _ = px[x, y]
-                if max(r, g, b) < 48:
-                    visited[y][x] = True
-                    q.append((x, y))
-    while q:
-        cx, cy = q.popleft()
-        px[cx, cy] = (0, 0, 0, 0)
-        for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
-            if 0 <= nx < sw and 0 <= ny < sh and not visited[ny][nx]:
-                r, g, b, _ = px[nx, ny]
-                if max(r, g, b) < 48:
-                    visited[ny][nx] = True
-                    q.append((nx, ny))
-    # Softly de-halo 1px border pixels touching transparent background
-    for y in range(1, sh - 1):
-        for x in range(1, sw - 1):
-            r, g, b, a = px[x, y]
-            if a == 0:
-                continue
-            lum = max(r, g, b)
-            if lum < 90 and (
-                px[x - 1, y][3] == 0 or px[x + 1, y][3] == 0
-                or px[x, y - 1][3] == 0 or px[x, y + 1][3] == 0
-            ):
-                na = int(round(255 * max(0.0, (lum - 28) / 62.0)))
-                px[x, y] = (r, g, b, na)
-    bbox = sub.getbbox()
-    if bbox:
-        sub = sub.crop(bbox)
-    return sub
+def read_svg(name):
+    with open(os.path.join(ART_DIR, name), encoding="utf-8") as src:
+        return src.read()
+
+
+def render_svg(svg, size):
+    png = subprocess.run(["rsvg-convert", "-w", str(size), "-h", str(size)],
+                         input=svg.encode(), check=True, capture_output=True).stdout
+    return Image.open(io.BytesIO(png)).convert("RGBA")
+
+
+def bare(svg):
+    """The mark without its dark plate."""
+    out, n = re.subn(r'<rect width="400" height="400"[^>]*/>', "", svg, count=1)
+    if n != 1:
+        raise ValueError("the mark's plate was not found")
+    return out
+
+
+def horse_alone(svg):
+    """Only the horse, cut close: 330 of the 400 units around its middle."""
+    horse = re.search(r'<svg x=.*?</svg>', svg, re.S).group(0)
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="35 5 330 330">{horse}</svg>'
+
+
+def bleed(im, colour=(255, 255, 255)):
+    """No dark fringe when the game filters the texture: transparent pixels carry the horse's white."""
+    px = im.load()
+    for y in range(im.height):
+        for x in range(im.width):
+            if px[x, y][3] == 0:
+                px[x, y] = (*colour, 0)
+    return im
 
 
 def build_logo():
-    img = Image.open(LOGO_SRC).convert("RGBA")
-    box = detect_card_bounds(img)
-    cropped = img.crop(box)
+    big, small = read_svg("logo.svg"), read_svg("logo-small.svg")
+    render_svg(big, 512).save(os.path.join(ART_DIR, "logo-512.png"))
+    render_svg(small, 256).save(os.path.join(ART_DIR, "icon-256.png"))
+    render_svg(read_svg("avatar.svg"), 400).convert("RGB").save(AVATAR)
 
-    png512 = cropped.resize((512, 512), Image.Resampling.LANCZOS)
-    png512.putalpha(round_mask(512, 28))
-    png512.save(OUT_PNG, format="PNG", optimize=False)
+    def tga(im, name):
+        im.save(os.path.join(BRAND_DIR, name + ".tga"), format="TGA")
 
-    tga128 = cropped.resize((128, 128), Image.Resampling.LANCZOS)
-    tga128.putalpha(round_mask(128, 9))
-    tga128.save(OUT_TGA, format="TGA")
-
-    tga64 = cropped.resize((64, 64), Image.Resampling.LANCZOS)
-    tga64.putalpha(round_mask(64, 5))
-    tga64.save(OUT_TGA_CHAT, format="TGA")
-
-    motif = extract_motif_transparent(png512)
-    mw, mh = motif.size
-    # Frameless transparent mark (128x128, centered with subtle 6% pad, zero dark square card)
-    fl_canvas = Image.new("RGBA", (512, 512), (0, 0, 0, 0))
-    fl_scale = min(464 / mw, 464 / mh)
-    fl_sz = (int(round(mw * fl_scale)), int(round(mh * fl_scale)))
-    fl_motif = motif.resize(fl_sz, Image.Resampling.LANCZOS)
-    fl_canvas.alpha_composite(fl_motif, ((512 - fl_sz[0]) // 2, (512 - fl_sz[1]) // 2))
-    fl_canvas.resize((128, 128), Image.Resampling.LANCZOS).save(OUT_TGA_FRAMELESS, format="TGA")
-
-    # Round standalone minimap medallion (128x128, strictly clipped inside r=56 < ring inner r=57.7)
-    rd_canvas = Image.new("RGBA", (512, 512), (11, 13, 17, 255))
-    rd_scale = min(344 / mw, 344 / mh)
-    rd_sz = (int(round(mw * rd_scale)), int(round(mh * rd_scale)))
-    rd_motif = motif.resize(rd_sz, Image.Resampling.LANCZOS)
-    rd_canvas.alpha_composite(rd_motif, ((512 - rd_sz[0]) // 2, (512 - rd_sz[1]) // 2))
-    rd128 = rd_canvas.resize((128, 128), Image.Resampling.LANCZOS)
-    rd128.putalpha(circle_mask(128, 55.5))
-    rd128.save(OUT_TGA_ROUND, format="TGA")
-    build_header(png512, fl_canvas)
-    return box
-
-
-def small_signet(source, size, floating):
-    """Keep the original silhouette. Give sub-pixel coin rims a readable gold face."""
-    small = source.resize((size, size), Image.Resampling.LANCZOS)
-    if floating:
-        # Preserve the white edge colour on transparent pixels. Sharpen coverage only.
-        alpha = small.getchannel("A").filter(ImageFilter.UnsharpMask(0.65, 85, 3))
-        small.putalpha(alpha)
-    else:
-        small = small.filter(ImageFilter.UnsharpMask(0.65, 72, 4))
-    for y in range(size):
-        for x in range(size):
-            r, g, b, a = small.getpixel((x, y))
-            if x > size * 0.6 and y > size * 0.68 and g > b + 35 and r > g:
-                # The full artwork uses coin outlines only half a pixel thick at 26px.
-                small.putpixel((x, y), (min(255, r + 36), min(211, g + 26), b, min(255, int(a * 1.35))))
-            elif floating and a == 0:
-                small.putpixel((x, y), (255, 255, 255, 0))
-    return small
+    tga(render_svg(small, 128), "icon")
+    tga(render_svg(small, 64), "icon-64")
+    tga(bleed(render_svg(bare(small), 128)), "icon-frameless")
+    tga(bleed(render_svg(horse_alone(big), 128)), "signet")
+    # The 36-unit button as in HIVE Combat: the mark stands 2 units clear of its edge, so the horse has the same
+    # size there and the sack ends inside the ring (inner edge r=57.7).
+    disc = Image.new("RGBA", (128, 128), (11, 13, 17, 255))
+    disc.putalpha(circle_mask(128, 55.5))
+    disc.alpha_composite(render_svg(read_svg("minimap.svg"), 114), (7, 7))
+    tga(disc, "icon-round")
+    build_header(horse_alone(big), bare(small))
 
 
 def small_wordmark(master, w, h):
@@ -371,19 +284,18 @@ def small_wordmark(master, w, h):
     return im
 
 
-def build_header(card, floating):
+def build_header(horse, mark):
     # Same rects as Media.SetHeader. Leave gutters for fractional UI scales.
     atlas = Image.new("RGBA", (128, 128), (255, 255, 255, 0))
-    rects = ((2, 1, 26, False), (32, 1, 26, True), (62, 1, 20, False), (86, 1, 20, True),
-             (74, 30, 39, False), (2, 66, 39, True), (44, 73, 30, False), (78, 73, 30, True))
-    for x, y, size, bare in rects:
-        atlas.paste(small_signet(floating if bare else card, size, bare), (x, y))
-    brand = os.path.dirname(OUT_TGA)
-    master = Image.open(os.path.join(brand, "wordmark.tga")).convert("RGBA")
-    atlas.paste(small_wordmark(master, 60, 14), (2, 30))
-    atlas.paste(small_wordmark(master, 68, 16), (2, 47))
+    for svg, rects in ((horse, ((2, 1, 20), (24, 1, 26), (52, 1, 30), (84, 1, 34), (84, 37, 39))),
+                       (mark, ((2, 37, 20), (24, 37, 26), (52, 37, 30)))):
+        for x, y, size in rects:
+            atlas.paste(bleed(render_svg(svg, size)), (x, y))
+    master = Image.open(os.path.join(BRAND_DIR, "wordmark.tga")).convert("RGBA")
+    atlas.paste(small_wordmark(master, 60, 14), (2, 75))
+    atlas.paste(small_wordmark(master, 68, 16), (2, 90))
     atlas.paste(small_wordmark(master, 90, 21), (2, 107))
-    atlas.save(os.path.join(brand, "header.tga"), format="TGA")
+    atlas.save(os.path.join(BRAND_DIR, "header.tga"), format="TGA")
 
 
 def _require_rsvg():
@@ -499,11 +411,11 @@ def build_zones():
 
 def main():
     _require_rsvg()
-    box = build_logo()
+    build_logo()
     build_icons()
     build_sheen()
     zones = build_zones()
-    print(f"build_media ok: logo crop={box}, {len(ICONS)} icons + {zones} zone icon(s) + sheen built")
+    print(f"build_media ok: mark, {len(ICONS)} icons + {zones} zone icon(s) + sheen built")
 
 
 if __name__ == "__main__":

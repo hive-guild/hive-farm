@@ -94,6 +94,9 @@ return function(test, eq, boot)
                 owner._scripts.OnLeave(owner)
             end
             local compact = find(e, "gphBlock")
+            eq(compact.received:IsShown(), false, "the tile shows the rate and the value, the tooltip the rest")
+            n.db.hud.showSplit = true
+            n.Emit("HUD_CHANGED")
             eq(compact.received:GetText(), n.L.GOLD_RECEIVED .. " 1g 26s")
             eq(compact.received:IsShown(), true)
             tooltip(compact.gphBlock)
@@ -111,7 +114,7 @@ return function(test, eq, boot)
             tooltip(find(e, "gphHit").gphHit)
             n.Window.Show("session")
             local box = find(e, "slotRows").kpis[3]
-            eq(box.lbl:GetText(), de and "Erhalten" or "Received")
+            eq(box.lbl:GetText(), de and "ERHALTEN" or "RECEIVED")
             eq(box.val:GetText(), "1g 26s")
             eq(box.sub:GetText(), n.L.GOLD_UNSOLD_SHORT:format("12s"))
             tooltip(box)

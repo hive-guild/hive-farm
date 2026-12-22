@@ -128,12 +128,6 @@ local function makeRadioRow(parent, y, w, label, onClick)
     r.bg:SetAllPoints(r)
     UI.SetColor(r.bg, C.stone2, 0)
 
-    r.bar = r:CreateTexture(nil, "ARTWORK")
-    r.bar:SetPoint("TOPLEFT", 0, -2)
-    r.bar:SetPoint("BOTTOMLEFT", 0, 2)
-    r.bar:SetWidth(2)
-    r.bar:Hide()
-
     r.dot = r:CreateTexture(nil, "ARTWORK")
     r.dot:SetSize(6, 6)
     r.dot:SetPoint("LEFT", 10, 0)
@@ -159,19 +153,15 @@ local function makeRadioRow(parent, y, w, label, onClick)
     local function paint()
         if r._disabled then
             UI.SetColor(r.bg, C.stone2, 0)
-            r.bar:Hide()
             UI.SetColor(r.dot, C.edge, 0.55)
             r.lbl:SetTextColor(C.textDim[1], C.textDim[2], C.textDim[3], 1)
             r.val:SetTextColor(C.textDim[1], C.textDim[2], C.textDim[3], 1)
         elseif r._active then
             UI.SetColor(r.bg, C.stone2, r._hovered and 0.98 or 0.80)
-            UI.SetColor(r.bar, r._accent, 1)
-            r.bar:Show()
             UI.SetColor(r.dot, r._accent, 1)
             r.lbl:SetTextColor(C.white[1], C.white[2], C.white[3], 1)
         else
             UI.SetColor(r.bg, C.stone2, r._hovered and 0.65 or 0)
-            r.bar:Hide()
             UI.SetColor(r.dot, r._hovered and C.text2 or C.edge2, 1)
             local tc = r._hovered and C.white or C.text
             r.lbl:SetTextColor(tc[1], tc[2], tc[3], 1)
@@ -362,13 +352,6 @@ local function ensurePopover()
     p.customBox = CreateFrame("Frame", nil, p)
     p.customBox:SetSize(ROW_W, 74)
     p.customBox:SetPoint("TOPLEFT", 8, -162)
-
-    p.customBar = p.customBox:CreateTexture(nil, "ARTWORK")
-    p.customBar:SetPoint("TOPLEFT", 0, -2)
-    p.customBar:SetPoint("BOTTOMLEFT", 0, 2)
-    p.customBar:SetWidth(2)
-    UI.SetColor(p.customBar, C.sky, 1)
-    p.customBar:Hide()
 
     p.customDot = p.customBox:CreateTexture(nil, "ARTWORK")
     p.customDot:SetSize(6, 6)
@@ -591,7 +574,6 @@ local function ensurePopover()
         self.customBox:ClearAllPoints()
         self.customBox:SetPoint("TOPLEFT", 8, y - 2)
         local isCustom = activeMode == "custom"
-        self.customBar:SetShown(isCustom)
         UI.SetColor(self.customDot, isCustom and C.sky or C.edge2, 1)
         self.customLbl:SetTextColor(isCustom and C.white[1] or C.text[1], isCustom and C.white[2] or C.text[2], isCustom and C.white[3] or C.text[3], 1)
         if isCustom then
@@ -694,7 +676,7 @@ end
 -- ---------------------------------------------------------------------------
 -- Saved Item Rules Manager (sub-view inside Prices tab; zero extra top-level tab)
 -- ---------------------------------------------------------------------------
-function ItemRules.BuildManager(parent, width, height, onBack)
+function ItemRules.BuildManager(parent, width, onBack)
     local UI, C, L = ns.UI, ns.UI.COLOR, ns.L
     local p = CreateFrame("Frame", nil, parent)
     p:SetAllPoints(parent)
@@ -708,26 +690,20 @@ function ItemRules.BuildManager(parent, width, height, onBack)
     local confirmClearUntil = 0
     local listCache = {}
 
-    p.backBtn = UI.Button(p, 78, 24, "← " .. L.RULES_BACK, "stone", function()
+    p.head = UI.Text(p, 28, C.text, "title")
+    p.head:SetPoint("TOPLEFT", PAD, -13)
+    p.head:SetText((ns.Upper(L.RULES_TITLE)))
+
+    p.countFs = UI.Text(p, 12, C.text3, "body")
+    p.countFs:SetPoint("LEFT", p.head, "RIGHT", 12, -2)
+
+    p.backBtn = UI.Button(p, 78, 26, L.RULES_BACK, "stone", function()
         ItemRules.HidePopover()
         if onBack then onBack() end
     end)
-    p.backBtn:SetPoint("TOPLEFT", PAD, -12)
+    p.backBtn:SetPoint("TOPRIGHT", -PAD, -15)
 
-    local ico = UI.Unsnap(p:CreateTexture(nil, "ARTWORK"))
-    ico:SetSize(13, 13)
-    ico:SetPoint("LEFT", p.backBtn, "RIGHT", 12, 0)
-    ns.Media.SetIcon(ico, "coins")
-    ico:SetVertexColor(C.gold[1], C.gold[2], C.gold[3], 0.95)
-
-    p.head = UI.Text(p, 15, C.text, "strong")
-    p.head:SetPoint("LEFT", ico, "RIGHT", 6, 0)
-    p.head:SetText(L.RULES_TITLE)
-
-    p.countFs = UI.Text(p, 12, C.text3, "num")
-    p.countFs:SetPoint("LEFT", p.head, "RIGHT", 8, 0)
-
-    p.clearAllBtn = UI.ActionButton(p, 100, 24, "clear", L.STATS_RESET, "stone", function()
+    p.clearAllBtn = UI.ActionButton(p, 92, 26, "clear", L.STATS_RESET, "stone", function()
         local now = ns.Now()
         if #listCache == 0 and now >= confirmClearUntil then return end
         if now >= confirmClearUntil then
@@ -743,24 +719,24 @@ function ItemRules.BuildManager(parent, width, height, onBack)
         ns.Prices.ClearAllItemRules()
         p:Refresh()
     end)
-    p.clearAllBtn:SetPoint("TOPRIGHT", -PAD, -12)
+    p.clearAllBtn:SetPoint("RIGHT", p.backBtn, "LEFT", -8, 0)
 
     -- Drop zone: drag any item from bags to immediately set a price rule
     local drop = CreateFrame("Button", nil, p)
     drop:SetSize(W, 34)
-    drop:SetPoint("TOPLEFT", PAD, -46)
+    drop:SetPoint("TOPLEFT", PAD, -56)
     drop:EnableMouse(true)
     if drop.RegisterForClicks then drop:RegisterForClicks("LeftButtonUp") end
     drop.bg = drop:CreateTexture(nil, "BACKGROUND")
     drop.bg:SetAllPoints(drop)
-    UI.SetColor(drop.bg, C.stone, 0.72)
+    UI.SetColor(drop.bg, C.night, 1)
     drop.border = UI.Border(drop, C.edge2, 0.90)
 
     drop.ico = UI.Unsnap(drop:CreateTexture(nil, "ARTWORK"))
     drop.ico:SetSize(14, 14)
     drop.ico:SetPoint("LEFT", 12, 0)
     ns.Media.SetIcon(drop.ico, "bag")
-    drop.ico:SetVertexColor(C.gold[1], C.gold[2], C.gold[3], 0.95)
+    drop.ico:SetVertexColor(C.text2[1], C.text2[2], C.text2[3], 1)
 
     drop.lbl = UI.Text(drop, 12, C.text2, "body")
     drop.lbl:SetPoint("LEFT", drop.ico, "RIGHT", 8, 0)
@@ -787,14 +763,15 @@ function ItemRules.BuildManager(parent, width, height, onBack)
         self.border:SetColor(C.gold, 0.85)
     end)
     drop:SetScript("OnLeave", function(self)
-        UI.SetColor(self.bg, C.stone, 0.72)
+        UI.SetColor(self.bg, C.night, 1)
         self.border:SetColor(C.edge2, 0.90)
     end)
     p.dropZone = drop
 
     local listBox = CreateFrame("Frame", nil, p)
-    listBox:SetSize(W, height - 102)
-    listBox:SetPoint("TOPLEFT", PAD, -88)
+    listBox:SetSize(W, ROWS * 35 + 2)
+    listBox:SetPoint("TOPLEFT", PAD, -98)
+    UI.Panel(listBox)
     listBox:EnableMouse(true)
     if listBox.EnableMouseWheel then listBox:EnableMouseWheel(true) end
     listBox:SetScript("OnMouseWheel", function(_, delta)
@@ -808,14 +785,8 @@ function ItemRules.BuildManager(parent, width, height, onBack)
         end
     end)
 
-    p.emptyIco = UI.Unsnap(listBox:CreateTexture(nil, "ARTWORK"))
-    p.emptyIco:SetSize(28, 28)
-    p.emptyIco:SetPoint("CENTER", 0, 20)
-    ns.Media.SetIcon(p.emptyIco, "coins")
-    p.emptyIco:SetVertexColor(C.textDim[1], C.textDim[2], C.textDim[3], 0.45)
-
     p.empty = UI.Hint(listBox, 13, C.text2)
-    p.empty:SetPoint("TOP", p.emptyIco, "BOTTOM", 0, -10)
+    p.empty:SetPoint("CENTER", 0, 0)
     p.empty:SetWidth(W - 80)
     p.empty:SetJustifyH("CENTER")
     p.empty:SetWordWrap(true)
@@ -824,13 +795,9 @@ function ItemRules.BuildManager(parent, width, height, onBack)
     p.rows = {}
     for i = 1, ROWS do
         local r = CreateFrame("Button", nil, listBox)
-        r:SetSize(W, 34)
-        r:SetPoint("TOPLEFT", 0, -(i - 1) * 35)
+        r:SetSize(W - 2, 34)
+        r:SetPoint("TOPLEFT", 1, -1 - (i - 1) * 35)
         if r.RegisterForClicks then r:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
-
-        r.zebra = r:CreateTexture(nil, "BACKGROUND")
-        r.zebra:SetAllPoints(r)
-        UI.SetColor(r.zebra, C.stone, (i % 2 == 1) and 0.48 or 0)
 
         r.hl = r:CreateTexture(nil, "BACKGROUND", nil, 1)
         r.hl:SetAllPoints(r)
@@ -895,6 +862,16 @@ function ItemRules.BuildManager(parent, width, height, onBack)
         p.rows[i] = r
     end
 
+    -- One item with a rule of its own: Demonic Runes sell at the Dark Rune's price
+    local special = UI.Box(p, PAD, -98 - ROWS * 35 - 2 - 12, W)
+    p.tDemonicRune = special:Add(UI.Toggle(special, special.inner, L.OPT_DEMONIC_RUNE, L.OPT_DEMONIC_RUNE_SUB,
+        function() return ns.db.prices.demonicRuneAsDarkRune == true end,
+        function(v)
+            ns.db.prices.demonicRuneAsDarkRune = v
+            ns.Prices.InvalidateCache()
+            ns.Emit("PRICES_UPDATED")
+        end, 46))
+
     p:SetScript("OnHide", function()
         confirmClearUntil = 0
         ItemRules.HidePopover()
@@ -904,8 +881,9 @@ function ItemRules.BuildManager(parent, width, height, onBack)
         local now = ns.Now()
         if confirmClearUntil > 0 and now >= confirmClearUntil then confirmClearUntil = 0 end
         listCache = ns.Prices.ListItemRules()
+        p.tDemonicRune:Sync()
         local n = #listCache
-        p.countFs:SetText(n == 0 and "" or ("· " .. (n == 1 and L.RULES_COUNT_ONE or L.RULES_COUNT_FMT:format(n))))
+        p.countFs:SetText(n == 0 and "" or (n == 1 and L.RULES_COUNT_ONE or L.RULES_COUNT_FMT:format(n)))
 
         if now < confirmClearUntil then
             p.clearAllBtn:SetSoftDisabled(false)
@@ -917,7 +895,6 @@ function ItemRules.BuildManager(parent, width, height, onBack)
             p.clearAllBtn:SetSoftDisabled(n == 0)
         end
 
-        p.emptyIco:SetShown(n == 0)
         p.empty:SetShown(n == 0)
 
         local maxOff = math.max(0, n - ROWS)

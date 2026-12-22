@@ -3,8 +3,12 @@ local addonDir = arg[1] or "HIVEFarm"
 local stub = dofile("tests/wowstub.lua")
 
 local passed, failed = 0, 0
+-- run.lua <addonDir> <part> <parts>: only every n-th test, so that several processes share the suite.
+local part, parts, testNo = tonumber(arg[2]) or 1, tonumber(arg[3]) or 1, 0
 
 local function test(name, fn)
+    testNo = testNo + 1
+    if testNo % parts ~= part % parts then return end
     local ok, err = pcall(fn)
     if ok then
         passed = passed + 1
@@ -58,7 +62,9 @@ test("load-time silence, defaults and schema 1->2 migration", function()
     eq(#env.state.frames, 1, "only boot driver at load time")
     env.FireEvent("ADDON_LOADED", "HIVEFarm")
     env.FireEvent("PLAYER_LOGIN")
-    eq(ns.db.schema, 3, "schema 3")
+    eq(ns.db.schema, 4, "schema 4")
+    eq(ns.db.hud.showSplit, false, "the earnings split is a choice")
+    eq(ns.db.hud.autoStart, false, "a session starts by hand unless the player wants otherwise")
     eq(ns.db.hud.shown, false, "HUD starts hidden by default on fresh install")
     eq(ns.db.tourSeen, false, "tourSeen starts false while first-launch tour is open")
     eq(ns.db.hud.mode, "compact", "compact tile is default HUD")
@@ -80,16 +86,24 @@ test("load-time silence, defaults and schema 1->2 migration", function()
         session = { running = true, itemCopper = 6520000, items = { fake = { count = 1 } } },
     }
     local _, nsM = boot({ savedDB = oldDB })
-    eq(nsM.db.schema, 3, "migrated to schema 3")
+    eq(nsM.db.schema, 4, "migrated to schema 4")
     eq(nsM.db.hud.lockoutDisplay, "auto", "migration sets auto lockout display")
     eq(nsM.db.hud.autoPauseIdle, true, "migration enables autoPauseIdle once")
+    -- 1.4.0 turns the earnings split off once. Whoever wants it back keeps it.
+    local _, nsSplit = boot({ savedDB = { schema = 3, tourSeen = true, hud = { showSplit = true, autoPauseIdle = false } } })
+    eq(nsSplit.db.schema, 4)
+    eq(nsSplit.db.hud.showSplit, false, "the update tidies the tile once")
+    eq(nsSplit.db.hud.autoPauseIdle, false, "an opt-out from before stays")
+    eq(nsSplit.db.hud.autoStart, false, "the update never starts sessions by itself")
+    local _, nsKeep = boot({ savedDB = { schema = 4, tourSeen = true, hud = { showSplit = true } } })
+    eq(nsKeep.db.hud.showSplit, true, "a later choice stays")
     eq(nsM.Tracker.GetStats().itemCopper, 0, "accidental v0.1.0 bag-scan session cleared")
     eq(nsM.Tracker.GetStats().running, false, "migrated session starts idle")
 
-    -- Existing schema 2 DB with old default autoPauseIdle=false upgrades once to schema 3 (true);
-    -- explicit opt-out on schema 3 stays false forever.
+    -- Existing schema 2 DB with old default autoPauseIdle=false upgrades once (true);
+    -- explicit opt-out since schema 3 stays false forever.
     local _, nsM2 = boot({ savedDB = { schema = 2, hud = { autoPauseIdle = false } } })
-    eq(nsM2.db.schema, 3, "schema 2 migrated to schema 3")
+    eq(nsM2.db.schema, 4, "schema 2 migrated to schema 4")
     eq(nsM2.db.hud.autoPauseIdle, true, "schema 2->3 enables autoPauseIdle")
     local _, nsM3 = boot({ savedDB = { schema = 3, hud = { autoPauseIdle = false } } })
     eq(nsM3.db.hud.autoPauseIdle, false, "explicit schema 3 opt-out preserved")
@@ -1374,7 +1388,7 @@ test("first-launch single-page tour, default-off HUD, combat deferral and /hf to
     eq(env.HIVEFarmTour.backBtn, nil, "no multi-page Back button")
     eq(env.HIVEFarmTour.skipBtn, nil, "no multi-page Skip button")
     assert(env.HIVEFarmTour.demo ~= nil, "mini-HUD visual example strip built inside tour")
-    eq(#env.HIVEFarmTour.rows, 2, "one hint each for starting and reading prices")
+    eq(env.HIVEFarmTour.hint:GetText(), ns.L.TOUR_START, "one sentence, about Start")
     eq(env.HIVEFarmTour.laterBtn:IsShown(), true, "Later visible immediately on single page")
     eq(env.HIVEFarmTour.showHudBtn:IsShown(), true, "Show HUD visible immediately on single page")
 
@@ -2031,7 +2045,6 @@ test("consumable cost deduction and 2px gold goal bar with one-shot toast", func
     eb:SetText("100")
     eb._scripts.OnEnterPressed(eb)
     eq(ns.db.hud.goldGoal, 100, "goldGoal updated to 100g via EditBox")
-    eq(compactBox.accent:IsShown(), true, "Compact HUD keeps HIVE Red topbar (no duplicate progress bar)")
     eq(compactBox.goalRow:IsShown(), true, "goalRow shown for active gold goal")
     eq(compactBox.goalFill:IsShown(), true, "4px goalFill shown for active gold goal")
     assert(compactBox.goalFill:GetWidth() > 100 and compactBox.goalFill:GetWidth() < 262, "goalFill width reflects ~56% progress")
@@ -2058,7 +2071,6 @@ test("consumable cost deduction and 2px gold goal bar with one-shot toast", func
     eq(compactBox.goalFill:GetWidth(), 262, "goalFill spans full 262px track at 100%")
     ns.HUD.SetMode("micro")
     eq(microBox.accentFill, nil, "dead accentFill texture removed from MicroBar")
-    eq(microBox.accent:IsShown(), true, "MicroBar keeps HIVE Red topbar intact (no hijacked topbar)")
     eq(microBox.goalTrack:IsShown(), true, "MicroBar shows dedicated 3px Gold Goal track")
     eq(microBox.goalFill:IsShown(), true, "MicroBar shows dedicated Gold Goal fill")
     ns.HUD.SetMode("compact")
@@ -2086,7 +2098,6 @@ test("consumable cost deduction and 2px gold goal bar with one-shot toast", func
     eb._scripts.OnEnterPressed(eb)
     eq(ns.db.hud.goldGoal, 0, "goldGoal turned off with 0")
     eq(compactBox.goalRow:IsShown(), false, "goalRow hidden when goal turned off")
-    eq(compactBox.accent._color[1], ns.UI.COLOR.ember[1], "HIVE red topbar restored when goal turned off")
 end)
 
 -- 18. Smart Merchant Sell (#1): rules, baseline/stack protection, vendorOverrides, DE/Epic/Quest guards, 12-item cap
@@ -2217,7 +2228,7 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
     -- Values: gray 2*2000=4000 + VND armor 2*3000=6000 + override 5000 = 15000 (1g 50s)
     eq(totalVal, 15000, "exact total sell value")
     eq(batchVal, 15000, "exact batch sell value")
-    eq(btn.label:GetText(), "Händlerloot verkaufen", "deDE button label shows clean action")
+    eq(btn.label:GetText(), "Beute verkaufen", "deDE button label shows clean action")
     eq(btn.count:GetText(), "3×", "deDE button count badge shows 3x")
     eq(btn.value:GetText(), "+1g 50s", "deDE button gold payout shows +1g 50s")
 
@@ -2334,7 +2345,7 @@ test("Smart Merchant Sell rules, protections, vendorOverrides and 12-slot buybac
     envEN.state.items[20020] = { id = 20020, name = "Maraudon Boss Bracers", link = blueBoP, quality = 3, icon = 132600, sellPrice = 25000, bindType = 1, classID = 4 }
     envEN.state.bags[0] = { slots = 8, bagType = 0, items = { [1] = { itemID = 20001, stackCount = 1, hyperlink = grayLink } } }
     envEN.FireEvent("MERCHANT_SHOW")
-    eq(envEN.HIVEFarmMerchantSellBtn.label:GetText(), "Sell vendor loot", "enUS merchant sell label")
+    eq(envEN.HIVEFarmMerchantSellBtn.label:GetText(), "Sell loot", "enUS merchant sell label")
     eq(envEN.HIVEFarmMerchantSellBtn.count:GetText(), "1×", "enUS merchant sell count")
     eq(envEN.HIVEFarmMerchantSellBtn.value:GetText(), "+20s", "enUS merchant sell payout")
     -- Another addon sells the gray item automatically -> button stays visible, dimmed with "No session"
@@ -2847,18 +2858,31 @@ test("auto-pause zone/delayed check, stale run cleanup, non-Enchanter BoP sell, 
         if f.srcRows and f._updateDragPreview then pricesPage = f; break end
     end
     assert(pricesPage ~= nil, "prices page with drag-and-drop found")
-    pricesPage.GetTop = function() return 600 end
-    -- Initial priority: tsm(1), auctionator(2), auctioneer(3), aux(4), vendor(5)
+    pricesPage.srcBox.GetTop = function() return 600 end
+    -- Only installed sources have a row. The uninstalled ones keep their place in the saved order.
+    envNE.TSM_API = { GetCustomPriceValue = function() return nil end }
+    nsNE.Prices.InvalidateCache()
+    nsNE.Window.Refresh()
+    eq(pricesPage.srcRows[1]._key, "tsm")
+    eq(pricesPage.srcRows[2]._key, "auctionator")
+    eq(pricesPage.srcRows[3]._key, "vendor")
+    eq(pricesPage.srcRows[4]:IsShown(), false)
+    assert(pricesPage.missing:GetText():find("NaowhForever", 1, true), "what is not installed takes one line")
+    pricesPage.srcRows[3].upBtn:Click()
+    eq(nsNE.db.prices.priority[2], "vendor", "an arrow steps over what is not installed")
+    eq(nsNE.db.prices.priority[3], "auctionator")
+    pricesPage.srcRows[2].downBtn:Click()
+    eq(nsNE.db.prices.priority[2], "auctionator")
     pricesPage.srcRows[2]._scripts.OnDragStart(pricesPage.srcRows[2])
-    pricesPage._updateDragPreview(520) -- relY = (600-74)-520 = 6 -> target slot 1
+    pricesPage._updateDragPreview(594) -- 6 below the box's top: first row
     pricesPage.srcRows[2]._scripts.OnDragStop(pricesPage.srcRows[2])
     eq(nsNE.db.prices.priority[1], "auctionator", "dragging row 2 to top moves auctionator to #1")
     eq(nsNE.db.prices.priority[2], "tsm", "previous #1 shifts cleanly to #2")
     eq(pricesPage._scripts.OnUpdate, nil, "OnUpdate cleared immediately after drag stop")
 
     -- Cancelling drag via OnHide leaves order untouched and clears OnUpdate
-    pricesPage.srcRows[5]._scripts.OnDragStart(pricesPage.srcRows[5])
-    pricesPage._updateDragPreview(520)
+    pricesPage.srcRows[3]._scripts.OnDragStart(pricesPage.srcRows[3])
+    pricesPage._updateDragPreview(594)
     pricesPage:Hide()
     eq(nsNE.db.prices.priority[1], "auctionator", "OnHide cancels drag without reordering")
     eq(pricesPage._scripts.OnUpdate, nil, "OnHide clears drag OnUpdate")
@@ -3200,8 +3224,6 @@ test("visual tuning pass: locale formatting, MoneyColor, Toast DE source, /hf st
         totalValue = 4150000, source = "ATR",
     })
     eq(envDE.HIVEFarmDropToast:IsShown(), true, "toast shown for big drop")
-    eq(envDE.HIVEFarmDropToast.kicker:GetText(), nsDE.Upper(nsDE.L.BIG_DROP_TITLE),
-        "toast kicker shows clean Valuable drop / Besonderer Fund without source suffix")
     eq(envDE.HIVEFarmDropToast.name:GetText(), "Schicksal", "deDE big drop sample uses Destiny (Schicksal)")
     eq(envDE.HIVEFarmDropToast.val:GetText(), "415g", "big drop toast formats realistic ~400g value")
     if envDE.HIVEFarmDropToast.anim then envDE.HIVEFarmDropToast.anim:Finish() else envDE.HIVEFarmDropToast:Hide() end
@@ -3442,9 +3464,9 @@ test("visual tuning pass: locale formatting, MoneyColor, Toast DE source, /hf st
         if f.lootRows and f.slotRows then sessPage = f; break end
     end
     eq(sessPage.kpis[2].sub:GetText(), "Sicher 15g 00s", "Session value retains the safe amount")
-    eq(sessPage.kpis[3].lbl:GetText(), "Erhalten", "Received has its own column")
+    eq(sessPage.kpis[3].lbl:GetText(), "ERHALTEN", "Received has its own column")
     eq(sessPage.kpis[3].val:GetText(), "15g 00s", "All the looted gold has been received")
-    eq(sessPage.kpis[3].sub:GetText(), "Offen 0g", "No item value left to realise")
+    eq(sessPage.kpis[3].sub:GetText(), "Unverkauft 0g", "No item value left to realise")
     assert(sessPage.kpis[4].sub:GetText() == nsDE.L.STATUS_ACTIVE, "Session KPI 4 shows Active status")
 
     nsDE.Window.Show("hud")
@@ -3455,9 +3477,8 @@ test("visual tuning pass: locale formatting, MoneyColor, Toast DE source, /hf st
     end
     nsDE.HUD.SetMode("micro")
     nsDE.Window.Refresh()
-    eq(hudPage.microHint:IsShown(), true, "HUD settings shows Micro mode active hint")
     eq(hudPage.partToggles[2]._disabled, true, "Split toggle soft-disabled in Micro mode")
-    eq(hudPage.partToggles[7]._disabled, true, "Loot ticker toggle soft-disabled in Micro mode")
+    eq(hudPage.partToggles[3]._disabled, true, "Loot ticker toggle soft-disabled in Micro mode")
     nsDE.db.hud.frameless = true
     nsDE.Window.Refresh()
     eq(hudPage.alphaSl._disabled, true, "Opacity slider soft-disabled in Frameless mode")
@@ -3468,8 +3489,7 @@ test("visual tuning pass: locale formatting, MoneyColor, Toast DE source, /hf st
         local f = envDE.state.frames[i]
         if f.srcRows and f.tsmSeg then pricesPage = f; break end
     end
-    eq(pricesPage.tsmSeg._disabled, true, "TSM price source segmented soft-disabled when TSM inactive")
-    eq(pricesPage.tsmHint:IsShown(), true, "TSM inactive hint visible when TSM missing")
+    eq(pricesPage.tsmSeg:IsShown(), false, "no TSM choice without TSM")
 
     -- (g) Regression guard: ZERO unescaped WoW pipe escapes in ALL EN & deDE locale strings + /hf help
     local function assertSafePipes(str, label)
@@ -3542,7 +3562,7 @@ test("Merchant tooltip marks rare BoP pieces and Stats KPIs keep exact arithmeti
         if line:find("Klinge des Bosses", 1, true) and line:find("(BoP)", 1, true) then
             foundBoPTag = true
         end
-        if line:find("wertvolles, seelengebundenes Teil", 1, true) then
+        if line:find("wertvolles gebundenes Teil", 1, true) then
             foundBoPWarn = true
         end
     end
@@ -4188,7 +4208,7 @@ test("32. Skip [x] keeps hover across 1s ticks, uses crisp >=12px icon and avoid
     assert(hudDe.skipBtn.bg._color[4] > 0.3, "skipBtn hover fill survives 1s HUD ticks")
     assert(hudDe.skipBtn.border.top._color[4] > 0.6, "skipBtn hover border survives 1s HUD ticks")
     eq(hudDe.skipBtn.ico._vertexColor[1], 1, "skipBtn white hover icon survives 1s HUD ticks")
-    eq(hudDe.border.top._color[4], 0, "parent DE button stays unhovered while child skipBtn is hovered")
+    eq(hudDe.border.top._color[1], ns.UI.COLOR.edge[1], "parent DE button stays unhovered while child skipBtn is hovered")
 
     -- Click [x] to skip top item (Sandfury Bracers, +40s) while mouse stays on [x] -> hover persists on item 2
     hudDe.skipBtn:Click("LeftButton")
@@ -4210,7 +4230,7 @@ test("32. Skip [x] keeps hover across 1s ticks, uses crisp >=12px icon and avoid
     hudDe._mouseOver = true
     ns.HUD.Refresh()
     eq(hudDe.skipBtn.bg._color[4], 0, "occluded skipBtn (_hovered=false) does not falsely light up on 1s tick")
-    eq(hudDe.border.top._color[4], 0, "occluded DE button (_hovered=false) does not falsely light up on 1s tick")
+    eq(hudDe.border.top._color[1], ns.UI.COLOR.edge[1], "occluded DE button (_hovered=false) does not falsely light up on 1s tick")
     hudDe.skipBtn._mouseOver = false
 
     hudDe._scripts.OnEnter(hudDe)
@@ -4249,9 +4269,9 @@ test("32. Skip [x] keeps hover across 1s ticks, uses crisp >=12px icon and avoid
 
     ns.Window.Show("session")
     local winDe = env.HIVEFarmWinDisenchantBtn
-    eq(winDe.skipBtn:GetWidth(), 22, "Window DE skipBtn uses 22px width")
-    eq(winDe.skipBtn:GetHeight(), 22, "Window DE skipBtn fills full 22px row height")
-    eq(winDe.skipBtn.ico:GetWidth(), 12, "Window DE skipBtn icon is crisp 12px")
+    eq(winDe.skipBtn:GetWidth(), 28, "Window DE skipBtn uses 28px width")
+    eq(winDe.skipBtn:GetHeight(), 26, "Window DE skipBtn fills full 26px button height")
+    eq(winDe.skipBtn.ico:GetWidth(), 14, "Window DE skipBtn icon is crisp 14px")
 
     -- Combat OnHide on hovered skipBtn / btn resets visuals cleanly without ADDON_ACTION_BLOCKED
     hudDe._mouseOver = true
@@ -4402,11 +4422,8 @@ test("Unreset instance keeps Reset visible after >60m exit, portal drift reconci
     eq(toast.name:GetText(), "Destiny", "Drop toast shows item name")
     eq(#toast.name._points, 1, "Drop toast item name uses single clean TOPLEFT anchor (no competing BOTTOMRIGHT)")
     local np = toast.name._points[1]
-    eq(np[1], "TOPLEFT", "Drop toast name anchored TOPLEFT")
+    eq(np[1], "LEFT", "Drop toast name stands level with the icon")
     eq(np[3], "RIGHT", "Drop toast name vertically anchored to iconBox RIGHT midline")
-    local kp = toast.kicker._points[1]
-    eq(kp[1], "BOTTOMLEFT", "Drop toast kicker anchored BOTTOMLEFT above iconBox RIGHT midline")
-    eq(kp[3], "RIGHT", "Drop toast kicker paired with iconBox RIGHT midline")
     assert(toast.name._width >= 140, "Drop toast name width dynamically sized with headroom")
     toast.anim:Finish()
 end)
@@ -4498,9 +4515,10 @@ test("Highlight drop alert reliability: stopped session, NaowhForever, TSM DBMar
         end
     end
     assert(pPage ~= nil and #pPage.srcRows == 8, "Prices tab renders all 8 price-source rows")
-    eq(pPage.srcRows[5]._key, "naowh", "row 5 shows NaowhForever on upgraded install")
-    eq(pPage.srcRows[6]._key, "goldwright", "row 6 shows Goldwright on upgraded install")
-    eq(pPage.srcRows[7]._key, "ahdb", "row 7 shows AHDB on upgraded install")
+    eq(pPage.srcRows[1]._key, "vendor", "without a price addon only the vendor has a row")
+    for _, name in ipairs({ "NaowhForever", "Goldwright", nsU.L.SRC_AHDB }) do
+        assert(pPage.missing:GetText():find(name, 1, true), name .. " is named as not installed")
+    end
 
     -- Scenario C: TSM DBMinBuyout nil -> falls back to DBMarket; explicit DBRegionSaleAvg stays strict
     local envT, nsT = boot({ now = 1700300000, locale = "enUS" })
@@ -5622,7 +5640,8 @@ test("All-8-sources cascade fits cleanly above TSM label (EN + deDE), vendor sto
         for _, name in ipairs({ "auxForever", "Goldwright", ns.L.SRC_AHDB, ns.L.SRC_VENDOR }) do
             assert(shown[name], loc .. ": the ordered list names " .. name)
         end
-        eq(pricesPage.srcRows[1].primaryFs:IsShown(), true, loc .. ": the first available source is marked")
+        eq(pricesPage.srcRows[1].rank:GetText(), "1")
+        eq(pricesPage.missing:IsShown(), false)
 
         local function topOffsetY(w)
             local pt = w._points and w._points[1]
@@ -5633,6 +5652,7 @@ test("All-8-sources cascade fits cleanly above TSM label (EN + deDE), vendor sto
         local lastRow = pricesPage.srcRows[8]
         assert(lastRow, loc .. ": 8th price source row exists")
         local lastRowBottom = math.abs(assert(topOffsetY(lastRow), loc .. ": row 8 Y anchor missing")) + lastRow:GetHeight()
+            + math.abs(topOffsetY(pricesPage.srcBox))
         local tsmY = math.abs(assert(topOffsetY(pricesPage.tsmLbl), loc .. ": tsmLbl Y anchor missing"))
         assert(lastRowBottom < tsmY,
             ("%s: row 8 bottom (%d) stays strictly above tsmLbl (%d)"):format(loc, lastRowBottom, tsmY))

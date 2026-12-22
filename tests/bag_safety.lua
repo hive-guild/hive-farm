@@ -680,7 +680,7 @@ return function(test, eq, boot)
             if page.lootRows and page.slotRows then
                 local shown = page.lootRows[1]
                 shown:ShowLootTip()
-                eq(page.ruleHint:GetText(), n.L.TIP_RULE_UNCLEAR)
+                eq(select(2, page.LootHints(shown._entry)), n.L.TIP_RULE_UNCLEAR)
                 eq(shown._badgeTxt, n.L.SRC_CHIP_AH)
                 shown:Click()
                 eq(row.unitValue, 8000)
@@ -726,7 +726,7 @@ return function(test, eq, boot)
                 for _, page in ipairs(a.state.frames) do
                     if page.lootRows and page.slotRows then
                         page.lootRows[1]:ShowLootTip()
-                        eq(page.ruleHint:GetText(), x.L.TIP_RULE_UNCLEAR)
+                        eq(select(2, page.LootHints(page.lootRows[1]._entry)), x.L.TIP_RULE_UNCLEAR)
                         break
                     end
                 end

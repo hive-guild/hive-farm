@@ -4069,6 +4069,14 @@ function Tracker.ReconcileLoginRun(now, checkExit)
     ns.Emit("TRACKER_UPDATED")
 end
 
+-- Optional: a session that has not begun yet starts at the dungeon's door. One paused by hand
+-- stays paused, and one paused for rest or AFK resumes by itself anyway.
+local function autoStart()
+    local s = ensureSession()
+    if ns.db.hud.autoStart ~= true or s.running or s.startedAt or s.autoPauseReason ~= nil then return end
+    Tracker.StartSession()
+end
+
 ns.On("INSTANCE_ENTERED", function(instID, name, now)
     switchActiveZone(ensureSession(), now, "inst:" .. instanceKey(instID, name), name or "Instance", true)
     local r = ns.db and ns.db.run
@@ -4078,6 +4086,7 @@ ns.On("INSTANCE_ENTERED", function(instID, name, now)
     if type(r) == "table" then
         Tracker.FinishRun(now)
     end
+    autoStart()
     Tracker.StartRun(instID, name, now)
 end)
 
@@ -4088,6 +4097,7 @@ ns.On("INSTANCE_REENTERED", function(instID, name, now, previouslyActive)
         Tracker.ResumeRun(now)
     else
         if r then Tracker.FinishRun(now) end
+        autoStart()
         Tracker.StartRun(instID, name, now)
         -- Re-entering a copy we already played is useful for the live
         -- clock, but cannot create a second sample or a shorter best time.

@@ -348,18 +348,7 @@ function UI.ActionButton(parent, width, height, iconName, label, style, onClick)
     if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp") end
     b.bg = b:CreateTexture(nil, "BACKGROUND")
     b.bg:SetAllPoints(b)
-    b.topHi = b:CreateTexture(nil, "BACKGROUND", nil, 1)
-    b.topHi:SetPoint("TOPLEFT", b, "TOPLEFT", 1, -1)
-    b.topHi:SetPoint("TOPRIGHT", b, "TOPRIGHT", -1, -1)
-    b.topHi:SetHeight(1)
-    b.topHi:SetColorTexture(1, 1, 1, 0.08)
     b.border = UI.Border(b, style == "ember" and COLOR.emberRim or COLOR.edge2, 1)
-
-    b.accentBar = b:CreateTexture(nil, "ARTWORK")
-    b.accentBar:SetPoint("TOPLEFT", b, "TOPLEFT", 1, -1)
-    b.accentBar:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 1, 1)
-    b.accentBar:SetWidth(2)
-    b.accentBar:Hide()
 
     b.content = CreateFrame("Frame", nil, b)
     b.content:SetSize(width - 8, height)
@@ -400,9 +389,8 @@ function UI.ActionButton(parent, width, height, iconName, label, style, onClick)
         local activeIco = b._useItemIco and b.itemIco or b.ico
         local icoW = b._icoSize or 12
         if b._splitVal then
-            local leftPad = b._hasAccentBar and 9 or 8
             activeIco:ClearAllPoints()
-            activeIco:SetPoint("LEFT", b.content, "LEFT", leftPad - 4, 0)
+            activeIco:SetPoint("LEFT", b.content, "LEFT", 4, 0)
             b.valFs:ClearAllPoints()
             b.valFs:SetPoint("RIGHT", b.content, "RIGHT", -6, 0)
             b.valFs:Show()
@@ -445,7 +433,6 @@ function UI.ActionButton(parent, width, height, iconName, label, style, onClick)
         local fl = b._frameless
         if b._disabled then
             UI.SetColor(b.bg, COLOR.stone, fl and 0 or 0.90)
-            b.topHi:SetShown(false)
             b.border:SetColor(COLOR.edge, fl and 0 or 0.75)
             b.label:SetTextColor(COLOR.textDim[1], COLOR.textDim[2], COLOR.textDim[3], 1)
             if b._splitVal then
@@ -462,7 +449,6 @@ function UI.ActionButton(parent, width, height, iconName, label, style, onClick)
             local ba = fl and (hover and 0.65 or 0) or (hover and b._hoverBgAlpha or b._bgAlpha)
             local bda = fl and (hover and 0.55 or 0) or (hover and b._hoverBorderAlpha or b._borderAlpha)
             UI.SetColor(b.bg, hover and b._hoverBg or (fl and COLOR.void or b._bgCol), ba)
-            b.topHi:SetShown(not fl)
             b.border:SetColor(hover and b._hoverBorder or b._borderCol, bda)
             local tc = hover and COLOR.white or b._textCol
             local ic = hover and COLOR.white or (b._icoCol or b._textCol)
@@ -538,16 +524,6 @@ function UI.ActionButton(parent, width, height, iconName, label, style, onClick)
         end
         paint(self._hovered)
         layoutContent()
-    end
-    function b:SetAccentBar(col, alpha)
-        if col then
-            self._hasAccentBar = true
-            UI.SetColor(self.accentBar, col, alpha or 0.95)
-            self.accentBar:Show()
-        else
-            self._hasAccentBar = false
-            self.accentBar:Hide()
-        end
     end
     function b:SetFrameless(fl)
         local nf = fl and true or false
@@ -695,11 +671,6 @@ function UI.Button(parent, width, height, label, style, onClick)
     btn:SetSize(width, height)
     local bg = btn:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints(btn)
-    local topHi = btn:CreateTexture(nil, "BACKGROUND", nil, 1)
-    topHi:SetPoint("TOPLEFT", btn, "TOPLEFT", 1, -1)
-    topHi:SetPoint("TOPRIGHT", btn, "TOPRIGHT", -1, -1)
-    topHi:SetHeight(1)
-    topHi:SetColorTexture(1, 1, 1, 0.08)
     local border = UI.Border(btn, style == "ember" and COLOR.emberRim or (style == "emerald" and COLOR.ok or COLOR.edge2), 1)
     local fs = UI.Text(btn, 13, COLOR.text, "strong")
     fs:SetPoint("CENTER", 0, 0)
@@ -717,27 +688,22 @@ function UI.Button(parent, width, height, label, style, onClick)
     local function paint(hover)
         if btn._disabled then
             UI.SetColor(bg, COLOR.stone, 0.90)
-            topHi:SetShown(false)
             border:SetColor(COLOR.edge, 0.75)
             fs:SetTextColor(COLOR.textDim[1], COLOR.textDim[2], COLOR.textDim[3], 1)
         elseif btn._style == "ember" then
             UI.SetColor(bg, hover and COLOR.emberHover or COLOR.emberSol, 1)
-            topHi:SetShown(true)
             border:SetColor(COLOR.emberRim, 1)
             fs:SetTextColor(1, 1, 1, 1)
         elseif btn._style == "emerald" then
             UI.SetColor(bg, hover and { 0.094, 0.275, 0.180 } or { 0.067, 0.196, 0.129 }, 1)
-            topHi:SetShown(true)
             border:SetColor(hover and COLOR.okText or COLOR.ok, 0.90)
             fs:SetTextColor(1, 1, 1, 1)
         elseif btn._style == "ghost" then
             UI.SetColor(bg, hover and COLOR.stone3 or COLOR.stone2, hover and 0.95 or 0.65)
-            topHi:SetShown(false)
             border:SetColor(hover and COLOR.edge2 or COLOR.edge, 1)
             fs:SetTextColor(COLOR.text[1], COLOR.text[2], COLOR.text[3], 1)
         else
             UI.SetColor(bg, hover and COLOR.stone3 or COLOR.stone2, 1)
-            topHi:SetShown(true)
             border:SetColor(hover and COLOR.text3 or COLOR.edge2, 1)
             fs:SetTextColor(COLOR.text[1], COLOR.text[2], COLOR.text[3], 1)
         end
@@ -779,10 +745,10 @@ function UI.Button(parent, width, height, label, style, onClick)
     return btn
 end
 
--- Reusable obsidian-emerald switch primitive (34x18) used by UI.Toggle and Prices priority rows.
+-- The family's red switch (32x18) used by UI.Toggle and Prices priority rows.
 function UI.Switch(parent, getVal, setVal)
     local sw = CreateFrame("Button", nil, parent)
-    sw:SetSize(34, 18)
+    sw:SetSize(32, 18)
     local bg = sw:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints(sw)
     local border = UI.Border(sw, COLOR.edge2, 1)
@@ -811,8 +777,8 @@ function UI.Switch(parent, getVal, setVal)
             return
         end
         if on then
-            UI.SetColor(bg, COLOR.okBg, 1)
-            border:SetColor(sw._hovered and COLOR.okText or COLOR.ok, sw._hovered and 0.95 or 0.78)
+            UI.SetColor(bg, sw._hovered and COLOR.emberHover or COLOR.emberSol, 1)
+            border:SetColor(sw._hovered and COLOR.emberRim or COLOR.ember, 0.90)
             knob:ClearAllPoints()
             knob:SetPoint("RIGHT", sw, "RIGHT", -3, 0)
             UI.SetColor(knob, COLOR.white, 1)
@@ -842,31 +808,98 @@ function UI.Switch(parent, getVal, setVal)
     return sw
 end
 
--- Switch row: the whole row is clickable; label + optional wrapped subtext never overlap.
+-- Sizes shared by every page of the window, as in HIVE Guild Tools and HIVE Combat.
+UI.ROW_H, UI.BOX_PAD = 34, 12
+
+-- Small spaced caps over a box: HIVE's own words only.
+function UI.Caption(parent, text, color)
+    local fs = UI.Text(parent, 12, color or COLOR.text3, "section")
+    fs:SetJustifyH("LEFT")
+    fs:SetWordWrap(false)
+    fs:SetText(ns.Upper(text or ""))
+    return fs
+end
+
+-- A box of settings under its caption. Add rows from top to bottom, a hairline between them.
+function UI.Box(parent, x, y, width, title)
+    local box = CreateFrame("Frame", nil, parent)
+    box:SetPoint("TOPLEFT", x, y - (title and 20 or 0))
+    box:SetSize(width, 2)
+    UI.Slab(box, COLOR.night, 1, COLOR.edge)
+    if title then
+        box.caption = UI.Caption(parent, title)
+        box.caption:SetPoint("BOTTOMLEFT", box, "TOPLEFT", 0, 6)
+    end
+    box.inner, box.used, box.lines = width - 2 * UI.BOX_PAD, 0, {}
+    function box:Add(row, height, joined)
+        local h = height or row:GetHeight()
+        if self.used > 0 and not joined then
+            local line = self:CreateTexture(nil, "ARTWORK")
+            line:SetPoint("TOPLEFT", UI.BOX_PAD, -self.used)
+            line:SetSize(self.inner, 1)
+            UI.SetColor(line, COLOR.edge, 0.70)
+            self.lines[#self.lines + 1] = line
+        end
+        row:ClearAllPoints()
+        row:SetPoint("TOPLEFT", self, "TOPLEFT", UI.BOX_PAD, -self.used - math.floor((h - row:GetHeight()) / 2))
+        self.used = self.used + h
+        self:SetHeight(self.used)
+        return row
+    end
+    return box
+end
+
+-- The same frame around content that is placed freely: from `top` units below the parent's upper edge.
+function UI.Panel(parent, top)
+    local px, y = UI.Pixel(parent), -(top or 0)
+    local bg = parent:CreateTexture(nil, "BACKGROUND", nil, -1)
+    bg:SetPoint("TOPLEFT", 0, y)
+    bg:SetPoint("BOTTOMRIGHT", 0, 0)
+    UI.SetColor(bg, COLOR.night, 1)
+    local function edge(a, ax, ay, b, bx, by, w, h)
+        local t = parent:CreateTexture(nil, "BORDER")
+        t:SetPoint(a, ax, ay)
+        t:SetPoint(b, bx, by)
+        if w then t:SetWidth(w) end
+        if h then t:SetHeight(h) end
+        UI.SetColor(t, COLOR.edge, 1)
+    end
+    edge("TOPLEFT", 0, y, "TOPRIGHT", 0, y, nil, px)
+    edge("BOTTOMLEFT", 0, 0, "BOTTOMRIGHT", 0, 0, nil, px)
+    edge("TOPLEFT", 0, y, "BOTTOMLEFT", 0, 0, px)
+    edge("TOPRIGHT", 0, y, "BOTTOMRIGHT", 0, 0, px)
+    return bg
+end
+
+-- A name on the left. Put the choice at its right edge.
+function UI.Row(parent, width, label, height)
+    local row = CreateFrame("Frame", nil, parent)
+    row:SetSize(width, height or UI.ROW_H)
+    row.label = UI.Text(row, 13, COLOR.text, "body")
+    row.label:SetPoint("LEFT", 0, 0)
+    row.label:SetJustifyH("LEFT")
+    row.label:SetWordWrap(false)
+    row.label:SetText(label)
+    return row
+end
+
+-- Switch row: the whole row is clickable. A second line only where the name needs it.
 function UI.Toggle(parent, width, label, subtext, getVal, setVal, rowHeight)
-    local INSET = 46
+    local INSET = 44
     local row = CreateFrame("Button", nil, parent)
-    row:SetSize(width, rowHeight or (subtext and 48 or 24))
+    row:SetSize(width, rowHeight or (subtext and 48 or UI.ROW_H))
 
     local hoverBg = row:CreateTexture(nil, "BACKGROUND")
-    hoverBg:SetPoint("TOPLEFT", row, "TOPLEFT", -6, 2)
-    hoverBg:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", 6, -2)
+    hoverBg:SetPoint("TOPLEFT", row, "TOPLEFT", -UI.BOX_PAD + 1, 0)
+    hoverBg:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", UI.BOX_PAD - 1, 0)
     UI.SetColor(hoverBg, COLOR.stone2, 0)
 
     local sw = UI.Switch(row, getVal, setVal)
-    if subtext then
-        sw:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, -1)
-    else
-        sw:SetPoint("RIGHT", row, "RIGHT", 0, 0)
-    end
+    sw:SetPoint("RIGHT", row, "RIGHT", 0, 0)
     row.sw = sw
 
-    local lbl = UI.Text(row, 14, COLOR.text, "strong")
-    if subtext then
-        lbl:SetPoint("TOPLEFT", row, "TOPLEFT", 0, 0)
-    else
-        lbl:SetPoint("LEFT", row, "LEFT", 0, 0)
-    end
+    local lbl = UI.Text(row, 13, COLOR.text, "body")
+    lbl:SetPoint("LEFT", row, "LEFT", 0, subtext and 8 or 0)
     lbl:SetWidth(width - INSET)
     lbl:SetJustifyH("LEFT")
     lbl:SetWordWrap(false)
@@ -880,12 +913,11 @@ function UI.Toggle(parent, width, label, subtext, getVal, setVal, rowHeight)
     row.noteFs = noteFs
 
     if subtext then
-        local sub = UI.Hint(row)
-        sub:SetPoint("TOPLEFT", lbl, "BOTTOMLEFT", 0, -3)
+        local sub = UI.Text(row, 12, COLOR.text3, "body")
+        sub:SetPoint("LEFT", row, "LEFT", 0, -9)
         sub:SetWidth(width - INSET)
         sub:SetJustifyH("LEFT")
-        if sub.SetJustifyV then sub:SetJustifyV("TOP") end
-        sub:SetWordWrap(true)
+        sub:SetWordWrap(false)
         sub:SetText(subtext)
         row.sub = sub
     end
@@ -934,13 +966,11 @@ function UI.Toggle(parent, width, label, subtext, getVal, setVal, rowHeight)
 end
 
 -- Segments are sized by their label width (never clipped), spare space is shared evenly.
--- style: "ember" (primary crimson fill) | "stone" (calm gunmetal + 2px underline; default).
-function UI.Segmented(parent, width, height, options, getVal, setVal, style, accentCol)
+-- One frame around them all; the chosen one stands free in it with a 2px red underline.
+function UI.Segmented(parent, width, height, options, getVal, setVal)
     local box = CreateFrame("Frame", nil, parent)
     box:SetSize(width, height)
-    UI.Slab(box, COLOR.void, 1, COLOR.edge2)
-    local segStyle = style or "stone"
-    local lineCol = accentCol or COLOR.ember
+    UI.Slab(box, COLOR.void, 1, COLOR.edge)
     local buttons = {}
     local n = #options
     local inner = width - 2
@@ -953,21 +983,10 @@ function UI.Segmented(parent, width, height, options, getVal, setVal, style, acc
             local b = buttons[i]
             local active = (options[i].value == cur)
             local hov = b._hover and not box._disabled
-            if segStyle == "ember" then
-                UI.SetColor(b.bg, active and (hov and COLOR.emberHover or COLOR.emberSol) or COLOR.void, active and 1 or 0)
-                if b.ul then b.ul:Hide() end
-                if b.topHi then b.topHi:SetShown(active) end
-            else
-                UI.SetColor(b.bg, active and COLOR.stone3 or (hov and COLOR.stone2 or COLOR.void), active and 1 or (hov and 0.65 or 0))
-                if b.ul then
-                    UI.SetColor(b.ul, lineCol, 1)
-                    b.ul:SetShown(active)
-                end
-                if b.topHi then b.topHi:Hide() end
-            end
+            UI.SetColor(b.bg, active and COLOR.stone3 or COLOR.stone2, active and 1 or (hov and 0.65 or 0))
+            b.ul:SetShown(active)
             local tc = active and COLOR.white or (hov and COLOR.text or COLOR.text2)
             b.fs:SetTextColor(tc[1], tc[2], tc[3], 1)
-            if b.div then b.div:SetShown(i > 1 and not active and options[i - 1].value ~= cur) end
         end
     end
 
@@ -976,17 +995,13 @@ function UI.Segmented(parent, width, height, options, getVal, setVal, style, acc
         local opt = options[i]
         local b = CreateFrame("Button", nil, box)
         b.bg = b:CreateTexture(nil, "BACKGROUND")
-        b.bg:SetAllPoints(b)
-        b.topHi = b:CreateTexture(nil, "BACKGROUND", nil, 1)
-        b.topHi:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0)
-        b.topHi:SetPoint("TOPRIGHT", b, "TOPRIGHT", 0, 0)
-        b.topHi:SetHeight(1)
-        UI.SetColor(b.topHi, COLOR.emberRim, 0.55)
-        b.topHi:Hide()
+        b.bg:SetPoint("TOPLEFT", 2, -2)
+        b.bg:SetPoint("BOTTOMRIGHT", -2, 2)
         b.ul = b:CreateTexture(nil, "ARTWORK")
-        b.ul:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0)
-        b.ul:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0)
+        b.ul:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 2, 2)
+        b.ul:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -2, 2)
         b.ul:SetHeight(2)
+        UI.SetColor(b.ul, COLOR.ember, 1)
         b.ul:Hide()
 
         b.fs = UI.Text(b, height < 22 and 12 or 13, COLOR.text2, "strong")
@@ -998,12 +1013,6 @@ function UI.Segmented(parent, width, height, options, getVal, setVal, style, acc
             UI.SetColor(dot, opt.dotColor, 1)
             b.dot = dot
             extraDot = 10
-        end
-        if i > 1 then
-            b.div = b:CreateTexture(nil, "ARTWORK")
-            b.div:SetPoint("LEFT", b, "LEFT", 0, 0)
-            b.div:SetSize(1, math.max(8, height - 12))
-            UI.SetColor(b.div, COLOR.edge, 0.9)
         end
         b:SetScript("OnClick", function()
             if box._disabled then return end
@@ -1056,7 +1065,7 @@ function UI.Slider(parent, width, label, minV, maxV, step, fmtVal, getVal, setVa
     local row = CreateFrame("Frame", nil, parent)
     row:SetSize(width, 38)
 
-    local lbl = UI.Text(row, 13, COLOR.text2, "strong")
+    local lbl = UI.Text(row, 13, COLOR.text, "body")
     lbl:SetPoint("TOPLEFT", 0, 0)
     lbl:SetText(label)
 
@@ -1122,7 +1131,7 @@ function UI.Slider(parent, width, label, minV, maxV, step, fmtVal, getVal, setVa
             valFs:SetTextColor(COLOR.textDim[1], COLOR.textDim[2], COLOR.textDim[3], 1)
         else
             UI.SetColor(fill, row._hovered and COLOR.emberRim or COLOR.ember, 1)
-            local vc = row._hovered and COLOR.gold or COLOR.text
+            local vc = row._hovered and COLOR.white or COLOR.text2
             valFs:SetTextColor(vc[1], vc[2], vc[3], 1)
         end
     end
