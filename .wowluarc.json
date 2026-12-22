@@ -1,0 +1,37 @@
+{
+  "$schema": "https://raw.githubusercontent.com/TradeSkillMaster/wowlua-ls/main/editors/vscode/wowluarc.schema.json",
+  "flavors": ["forever"],
+  "ignore": [
+    "tests/",
+    "tools/",
+    "docs/",
+    "dist/",
+    ".previews/"
+  ],
+  "globals": {
+    "read": [
+      "TSM_API",
+      "Auctionator",
+      "Atr_GetAuctionPrice",
+      "NaowhForever",
+      "GoldwrightAPI",
+      "AuctionDB",
+      "AucAdvanced",
+      "AuxForeverAPI",
+      "aux",
+      "ERR_TOO_MANY_INSTANCES"
+    ],
+    "write": [
+      "HIVEFarm_OnAddonCompartmentClick",
+      "HIVEFarm_OnAddonCompartmentEnter",
+      "HIVEFarm_OnAddonCompartmentLeave"
+    ]
+  },
+  "diagnostics": {
+    "severity": {
+      "undefined-field": "hint",
+      "unbalanced-assignments": "hint",
+      "type-mismatch": "hint"
+    }
+  }
+}

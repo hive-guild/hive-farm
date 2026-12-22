@@ -34,3 +34,9 @@ if bad:
     sys.exit(1)
 print("lint ok: luacheck + Lua 5.1 headroom within limits")
 EOF
+WOWLUA_LS=${WOWLUA_LS:-$(command -v wowlua_ls 2>/dev/null || { [ -x "$HOME/.local/bin/wowlua_ls" ] && echo "$HOME/.local/bin/wowlua_ls"; } || true)}
+if [ -n "$WOWLUA_LS" ]; then
+    "$WOWLUA_LS" check . || exit $?
+else
+    echo "note: wowlua_ls not found (skipping Forever API/secret check)" >&2
+fi

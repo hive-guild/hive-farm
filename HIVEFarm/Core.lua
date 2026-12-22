@@ -14,6 +14,7 @@ local floor, abs, max = math.floor, math.abs, math.max
 -- ---------------------------------------------------------------------------
 -- Safe Forever-16001 helpers (never crash on secret values or missing APIs)
 -- ---------------------------------------------------------------------------
+---@secret-guard v is-secret
 function ns.IsSecret(v)
     if type(issecretvalue) == "function" then
         local ok, res = pcall(issecretvalue, v)
@@ -22,14 +23,19 @@ function ns.IsSecret(v)
     return false
 end
 
+---@secret-guard v accessible
 function ns.Plain(v)
     return not ns.IsSecret(v) and v ~= nil
 end
 
+---@secret-guard v accessible
+---@type-narrows v number
 function ns.PlainNum(v)
     return type(v) == "number" and not ns.IsSecret(v) and v == v and v > -math.huge and v < math.huge
 end
 
+---@secret-guard v accessible
+---@type-narrows v string
 function ns.PlainStr(v)
     return type(v) == "string" and not ns.IsSecret(v)
 end
@@ -59,6 +65,7 @@ local function namedCharacter()
     return name .. "-" .. realm, name
 end
 
+---@return string, string
 function ns.CharKey()
     if character then return character, characterName end
     return namedCharacter()
@@ -69,7 +76,8 @@ local function bindCharacter()
     character, characterName = legacy, name
     if type(UnitGUID) ~= "function" then return end
     local ok, guid = pcall(UnitGUID, "player")
-    if not ok or not ns.PlainStr(guid) or not guid:match("^Player%-%d+%-%x+$") then return end
+    if not ok or not ns.PlainStr(guid) then return end
+    if not guid:match("^Player%-%d+%-%x+$") then return end
     character = guid
     ns.legacyCharacter = legacy
     -- A missing realm is ambiguous. Keep those permissions separate and
@@ -92,6 +100,7 @@ local function bindCharacter()
     for _, row in ipairs(db.runHistory) do reassign(row) end
 end
 
+---@return string
 function ns.PlayerClass()
     if type(UnitClass) == "function" then
         local ok, _, cls = pcall(UnitClass, "player")

@@ -25,7 +25,7 @@ Schlankes Gold-per-Hour-, Run-Timer-, Instanz-Lockout- & Smart-Disenchant-Addon 
 ## Prüfen & Client-Sync
 
 - `./tests/run.sh` (Lua 5.1 + Forever-16001-Stub inkl. Combat-Lockdown-Prüfung)
-- `./tools/lint.sh` (`luacheck` + Lua-5.1-Headroom ≤ 185 Slots / ≤ 52 Upvalues)
+- `./tools/lint.sh` (`luacheck` + Lua-5.1-Headroom ≤ 185 Slots / ≤ 52 Upvalues + `wowlua_ls check .` für Forever-`16001`-API-, Global- & Secret-Prüfung via `.wowluarc.json`)
 - `python3 -I tools/build_media.py` (Logo-Varianten `icon*.tga`, `header.tga`, 20 Vektor-Icons, 3 Shapes, 29 Zone-TGAs; statisches `wordmark.tga`)
 - `./tools/preview/run.sh [outdir]` (Offline-PNG-Vorschau von HUD, Fenster, Tour, Toast & Händler-Button in 1x/1x-mip/2x; Ausgabe nur außerhalb des Repos) — bei UI-Änderungen ansehen
 - `python3 -I tools/sync_client.py` (verlinkt `HIVEFarm/` in `_forever_/Interface/AddOns/HIVEFarm`)

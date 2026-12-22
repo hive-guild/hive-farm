@@ -375,7 +375,8 @@ local function inResetGroup(owner)
     local prefix, complete = raid and "raid" or "party", true
     for i = 1, raid and n or n - 1 do
         local read, guid = pcall(UnitGUID, prefix .. i)
-        if not read or not ns.PlainStr(guid) or guid == "" then complete = false
+        if not read or not ns.PlainStr(guid) then complete = false
+        elseif guid == "" then complete = false
         elseif guid == owner then return true end
     end
     if complete then return false end
@@ -632,7 +633,8 @@ end
 local function unitMatchesSender(unit, sender)
     if type(UnitName) ~= "function" or not ns.PlainStr(sender) or sender == "" then return false end
     local okN, uName, uRealm = pcall(UnitName, unit)
-    if not okN or not ns.PlainStr(uName) or uName == "" then return false end
+    if not okN or not ns.PlainStr(uName) then return false end
+    if uName == "" then return false end
     local myRealm = (type(GetRealmName) == "function" and GetRealmName()) or ""
     if not ns.PlainStr(myRealm) then myRealm = "" end
     local realm = (ns.PlainStr(uRealm) and uRealm ~= "") and uRealm or myRealm
@@ -659,7 +661,8 @@ local function isSenderGroupLeader(sender)
         local unit = prefix .. i
         if unitMatchesSender(unit, sender) then
             local okL, isLead = pcall(UnitIsGroupLeader, unit)
-            return okL and isLead == true
+            if not okL or not ns.Plain(isLead) then return false end
+            return isLead == true
         end
     end
     return false
