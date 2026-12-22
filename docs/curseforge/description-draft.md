@@ -1,21 +1,50 @@
-<p style="font-size:18px;line-height:1.5"><strong>HIVE Farm</strong> tracks loot and gold per hour in WoW Forever. Type <strong>/hf start</strong> before your first pull. The HUD times each run and counts your visits toward the five-instance limit per hour.</p>
+<p style="font-size:18px;line-height:1.5"><strong>What did your last hour of farming really pay?</strong> HIVE Farm shows gold per hour, loot value and run time while you farm gold in WoW Forever. Afterwards you can see which dungeon or open-world spot paid best, and sell or disenchant the loot with one click.</p>
 
-<p><strong>Your price sources, in your order.</strong> Drag <strong>TradeSkillMaster</strong> (DBMinBuyout, DBMarket, DBRegionSaleAvg, or AHDBMinBuyout), <strong>Auctionator</strong>, <strong>NaowhForever</strong>, <strong>Goldwright</strong>, <strong>AuctionDB (AHDB)</strong>, <strong>Auctioneer</strong>, <strong>auxForever</strong>, and the built-in <strong>Vendor sell price</strong> fallback into the order you prefer. The first available price wins, and vendor prices work on their own without any auction addon.</p>
+<p>Type <strong>/hf start</strong> before your first pull. That's all the setup you need. Vendor prices work right away, and auction prices join in if you use a price addon.</p>
 
-<p><strong>Right-click any item to set its price.</strong> Right-click a drop in your loot list (or in the compact HUD) to pick <strong>Automatic</strong>, <strong>Market value (AH)</strong>, <strong>Vendor price</strong>, or a <strong>Custom price</strong> like 2g 50s or <strong>0g</strong> for clams and containers you open instead of selling. Keep valuation separate from automatic vendor sales until you turn on <strong>Also offer at merchant</strong>. Review, edit, or drag bag items into <strong>Prices → Item rules</strong>, or type <strong>/hf price</strong>.</p>
+<h2>Find the farm that pays best</h2>
 
-<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-item-rules-en.png" alt="Right-click any item in HIVE Farm to set Market value, Vendor price, or a Custom price like 0g for Big-mouth Clams. Sample run." style="width:100%;display:block;border-radius:8px"/></a></p>
+<p>Every dungeon and zone gets its own line with gold per hour, run count and a typical run. The typical run is the median of your last three to five full runs, so one lucky drop doesn't fool you.</p>
 
-<p><strong>Gold received.</strong> Type <strong>/hf gold</strong> to see the coins you looted and what vendors paid for this session’s drops. That’s your income before expenses. Unsold loot is listed separately, and an asterisk marks auction, disenchant, or custom estimates.</p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/showcase-overview-en.png" alt="HIVE Farm compares Zul'Farrak, Maraudon, Blackmaw Hold, Blackrock Depths and two open-world zones by gold per hour. Sample data." style="width:100%;display:block;border-radius:8px"/></a></p>
 
-<p><strong>Compare runs.</strong> Open <strong>/hf stats</strong> to compare farming spots by gold per hour. After three full runs of the same dungeon, you’ll also see the median loot value of your last three to five runs. HIVE Farm keeps your best times too.</p>
+<p>Finished for today? Your last 30 sessions stay in the list with time, rate and the gold you actually received.</p>
 
-<p><strong>One-click actions.</strong> Open clams right from the HUD. Enchanters can disenchant a drop the same way when the materials are worth more. At the vendor, hover over the sell button to see what’s in the next batch.</p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-sessions-en.png" alt="Past sessions in HIVE Farm with main spot, date, duration, gold received and gold per hour. Sample data." style="width:100%;display:block;border-radius:8px"/></a></p>
 
-<p><strong>Zul’Farrak swords.</strong> Looted both Jang’thraze and Sang’thraze this session? If you can equip Jang’thraze and combining pays more, click <strong>Equip sword</strong>. Once the 30-second cooldown ends, click <strong>Combine</strong> to turn both swords into Sul’thraze the Lasher. Remember to put your usual weapon back on.</p>
+<h2>Less bag work between pulls</h2>
 
-<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-sulthraze-en.png" alt="Zul’Farrak in HIVE Farm. Equip Jang’thraze, wait for the cooldown and click Combine to make Sul’thraze the Lasher. Sample run." style="width:100%;display:block;border-radius:8px"/></a></p>
+<ul>
+<li><strong>Sell</strong> the loot from this session at any vendor. Hover first to see what goes and what stays. Grey items go too, your older gear stays put.</li>
+<li><strong>Disenchant</strong> a drop from the HUD when its materials are worth more than the item, if you're an enchanter.</li>
+<li><strong>Open</strong> clams and other containers, or clear out grey junk when your bags fill up.</li>
+<li><strong>Combine</strong> Jang'thraze and Sang'thraze from Zul'Farrak into Sul'thraze the Lasher. Your old weapon goes back on by itself.</li>
+</ul>
 
-<p style="font-size:14px;line-height:1.55"><strong>WoW Forever 1.60.1</strong> · English and German. Type <strong>/hf swap</strong> to switch between the compact HUD and the micro bar. Screenshots use sample data.</p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-session-en.png" alt="HIVE Farm sells 14 items in two clicks and keeps the Mageweave Cloth, which is worth more at auction. Sample data." style="width:100%;display:block;border-radius:8px"/></a></p>
 
-<p style="font-size:14px;line-height:1.55">For class resources and procs, see <a href="https://www.curseforge.com/wow/addons/hive-combat" target="_blank">HIVE Combat</a>.</p>
+<h2>Know when the instance limit is close</h2>
+
+<p>HIVE Farm counts your visits toward the limit of five instances per hour and shows when the next one drops off. Each run is timed against your personal best. If a group reset on an alt could send your farmer back to the inn, you get a warning before you click.</p>
+
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-timer-en.png" alt="The HIVE Farm micro bar in Zul'Farrak with a run time of 10:15 and four of five instances used. Sample data." style="width:100%;display:block;border-radius:8px"/></a></p>
+
+<h2>Numbers you can trust</h2>
+
+<p>Looted coins and vendor value count as safe gold. Everything that depends on the auction house carries an asterisk. Type <strong>/hf gold</strong> to see what you have been paid so far, down to the last copper. That's income before expenses.</p>
+
+<p>Prices come from <strong>TradeSkillMaster</strong>, <strong>Auctionator</strong>, <strong>NaowhForever</strong>, <strong>Goldwright</strong>, <strong>AuctionDB (AHDB)</strong>, <strong>Auctioneer</strong>, <strong>auxForever</strong> or the vendor, in the order you choose. Right-click any drop to give it your own price, or 0g for clams you open anyway.</p>
+
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-item-rules-en.png" alt="Right-click a drop in HIVE Farm to use its market value, vendor price or a custom price. Sample data." style="width:100%;display:block;border-radius:8px"/></a></p>
+
+<h2>Good to know</h2>
+
+<ul>
+<li>Choose between a compact tile and a slim micro bar with <strong>/hf swap</strong>. Both also work without a background.</li>
+<li>Set a goal with <strong>/hf goal 150</strong> and the HUD shows how long it will take at your current rate.</li>
+<li>Your session survives reloads, logouts and a quick switch to another character.</li>
+<li>Mail and auction house payouts are not tracked.</li>
+<li>Made for WoW Forever 1.60.1, in English and German.</li>
+</ul>
+
+<p style="font-size:14px;line-height:1.55">Found a bug or missing something? Tell us on <a href="https://github.com/hive-guild/hive-farm/issues" target="_blank">GitHub</a>. For class resources and procs, see <a href="https://www.curseforge.com/wow/addons/hive-combat" target="_blank">HIVE Combat</a>. Screenshots use sample data.</p>

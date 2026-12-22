@@ -1,6 +1,6 @@
 {
-  "title": "HIVE Farm – Gold per Hour, Loot, 1-Click Vendor/Disenchant & Instance Lockout Tracker",
-  "summary": "Compare gold farming spots in WoW Forever. The HUD shows gold per hour (GPH), loot, a dungeon timer and instance lockouts. Open clams, disenchant drops or combine the two Zul'Farrak (ZF) swords into Sul'thraze.",
+  "title": "HIVE Farm – Gold per Hour, Loot Tracker, Dungeon Timer & Instance Lockouts",
+  "summary": "See what your gold farming really pays in WoW Forever: gold per hour (GPH), loot value, dungeon timer and instance lockouts, with one-click vendor and disenchant, from Zul'Farrak (ZF) to open-world spots.",
   "author": "flyleaf_",
   "slug": "hive-farm",
   "categories": [
@@ -10,9 +10,9 @@
   ],
   "source": "https://github.com/hive-guild/hive-farm",
   "previous": {
-    "version": "CurseForge vor dem Suchvergleich",
-    "date": "2026-12-20",
-    "summary": "Track gold per hour (GPH), loot and instance lockouts in WoW Forever. Compare farming spots, time your runs and combine the two Zul’Farrak swords into Sul’thraze."
+    "version": "CurseForge am 22.12.2026",
+    "date": "2026-12-22",
+    "summary": "Compare gold farming spots in WoW Forever. The HUD shows gold per hour (GPH), loot, a dungeon timer and instance lockouts. Open clams, disenchant drops or combine the two Zul'Farrak (ZF) swords into Sul'thraze."
   },
   "topics": [
     "wow-addon",
@@ -26,5 +26,13 @@
     "wow-enchanting",
     "lua"
   ],
-  "campaign": "1.2.0"
+  "campaign": "1.3.0",
+  "pending": [
+    "showcase-overview-en.png",
+    "gallery-sessions-en.png",
+    "gallery-session-en.png",
+    "gallery-item-rules-en.png",
+    "gallery-sulthraze-en.png",
+    "gallery-prices-hud-en.png"
+  ]
 }

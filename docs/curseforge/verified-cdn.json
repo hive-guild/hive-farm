@@ -6,16 +6,10 @@
     "cdn": "36afc8cd0ac458d476cfb815d132f76c9e3edc10a70db3c9428101db2397e576"
   },
   {
-    "file": "gallery-item-rules-en.png",
-    "original": "8c8dcaada1487323d18a3c583e719118d48d53dd03ea9e68b83db137483599a3",
-    "url": "https://media.forgecdn.net/attachments/2449/986/gallery-item-rules-en-8c8dcaada1487323-png.png",
-    "cdn": "2109cb8106385215ace6248d7a21f417a9c7cad705d046acee90908096f29622"
-  },
-  {
-    "file": "gallery-sulthraze-en.png",
-    "original": "f6471c6da9bbaf25451e07d7352a61805ad9d25cd5433b805263f17c20332860",
-    "url": "https://media.forgecdn.net/attachments/2442/829/gallery-sulthraze-en-f6471c6da9bbaf25-png.png",
-    "cdn": "335887442c434ed887fd84072ba06eae76652c0bb107da8a9e8b97f7a712a75d"
+    "file": "gallery-timer-en.png",
+    "original": "0862ba704fc50d624e14b26a55dbd4e4b615dc5598b049c0493fc63ce5a4995f",
+    "url": "https://media.forgecdn.net/attachments/2428/910/gallery-timer-en-0862ba704fc50d62-png.png",
+    "cdn": "880dc2eb33a954c187213448cccd389a9e7dc0d81527ec382f3e905e49d95c60"
   },
   {
     "file": "gallery-received-en.png",
@@ -24,33 +18,9 @@
     "cdn": "ce3a2ebd54854c59f9a08ceb34454e1f8e811e38d5c9f1359744b84e898b611c"
   },
   {
-    "file": "showcase-overview-en.png",
-    "original": "f6ad64adb03f50dea1819b489f22b946dcae715df759ea77f3920f1fe6410d67",
-    "url": "https://media.forgecdn.net/attachments/2442/831/showcase-overview-en-f6ad64adb03f50de-png.png",
-    "cdn": "351a0a785eec99afb0dd6c5a39e0601558a57cab1a3996ecd07709aef4089bf6"
-  },
-  {
-    "file": "gallery-session-en.png",
-    "original": "f64f37cd036ebed4a77c5cc52ef3756845ed3e391496a4b22daf7f44d2e5e00a",
-    "url": "https://media.forgecdn.net/attachments/2442/832/gallery-session-en-f64f37cd036ebed4-png.png",
-    "cdn": "4b84a3b44a02b6e43ae37c64875f73fed6b946b74d70b21d5307dbe5f8d25ad6"
-  },
-  {
-    "file": "gallery-timer-en.png",
-    "original": "0862ba704fc50d624e14b26a55dbd4e4b615dc5598b049c0493fc63ce5a4995f",
-    "url": "https://media.forgecdn.net/attachments/2428/910/gallery-timer-en-0862ba704fc50d62-png.png",
-    "cdn": "880dc2eb33a954c187213448cccd389a9e7dc0d81527ec382f3e905e49d95c60"
-  },
-  {
     "file": "gallery-hud-en.png",
     "original": "2d9f18588dd0b998686483bfd445ca403f8df7ec6e7148b8b4225f9f22a49335",
     "url": "https://media.forgecdn.net/attachments/2442/833/gallery-hud-en-2d9f18588dd0b998-png.png",
     "cdn": "74af0b82eef282923a7826b18e6bc9fc2d1cbd2fcf4ef9f7258ba0088eedac7a"
-  },
-  {
-    "file": "gallery-prices-hud-en.png",
-    "original": "9845583eb0551277e113ff7ab8f536295ab726870d6c8f30dea784ba9724ac3e",
-    "url": "https://media.forgecdn.net/attachments/2449/987/gallery-prices-hud-en-9845583eb0551277-png.png",
-    "cdn": "28495d9ab36084229e7ae8eaff1c2cf877e619b3cb4d7312f862313cd65e93bd"
   }
 ]

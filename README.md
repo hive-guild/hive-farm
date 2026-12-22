@@ -8,7 +8,7 @@ Gold per hour, loot value, dungeon run times, and 5/hour instance lockouts for *
 
 ![Sample HIVE Farm session showing 52g 74s split into 31g 67s from coins and vendor loot and 21g 07s in estimates](docs/curseforge/art/gallery-farms-en.png)
 
-[Compare farms](docs/curseforge/art/showcase-overview-en.png) · [Item price rules](docs/curseforge/art/gallery-item-rules-en.png) · [Received gold](docs/curseforge/art/gallery-received-en.png) · [Vendor preview](docs/curseforge/art/gallery-session-en.png) · [Zul'Farrak swords](docs/curseforge/art/gallery-sulthraze-en.png) · [Run timer & lockouts](docs/curseforge/art/gallery-timer-en.png) · [Switch layouts](docs/curseforge/art/gallery-hud-en.png) · [Price settings](docs/curseforge/art/gallery-prices-hud-en.png)
+[Compare farms](docs/curseforge/art/showcase-overview-en.png) · [Past sessions](docs/curseforge/art/gallery-sessions-en.png) · [Item price rules](docs/curseforge/art/gallery-item-rules-en.png) · [Received gold](docs/curseforge/art/gallery-received-en.png) · [Vendor preview](docs/curseforge/art/gallery-session-en.png) · [Zul'Farrak swords](docs/curseforge/art/gallery-sulthraze-en.png) · [Run timer & lockouts](docs/curseforge/art/gallery-timer-en.png) · [Switch layouts](docs/curseforge/art/gallery-hud-en.png) · [Price settings](docs/curseforge/art/gallery-prices-hud-en.png)
 
 *All screenshots use sample data. In-game menus and tooltips support English and German (`deDE`).*
 
@@ -19,7 +19,7 @@ Gold per hour, loot value, dungeon run times, and 5/hour instance lockouts for *
 1. **Start your session:** Press **Start** or type `/hf start` before your first pull. The dungeon timer starts automatically at the portal, while loot tracking only runs after you start a session. HIVE Farm waits until at least 60 seconds have passed before projecting gold per hour.
 2. **Keep farming across reloads:** Active sessions survive `/reload`, logouts, and quick character swaps. Click **New** then **Sure?** when you want a fresh session; your best times and lifetime stats stay untouched.
 3. **Pick your layout:** Use the arrows next to the gear icon (or `/hf swap`) to switch between the compact tile and the micro bar. Both layouts work with or without a background (frameless mode). Click the gear icon or type `/hf` to open the main window.
-4. **Set an optional goal:** Click the gold figure on the micro bar or type `/hf goal 150`. Use `/hf goal` to check your target and `/hf goal 0` to turn it off.
+4. **Set an optional goal:** Click the gold figure on the micro bar or type `/hf goal 150`. The compact tile shows how long it will take at your current rate. Use `/hf goal` to check your target and `/hf goal 0` to turn it off.
 
 ## Loot value, received gold & stats
 
@@ -30,6 +30,8 @@ Gold per hour, loot value, dungeon run times, and 5/hour instance lockouts for *
   - Manual vendor sales require a matching stack, buyback entry, and payment. If the match is unclear, the loot value stays pending.
   - **Received** shows gross income before expenses. Buying an item back leaves the original sale receipt untouched.
 - **Runs and spot comparison (`/hf stats`):** Leaving a dungeon shows a brief recap of that run, and **Session → Recent** keeps your last 20 runs. In **Stats**, once you finish at least three complete runs of a dungeon, HIVE Farm shows the **Typical run** median of your last three to five complete runs so one lucky drop does not skew the spot. Hover over a dungeon to inspect the individual values (newest first) and range. Re-entering the same known dungeon copy continues that run instead of counting as a second full run.
+
+- **Past sessions (Stats → Sessions):** When you press **New**, the finished session joins this list with its main spot, time, gold received and gold per hour. The last 30 stay there. Shift-click one to share it, right-click twice to remove it. Clearing the list leaves your spot stats untouched, and loot keeps the price it had when the session ended.
 
 ## Instance lockouts (5/hour) & group resets
 
@@ -52,7 +54,7 @@ Gold per hour, loot value, dungeon run times, and 5/hour instance lockouts for *
   - If an auction beats the vendor price, disenchanting has to beat the auction proceeds by the same margin; otherwise it compares against vendor. At 0%, a single copper more is enough. The **20g** threshold only controls the valuable-drop alert.
   - For normal tradeable gear, **Session** shows the sale value while the HUD disenchant button shows the extra gain. You can also count material value directly for soulbound gear, or lower session estimates for slow-selling BoEs (vendor and disenchant checks still use the full auction value after fees).
 - **Demonic Runes as Dark Runes:** Off by default. When enabled, soulbound Demonic Runes count at the full Dark Rune auction buy price (when available) with no 5% seller cut, since you save yourself buying one. They still count even when your minimum stats quality is set higher.
-- **Zul'Farrak swords (Sul'thraze):** If both **Sang'thraze** and **Jang'thraze** drop in the same session, combining pays more, and your character can equip swords, the HUD shows a two-step button. Click **Equip sword** to equip Jang'thraze, wait for the 30-second cooldown, then click the emerald **Combine** button to consume both swords and forge **Sul'thraze the Lasher** — your previous weapon is automatically re-equipped right afterwards, and the freshly forged Sul'thraze is included in the vendor sell offer (while all other epics stay protected). Right-click skips the prompt; while it is active, the vendor button holds both swords back.
+- **Zul'Farrak swords (Sul'thraze):** If both **Sang'thraze** and **Jang'thraze** drop in the same session, combining pays more, and your character can equip swords, the HUD shows a two-step button. Click **Equip sword** to equip Jang'thraze, wait for the 30-second cooldown, then click the emerald **Combine** button to consume both swords and forge **Sul'thraze the Lasher** — your previous weapon is automatically re-equipped right afterwards, and the freshly forged Sul'thraze is included in the vendor sell offer (while all other epics stay protected). Right-click skips the prompt; while it is active, the vendor button holds both swords back. It also keeps holding them after you press **New**, as long as combining pays more.
 
 ## Vendor button & HUD actions
 
@@ -75,6 +77,7 @@ Gold per hour, loot value, dungeon run times, and 5/hour instance lockouts for *
 
 - **HUD action order:** When multiple bag actions are available, HIVE Farm prioritizes **Delete junk** (at two or fewer free bag slots, requiring a second click within 4 seconds and skipping enchanted grey gear or saved set pieces), then **Disenchant** for enchanters on eligible green or blue session drops (right-click or **×** skips the item for the session), then **Open** for freshly looted clams and containers once bags are unlocked (right-click skips that container type for the session).
 - **Using HUD actions in town:** Opening a tracked container or disenchanting through the HUD during an automatic rest-area pause credits coins, items, and materials to your session and the original farming spot while keeping the timer paused. Both actions hide during a manual pause or AFK.
+- **Disenchanting from your spellbook:** A session drop is replaced by its materials, just like with the HUD button. Materials from older gear don't count as loot.
 - **Opening directly from your bags:** Opening a container directly from your bags only counts while a session is running. Because WoW does not report which container was opened, only the HUD **Open** button can replace the container's value with its contents and credit the original dungeon.
 
 </details>

@@ -234,39 +234,39 @@ test("only the current cover is featured and old captions are not overwritten", 
   }
 });
 
-test("the featured HUD, item pricing, Sul’thraze and actual receipts match the current project page", () => {
+test("the page opens with the question every farmer has and shows each claim in a picture", () => {
   const project = JSON.parse(readFileSync(new URL("../docs/curseforge/project.json", import.meta.url), "utf8"));
+  assert.match(project.title, /^HIVE Farm . Gold per Hour, Loot Tracker, Dungeon Timer & Instance Lockouts$/);
   assert.match(project.summary, /gold farming.*WoW Forever.*gold per hour \(GPH\).*dungeon timer.*instance lockouts/i);
-  assert.match(project.summary, /Zul'Farrak \(ZF\).*Sul'thraze/);
-  assert.equal(entries.length, 9);
-  assert.deepEqual(entries.slice(1, 5).map(e => e.file), [
-    "gallery-item-rules-en.png", "gallery-sulthraze-en.png", "gallery-received-en.png", "showcase-overview-en.png",
+  // CurseForge only finds the straight apostrophe people type.
+  assert.match(project.summary, /Zul'Farrak \(ZF\)/);
+  assert.equal(entries.length, 10);
+  assert.deepEqual(entries.slice(0, 4).map(e => e.file), [
+    "gallery-farms-en.png", "showcase-overview-en.png", "gallery-sessions-en.png", "gallery-session-en.png",
   ]);
-  assert.match(entries[1].description, /Market value.*Vendor price.*Custom price.*0g.*Big-mouth Clams/i);
-  assert.match(entries[2].description, /Jang.thraze.*30 seconds.*Sang.thraze.*Sul.thraze.*consumed/);
-  assert.match(entries[3].description, /confirmed vendor sales.*session.*before expenses/);
-  assert.equal(entries[0].file, "gallery-farms-en.png");
   assert.equal(entries[0].featured, true);
   assert.ok(!draft.body.includes(entries[0].file));
-  assert.ok(!/Personal best|Righteous Orb|Stratholme|12:15/i.test(draft.body + JSON.stringify(entries)));
+  const described = Object.fromEntries(entries.map(e => [e.file, e.description]));
+  assert.match(described["gallery-item-rules-en.png"], /Market value.*Vendor price.*Custom price.*0g.*Big-mouth Clams/i);
+  assert.match(described["gallery-sulthraze-en.png"], /Jang.thraze.*30 seconds.*Sang.thraze.*Sul.thraze.*goes back on/);
+  assert.match(described["gallery-received-en.png"], /confirmed vendor sales.*session.*before expenses/);
   const source = readFileSync(new URL("../docs/curseforge/vorschau.html", import.meta.url), "utf8");
   const html = source.split('id="description"')[1].split("<aside>")[0];
   assert.equal(html.split(entries[0].file).length, 2);
-  const headline = html.indexOf("<strong>HIVE Farm</strong> tracks loot");
-  const inlineImage = html.indexOf("gallery-sulthraze-en.png");
-  assert.ok(html.indexOf(entries[0].file) < headline && headline < inlineImage);
-  const news = html.slice(headline, inlineImage).replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
-  assert.match(news, /gold per hour.*\/hf start.*five-instance limit/);
-  assert.match(news, /TradeSkillMaster.*Auctionator.*NaowhForever.*Goldwright.*AuctionDB \(AHDB\).*Auctioneer.*auxForever.*Vendor sell price/);
-  assert.match(news, /Right-click.*Market value.*Vendor price.*Custom price.*0g.*clams.*\/hf price/);
-  assert.match(news, /\/hf gold.*coins.*vendors paid.*session.*before expenses.*Unsold loot.*asterisk marks/);
-  assert.match(news, /\/hf stats.*three full runs.*median.*three to five runs/);
-  assert.match(news, /clams.*disenchant.*vendor/);
-  assert.match(news, /Jang.thraze.*Sang.thraze.*combining pays more.*Equip sword.*30-second cooldown.*Combine.*Sul.thraze the Lasher.*usual weapon/);
-  assert.doesNotMatch(news, /bag slot checks|benchmark|\b1\.1\.3\b|\/hf goal|Was that a good|New in 1.0/i);
+  assert.equal(html.match(/<img\b/g).length, 6);
+  const text = draft.body.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  for (const claim of [
+    /What did your last hour of farming really pay\?.*gold per hour.*WoW Forever/, /\/hf start before your first pull/,
+    /median of your last three to five full runs/, /last 30 sessions/, /older gear stays put/, /five instances per hour/,
+    /TradeSkillMaster.*Auctionator.*NaowhForever.*Goldwright.*AuctionDB \(AHDB\).*Auctioneer.*auxForever.*vendor/,
+    /\/hf gold.*before expenses/, /Jang'thraze.*Sang'thraze.*Sul'thraze the Lasher.*goes back on by itself/,
+    /Mail and auction house payouts are not tracked/, /English and German/,
+  ]) assert.match(text, claim);
+  // The addon re-equips the weapon itself since 1.2.1.
+  assert.doesNotMatch(text, /put your usual weapon back|New in \d|\b1\.\d\.\d\b(?<!1\.60\.1)/i);
   assert.doesNotMatch(draft.body, /(?<!HIVE )\bFarm\b/);
-  assert.match(html, /usual weapon back on\.<\/p>\s*<p><a [^>]+><img src="art\/gallery-sulthraze-en\.png"/i);
-  assert.equal(html.match(/<img\b/g).length, 3);
+  // Headings carry the structure where WowUp drops every style.
+  assert.equal(draft.body.match(/<h2>/g).length, 5);
 });
 
 test("the four Hub images follow the current gallery without older duplicate slots", () => {
@@ -280,11 +280,13 @@ test("the four Hub images follow the current gallery without older duplicate slo
 
 test("the approved ForgeCDN palette images are tied to the exact file, source digest and URL", () => {
   const pins = JSON.parse(readFileSync(new URL("../docs/curseforge/verified-cdn.json", import.meta.url), "utf8"));
-  assert.equal(pins.length, entries.length);
+  // Every picture is either confirmed on the CDN or listed as waiting for its upload.
+  const { pending } = JSON.parse(readFileSync(new URL("../docs/curseforge/project.json", import.meta.url), "utf8"));
+  assert.deepEqual(entries.filter(e => !pending.includes(e.file)).map(e => e.file), pins.map(pin => pin.file));
+  assert.ok(pending.every(file => entries.some(e => e.file === file)));
   assert.equal(new Set(pins.map(pin => pin.url)).size, pins.length);
-  for (const [i, pin] of pins.entries()) {
-    const entry = entries[i];
-    assert.equal(pin.file, entry.file);
+  for (const pin of pins) {
+    const entry = entries.find(e => e.file === pin.file);
     assert.equal(pin.original, entry.hash);
     const image = { ...entry, url: pin.url };
     assert.match(pin.cdn, /^[a-f0-9]{64}$/);
@@ -329,8 +331,8 @@ test("reject non-CDN URLs, wrong IDs, ambiguous alternate origins and redirects"
 test("verified picture URLs are inserted only into the outgoing copy", async () => {
   const verified = await verifyGallery(entries, [previous, ...upload], cdn);
   const html = publicDescription(draft.body, verified);
-  assert.match(html, /src="https:\/\/media\.forgecdn\.net\/attachments\/1900\/1\/gallery-item-rules-en-/);
-  assert.match(html, /src="https:\/\/media\.forgecdn\.net\/attachments\/1900\/2\/gallery-sulthraze-en-/);
+  assert.match(html, /src="https:\/\/media\.forgecdn\.net\/attachments\/1900\/1\/showcase-overview-en-/);
+  assert.match(html, /src="https:\/\/media\.forgecdn\.net\/attachments\/1900\/2\/gallery-sessions-en-/);
   assert.ok(!html.includes("art/"));
   assert.ok(draft.body.includes('src="art/'));
   assert.ok(!html.includes(upload[0].url));

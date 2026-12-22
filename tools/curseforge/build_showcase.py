@@ -295,8 +295,8 @@ def build_overview(preview_dir):
     stats = crop_exact(preview_dir, panel)
     canvas = make_backdrop(1440, 808, 608170)
     draw = ImageDraw.Draw(canvas)
-    label(draw, 46, 77, "Compare your solo farms", 54)
-    label(draw, 49, 119, "Sort your spots by gold per hour.", 24, MUTED, regular=True)
+    label(draw, 46, 77, "Which farm pays best?", 54)
+    label(draw, 49, 119, "Dungeons and open-world zones, sorted by gold per hour.", 24, MUTED, regular=True)
     rows = (
         ("Zul'Farrak", "64g/h", 236406),
         ("Maraudon", "61g/h", 236432),
@@ -322,10 +322,33 @@ def build_overview(preview_dir):
     save_canvas(canvas, "showcase-overview-en.png")
 
 
+def build_sessions(preview_dir):
+    """The list of finished sessions, with the best rate called out from its own footer."""
+    panel = "window-stats-log-enUS"
+    best = "62g/h"
+    require_labels(preview_dir, panel, "Past sessions", "Received", "Zul'Farrak", "Blackmaw Hold", best,
+                   f"Best rate: {best} in Maraudon")
+    canvas = make_backdrop(1440, 808, 608161)
+    draw = ImageDraw.Draw(canvas)
+    label(draw, 46, 77, "Every session at a glance", 54)
+    label(draw, 49, 119, "Press New and the finished session joins the list.", 24, MUTED, regular=True)
+    paste_panel(canvas, crop_exact(preview_dir, panel), 48, 151, 882)
+    x = 983
+    label(draw, x, 224, "Your best rate", 27, MUTED)
+    label(draw, x - 4, 313, best, 84, GOLD)
+    label(draw, x, 362, "in Maraudon", 23, WHITE, regular=True)
+    draw.line((x, 420, 1388, 420), fill="#534d47", width=1)
+    label(draw, x, 492, "The last", 27, MUTED)
+    label(draw, x - 4, 580, "30", 84, WHITE)
+    label(draw, x, 629, "sessions with spot, time and gold", 23, WHITE, regular=True)
+    label(draw, x, 747, "Example with estimated prices", 21, MUTED, regular=True)
+    save_canvas(canvas, "gallery-sessions-en.png")
+
+
 def build_session_and_helpers(preview_dir):
     panel = "window-merchant-enUS"
     require_labels(preview_dir, panel, "9 entries", "Mageweave Cloth", "20×", "AH", "1g 90s", "Vendor",
-                   "Left-click", "Use vendor price for this session", "Shift-click", "Always offer this item for sale",
+                   "Right-click", "Price & options", "Shift-click", "Always offer this item for sale",
                    "The Hand of Antu'sul", "Zum'rah's Vexing Cane", "Sang'thraze the Deflector",
                    "Gahz'rilla Fang", "Gahz'rilla Scale Armor", "Bad Mojo Mask", "Whetted Claymore", "Crochet Cloak")
     require_labels(preview_dir, "merchant-sell-enUS", "12/14", "+12g 31s")
@@ -469,7 +492,7 @@ def build_swords(preview_dir):
     stages = (
         ("equip-", "Equip sword", "+93s", "Equip Jang’thraze", "Keep Sang’thraze in your bags."),
         ("cooldown-", "Combine", "30s", "Wait 30 seconds", "The button shows the time left."),
-        ("", "Combine", "+93s", "Combine both swords", "Put your usual weapon back on afterwards."),
+        ("", "Combine", "+93s", "Combine both swords", "Your old weapon goes back on by itself."),
     )
     canvas = make_backdrop(1280, 808, 608191)
     draw = ImageDraw.Draw(canvas)
@@ -521,6 +544,7 @@ def main():
     build_receipts(sys.argv[1])
     build_timer(sys.argv[1])
     build_overview(sys.argv[1])
+    build_sessions(sys.argv[1])
     build_session_and_helpers(sys.argv[1])
     build_item_rules(sys.argv[1])
     build_prices(sys.argv[1])

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>HIVE Farm 1.2.0 · Lokaler Entwurf</title>
+<title>HIVE Farm 1.3.0 · Lokaler Entwurf</title>
 <style>
 :root{color-scheme:light dark}
 *{box-sizing:border-box}
@@ -94,7 +94,7 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 </head>
 <body>
 <main id="draft">
-<div class="top"><span>Seitenentwurf · Addon 1.2.0</span><button id="theme" aria-pressed="false">Helle Ansicht</button></div>
+<div class="top"><span>Seitenentwurf · Addon 1.3.0</span><button id="theme" aria-pressed="false">Helle Ansicht</button></div>
 <nav aria-label="Vorschau">
 <button data-view="project" aria-pressed="true">CurseForge</button>
 <button data-view="search" aria-pressed="false">Suchtreffer</button>
@@ -105,13 +105,13 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 <div class="path">World of Warcraft &nbsp; / &nbsp; Addons &nbsp; / &nbsp; HIVE Farm</div>
 <header class="project">
 <img class="logo" alt="HIVE Farm" src="art/avatar.png">
-<div><h1>HIVE Farm – Gold per Hour, Loot, 1-Click Vendor/Disenchant &amp; Instance Lockout Tracker</h1><div class="by">By <b>flyleaf_</b></div></div>
-<p class="summary">Compare gold farming spots in WoW Forever. The HUD shows gold per hour (GPH), loot, a dungeon timer and instance lockouts. Open clams, disenchant drops or combine the two Zul&#x27;Farrak (ZF) swords into Sul&#x27;thraze.</p>
+<div><h1>HIVE Farm – Gold per Hour, Loot Tracker, Dungeon Timer &amp; Instance Lockouts</h1><div class="by">By <b>flyleaf_</b></div></div>
+<p class="summary">See what your gold farming really pays in WoW Forever: gold per hour (GPH), loot value, dungeon timer and instance lockouts, with one-click vendor and disenchant, from Zul&#x27;Farrak (ZF) to open-world spots.</p>
 <button class="install" disabled title="Offline preview">Install</button>
 </header>
 <div class="tabs" aria-label="Project">
 <button data-tab="description" aria-pressed="true">Description</button>
-<button data-tab="gallery" aria-pressed="false">Gallery (9)</button>
+<button data-tab="gallery" aria-pressed="false">Gallery (10)</button>
 <button data-tab="files" aria-pressed="false">Files</button>
 </div>
 <div class="flex" id="description">
@@ -120,31 +120,60 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 <button id="enlarge" aria-label="Open in gallery"><img id="featured" src="art/gallery-farms-en.png" alt="Gold per hour at a glance. The compact HUD shows gold per hour, session value and gold received. An asterisk marks an estimate. The screenshots use sample data."></button>
 <div class="dots" id="dots"></div>
 </div>
-<p style="font-size:18px;line-height:1.5"><strong>HIVE Farm</strong> tracks loot and gold per hour in WoW Forever. Type <strong>/hf start</strong> before your first pull. The HUD times each run and counts your visits toward the five-instance limit per hour.</p>
+<p style="font-size:18px;line-height:1.5"><strong>What did your last hour of farming really pay?</strong> HIVE Farm shows gold per hour, loot value and run time while you farm gold in WoW Forever. Afterwards you can see which dungeon or open-world spot paid best, and sell or disenchant the loot with one click.</p>
 
-<p><strong>Your price sources, in your order.</strong> Drag <strong>TradeSkillMaster</strong> (DBMinBuyout, DBMarket, DBRegionSaleAvg, or AHDBMinBuyout), <strong>Auctionator</strong>, <strong>NaowhForever</strong>, <strong>Goldwright</strong>, <strong>AuctionDB (AHDB)</strong>, <strong>Auctioneer</strong>, <strong>auxForever</strong>, and the built-in <strong>Vendor sell price</strong> fallback into the order you prefer. The first available price wins, and vendor prices work on their own without any auction addon.</p>
+<p>Type <strong>/hf start</strong> before your first pull. That's all the setup you need. Vendor prices work right away, and auction prices join in if you use a price addon.</p>
 
-<p><strong>Right-click any item to set its price.</strong> Right-click a drop in your loot list (or in the compact HUD) to pick <strong>Automatic</strong>, <strong>Market value (AH)</strong>, <strong>Vendor price</strong>, or a <strong>Custom price</strong> like 2g 50s or <strong>0g</strong> for clams and containers you open instead of selling. Keep valuation separate from automatic vendor sales until you turn on <strong>Also offer at merchant</strong>. Review, edit, or drag bag items into <strong>Prices → Item rules</strong>, or type <strong>/hf price</strong>.</p>
+<h2>Find the farm that pays best</h2>
 
-<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-item-rules-en.png" alt="Right-click any item in HIVE Farm to set Market value, Vendor price, or a Custom price like 0g for Big-mouth Clams. Sample run." style="width:100%;display:block;border-radius:8px"/></a></p>
+<p>Every dungeon and zone gets its own line with gold per hour, run count and a typical run. The typical run is the median of your last three to five full runs, so one lucky drop doesn't fool you.</p>
 
-<p><strong>Gold received.</strong> Type <strong>/hf gold</strong> to see the coins you looted and what vendors paid for this session’s drops. That’s your income before expenses. Unsold loot is listed separately, and an asterisk marks auction, disenchant, or custom estimates.</p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/showcase-overview-en.png" alt="HIVE Farm compares Zul'Farrak, Maraudon, Blackmaw Hold, Blackrock Depths and two open-world zones by gold per hour. Sample data." style="width:100%;display:block;border-radius:8px"/></a></p>
 
-<p><strong>Compare runs.</strong> Open <strong>/hf stats</strong> to compare farming spots by gold per hour. After three full runs of the same dungeon, you’ll also see the median loot value of your last three to five runs. HIVE Farm keeps your best times too.</p>
+<p>Finished for today? Your last 30 sessions stay in the list with time, rate and the gold you actually received.</p>
 
-<p><strong>One-click actions.</strong> Open clams right from the HUD. Enchanters can disenchant a drop the same way when the materials are worth more. At the vendor, hover over the sell button to see what’s in the next batch.</p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-sessions-en.png" alt="Past sessions in HIVE Farm with main spot, date, duration, gold received and gold per hour. Sample data." style="width:100%;display:block;border-radius:8px"/></a></p>
 
-<p><strong>Zul’Farrak swords.</strong> Looted both Jang’thraze and Sang’thraze this session? If you can equip Jang’thraze and combining pays more, click <strong>Equip sword</strong>. Once the 30-second cooldown ends, click <strong>Combine</strong> to turn both swords into Sul’thraze the Lasher. Remember to put your usual weapon back on.</p>
+<h2>Less bag work between pulls</h2>
 
-<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-sulthraze-en.png" alt="Zul’Farrak in HIVE Farm. Equip Jang’thraze, wait for the cooldown and click Combine to make Sul’thraze the Lasher. Sample run." style="width:100%;display:block;border-radius:8px"/></a></p>
+<ul>
+<li><strong>Sell</strong> the loot from this session at any vendor. Hover first to see what goes and what stays. Grey items go too, your older gear stays put.</li>
+<li><strong>Disenchant</strong> a drop from the HUD when its materials are worth more than the item, if you're an enchanter.</li>
+<li><strong>Open</strong> clams and other containers, or clear out grey junk when your bags fill up.</li>
+<li><strong>Combine</strong> Jang'thraze and Sang'thraze from Zul'Farrak into Sul'thraze the Lasher. Your old weapon goes back on by itself.</li>
+</ul>
 
-<p style="font-size:14px;line-height:1.55"><strong>WoW Forever 1.60.1</strong> · English and German. Type <strong>/hf swap</strong> to switch between the compact HUD and the micro bar. Screenshots use sample data.</p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-session-en.png" alt="HIVE Farm sells 14 items in two clicks and keeps the Mageweave Cloth, which is worth more at auction. Sample data." style="width:100%;display:block;border-radius:8px"/></a></p>
 
-<p style="font-size:14px;line-height:1.55">For class resources and procs, see <a href="https://www.curseforge.com/wow/addons/hive-combat" target="_blank">HIVE Combat</a>.</p>
+<h2>Know when the instance limit is close</h2>
+
+<p>HIVE Farm counts your visits toward the limit of five instances per hour and shows when the next one drops off. Each run is timed against your personal best. If a group reset on an alt could send your farmer back to the inn, you get a warning before you click.</p>
+
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-timer-en.png" alt="The HIVE Farm micro bar in Zul'Farrak with a run time of 10:15 and four of five instances used. Sample data." style="width:100%;display:block;border-radius:8px"/></a></p>
+
+<h2>Numbers you can trust</h2>
+
+<p>Looted coins and vendor value count as safe gold. Everything that depends on the auction house carries an asterisk. Type <strong>/hf gold</strong> to see what you have been paid so far, down to the last copper. That's income before expenses.</p>
+
+<p>Prices come from <strong>TradeSkillMaster</strong>, <strong>Auctionator</strong>, <strong>NaowhForever</strong>, <strong>Goldwright</strong>, <strong>AuctionDB (AHDB)</strong>, <strong>Auctioneer</strong>, <strong>auxForever</strong> or the vendor, in the order you choose. Right-click any drop to give it your own price, or 0g for clams you open anyway.</p>
+
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-item-rules-en.png" alt="Right-click a drop in HIVE Farm to use its market value, vendor price or a custom price. Sample data." style="width:100%;display:block;border-radius:8px"/></a></p>
+
+<h2>Good to know</h2>
+
+<ul>
+<li>Choose between a compact tile and a slim micro bar with <strong>/hf swap</strong>. Both also work without a background.</li>
+<li>Set a goal with <strong>/hf goal 150</strong> and the HUD shows how long it will take at your current rate.</li>
+<li>Your session survives reloads, logouts and a quick switch to another character.</li>
+<li>Mail and auction house payouts are not tracked.</li>
+<li>Made for WoW Forever 1.60.1, in English and German.</li>
+</ul>
+
+<p style="font-size:14px;line-height:1.55">Found a bug or missing something? Tell us on <a href="https://github.com/hive-guild/hive-farm/issues" target="_blank">GitHub</a>. For class resources and procs, see <a href="https://www.curseforge.com/wow/addons/hive-combat" target="_blank">HIVE Combat</a>. Screenshots use sample data.</p>
 </div>
 <aside>
 <h3>About Project</h3>
-<dl><dt>Project ID</dt><dd>1863739</dd><dt>Game Version</dt><dd>1.60.1</dd><dt>Release</dt><dd>1.2.0</dd><dt>License</dt><dd>MIT</dd></dl>
+<dl><dt>Project ID</dt><dd>1863739</dd><dt>Game Version</dt><dd>1.60.1</dd><dt>Release</dt><dd>1.3.0</dd><dt>License</dt><dd>MIT</dd></dl>
 <h3>Categories</h3>
 <div class="tags"><span>Auction &amp; Economy</span><span>Bags &amp; Inventory</span><span>Enchanting</span></div>
 <a href="https://github.com/hive-guild/hive-farm" target="_blank" rel="noopener">Source</a>
@@ -154,59 +183,89 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 <div class="bar"><h2 id="caption"></h2><div class="pager"><button id="prev" aria-label="Previous image">‹</button><span id="position"></span><button id="next" aria-label="Next image">›</button></div></div>
 <figure aria-live="polite"><img id="big" alt=""><figcaption id="detail"></figcaption></figure>
 <div class="thumbs"><button><img src="art/gallery-farms-en.png" alt="Gold per hour at a glance" data-detail="The compact HUD shows gold per hour, session value and gold received. An asterisk marks an estimate. The screenshots use sample data."></button>
-<button><img src="art/gallery-item-rules-en.png" alt="Right-click any item to set its price" data-detail="Right-click a drop to pick Market value, Vendor price or a Custom price like 0g for Big-mouth Clams you open instead of selling. Vendor auto-sell stays off until you opt in."></button>
-<button><img src="art/gallery-sulthraze-en.png" alt="Combine the Zul’Farrak swords" data-detail="If combining pays more, equip Jang’thraze from the HUD. After 30 seconds, click Combine to turn it and Sang’thraze into Sul’thraze the Lasher. Both swords are consumed."></button>
-<button><img src="art/gallery-received-en.png" alt="Gold received before and after a sale" data-detail="Received counts coins and confirmed vendor sales of this session’s drops before expenses. The vendor paid 17g 76s for loot already valued at vendor prices in this example."></button>
-<button><img src="art/showcase-overview-en.png" alt="Compare your solo farms" data-detail="Sort Stats by gold per hour to compare Zul’Farrak, Maraudon, Blackmaw Hold and Blackrock Depths. These are sample runs."></button>
+<button><img src="art/showcase-overview-en.png" alt="Which farm pays best?" data-detail="Compare dungeons and open-world zones by gold per hour. The typical run is the median of your last three to five full runs. Sample data."></button>
+<button><img src="art/gallery-sessions-en.png" alt="Every session at a glance" data-detail="Your last 30 sessions with main spot, time, gold received and gold per hour. Shift-click a session to share it. Sample data."></button>
 <button><img src="art/gallery-session-en.png" alt="Keep the cloth. Sell the rest." data-detail="The merchant takes 14 items in two clicks. The stack of Mageweave Cloth stays in your bags because it’s worth more at auction."></button>
+<button><img src="art/gallery-item-rules-en.png" alt="Right-click any item to set its price" data-detail="Right-click a drop to pick Market value, Vendor price or a Custom price like 0g for Big-mouth Clams you open instead of selling. Vendor auto-sell stays off until you opt in."></button>
+<button><img src="art/gallery-sulthraze-en.png" alt="Combine the Zul’Farrak swords" data-detail="If combining pays more, equip Jang’thraze from the HUD. After 30 seconds, click Combine to turn it and Sang’thraze into Sul’thraze the Lasher. Your old weapon goes back on by itself."></button>
 <button><img src="art/gallery-timer-en.png" alt="Run timer and instance count" data-detail="The micro bar keeps your run time, session value and hourly instance count in view without covering the next pull."></button>
+<button><img src="art/gallery-received-en.png" alt="Gold received before and after a sale" data-detail="Received counts coins and confirmed vendor sales of this session’s drops before expenses. The vendor paid 17g 76s for loot already valued at vendor prices in this example."></button>
 <button><img src="art/gallery-hud-en.png" alt="Switch layouts in one click" data-detail="The same run in both layouts, at the same scale. Click the arrows next to the gear to switch between the compact tile and the micro bar."></button>
 <button><img src="art/gallery-prices-hud-en.png" alt="Eight price sources and custom item rules" data-detail="Drag TradeSkillMaster, Auctionator, NaowhForever, Goldwright, AuctionDB (AHDB), Auctioneer, auxForever and Vendor into your order, set fees and minimum profit, and manage saved item rules."></button></div>
 </div>
 <div id="files" class="file" hidden>
-<div class="bar"><h2>HIVE Farm 1.2.0</h2><span class="version">WoW Forever 1.60.1</span></div>
+<div class="bar"><h2>HIVE Farm 1.3.0</h2><span class="version">WoW Forever 1.60.1</span></div>
 <div class="selectors"><button data-lang="en" aria-pressed="true">English</button> <button data-lang="de" aria-pressed="false">Deutsch</button></div>
-<div id="lang-en" lang="en"><ul><li><strong>Right-click per-item pricing (Market, Vendor, Custom &amp; 0g Ignore).</strong> Right-click any drop in the <strong>Session</strong> loot list or the compact HUD drop list to open the new HIVE pricing menu instead of deleting the row on accident. Pick <strong>Automatic</strong>, <strong>Market value (AH)</strong>, <strong>Vendor price</strong>, or enter a <strong>Custom price</strong> right inside the menu (<code>2g 50s</code>, <code>1.5</code>, <code>50s</code>, <code>75c</code>, or hit the <strong>0g</strong> button to ignore clams and containers you open instead of selling).</li><li><strong>Safe separation between valuation and vendor sales.</strong> Setting an item to <strong>Vendor price</strong> updates your gold per hour and keeps it out of automatic vendor sales and disenchanting. Flip <strong>Also offer at merchant</strong> inside the same menu (or Shift-click a row) only when you actually want the vendor button to sell that item for you. Market and custom rules protect items at the merchant and from low-bag junk deletion too.</li><li><strong>Item price rules manager &amp; <code>/hf price</code>.</strong> Open <strong>Prices → Item rules</strong> to review, edit, or clear every saved rule in one place, drag any item straight from your bags onto the drop bar before your first pull, or set rules in chat with <code>/hf price [Item] auto | ah | vendor | sell | 2g50s | 0</code>. Updating from 1.1.4 or earlier? Restart WoW once so the client loads the new file (<code>ItemRules.lua</code>).</li></ul></div>
-<div id="lang-de" lang="de" hidden><ul><li><strong>Preisregeln pro Item per Rechtsklick (Marktwert, Händler, Eigener Preis &amp; 0g).</strong> Ein Rechtsklick auf Beute in der <strong>Session</strong>-Liste oder im kompakten HUD öffnet jetzt das neue HIVE-Preismenü, statt die Zeile versehentlich zu löschen. Wähl dort direkt <strong>Automatisch</strong>, <strong>Marktwert (AH)</strong>, <strong>Händlerpreis</strong> oder trag einen <strong>Eigenen Preis</strong> ein (<code>2g 50s</code>, <code>1,5</code>, <code>50s</code>, <code>75c</code> oder per 1-Klick-Knopf <strong>0g</strong> für Muscheln und Behälter, die du öffnest statt verkaufst).</li><li><strong>Klare Trennung zwischen Bewertung und Händlerverkauf.</strong> Mit <strong>Händlerpreis</strong> zählt ein Item konservativ zum Händlerwert, bleibt beim Händler und Entzaubern aber geschützt. Erst wenn du zusätzlich <strong>Auch beim Händler anbieten</strong> einschaltest (oder Shift-Klick nutzt), bietet der Händler-Knopf das Item automatisch zum Verkauf an. Markt- und eigene Regeln schützen das Item genauso beim Händler und vor dem Plunder-Löschen.</li><li><strong>Item-Regeln verwalten &amp; <code>/hf price</code>.</strong> Unter <strong>Preise → Item-Regeln</strong> siehst, änderst oder löschst du alle gespeicherten Regeln an einem Ort, ziehst Items direkt aus der Tasche in die Leiste (schon vor dem ersten Pull) oder setzt Regeln im Chat mit <code>/hf price [Item] auto | ah | vendor | sell | 2g50s | 0</code>. Update von 1.1.4 oder älter? Starte WoW einmal neu, damit der Client die neue Datei (<code>ItemRules.lua</code>) lädt.</li></ul></div>
+<div id="lang-en" lang="en"><ul><li><strong>Past sessions.</strong> Press <strong>New</strong> and the finished session joins a list in <strong>Stats → Sessions</strong> with its main spot, time, gold received and gold per hour. The last 30 stay there, and the best rate is named at the bottom. Shift-click a session to share it. The list starts filling with this version.</li><li><strong>Time left to your gold goal.</strong> The compact HUD and the Session tab now show how long your goal will take at the current rate.</li><li><strong>Disenchanting from your spellbook counts once.</strong> Before, the item and its materials were both added to your session. Materials from your own older gear no longer count as loot.</li><li><strong>Zul&#x27;Farrak swords stay safe after New.</strong> If combining them pays more, the vendor button no longer sells Jang&#x27;thraze and Sang&#x27;thraze one by one.</li><li><strong>Your new two-hander stays on.</strong> If you equip Sul&#x27;thraze right after combining in a fight, your old off-hand no longer replaces it.</li><li><strong>Tidier window.</strong> Prices drops the repeated source order, delete crosses in Stats appear under the mouse, and the Session tab points to the right-click price menu.</li><li>Shared sessions now name the farming spot. In combat, bag changes no longer ask your auction addon for fresh prices.</li></ul></div>
+<div id="lang-de" lang="de" hidden><ul><li><strong>Letzte Sessions.</strong> Nach einem Klick auf <strong>Neu</strong> steht die fertige Session unter <strong>Statistik → Sessions</strong>, mit Farmspot, Zeit, erhaltenem Gold und Gold pro Stunde. Die letzten 30 bleiben dort, die beste Rate steht unten. Mit Shift-Klick teilst du eine Session. Die Liste füllt sich ab dieser Version.</li><li><strong>Restzeit bis zum Goldziel.</strong> Die Kachel und der Session-Reiter zeigen jetzt, wie lange du bei deinem Tempo noch brauchst.</li><li><strong>Entzaubern aus dem Zauberbuch zählt nur einmal.</strong> Bisher landeten das Teil und seine Materialien in der Session. Materialien aus deiner eigenen alten Ausrüstung zählen nicht mehr als Beute.</li><li><strong>Die Schwerter aus Zul&#x27;Farrak sind auch nach Neu sicher.</strong> Lohnt sich das Kombinieren, verkauft der Händlerknopf Jang&#x27;thraze und Sang&#x27;thraze nicht mehr einzeln.</li><li><strong>Dein neuer Zweihänder bleibt an.</strong> Legst du Sul&#x27;thraze nach dem Kombinieren gleich im Kampf an, ersetzt ihn deine alte Nebenhand nicht mehr.</li><li><strong>Aufgeräumtes Fenster.</strong> Unter Preise steht die Reihenfolge nur noch einmal, die Kreuze zum Löschen erscheinen in der Statistik erst unter der Maus, und der Session-Reiter nennt das Preismenü per Rechtsklick.</li><li>Geteilte Sessions nennen jetzt den Farmspot. Im Kampf fragt das Addon bei Taschenänderungen keine neuen Preise mehr ab.</li></ul></div>
 </div>
 </section>
 <section id="search" hidden>
-<div class="kicker">Mit dem neuen Kurztext · 210 Zeichen</div>
-<div class="result" lang="en"><img alt="" src="art/avatar.png"><div><h2>HIVE Farm – Gold per Hour, Loot, 1-Click Vendor/Disenchant &amp; Instance Lockout Tracker</h2><div class="by">By <b>flyleaf_</b></div><p>Compare gold farming spots in WoW Forever. The HUD shows gold per hour (GPH), loot, a dungeon timer and instance lockouts. Open clams, disenchant drops or combine the two Zul&#x27;Farrak (ZF) swords into Sul&#x27;thraze.</p><span class="version">1.60.1 · Auction &amp; Economy</span></div></div>
-<div class="kicker">Zum Vergleich · CurseForge vor dem Suchvergleich · 162 Zeichen</div>
-<div class="result" lang="en"><img alt="" src="art/avatar.png"><div><h2>HIVE Farm – Gold per Hour, Loot, 1-Click Vendor/Disenchant &amp; Instance Lockout Tracker</h2><div class="by">By <b>flyleaf_</b></div><p>Track gold per hour (GPH), loot and instance lockouts in WoW Forever. Compare farming spots, time your runs and combine the two Zul’Farrak swords into Sul’thraze.</p><span class="version">1.60.1 · Auction &amp; Economy</span></div></div>
+<div class="kicker">Mit dem neuen Kurztext · 204 Zeichen</div>
+<div class="result" lang="en"><img alt="" src="art/avatar.png"><div><h2>HIVE Farm – Gold per Hour, Loot Tracker, Dungeon Timer &amp; Instance Lockouts</h2><div class="by">By <b>flyleaf_</b></div><p>See what your gold farming really pays in WoW Forever: gold per hour (GPH), loot value, dungeon timer and instance lockouts, with one-click vendor and disenchant, from Zul&#x27;Farrak (ZF) to open-world spots.</p><span class="version">1.60.1 · Auction &amp; Economy</span></div></div>
+<div class="kicker">Zum Vergleich · CurseForge am 22.12.2026 · 210 Zeichen</div>
+<div class="result" lang="en"><img alt="" src="art/avatar.png"><div><h2>HIVE Farm – Gold per Hour, Loot Tracker, Dungeon Timer &amp; Instance Lockouts</h2><div class="by">By <b>flyleaf_</b></div><p>Compare gold farming spots in WoW Forever. The HUD shows gold per hour (GPH), loot, a dungeon timer and instance lockouts. Open clams, disenchant drops or combine the two Zul&#x27;Farrak (ZF) swords into Sul&#x27;thraze.</p><span class="version">1.60.1 · Auction &amp; Economy</span></div></div>
 </section>
 <section id="wowup" class="wow" lang="en" hidden>
 <header class="project">
 <img class="logo" alt="" src="art/avatar.png">
-<div><h2>HIVE Farm – Gold per Hour, Loot, 1-Click Vendor/Disenchant &amp; Instance Lockout Tracker</h2><div class="by">By flyleaf_ · 1.2.0 · WoW Forever 1.60.1</div></div>
+<div><h2>HIVE Farm – Gold per Hour, Loot Tracker, Dungeon Timer &amp; Instance Lockouts</h2><div class="by">By flyleaf_ · 1.3.0 · WoW Forever 1.60.1</div></div>
 </header>
 <div class="tabs"><button data-wow="wowdesc" aria-pressed="true">Description</button><button data-wow="wowlog" aria-pressed="false">Changelog</button></div>
 <div id="wowdesc" class="desc">
-<p><strong>HIVE Farm</strong> tracks loot and gold per hour in WoW Forever. Type <strong>/hf start</strong> before your first pull. The HUD times each run and counts your visits toward the five-instance limit per hour.</p>
+<p><strong>What did your last hour of farming really pay?</strong> HIVE Farm shows gold per hour, loot value and run time while you farm gold in WoW Forever. Afterwards you can see which dungeon or open-world spot paid best, and sell or disenchant the loot with one click.</p>
 
-<p><strong>Your price sources, in your order.</strong> Drag <strong>TradeSkillMaster</strong> (DBMinBuyout, DBMarket, DBRegionSaleAvg, or AHDBMinBuyout), <strong>Auctionator</strong>, <strong>NaowhForever</strong>, <strong>Goldwright</strong>, <strong>AuctionDB (AHDB)</strong>, <strong>Auctioneer</strong>, <strong>auxForever</strong>, and the built-in <strong>Vendor sell price</strong> fallback into the order you prefer. The first available price wins, and vendor prices work on their own without any auction addon.</p>
+<p>Type <strong>/hf start</strong> before your first pull. That's all the setup you need. Vendor prices work right away, and auction prices join in if you use a price addon.</p>
 
-<p><strong>Right-click any item to set its price.</strong> Right-click a drop in your loot list (or in the compact HUD) to pick <strong>Automatic</strong>, <strong>Market value (AH)</strong>, <strong>Vendor price</strong>, or a <strong>Custom price</strong> like 2g 50s or <strong>0g</strong> for clams and containers you open instead of selling. Keep valuation separate from automatic vendor sales until you turn on <strong>Also offer at merchant</strong>. Review, edit, or drag bag items into <strong>Prices → Item rules</strong>, or type <strong>/hf price</strong>.</p>
+<h2>Find the farm that pays best</h2>
 
-<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-item-rules-en.png" alt="Right-click any item in HIVE Farm to set Market value, Vendor price, or a Custom price like 0g for Big-mouth Clams. Sample run."/></a></p>
+<p>Every dungeon and zone gets its own line with gold per hour, run count and a typical run. The typical run is the median of your last three to five full runs, so one lucky drop doesn't fool you.</p>
 
-<p><strong>Gold received.</strong> Type <strong>/hf gold</strong> to see the coins you looted and what vendors paid for this session’s drops. That’s your income before expenses. Unsold loot is listed separately, and an asterisk marks auction, disenchant, or custom estimates.</p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/showcase-overview-en.png" alt="HIVE Farm compares Zul'Farrak, Maraudon, Blackmaw Hold, Blackrock Depths and two open-world zones by gold per hour. Sample data."/></a></p>
 
-<p><strong>Compare runs.</strong> Open <strong>/hf stats</strong> to compare farming spots by gold per hour. After three full runs of the same dungeon, you’ll also see the median loot value of your last three to five runs. HIVE Farm keeps your best times too.</p>
+<p>Finished for today? Your last 30 sessions stay in the list with time, rate and the gold you actually received.</p>
 
-<p><strong>One-click actions.</strong> Open clams right from the HUD. Enchanters can disenchant a drop the same way when the materials are worth more. At the vendor, hover over the sell button to see what’s in the next batch.</p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-sessions-en.png" alt="Past sessions in HIVE Farm with main spot, date, duration, gold received and gold per hour. Sample data."/></a></p>
 
-<p><strong>Zul’Farrak swords.</strong> Looted both Jang’thraze and Sang’thraze this session? If you can equip Jang’thraze and combining pays more, click <strong>Equip sword</strong>. Once the 30-second cooldown ends, click <strong>Combine</strong> to turn both swords into Sul’thraze the Lasher. Remember to put your usual weapon back on.</p>
+<h2>Less bag work between pulls</h2>
 
-<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-sulthraze-en.png" alt="Zul’Farrak in HIVE Farm. Equip Jang’thraze, wait for the cooldown and click Combine to make Sul’thraze the Lasher. Sample run."/></a></p>
+<ul>
+<li><strong>Sell</strong> the loot from this session at any vendor. Hover first to see what goes and what stays. Grey items go too, your older gear stays put.</li>
+<li><strong>Disenchant</strong> a drop from the HUD when its materials are worth more than the item, if you're an enchanter.</li>
+<li><strong>Open</strong> clams and other containers, or clear out grey junk when your bags fill up.</li>
+<li><strong>Combine</strong> Jang'thraze and Sang'thraze from Zul'Farrak into Sul'thraze the Lasher. Your old weapon goes back on by itself.</li>
+</ul>
 
-<p><strong>WoW Forever 1.60.1</strong> · English and German. Type <strong>/hf swap</strong> to switch between the compact HUD and the micro bar. Screenshots use sample data.</p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-session-en.png" alt="HIVE Farm sells 14 items in two clicks and keeps the Mageweave Cloth, which is worth more at auction. Sample data."/></a></p>
 
-<p>For class resources and procs, see <a href="https://www.curseforge.com/wow/addons/hive-combat" target="_blank">HIVE Combat</a>.</p>
+<h2>Know when the instance limit is close</h2>
+
+<p>HIVE Farm counts your visits toward the limit of five instances per hour and shows when the next one drops off. Each run is timed against your personal best. If a group reset on an alt could send your farmer back to the inn, you get a warning before you click.</p>
+
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-timer-en.png" alt="The HIVE Farm micro bar in Zul'Farrak with a run time of 10:15 and four of five instances used. Sample data."/></a></p>
+
+<h2>Numbers you can trust</h2>
+
+<p>Looted coins and vendor value count as safe gold. Everything that depends on the auction house carries an asterisk. Type <strong>/hf gold</strong> to see what you have been paid so far, down to the last copper. That's income before expenses.</p>
+
+<p>Prices come from <strong>TradeSkillMaster</strong>, <strong>Auctionator</strong>, <strong>NaowhForever</strong>, <strong>Goldwright</strong>, <strong>AuctionDB (AHDB)</strong>, <strong>Auctioneer</strong>, <strong>auxForever</strong> or the vendor, in the order you choose. Right-click any drop to give it your own price, or 0g for clams you open anyway.</p>
+
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-item-rules-en.png" alt="Right-click a drop in HIVE Farm to use its market value, vendor price or a custom price. Sample data."/></a></p>
+
+<h2>Good to know</h2>
+
+<ul>
+<li>Choose between a compact tile and a slim micro bar with <strong>/hf swap</strong>. Both also work without a background.</li>
+<li>Set a goal with <strong>/hf goal 150</strong> and the HUD shows how long it will take at your current rate.</li>
+<li>Your session survives reloads, logouts and a quick switch to another character.</li>
+<li>Mail and auction house payouts are not tracked.</li>
+<li>Made for WoW Forever 1.60.1, in English and German.</li>
+</ul>
+
+<p>Found a bug or missing something? Tell us on <a href="https://github.com/hive-guild/hive-farm/issues" target="_blank">GitHub</a>. For class resources and procs, see <a href="https://www.curseforge.com/wow/addons/hive-combat" target="_blank">HIVE Combat</a>. Screenshots use sample data.</p>
 </div>
-<div id="wowlog" class="file" hidden><h3>English</h3><div lang="en"><ul><li><strong>Right-click per-item pricing (Market, Vendor, Custom &amp; 0g Ignore).</strong> Right-click any drop in the <strong>Session</strong> loot list or the compact HUD drop list to open the new HIVE pricing menu instead of deleting the row on accident. Pick <strong>Automatic</strong>, <strong>Market value (AH)</strong>, <strong>Vendor price</strong>, or enter a <strong>Custom price</strong> right inside the menu (<code>2g 50s</code>, <code>1.5</code>, <code>50s</code>, <code>75c</code>, or hit the <strong>0g</strong> button to ignore clams and containers you open instead of selling).</li><li><strong>Safe separation between valuation and vendor sales.</strong> Setting an item to <strong>Vendor price</strong> updates your gold per hour and keeps it out of automatic vendor sales and disenchanting. Flip <strong>Also offer at merchant</strong> inside the same menu (or Shift-click a row) only when you actually want the vendor button to sell that item for you. Market and custom rules protect items at the merchant and from low-bag junk deletion too.</li><li><strong>Item price rules manager &amp; <code>/hf price</code>.</strong> Open <strong>Prices → Item rules</strong> to review, edit, or clear every saved rule in one place, drag any item straight from your bags onto the drop bar before your first pull, or set rules in chat with <code>/hf price [Item] auto | ah | vendor | sell | 2g50s | 0</code>. Updating from 1.1.4 or earlier? Restart WoW once so the client loads the new file (<code>ItemRules.lua</code>).</li></ul></div>
-<h3>Deutsch</h3><div lang="de"><ul><li><strong>Preisregeln pro Item per Rechtsklick (Marktwert, Händler, Eigener Preis &amp; 0g).</strong> Ein Rechtsklick auf Beute in der <strong>Session</strong>-Liste oder im kompakten HUD öffnet jetzt das neue HIVE-Preismenü, statt die Zeile versehentlich zu löschen. Wähl dort direkt <strong>Automatisch</strong>, <strong>Marktwert (AH)</strong>, <strong>Händlerpreis</strong> oder trag einen <strong>Eigenen Preis</strong> ein (<code>2g 50s</code>, <code>1,5</code>, <code>50s</code>, <code>75c</code> oder per 1-Klick-Knopf <strong>0g</strong> für Muscheln und Behälter, die du öffnest statt verkaufst).</li><li><strong>Klare Trennung zwischen Bewertung und Händlerverkauf.</strong> Mit <strong>Händlerpreis</strong> zählt ein Item konservativ zum Händlerwert, bleibt beim Händler und Entzaubern aber geschützt. Erst wenn du zusätzlich <strong>Auch beim Händler anbieten</strong> einschaltest (oder Shift-Klick nutzt), bietet der Händler-Knopf das Item automatisch zum Verkauf an. Markt- und eigene Regeln schützen das Item genauso beim Händler und vor dem Plunder-Löschen.</li><li><strong>Item-Regeln verwalten &amp; <code>/hf price</code>.</strong> Unter <strong>Preise → Item-Regeln</strong> siehst, änderst oder löschst du alle gespeicherten Regeln an einem Ort, ziehst Items direkt aus der Tasche in die Leiste (schon vor dem ersten Pull) oder setzt Regeln im Chat mit <code>/hf price [Item] auto | ah | vendor | sell | 2g50s | 0</code>. Update von 1.1.4 oder älter? Starte WoW einmal neu, damit der Client die neue Datei (<code>ItemRules.lua</code>) lädt.</li></ul></div></div>
+<div id="wowlog" class="file" hidden><h3>English</h3><div lang="en"><ul><li><strong>Past sessions.</strong> Press <strong>New</strong> and the finished session joins a list in <strong>Stats → Sessions</strong> with its main spot, time, gold received and gold per hour. The last 30 stay there, and the best rate is named at the bottom. Shift-click a session to share it. The list starts filling with this version.</li><li><strong>Time left to your gold goal.</strong> The compact HUD and the Session tab now show how long your goal will take at the current rate.</li><li><strong>Disenchanting from your spellbook counts once.</strong> Before, the item and its materials were both added to your session. Materials from your own older gear no longer count as loot.</li><li><strong>Zul&#x27;Farrak swords stay safe after New.</strong> If combining them pays more, the vendor button no longer sells Jang&#x27;thraze and Sang&#x27;thraze one by one.</li><li><strong>Your new two-hander stays on.</strong> If you equip Sul&#x27;thraze right after combining in a fight, your old off-hand no longer replaces it.</li><li><strong>Tidier window.</strong> Prices drops the repeated source order, delete crosses in Stats appear under the mouse, and the Session tab points to the right-click price menu.</li><li>Shared sessions now name the farming spot. In combat, bag changes no longer ask your auction addon for fresh prices.</li></ul></div>
+<h3>Deutsch</h3><div lang="de"><ul><li><strong>Letzte Sessions.</strong> Nach einem Klick auf <strong>Neu</strong> steht die fertige Session unter <strong>Statistik → Sessions</strong>, mit Farmspot, Zeit, erhaltenem Gold und Gold pro Stunde. Die letzten 30 bleiben dort, die beste Rate steht unten. Mit Shift-Klick teilst du eine Session. Die Liste füllt sich ab dieser Version.</li><li><strong>Restzeit bis zum Goldziel.</strong> Die Kachel und der Session-Reiter zeigen jetzt, wie lange du bei deinem Tempo noch brauchst.</li><li><strong>Entzaubern aus dem Zauberbuch zählt nur einmal.</strong> Bisher landeten das Teil und seine Materialien in der Session. Materialien aus deiner eigenen alten Ausrüstung zählen nicht mehr als Beute.</li><li><strong>Die Schwerter aus Zul&#x27;Farrak sind auch nach Neu sicher.</strong> Lohnt sich das Kombinieren, verkauft der Händlerknopf Jang&#x27;thraze und Sang&#x27;thraze nicht mehr einzeln.</li><li><strong>Dein neuer Zweihänder bleibt an.</strong> Legst du Sul&#x27;thraze nach dem Kombinieren gleich im Kampf an, ersetzt ihn deine alte Nebenhand nicht mehr.</li><li><strong>Aufgeräumtes Fenster.</strong> Unter Preise steht die Reihenfolge nur noch einmal, die Kreuze zum Löschen erscheinen in der Statistik erst unter der Maus, und der Session-Reiter nennt das Preismenü per Rechtsklick.</li><li>Geteilte Sessions nennen jetzt den Farmspot. Im Kampf fragt das Addon bei Taschenänderungen keine neuen Preise mehr ab.</li></ul></div></div>
 </section>
 <section id="post" class="post" hidden>
 <div class="bar"><div class="selectors"><button data-post="de" aria-pressed="true">Deutsch</button> <button data-post="en" aria-pressed="false">English</button></div><small>Entwürfe für die Community</small></div>

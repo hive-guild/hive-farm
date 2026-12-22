@@ -9,8 +9,8 @@ Die [Datei für 1.1.3](https://www.curseforge.com/wow/addons/hive-farm/files/104
 | Feld | Inhalt |
 | --- | --- |
 | [Projekt](https://www.curseforge.com/wow/addons/hive-farm) | `1863739` · `hive-farm` · `flyleaf_` |
-| Titel | HIVE Farm – Gold per Hour, Loot, 1-Click Vendor/Disenchant & Instance Lockout Tracker |
-| Kurztext · 210 von 256 Zeichen | Compare gold farming spots in WoW Forever. The HUD shows gold per hour (GPH), loot, a dungeon timer and instance lockouts. Open clams, disenchant drops or combine the two Zul'Farrak (ZF) swords into Sul'thraze. |
+| Titel | HIVE Farm – Gold per Hour, Loot Tracker, Dungeon Timer & Instance Lockouts |
+| Kurztext · 204 von 256 Zeichen | See what your gold farming really pays in WoW Forever: gold per hour (GPH), loot value, dungeon timer and instance lockouts, with one-click vendor and disenchant, from Zul'Farrak (ZF) to open-world spots. |
 | Hauptkategorie | Auction & Economy |
 | Weitere Kategorien | Bags & Inventory, Enchanting |
 | Client | World of Warcraft Forever 1.60.1 · Interface `16001` · Englisch und Deutsch |
@@ -18,21 +18,22 @@ Die [Datei für 1.1.3](https://www.curseforge.com/wow/addons/hive-farm/files/104
 | Grafik | [Avatar](art/avatar.png) · [Titelbild](art/gallery-farms-en.png) |
 | Quellen | [Projektfelder](project.json) · [HTML-Entwurf](description-draft.md) · [Galerie](gallery.json) · [Beiträge](launch.json) |
 
-Titel, Adresse, Avatar und Kategorien bleiben unverändert. Die Vorschau zeigt beide Kurztexte vom 20. Dezember 2026. Beim ersten Suchvergleich fand CurseForge HIVE Farm unter `Zul’Farrak` und `Sul’thraze`, bei denselben Namen mit geradem Apostroph aber kein einziges Projekt. Der neue Kurztext nutzt die Schreibweise von der Tastatur und nennt auch die Abkürzung ZF.
+Der neue Titel nennt „Loot Tracker“ und „Dungeon Timer“ wörtlich, weil HIVE Farm bei diesen Suchbegriffen am 22.12.2026 nur auf Platz 17 und 15 stand. Adresse, Avatar und Kategorien bleiben. Die Vorschau zeigt den bisherigen und den neuen Kurztext. Beim ersten Suchvergleich fand CurseForge HIVE Farm unter `Zul’Farrak` und `Sul’thraze`, bei denselben Namen mit geradem Apostroph aber kein einziges Projekt. Der neue Kurztext nutzt die Schreibweise von der Tastatur und nennt auch die Abkürzung ZF.
 
 ## Galerie in dieser Reihenfolge
 
-Das Titelbild steht über dem Einstieg. Der Abschnitt zu Zul’Farrak zeigt alle drei Zustände des Knopfs. Die [Vorlage](description-draft.md) nutzt einen relativen Bildpfad. Die Fassung fürs Portal in der Werbemappe enthält die geprüfte Adresse von ForgeCDN.
+Das Titelbild steht über dem Einstieg, fünf weitere Bilder stehen in der Beschreibung. Die [Vorlage](description-draft.md) nutzt relative Bildpfade. Welche Bilder noch hochgeladen werden müssen, steht unter `pending` in den [Projektfeldern](project.json). CurseForge erlaubt 20 Bilder, am 22.12.2026 lagen dort 18. Vor dem Upload müssen also ältere, doppelte Bilder weichen.
 
 1. [Gold pro Stunde](art/gallery-farms-en.png) zeigt die Kompakt-Kachel mit Beutewert, erhaltenem Gold und der Dauer des letzten Runs.
-2. [Preisregeln pro Item](art/gallery-item-rules-en.png) zeigt das Rechtsklick-Preismenü auf Big-mouth Clam (`0g` ignoriert) zusammen mit eigenen Preisen, Marktwert, Händlerpreis und Verkaufsregel.
-3. [Sul’thraze](art/gallery-sulthraze-en.png) zeigt das Anlegen von Jang’thraze, den Countdown und den zweiten Klick zum Kombinieren. Das Symbol zeigt in allen drei Schritten das fertige Schwert.
-4. [Erhalten](art/gallery-received-en.png) zeigt dieselbe Session vor und nach dem Verkauf. Die Einnahmen vor Abzug der Kosten steigen von 12g 90s auf 30g 66s. Der Wert der Session bleibt hier bei 32g 56s, weil die verkauften Stücke schon zum Händlerpreis erfasst waren.
-5. [Farmspots](art/showcase-overview-en.png) vergleicht Dungeons und offene Gebiete nach Gold pro Stunde. Ab 100 Gold zeigen die kompakten Zeilen nur ganze Goldstücke. Die Gesamtsumme berücksichtigt auch Silber und Kupfer.
-6. [Verkauf](art/gallery-session-en.png) zeigt die Beuteliste und drei Zustände am Händler. Zwei Klicks verkaufen 14 Stücke, die 20 Magiestoff bleiben.
+2. [Farmspots](art/showcase-overview-en.png) vergleicht Dungeons und offene Gebiete nach Gold pro Stunde.
+3. [Letzte Sessions](art/gallery-sessions-en.png) zeigt den Verlauf mit Farmspot, Dauer, erhaltenem Gold und der besten Rate.
+4. [Verkauf](art/gallery-session-en.png) zeigt die Beuteliste und drei Zustände am Händler. Zwei Klicks verkaufen 14 Stücke, die 20 Magiestoff bleiben.
+5. [Preisregeln pro Item](art/gallery-item-rules-en.png) zeigt das Preismenü per Rechtsklick auf Big-mouth Clam.
+6. [Sul’thraze](art/gallery-sulthraze-en.png) zeigt Anlegen, Countdown und den grünen Knopf zum Kombinieren.
 7. [Run-Timer](art/gallery-timer-en.png) zeigt die Micro-Leiste bei 10:15 und vier gezählten Besuchen.
-8. [Ansicht wechseln](art/gallery-hud-en.png) zeigt Kachel und Micro-Leiste mit derselben Beute im gleichen Maßstab. Die Kreise markieren die Schaltflächen neben dem Zahnrad.
-9. [Preise](art/gallery-prices-hud-en.png) zeigt alle acht Preisquellen, die Auktionsgebühr, den gewählten Mindestgewinn (beide 5 %) und den neuen Item-Regeln-Button.
+8. [Erhalten](art/gallery-received-en.png) zeigt dieselbe Session vor und nach dem Verkauf. Die Einnahmen vor Abzug der Kosten steigen von 12g 90s auf 30g 66s.
+9. [Ansicht wechseln](art/gallery-hud-en.png) zeigt Kachel und Micro-Leiste mit derselben Beute im gleichen Maßstab.
+10. [Preise](art/gallery-prices-hud-en.png) zeigt alle acht Preisquellen, die Auktionsgebühr und den Mindestgewinn.
 
 Die Ansichten stammen aus dem Addon mit simulierten Beutedaten. Das Timerbild nutzt einen anonymisierten Spielausschnitt. Die übrigen Hintergründe kommen aus dem Instanzjournal. Die großen Zahlen müssen jeweils auch in der gezeigten Ansicht stehen. Das prüft der Bildbau anhand der eingeblendeten Beschriftungen. Alle Erträge sind Beispiele. Für die Auswahl der Routen siehe [Solo-Farmen](../FARM-1.0.md#solo-farmen-im-vergleich).
 

@@ -12,7 +12,7 @@ Der zweite Parameter filtert nach einem Teil des Szenennamens. Ein eigener Ausga
 
 Die Vorschau nutzt lokal aus dem installierten Forever-Client gelesene Blizzardsymbole. Für einen eigenen Cache die in `FILE_ID_TO_ICON` angegebenen FileDataIDs aus den CASC-Dateien mit dem jeweiligen Namen als PNG exportieren. Dazu kommen `inv_enchant_disenchant.png` (132853), `inv_misc_coin_01.png` (133784), `spell_frost_frostnova.png` (135848) und `spell_shadow_plaguecloud.png` (136182). Für die Galerie kommen die unveränderten Journaltexturen `zone-608191.png` (Zul’Farrak), `zone-608170.png` (Maraudon) und `zone-608161.png` (Düsterbruch) hinzu. Der Cache bleibt außerhalb des Projekts. Das Zul’Farrak-Motiv verwendet den anonymisierten Ausschnitt in `docs/curseforge/sources/`. Das HUD verdeckt die entfernte Namenszeile.
 
-Der Komplettlauf umfasst 176 Szenen und 528 Bilder. Jede Szene hat drei Auflösungen oder Filtervarianten.
+Der Komplettlauf umfasst 188 Szenen und 564 Bilder. Jede Szene hat drei Auflösungen oder Filtervarianten.
 
 - `@1x` zeigt eine UI-Einheit pro Pixel mit bilinear gefilterten Texturen.
 - `@1x-mip` simuliert die trilineare Filterung bei entsprechend markierten Texturen aus zwei benachbarten Mip-Stufen. Schrift bleibt auf dem Pixelraster. Die Zahlen sind ein Layoutvergleich, keine Messung der WoW-Grafikausgabe.

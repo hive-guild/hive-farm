@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.3.0
+
+### English
+
+- **Past sessions.** Press **New** and the finished session joins a list in **Stats → Sessions** with its main spot, time, gold received and gold per hour. The last 30 stay there, and the best rate is named at the bottom. Shift-click a session to share it. The list starts filling with this version.
+- **Time left to your gold goal.** The compact HUD and the Session tab now show how long your goal will take at the current rate.
+- **Disenchanting from your spellbook counts once.** Before, the item and its materials were both added to your session. Materials from your own older gear no longer count as loot.
+- **Zul'Farrak swords stay safe after New.** If combining them pays more, the vendor button no longer sells Jang'thraze and Sang'thraze one by one.
+- **Your new two-hander stays on.** If you equip Sul'thraze right after combining in a fight, your old off-hand no longer replaces it.
+- **Tidier window.** Prices drops the repeated source order, delete crosses in Stats appear under the mouse, and the Session tab points to the right-click price menu.
+- Shared sessions now name the farming spot. In combat, bag changes no longer ask your auction addon for fresh prices.
+
+### Deutsch
+
+- **Letzte Sessions.** Nach einem Klick auf **Neu** steht die fertige Session unter **Statistik → Sessions**, mit Farmspot, Zeit, erhaltenem Gold und Gold pro Stunde. Die letzten 30 bleiben dort, die beste Rate steht unten. Mit Shift-Klick teilst du eine Session. Die Liste füllt sich ab dieser Version.
+- **Restzeit bis zum Goldziel.** Die Kachel und der Session-Reiter zeigen jetzt, wie lange du bei deinem Tempo noch brauchst.
+- **Entzaubern aus dem Zauberbuch zählt nur einmal.** Bisher landeten das Teil und seine Materialien in der Session. Materialien aus deiner eigenen alten Ausrüstung zählen nicht mehr als Beute.
+- **Die Schwerter aus Zul'Farrak sind auch nach Neu sicher.** Lohnt sich das Kombinieren, verkauft der Händlerknopf Jang'thraze und Sang'thraze nicht mehr einzeln.
+- **Dein neuer Zweihänder bleibt an.** Legst du Sul'thraze nach dem Kombinieren gleich im Kampf an, ersetzt ihn deine alte Nebenhand nicht mehr.
+- **Aufgeräumtes Fenster.** Unter Preise steht die Reihenfolge nur noch einmal, die Kreuze zum Löschen erscheinen in der Statistik erst unter der Maus, und der Session-Reiter nennt das Preismenü per Rechtsklick.
+- Geteilte Sessions nennen jetzt den Farmspot. Im Kampf fragt das Addon bei Taschenänderungen keine neuen Preise mehr ab.
+
 ## 1.2.1
 
 ### English

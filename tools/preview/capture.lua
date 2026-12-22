@@ -911,6 +911,16 @@ local function recapSet(locale)
         end
         snapshot(e, "window-" .. tab .. "-recap-" .. locale, WIN_FOCUS)
     end
+    -- Press New: the finished Zul'Farrak session heads the list of past ones.
+    n.Tracker.ResetSession(false)
+    for _, panel in ipairs(e.state.frames) do
+        if panel.sortSeg and panel.SetView then
+            panel.SetView("log")
+            assert(panel.rows[1].name:GetText() == "Zul'Farrak")
+            snapshot(e, "window-stats-log-" .. locale, WIN_FOCUS)
+            break
+        end
+    end
 end
 
 -- Same instance IDs in both locales. A language switch must not swap the

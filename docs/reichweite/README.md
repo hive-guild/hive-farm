@@ -1,5 +1,7 @@
 # Wie Spieler HIVE Farm finden
 
+**Neu ab hier lesen:** Die [Marktanalyse vom 22. Dezember](Marktanalyse.md) enthält den aktuellen Stand, die Konkurrenz und die Reihenfolge der Maßnahmen. Der Plan unten stammt vom 20. Dezember.
+
 Stand 20. Dezember 2026 · WoW Forever 1.60.1 · HIVE Farm 1.1.3 auf [CurseForge](https://www.curseforge.com/wow/addons/hive-farm/files/10465975) und [GitHub](https://github.com/hive-guild/hive-farm/releases/tag/v1.1.3)
 
 **Wenn du nur zehn Minuten hast**, prüf den [Download auf CurseForge](https://www.curseforge.com/wow/addons/hive-farm), such im [Compatibility-Board](https://wowforeveraddons.com/forum/board?b=compatibility) nach HIVE Farm und melde den fehlenden Eintrag [hier](https://wowforeveraddons.com/forum/new?b=compatibility). Der erste Text in der Mappe passt genau in dieses Formular. Eine bestehende Meldung genügt.

@@ -28,24 +28,51 @@
       "Addon-Liste": "https://warcraftmaps.com/addons",
       "Kontakt prüfen": "https://warcraftmaps.com/about"
     },
-    "text": "HIVE Farm was missing from the WoW Forever addon list on 20 December 2026. Could you review HIVE Farm for “Made for Forever”?\n\nHIVE Farm 1.2.0 tracks loot, gold per hour and dungeon runs. It’s built for WoW Forever 1.60.1 (Interface 16001). The UI is available in English and German.\n\nDownload\nhttps://www.curseforge.com/wow/addons/hive-farm\n\nSource and interface version\nhttps://github.com/hive-guild/hive-farm/blob/v1.2.0/HIVEFarm/HIVEFarm.toc"
+    "text": "HIVE Farm was missing from the WoW Forever addon list on 22 December 2026. Could you review HIVE Farm for “Made for Forever”?\n\nHIVE Farm 1.3.0 tracks loot, gold per hour and dungeon runs. It’s built for WoW Forever 1.60.1 (Interface 16001). The UI is available in English and German.\n\nDownload\nhttps://www.curseforge.com/wow/addons/hive-farm\n\nSource and interface version\nhttps://github.com/hive-guild/hive-farm/blob/v1.3.0/HIVEFarm/HIVEFarm.toc"
   },
   {
     "id": "wowup",
     "group": "Einträge",
     "name": "WowUp Hub",
     "lang": "EN",
-    "when": "Bei weiter leerer Suche · 7 Min.",
-    "url": "https://discord.gg/rk4F5aD",
-    "place": "Offizieller WowUp-Discord → vorgesehener Supportbereich",
-    "guide": "Prüfe beide Schreibweisen im Forever-Filter und die bisherigen Anfragen auf GitHub. Ist HIVE Farm gelistet, genügt ein Installationscheck. Wenn schon eine Anfrage läuft, warte dort auf die Antwort.",
+    "when": "Einmalig · 5 Min.",
+    "url": "https://forms.gle/juPBtRHhUZHYvrr18",
+    "place": "WowUp Addon Form",
+    "guide": "Die GitHub-Anfrage #1806 vom 20.12. ist offen. Keine zweite aufmachen. Das Formular ist der andere Weg, den WowUp in einer früheren Anfrage selbst genannt hat. Einmal ausfüllen und nach sieben Tagen die Hub-Suche prüfen.",
     "links": {
       "HIVE Farm": "https://wowup.io/addons/search?q=HIVE%20Farm&game=forever",
       "hivefarm": "https://wowup.io/addons/search?q=hivefarm&game=forever",
       "Vorgaben": "https://wowup.io/guide/wowup/hub",
-      "Bisherige Anfragen": "https://github.com/WowUp/WowUp/issues?q=is%3Aissue%20%22hive-guild%2Fhive-farm%22"
+      "Bisherige Anfragen": "https://github.com/WowUp/WowUp/issues?q=is%3Aissue%20%22hive-guild%2Fhive-farm%22",
+      "Eigene Anfrage #1806": "https://github.com/WowUp/WowUp/issues/1806"
     },
-    "text": "Could you add HIVE Farm to the WowUp Hub for WoW Forever? Both files download from GitHub, but the Hub search and fingerprint check don’t find it.\n\nhttps://github.com/hive-guild/hive-farm/releases/tag/v1.2.0\n\nThe release includes HIVEFarm-1.2.0-forever.zip and release.json. Both the TOC and the release metadata specify interface 16001."
+    "text": "Could you add HIVE Farm to the WowUp Hub for WoW Forever? Both files download from GitHub, but the Hub search and fingerprint check don’t find it.\n\nhttps://github.com/hive-guild/hive-farm/releases/tag/v1.3.0\n\nThe release includes HIVEFarm-1.3.0-forever.zip and release.json. Both the TOC and the release metadata specify interface 16001."
+  },
+  {
+    "id": "wago",
+    "group": "Einträge",
+    "name": "Wago Addons",
+    "lang": "EN",
+    "when": "Mit dem nächsten Release · 40 Min.",
+    "url": "https://addons.wago.io/",
+    "place": "Konto → Developer → neues Projekt → Datei für WoW Forever hochladen",
+    "guide": "Neuer, dauerhafter Kanal. Vor dem Anlegen die Entwicklerbedingungen lesen. Dieselbe ZIP-Datei wie auf CurseForge nutzen, Beschreibung und Bilder übernehmen. Danach jedes Release auch dort einstellen.",
+    "links": {
+      "Upload-API": "https://docs.wago.io/upload-api",
+      "Entwicklerbedingungen": "https://addons.wago.io/agreements/developer-agreement"
+    },
+    "text": "See what your gold farming really pays in WoW Forever. HIVE Farm shows gold per hour, loot value and run time, compares dungeons with open-world spots and keeps your last 30 sessions.\n\nSell session loot, disenchant drops or open clams with one click. Vendor prices work without an auction addon. English and German."
+  },
+  {
+    "id": "wowinterface",
+    "group": "Einträge",
+    "name": "WoWInterface",
+    "lang": "EN",
+    "when": "Wenn Zeit bleibt · 25 Min.",
+    "url": "https://www.wowinterface.com/downloads/upload-update.php",
+    "place": "Upload → WoW Forever 1.60.1 auswählen",
+    "guide": "Kleine Reichweite, dafür eine weitere dauerhafte Fundstelle. Der übliche Packager lädt Forever dort noch nicht hoch, also von Hand einstellen.",
+    "text": "HIVE Farm tracks gold per hour, loot value, dungeon run times and the five-instance limit in WoW Forever 1.60.1. Compare farming spots in the stats window and sell or disenchant session loot with one click.\n\nhttps://github.com/hive-guild/hive-farm"
   },
   {
     "id": "github",
@@ -71,7 +98,7 @@
     "when": "Nach Sichtprüfung · 10 Min.",
     "url": "https://www.curseforge.com/wow/addons/hive-farm",
     "place": "Projekt 1863739 → Autorenansicht → Summary und Description",
-    "guide": "Prüfe die Seite abgemeldet. Auf den ersten drei Bildern sollten die Kachel, Sul’thraze und die Einnahmen nach dem Verkauf zu sehen sein. Die englische Beschreibung liegt mit geprüfter Bildadresse und als Klartext bei. Bestehende Bilder bleiben erhalten.",
+    "guide": "Prüfe die Seite abgemeldet. Auf den ersten vier Bildern sollten Kachel, Farmvergleich, letzte Sessions und Verkauf zu sehen sein. Die englische Beschreibung liegt mit geprüfter Bildadresse und als Klartext bei. Vor dem Upload ältere, doppelte Bilder aussortieren, CurseForge erlaubt höchstens 20.",
     "links": {
       "Seitensimulation": "curseforge/vorschau.html",
       "Projektfelder": "curseforge/Projektfelder.txt",
@@ -189,7 +216,13 @@
       "Text und fünf Bilder · ZIP": "HIVE-Farm-Reddit.zip",
       "Reddit-Leitfaden und deutsche Fassung": "Reddit.md"
     },
-    "assets": ["ui-compact-en.png", "ui-pace-en.png", "ui-clam-en.png", "ui-combine-en.png", "ui-stats-en.png"],
+    "assets": [
+      "ui-compact-en.png",
+      "ui-pace-en.png",
+      "ui-clam-en.png",
+      "ui-combine-en.png",
+      "ui-stats-en.png"
+    ],
     "title": "HIVE Farm for WoW Forever – gold per hour, loot and dungeon stats",
     "text": "HIVE Farm tracks loot and gold per hour. You get stats for each farming spot, dungeon timers, personal best times and a counter for the five-instance limit. Gold from looting and vendor sales is listed separately from loot estimates.\n\nYou can open clams or disenchant suggested drops with one click. In ZF, the same button equips Jang’thraze. Once the cooldown’s up, click again to combine both swords into Sul’thraze.\n\nhttps://www.curseforge.com/wow/addons/hive-farm\n\nAI Disclaimer: AI helped with code, testing and this post."
   },
