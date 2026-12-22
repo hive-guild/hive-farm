@@ -4,7 +4,7 @@
 
 <h2>Find the farm that pays best</h2>
 
-<p>Every dungeon and zone gets its own line with gold per hour, run count and a typical run. The typical run is the median of your last three to five full runs, so one lucky drop doesn't fool you.</p>
+<p>Every dungeon and open-world zone gets its own line with gold per hour. Dungeons also show a typical run once you have three full ones. It's the median of your last three to five full runs, so one lucky drop doesn't fool you.</p>
 
 <p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/showcase-overview-en.png" alt="HIVE Farm compares Zul'Farrak, Maraudon, Blackmaw Hold, Blackrock Depths and two open-world zones by gold per hour. Sample data." style="width:100%;display:block;border-radius:8px"/></a></p>
 
@@ -41,7 +41,7 @@
 
 <ul>
 <li>Choose between a compact tile and a slim micro bar with <strong>/hf swap</strong>. Both also work without a background.</li>
-<li>Set a goal with <strong>/hf goal 150</strong> and the HUD shows how long it will take at your current rate.</li>
+<li>Set a goal with <strong>/hf goal 150</strong> and the compact tile shows how long it will take at your current rate.</li>
 <li>Your session survives reloads, logouts and a quick switch to another character.</li>
 <li>Mail and auction house payouts are not tracked.</li>
 <li>Made for WoW Forever 1.60.1, in English and German.</li>

@@ -83,6 +83,65 @@ return function(test, eq, boot, registerSulthrazeItems)
         eq(rows(n)[16204], 1)
     end)
 
+    test("Disenchanting one item after the other counts every drop once and never older gear", function()
+        for _, case in ipairs({ { "old", "old", 0 }, { "old", "drop", 2 }, { "drop", "old", 2 }, { "drop", "drop", 4 } }) do
+            for _, pause in ipairs({ 0, 1, 2, 5 }) do
+                local e, n, helm, dust = enchanter()
+                local label = case[1] .. " then " .. case[2] .. ", " .. pause .. "s"
+                for i = 1, 2 do
+                    if case[i] == "old" then bag(e, i, 30001, helm, "Item-" .. i) end
+                end
+                dungeon(e, n)
+                e.FireEvent("BAG_UPDATE_DELAYED")
+                for i = 1, 2 do
+                    if case[i] == "drop" then
+                        bag(e, i, 30001, helm, "Item-" .. i)
+                        e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(helm))
+                        e.FireEvent("BAG_UPDATE_DELAYED")
+                    end
+                end
+                e.state.now = e.state.now + 10
+                for i = 1, 2 do
+                    local cast = "Cast-" .. i
+                    e.FireEvent("UNIT_SPELLCAST_SENT", "player", "", cast, 13262)
+                    e.FireEvent("UNIT_SPELLCAST_START", "player", cast, 13262)
+                    e.state.now = e.state.now + 3
+                    e.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", cast, 13262)
+                    e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF_MULTIPLE:format(dust, 2))
+                    bag(e, i)
+                    bag(e, 9, 16204, dust, "Item-Dust", 2 * i)
+                    e.FireEvent("BAG_UPDATE_DELAYED")
+                    e.state.now = e.state.now + pause
+                end
+                eq(rows(n)[30001], nil, label)
+                eq(rows(n)[16204] or 0, case[3], label)
+                eq(n.Tracker.GetStats().gross, case[3] * 14250, label)
+            end
+        end
+    end)
+
+    test("The HUD button still works right after older gear was disenchanted from the spellbook", function()
+        local e, n, helm, dust = enchanter()
+        n.HUD.SetShown(true)
+        bag(e, 1, 30001, helm, "Item-Old")
+        dungeon(e, n)
+        bag(e, 2, 30001, helm, "Item-Drop")
+        e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(helm))
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        disenchantByHand(e, 1, dust, { "cast", "chat", "bags" })
+        n.HUD.Refresh()
+        local button = e.HIVEFarmHUDDisenchantBtn
+        button._scripts.PreClick(button, "LeftButton")
+        eq(button._cancelClick, nil)
+        e.FireEvent("UNIT_SPELLCAST_SENT", "player", "", "Cast-2", 13262)
+        e.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-2", 13262)
+        e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF_MULTIPLE:format(dust, 2))
+        bag(e, 2)
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        eq(rows(n)[30001], nil)
+        eq(rows(n)[16204], 2)
+    end)
+
     test("An interrupted spellbook cast keeps the drop and does not swallow the next loot", function()
         local e, n, helm, dust = enchanter()
         dungeon(e, n)
@@ -213,6 +272,51 @@ return function(test, eq, boot, registerSulthrazeItems)
             st.now = st.now + 5
             e.FireEvent("PLAYER_REGEN_ENABLED")
             eq(worn, not swapped and 17 or nil, swapped and "two-hander stays on" or "the usual off-hand returns")
+        end
+    end)
+
+    test("An old two-hander never pushes out a shield picked up while waiting to combine", function()
+        for _, shielded in ipairs({ true, false }) do
+            local e, n = boot({ locale = "enUS", class = "WARRIOR", level = 60 })
+            local sang, jang, sul = registerSulthrazeItems(e)
+            local big = item(e, 5557, { name = "Old Two-hander", quality = 3, itemLevel = 40, sellPrice = 100, bindType = 1, classID = 2 })
+            local shield = item(e, 5558, { name = "New Shield", quality = 3, itemLevel = 40, sellPrice = 100, bindType = 1, classID = 4 })
+            local st = e.state
+            local items = {}
+            st.bags[0] = { slots = 16, bagType = 0, items = items }
+            st.equipment[16] = { itemID = 5557, hyperlink = big, guid = "Item-2H" }
+            local function drop(slot, id, link, guid)
+                bag(e, slot, id, link, guid)
+                items[slot].isBound = true
+            end
+            drop(5, 5558, shield, "Item-Shield")
+            dungeon(e, n)
+            drop(1, 9379, sang, "Item-S")
+            drop(2, 11086, jang, "Item-J")
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(sang))
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(jang))
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            st.equipment[16] = items[2]
+            drop(2, 5557, big, "Item-2H")
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            if shielded then
+                st.equipment[17], items[5] = items[5], nil
+                e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 17)
+                e.FireEvent("BAG_UPDATE_DELAYED")
+            end
+            local cursor, worn
+            e.C_Container.PickupContainerItem = function(_, slot) cursor = items[slot] end
+            e.CursorHasItem = function() return cursor ~= nil end
+            e.EquipCursorItem = function(slot) worn = slot; cursor = nil end
+            st.now = st.now + 31
+            e.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "C-1", 11654)
+            items[1], st.equipment[16] = nil, nil
+            drop(3, 9372, sul, "Item-SUL")
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_CREATED_SELF:format(sul))
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(worn, not shielded and 16 or nil, shielded and "the shield stays on" or "the two-hander returns")
         end
     end)
 end

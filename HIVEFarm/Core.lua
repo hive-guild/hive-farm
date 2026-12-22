@@ -436,6 +436,18 @@ function ns.InitDB()
         if type(rec) ~= "table" or not (ns.PlainNum(rec.at) and ns.PlainNum(rec.elapsed)
             and ns.PlainNum(rec.copper) and ns.PlainNum(rec.confirmed)) then
             table.remove(HIVEFarmDB.sessionLog, i)
+        else
+            for _, key in ipairs({ "received", "repair", "consumables", "pending", "runs" }) do
+                if not ns.PlainNum(rec[key]) then rec[key] = nil end
+            end
+            if not ns.PlainStr(rec.char) then rec.char = nil end
+            local spots = {}
+            for _, spot in ipairs(type(rec.spots) == "table" and rec.spots or {}) do
+                if type(spot) == "table" and ns.PlainStr(spot.key) and ns.PlainStr(spot.name) and ns.PlainNum(spot.sec) then
+                    spots[#spots + 1] = spot
+                end
+            end
+            rec.spots = spots
         end
     end
     if type(HIVEFarmDB.lifetime) ~= "table" then

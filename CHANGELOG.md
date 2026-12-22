@@ -8,7 +8,7 @@
 - **Time left to your gold goal.** The compact HUD and the Session tab now show how long your goal will take at the current rate.
 - **Disenchanting from your spellbook counts once.** Before, the item and its materials were both added to your session. Materials from your own older gear no longer count as loot.
 - **Zul'Farrak swords stay safe after New.** If combining them pays more, the vendor button no longer sells Jang'thraze and Sang'thraze one by one.
-- **Your new two-hander stays on.** If you equip Sul'thraze right after combining in a fight, your old off-hand no longer replaces it.
+- **What you put on stays on.** If you equip Sul'thraze or a new shield around combining, your old weapon no longer pushes it out.
 - **Tidier window.** Prices drops the repeated source order, delete crosses in Stats appear under the mouse, and the Session tab points to the right-click price menu.
 - Shared sessions now name the farming spot. In combat, bag changes no longer ask your auction addon for fresh prices.
 
@@ -18,7 +18,7 @@
 - **Restzeit bis zum Goldziel.** Die Kachel und der Session-Reiter zeigen jetzt, wie lange du bei deinem Tempo noch brauchst.
 - **Entzaubern aus dem Zauberbuch zählt nur einmal.** Bisher landeten das Teil und seine Materialien in der Session. Materialien aus deiner eigenen alten Ausrüstung zählen nicht mehr als Beute.
 - **Die Schwerter aus Zul'Farrak sind auch nach Neu sicher.** Lohnt sich das Kombinieren, verkauft der Händlerknopf Jang'thraze und Sang'thraze nicht mehr einzeln.
-- **Dein neuer Zweihänder bleibt an.** Legst du Sul'thraze nach dem Kombinieren gleich im Kampf an, ersetzt ihn deine alte Nebenhand nicht mehr.
+- **Was du anlegst, bleibt an.** Legst du rund ums Kombinieren Sul'thraze oder einen neuen Schild an, verdrängt ihn deine alte Waffe nicht mehr.
 - **Aufgeräumtes Fenster.** Unter Preise steht die Reihenfolge nur noch einmal, die Kreuze zum Löschen erscheinen in der Statistik erst unter der Maus, und der Session-Reiter nennt das Preismenü per Rechtsklick.
 - Geteilte Sessions nennen jetzt den Farmspot. Im Kampf fragt das Addon bei Taschenänderungen keine neuen Preise mehr ab.
 

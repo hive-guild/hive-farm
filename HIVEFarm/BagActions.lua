@@ -465,7 +465,7 @@ function BA.ScanMerchant(ignoreCombineHold)
         local combineHold, combineWaiting, pairHold = nil, nil, nil
         if not ignoreCombineHold then
             combineHold, combineWaiting = BA.GetCombineHold(true, true)
-            pairHold = saved and BA.GetSavedPairHold(saved, session.items)
+            pairHold = saved and BA.GetSavedPairHold(saved)
         end
         local refreshedQuotes = {}
         for bag = 0, ID.LastBag do
@@ -1837,15 +1837,14 @@ end
 -- After New the swords wait in the saved sale list and the HUD button is gone.
 -- Selling them one by one would still give away the finished sword's value.
 -- The second sword may also have dropped in the session that followed.
-function BA.GetSavedPairHold(saved, items)
+function BA.GetSavedPairHold(saved)
     local hold
     local function priceOf(id)
         for _, row in pairs(saved) do
             if type(row) == "table" and row.id == id then return ns.Prices.Evaluate(nil, id) or 0, true end
         end
-        for _, entry in pairs(items or {}) do
-            if entry.id == id and ID.LootedCount(entry) > 0 then return ns.Prices.Evaluate(entry.link, id) or 0 end
-        end
+        -- Only a sword in this character's bags can still be combined here.
+        if ID.HasApprovedID(id) then return ns.Prices.Evaluate(nil, id) or 0 end
     end
     for resultID, recipe in pairs(ns.Tracker.CombineRecipes()) do
         local parts, complete, anySaved = 0, combineEligible(recipe), false
@@ -1926,6 +1925,15 @@ local function clearCombineRestore()
     end
 end
 
+-- What the hand next to the restored weapon holds: a GUID, "" for nothing and
+-- the sword about to be used up, or nil while the client can't read it.
+local function otherHand(restore)
+    local cur = readEquippedSlot(restore.slot == 16 and 17 or 16)
+    if cur == false then return nil end
+    if type(cur) ~= "table" or cur.guid == restore.useGuid then return "" end
+    return cur.guid, cur.id
+end
+
 local function trackCombineRestore(cand)
     if not cand or not cand.equipSlot then return end
     local s = ns.db and ns.db.session
@@ -1965,7 +1973,7 @@ local function trackCombineRestore(cand)
         return
     end
     if type(s.combineRestore) ~= "table" then s.combineRestore = {} end
-    s.combineRestore[char] = {
+    local restore = {
         resultID = cand.resultID,
         spellID = cand.recipe and cand.recipe.spellID or nil,
         useGuid = cand.guid,
@@ -1976,6 +1984,10 @@ local function trackCombineRestore(cand)
         armed = false,
         attempts = 0,
     }
+    -- Remember it now. A shield picked up during the 30 seconds is the
+    -- player's choice, and an old two-hander would push it out again.
+    restore.otherHand = otherHand(restore)
+    s.combineRestore[char] = restore
 end
 
 local function findRestoreBagSlot(prev)
@@ -2036,15 +2048,6 @@ local function equipSlotLocked(slot)
     return false
 end
 
--- What the hand next to the restored weapon holds: a GUID, "" for nothing and
--- the sword about to be used up, or nil while the client can't read it.
-local function otherHand(restore)
-    local cur = readEquippedSlot(restore.slot == 16 and 17 or 16)
-    if cur == false then return nil end
-    if type(cur) ~= "table" or cur.guid == restore.useGuid then return "" end
-    return cur.guid, cur.id
-end
-
 local function tryRestoreCombineWeapon()
     local restore = getCombineRestore()
     if not restore or not restore.armed then return false end
@@ -2073,13 +2076,14 @@ local function tryRestoreCombineWeapon()
         clearCombineRestore()
         return cur.guid == restore.prev.guid
     end
-    if inCombat() or ID.CursorBusy() or ID.Blocked() or equipSlotLocked(restore.slot) then return false end
+    if inCombat() or ID.CursorBusy() or ID.Blocked()
+        or equipSlotLocked(16) or equipSlotLocked(17) then return false end
     if type(UnitIsDeadOrGhost) == "function" then
         local okD, dead = pcall(UnitIsDeadOrGhost, "player")
         if not okD or ns.IsSecret(dead) or dead then return false end
     end
-    -- Someone who already picked a new weapon, usually the finished two-hander,
-    -- must not lose it to the old off-hand.
+    -- Someone who already picked something new, usually the finished two-hander
+    -- or a shield, must not lose it to the old weapon.
     local other, otherID = otherHand(restore)
     if not other then return false end
     if otherID == restore.resultID or (restore.otherHand and restore.otherHand ~= other) then
@@ -2146,7 +2150,7 @@ local function armCombineRestore(resultID, spellID)
         restore.armed = true
         restore.armedBySpell = (not matchResult) and true or nil
         restore.armedAt = ns.Now()
-        restore.otherHand = otherHand(restore)
+        restore.otherHand = restore.otherHand or otherHand(restore)
         restore.attempts = 0
         combineSwap.lastTryAt = nil
     end

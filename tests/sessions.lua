@@ -173,4 +173,47 @@ return function(test, eq, boot)
         e.FireEvent("CHAT_MSG_MONEY", "You loot 25 Gold")
         assert(n.Tracker.FormatShareText("session"):find("· Winterspring ·", 1, true), n.Tracker.FormatShareText("session"))
     end)
+
+    test("Damaged details in a saved session never break the list or its tooltip", function()
+        local e, n = boot({ locale = "enUS" })
+        farm(e, n, 0, 30)
+        local bad = "x"
+        for _, patch in ipairs({ { spots = { 1 } }, { spots = bad }, { repair = bad, consumables = bad }, { runs = bad },
+            { pending = bad }, { received = bad }, { char = 5 }, { spots = { { key = "inst:209" } } } }) do
+            local rec = { at = e.state.now, elapsed = 1800, copper = 250000, confirmed = 250000 }
+            for key, value in pairs(patch) do rec[key] = value end
+            table.insert(n.db.sessionLog, 1, rec)
+        end
+        e.HIVEFarmDB = n.db
+        n.InitDB()
+        n.db.prices.deductRepairs, n.db.prices.deductConsumables = true, true
+        n.Window.Show("stats")
+        local p = find(e, "colHeads")
+        p.SetView("log")
+        for _, row in ipairs(p.rows) do
+            eq(row:IsShown(), true)
+            row._scripts.OnEnter(row)
+        end
+        eq(#n.RunReview.SessionRows(), 9)
+        eq(n.RunReview.SessionRows()[1].total, 250000)
+    end)
+
+    test("A paused window does no goal arithmetic", function()
+        local e, n = boot({ locale = "enUS" })
+        n.SetGoldGoal(100)
+        zone(e, "Winterspring")
+        n.Tracker.StartSession()
+        e.state.now = e.state.now + 1800
+        e.FireEvent("CHAT_MSG_MONEY", "You loot 25 Gold")
+        n.Window.Show("session")
+        n.Tracker.PauseSession()
+        n.Window.Refresh()
+        local calls, original = 0, n.GoalMinutes
+        n.GoalMinutes = function(...) calls = calls + 1; return original(...) end
+        for _ = 1, 60 do
+            e.state.now = e.state.now + 1
+            n.Window.Refresh(true, e.state.now)
+        end
+        eq(calls, 0)
+    end)
 end

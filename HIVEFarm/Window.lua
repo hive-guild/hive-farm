@@ -953,8 +953,8 @@ local function buildSessionTab(parent)
                 if elapsed ~= sc.elapsed then
                     sc.elapsed = elapsed
                     p.kpis[4].val:SetText(ns.FormatDuration(elapsed, true))
+                    syncGoalEta(useNet and net or gross, shownGph)
                 end
-                syncGoalEta(useNet and net or gross, shownGph)
                 if #slots > 0 then
                     local offset = math.max(0, #slots - CAP)
                     local count = math.min(CAP, #slots)

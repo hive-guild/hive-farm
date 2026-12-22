@@ -10,7 +10,7 @@ Stand 22. Dezember 2026 · HIVE Farm 1.2.1 live, 1.3.0 vorbereitet. Alle Zahlen 
 
 ## Die Konkurrenz
 
-| Addon | Downloads | Wofür es gewählt wird |
+| Addon | Downloads | Größte Stärke |
 | --- | --- | --- |
 | [Nova Instance Tracker](https://www.curseforge.com/wow/addons/nova-instance-tracker) | 19,9 Mio. (alle Spielversionen) | Instanzen über alle Charaktere |
 | [LootAppraiser Reloaded](https://www.curseforge.com/wow/addons/lootappraiser-reloaded) | 813.000 | Beutewert, bekannter Name |

@@ -993,7 +993,10 @@ function DE.CreateSecureButton(name, width, height)
         if self._mode == "open" then return ns.BagActions.CanOpen(item, info) end
         -- Both secure buttons share one receipt. Never replace a cast that
         -- is still waiting for its result, bag update or material message.
-        if currentCast(ns.db.session) then return false end
+        -- One from the spellbook is done once its materials are in: a drop
+        -- would have been matched by now, so it was older gear.
+        local manual = pendingCast and pendingCast.drops and pendingCast.success and pendingCast.link
+        if currentCast(ns.db.session) and not manual then return false end
         -- Even when this drop's DE quote is unchanged, its partner may
         -- have become unavailable or made combining the pair worthwhile.
         if ns.Tracker.IsCombineInput(item.id) and ns.Tracker.GetSessionCombineRecipes() then
@@ -1191,8 +1194,15 @@ ns.On("LOGIN_DATA", function()
         end
     end
     ns.RegisterEvent("UNIT_SPELLCAST_SENT", function(event, unit, _, guid, spellID)
-        if ns.PlainNum(spellID) and spellID == DISENCHANT_SPELL_ID and unit == "player"
-            and ns.PlainStr(guid) and guid ~= "" and not currentCast(ns.db.session) then
+        local own = ns.PlainNum(spellID) and spellID == DISENCHANT_SPELL_ID and unit == "player"
+            and ns.PlainStr(guid) and guid ~= ""
+        -- Older gear never matches a drop, so its cast would stay open and
+        -- hide the next one. A new cast means the previous one is over.
+        if own and pendingCast and pendingCast.drops and pendingCast.success and pendingCast.guid ~= guid then
+            finishCast()
+            if pendingCast then pendingCast = nil end
+        end
+        if own and not currentCast(ns.db.session) then
             manualCast(guid)
         elseif pendingCast then
             onSpell(event, unit, guid, spellID)
