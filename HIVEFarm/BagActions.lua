@@ -465,7 +465,7 @@ function BA.ScanMerchant(ignoreCombineHold)
         local combineHold, combineWaiting, pairHold = nil, nil, nil
         if not ignoreCombineHold then
             combineHold, combineWaiting = BA.GetCombineHold(true, true)
-            pairHold = saved and BA.GetSavedPairHold(saved)
+            pairHold = saved and BA.GetSavedPairHold(saved, session.items)
         end
         local refreshedQuotes = {}
         for bag = 0, ID.LastBag do
@@ -1836,27 +1836,34 @@ end
 
 -- After New the swords wait in the saved sale list and the HUD button is gone.
 -- Selling them one by one would still give away the finished sword's value.
-function BA.GetSavedPairHold(saved)
+-- The second sword may also have dropped in the session that followed.
+function BA.GetSavedPairHold(saved, items)
     local hold
+    local function priceOf(id)
+        for _, row in pairs(saved) do
+            if type(row) == "table" and row.id == id then return ns.Prices.Evaluate(nil, id) or 0, true end
+        end
+        for _, entry in pairs(items or {}) do
+            if entry.id == id and ID.LootedCount(entry) > 0 then return ns.Prices.Evaluate(entry.link, id) or 0 end
+        end
+    end
     for resultID, recipe in pairs(ns.Tracker.CombineRecipes()) do
-        local parts, complete = 0, combineEligible(recipe)
+        local parts, complete, anySaved = 0, combineEligible(recipe), false
         if complete and recipe.uniqueResult and C_Item and type(C_Item.GetItemCount) == "function" then
             local ok, count = pcall(C_Item.GetItemCount, resultID, true)
             complete = ok and ns.PlainNum(count) and count == 0
         end
         for _, input in ipairs(complete and recipe.inputs or {}) do
-            local price
-            for _, row in pairs(saved) do
-                if type(row) == "table" and row.id == input.id then
-                    price = ns.Prices.Evaluate(nil, input.id) or 0
-                    break
-                end
-            end
+            local price, wasSaved = priceOf(input.id)
             if not price then complete = false; break end
+            anySaved = anySaved or wasSaved
             parts = parts + price * (input.qty or 1)
         end
-        local result = complete and ns.Prices.GetItemMeta(nil, resultID)
-        if result and result.saleDataReady and (ns.Prices.Evaluate(result.link, resultID) or 0) > parts then
+        local result = complete and anySaved and ns.Prices.GetItemMeta(nil, resultID)
+        local ready = result and result.saleDataReady
+        if complete and anySaved and (not ready or (ns.Prices.Evaluate(result.link, resultID) or 0) > parts) then
+            -- Without the finished sword's price, wait for it rather than sell.
+            if not ready then waitingItems[resultID] = true end
             hold = hold or {}
             for _, input in ipairs(recipe.inputs) do hold[input.id] = (hold[input.id] or 0) + (input.qty or 1) end
         end

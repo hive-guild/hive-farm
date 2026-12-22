@@ -142,6 +142,29 @@ return function(test, eq, boot, registerSulthrazeItems)
         eq(#n.BagActions.ScanMerchant(), 1, "a single sword has nothing to wait for")
     end)
 
+    test("A sword saved from the last session waits for its partner from the next one, also before prices load", function()
+        local e, n = boot({ locale = "enUS", class = "WARRIOR", level = 60 })
+        local sang, jang = registerSulthrazeItems(e)
+        e.state.bags[0] = { slots = 16, bagType = 0, items = {} }
+        dungeon(e, n)
+        local function loot(slot, id, link, guid)
+            bag(e, slot, id, link, guid)
+            e.state.bags[0].items[slot].isBound = true
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(link))
+            e.FireEvent("BAG_UPDATE_DELAYED")
+        end
+        loot(1, 9379, sang, "Item-S")
+        n.Tracker.ResetSession(true)
+        eq(#n.BagActions.ScanMerchant(), 1)
+        loot(2, 11086, jang, "Item-J")
+        eq(#n.BagActions.ScanMerchant(), 0)
+        n.Tracker.ResetSession(true)
+        local meta = n.Prices.GetItemMeta
+        n.Prices.GetItemMeta = function(link, id) if id ~= 9372 then return meta(link, id) end end
+        eq(#n.BagActions.ScanMerchant(), 0, "no price for the finished sword yet")
+        n.Prices.GetItemMeta = meta
+    end)
+
     test("The old off-hand never replaces a finished two-hander the player already wears", function()
         for _, swapped in ipairs({ true, false }) do
             local e, n = boot({ locale = "enUS", class = "WARRIOR", level = 60 })
