@@ -360,6 +360,7 @@ function M.CreateEnv(opts)
     env.GetLocale = function() return loc end
     env.GetServerTime = function() return state.now end
     env.time = function() return state.now end
+    env.date = function(fmt, t) return os.date("!" .. fmt, t or state.now) end
     env.GetTime = function() return state.now - 1700000000 end
     env.GetPhysicalScreenSize = function() return 1920, 1080 end
     env.GetCursorPosition = function() return 550, 550 end

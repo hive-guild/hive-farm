@@ -113,6 +113,91 @@ function Review.AddValue(tip, run)
     end
 end
 
+-- Where a session was spent, longest stay first. The live spot has not been
+-- added to the finished intervals yet.
+function Review.Spots(s, now)
+    local times, spots = {}, {}
+    for key, sec in pairs(s.zoneElapsed or {}) do times[key] = sec end
+    if s.running and s.activeZoneKey and ns.PlainNum(s.activeZoneSince) then
+        times[s.activeZoneKey] = (times[s.activeZoneKey] or 0) + math.max(0, now - s.activeZoneSince)
+    end
+    for key, sec in pairs(times) do
+        local meta = s.zoneNames and s.zoneNames[key]
+        if meta and ns.PlainNum(sec) and sec > 0 then
+            spots[#spots + 1] = { key = key, name = meta.name, isInstance = meta.isInstance, sec = sec }
+        end
+    end
+    table.sort(spots, function(a, b)
+        if a.sec ~= b.sec then return a.sec > b.sec end
+        return a.key < b.key
+    end)
+    return spots
+end
+
+-- Lifetime stats only keep the sum. This remembers what each session paid
+-- after New, with the prices that applied when it ended.
+local LOG_MAX, LOG_SPOTS = 30, 3
+function Review.LogSession(s, stats, now)
+    if stats.elapsed < 60 and stats.gross <= 0 then return end
+    local spots = Review.Spots(s, now)
+    for i = #spots, LOG_SPOTS + 1, -1 do spots[i] = nil end
+    local _, char = ns.CharKey()
+    local log = ns.db.sessionLog
+    table.insert(log, 1, {
+        at = now, elapsed = stats.elapsed, copper = stats.gross, confirmed = stats.confirmed,
+        received = stats.receivedCopper, repair = stats.repairCopper, consumables = stats.consumableCopper,
+        pending = stats.pendingCount, runs = stats.runsCompleted, char = char, spots = spots,
+    })
+    log[LOG_MAX + 1] = nil
+end
+
+-- The same columns as a farming spot, so both lists share their rows. Costs
+-- follow the current settings, like every other total in the window.
+function Review.SessionRow(rec)
+    local prices, spot = ns.db.prices, rec.spots and rec.spots[1] or {}
+    local costs = (prices.deductRepairs and rec.repair or 0) + (prices.deductConsumables and rec.consumables or 0)
+    local seconds = math.max(60, rec.elapsed)
+    local total = rec.copper - costs
+    return {
+        log = rec, key = spot.key or "", name = spot.name or ns.L.SESSION_LABEL, isInstance = spot.isInstance,
+        runs = rec.runs or 0, elapsed = rec.elapsed, costs = costs, total = total,
+        confirmed = rec.confirmed, ahEstCopper = math.max(0, rec.copper - rec.confirmed),
+        gph = math.floor(total * 3600 / seconds + 0.5),
+        safeGph = math.floor(rec.confirmed * 3600 / seconds + 0.5),
+    }
+end
+
+function Review.SessionRows()
+    local rows = {}
+    for i, rec in ipairs(ns.db.sessionLog) do rows[i] = Review.SessionRow(rec) end
+    return rows
+end
+
+function Review.RemoveSession(rec)
+    for i, row in ipairs(ns.db.sessionLog) do
+        if row == rec then
+            table.remove(ns.db.sessionLog, i)
+            ns.Emit("TRACKER_UPDATED")
+            return
+        end
+    end
+end
+
+function Review.ClearSessions()
+    ns.db.sessionLog = {}
+    ns.Emit("TRACKER_UPDATED")
+end
+
+function Review.When(at)
+    local L = ns.L
+    if type(date) ~= "function" then return "" end
+    local function day(t) return date("%Y%m%d", t) end
+    local now = ns.Now()
+    local label = day(at) == day(now) and L.DAY_TODAY or day(at) == day(now - 86400) and L.DAY_YESTERDAY
+        or date(L.DAY_FMT, at)
+    return label .. " " .. date("%H:%M", at)
+end
+
 function Review.Latest(now)
     if recent and recentSession == ns.db.session and ns.db.runHistory[1] == recent
         and not ns.db.run and (now or ns.Now()) < recent.at + 60 then return recent end

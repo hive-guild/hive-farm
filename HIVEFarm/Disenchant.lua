@@ -313,7 +313,45 @@ local DE_THEME = {
 -- until *both* success and consumption are known, even while resting.
 local function currentCast(s)
     local cast = pendingCast or completedCast
-    if cast and cast.session == s and cast.origin and ns.Now() <= cast.expires then return cast end
+    if cast and cast.session == s and (cast.origin or cast.drops) and ns.Now() <= cast.expires then return cast end
+end
+
+-- A cast from the spellbook or a macro never names its target. Remember every
+-- proven drop, then the one missing afterwards was it. If none is missing the
+-- player used older gear, and its materials aren't loot from this session.
+local function manualCast(guid)
+    local s = ns.db.session
+    if not ns.Tracker.CanProcessLoot() or currentCast(s) then return end
+    local drops = {}
+    local approved, rows = ID.ApprovedRows()
+    for itemGUID, record in pairs(approved or {}) do
+        local row = rows and rows[itemGUID]
+        if row and row.bag and row.count == 1 and record.count == 1 and s.items[row.key]
+            and isEquippableGear(row.link, row.id) then
+            local meta = ns.Prices.GetItemMeta(row.link, row.id)
+            drops[#drops + 1] = {
+                guid = itemGUID, stackCount = 1, bag = row.bag, slot = row.slot, key = row.key, id = row.id,
+                quality = meta and meta.quality, classID = meta and meta.classID, itemLevel = meta and meta.itemLevel,
+                origin = record,
+            }
+        end
+    end
+    completedCast = nil
+    pendingCast = { drops = drops, guid = guid, session = s, expires = ns.Now() + 6 }
+end
+
+local function castTarget(cast)
+    if cast.item then return ID.Consumed(cast.item, 1) end
+    local found
+    for _, item in ipairs(cast.drops) do
+        if ID.Consumed(item, 1) then
+            if found then return false end
+            found = item
+        end
+    end
+    if not found then return false end
+    cast.item, cast.origin = found, found.origin
+    return true
 end
 
 local function inCombat()
@@ -1105,7 +1143,7 @@ local function finishCast()
     if not cast then return end
     if not currentCast(ns.db.session) then
         pendingCast = nil
-    elseif cast.success and ID.Consumed(cast.item, 1) then
+    elseif cast.success and castTarget(cast) then
         pendingCast, completedCast = nil, cast
         cast.expires = ns.Now() + 3
         ns.Tracker.DecrementItem(cast.item.key, 1, cast.origin)
@@ -1130,7 +1168,9 @@ ns.On("LOGIN_DATA", function()
         suppressScan = true
         finishCast()
         suppressScan = false
-        DE.Scan(true)
+        -- The button is hidden in combat and checks its price again before a
+        -- click, so a bag change mid-fight needs no fresh auction quotes.
+        DE.Scan(not inCombat())
     end)
     ns.RegisterEvent("SPELLS_CHANGED", function()
         DE.RefreshSpellCache()
@@ -1151,7 +1191,12 @@ ns.On("LOGIN_DATA", function()
         end
     end
     ns.RegisterEvent("UNIT_SPELLCAST_SENT", function(event, unit, _, guid, spellID)
-        if pendingCast then onSpell(event, unit, guid, spellID) end
+        if ns.PlainNum(spellID) and spellID == DISENCHANT_SPELL_ID and unit == "player"
+            and ns.PlainStr(guid) and guid ~= "" and not currentCast(ns.db.session) then
+            manualCast(guid)
+        elseif pendingCast then
+            onSpell(event, unit, guid, spellID)
+        end
     end)
     ns.RegisterEvent("UNIT_SPELLCAST_START", onSpell)
     ns.RegisterEvent("UNIT_SPELLCAST_SUCCEEDED", onSpell)
@@ -1172,5 +1217,6 @@ ns.On("LOGIN_DATA", function()
                 DE.HideSecureOverlay(btn)
             end
         end
+        DE.Scan(true)
     end)
 end)

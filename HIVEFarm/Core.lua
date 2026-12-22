@@ -214,6 +214,21 @@ function ns.FormatDurationShort(seconds)
     return ("%d:%02d"):format(m, sec)
 end
 
+-- Whole minutes for a glance: "48m", "1h 05m".
+function ns.FormatMinutes(minutes)
+    if minutes < 60 then return ("%dm"):format(minutes) end
+    return ("%dh %02dm"):format(floor(minutes / 60), minutes % 60)
+end
+
+-- Minutes until the gold goal at the current rate. No answer without a goal,
+-- without income, once it is reached, or when it is more than four days away.
+function ns.GoalMinutes(total, gph)
+    local goal = (tonumber(ns.db.hud.goldGoal) or 0) * 10000
+    if goal <= total or gph <= 0 then return end
+    local minutes = math.ceil((goal - total) * 60 / gph)
+    return minutes < 6000 and minutes or nil
+end
+
 function ns.FormatDelta(deltaSec)
     if not ns.PlainNum(deltaSec) then return "" end
     local a = floor(abs(deltaSec) + 0.5)
@@ -287,6 +302,7 @@ local DEFAULTS = {
     run = nil,
     bestRuns = nil,
     runHistory = nil,
+    sessionLog = nil,
 }
 
 local function copyValue(v)
@@ -414,6 +430,14 @@ function ns.InitDB()
     HIVEFarmDB.lastResetAtByChar = nil
     if type(HIVEFarmDB.bestRuns) ~= "table" then HIVEFarmDB.bestRuns = {} end
     if type(HIVEFarmDB.runHistory) ~= "table" then HIVEFarmDB.runHistory = {} end
+    if type(HIVEFarmDB.sessionLog) ~= "table" then HIVEFarmDB.sessionLog = {} end
+    for i = #HIVEFarmDB.sessionLog, 1, -1 do
+        local rec = HIVEFarmDB.sessionLog[i]
+        if type(rec) ~= "table" or not (ns.PlainNum(rec.at) and ns.PlainNum(rec.elapsed)
+            and ns.PlainNum(rec.copper) and ns.PlainNum(rec.confirmed)) then
+            table.remove(HIVEFarmDB.sessionLog, i)
+        end
+    end
     if type(HIVEFarmDB.lifetime) ~= "table" then
         HIVEFarmDB.lifetime = {
             elapsed = 0,
@@ -462,7 +486,14 @@ local eventHandlers = {}
 function ns.RegisterEvent(event, fn)
     if not eventHandlers[event] then
         eventHandlers[event] = {}
-        if driver then pcall(driver.RegisterEvent, driver, event) end
+        if driver then
+            -- A raid casts constantly. Only the player's own spells matter here.
+            if event:find("^UNIT_SPELLCAST_") and driver.RegisterUnitEvent then
+                pcall(driver.RegisterUnitEvent, driver, event, "player")
+            else
+                pcall(driver.RegisterEvent, driver, event)
+            end
+        end
     end
     eventHandlers[event][#eventHandlers[event] + 1] = fn
 end

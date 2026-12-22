@@ -1104,6 +1104,14 @@ local FOREVER_DE_RARE = {
     { 99, { { 14344, 0.995 }, { 20725, 0.005 } } },
 }
 
+-- Every possible result, for a cast whose target is still unknown.
+local disenchantMats = {}
+for _, brackets in ipairs({ FOREVER_DE_UNCOMMON_ARMOR, FOREVER_DE_UNCOMMON_WEAPON, FOREVER_DE_RARE }) do
+    for _, bracket in ipairs(brackets) do
+        for _, mat in ipairs(bracket[2]) do disenchantMats[mat[1]] = true end
+    end
+end
+
 local function lookupDisenchantMats(quality, classID, ilvl)
     if not ns.PlainNum(ilvl) or ilvl < 5 then return nil end
     if classID ~= 2 and classID ~= 4 then return nil end
@@ -1124,6 +1132,7 @@ end
 -- Limit a pending disenchant to its actual material bracket, including
 -- the two alternative results in Auctionator's Forever data (see below).
 function Prices.IsDisenchantMaterial(item, id)
+    if not item then return disenchantMats[id] == true end
     local mats = lookupDisenchantMats(item.quality, item.classID, item.itemLevel)
     if not mats then return false end
     for i = 1, #mats do

@@ -11,7 +11,7 @@ files["HIVEFarm"] = {
         "HIVEFarm_OnAddonCompartmentLeave",
     },
     read_globals = {
-        "CreateFrame", "UIParent", "GetTime", "GetServerTime", "time",
+        "CreateFrame", "UIParent", "GetTime", "GetServerTime", "time", "date",
         "C_Timer", "C_Item", "C_Container", "C_EquipmentSet", "C_ChatInfo", "C_TooltipInfo",
         "ItemLocation", "INVSLOT_FIRST_EQUIPPED", "INVSLOT_LAST_EQUIPPED", "SpellIsTargeting",
         "GetInventoryItemID", "GetInventoryItemLink", "GetInventoryItemCooldown", "GetLootRollItemLink", "GetLootRollItemInfo",

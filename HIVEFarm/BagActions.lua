@@ -368,7 +368,7 @@ local function reviewable(info, meta, entry, key, guid)
     return candidate and (recoveredRun or matchesRun(entry, key))
 end
 
-local function checkSlot(bag, slot, info, session, saved, used, copies, refreshedQuotes, combineHold, combineWaiting)
+local function checkSlot(bag, slot, info, session, saved, used, copies, refreshedQuotes, combineHold, combineWaiting, pairHold)
     local link, id = info.hyperlink, info.itemID
     local key = itemKey(link, id)
     local entry = session.items and session.items[key]
@@ -412,6 +412,10 @@ local function checkSlot(bag, slot, info, session, saved, used, copies, refreshe
         local manual = ns.Prices.IsVendorOverride(id, pending and pending.key or key)
         if not manual or manualReview then
             if pending and pending.manual then return nil, "protected" end
+            if pairHold and (pairHold[id] or 0) > 0 then
+                pairHold[id] = pairHold[id] - count
+                return nil, "better"
+            end
             if not pending and owned then
                 if combineWaiting and combineWaiting[id] and combineWaiting[id] > 0 then
                     combineWaiting[id] = combineWaiting[id] - count
@@ -458,9 +462,10 @@ function BA.ScanMerchant(ignoreCombineHold)
     local saved = getPendingVendor(false)
     if saved and not next(saved) then saved = nil end
     if C_Container and session then
-        local combineHold, combineWaiting = nil, nil
+        local combineHold, combineWaiting, pairHold = nil, nil, nil
         if not ignoreCombineHold then
             combineHold, combineWaiting = BA.GetCombineHold(true, true)
+            pairHold = saved and BA.GetSavedPairHold(saved)
         end
         local refreshedQuotes = {}
         for bag = 0, ID.LastBag do
@@ -469,7 +474,7 @@ function BA.ScanMerchant(ignoreCombineHold)
                 for slot = 1, slots do
                     local got, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
                     if got and ID.Readable(info) then
-                        local candidate, reason = checkSlot(bag, slot, info, session, saved, used, copies, refreshedQuotes, combineHold, combineWaiting)
+                        local candidate, reason = checkSlot(bag, slot, info, session, saved, used, copies, refreshedQuotes, combineHold, combineWaiting, pairHold)
                         if candidate and candidate.manualReview then
                             possible[#possible + 1] = candidate
                         elseif candidate then
@@ -653,7 +658,7 @@ function BA.ShowMerchantTooltip(owner)
             local qr, qg, qb = UI.QualityTextColor(c.quality)
             local qty = (c.stackCount and c.stackCount > 1) and (" " .. c.stackCount .. "×") or ""
             local bopTag = (c.isBoP and (c.quality or 0) >= 2) and " |cff9ca6b8(BoP)|r" or ""
-            if c.isBoP and c.quality == 3 then
+            if c.isBoP and (c.quality or 0) >= 3 then
                 rareBoPCount = rareBoPCount + 1
             end
             local itemLeft = UI.TipIcon(c.icon or 134400, true) .. (c.name or "Item") .. qty .. bopTag
@@ -1829,6 +1834,36 @@ function BA.GetCombineHold(allowPaused, refresh)
     return holdCounts, waitingCounts
 end
 
+-- After New the swords wait in the saved sale list and the HUD button is gone.
+-- Selling them one by one would still give away the finished sword's value.
+function BA.GetSavedPairHold(saved)
+    local hold
+    for resultID, recipe in pairs(ns.Tracker.CombineRecipes()) do
+        local parts, complete = 0, combineEligible(recipe)
+        if complete and recipe.uniqueResult and C_Item and type(C_Item.GetItemCount) == "function" then
+            local ok, count = pcall(C_Item.GetItemCount, resultID, true)
+            complete = ok and ns.PlainNum(count) and count == 0
+        end
+        for _, input in ipairs(complete and recipe.inputs or {}) do
+            local price
+            for _, row in pairs(saved) do
+                if type(row) == "table" and row.id == input.id then
+                    price = ns.Prices.Evaluate(nil, input.id) or 0
+                    break
+                end
+            end
+            if not price then complete = false; break end
+            parts = parts + price * (input.qty or 1)
+        end
+        local result = complete and ns.Prices.GetItemMeta(nil, resultID)
+        if result and result.saleDataReady and (ns.Prices.Evaluate(result.link, resultID) or 0) > parts then
+            hold = hold or {}
+            for _, input in ipairs(recipe.inputs) do hold[input.id] = (hold[input.id] or 0) + (input.qty or 1) end
+        end
+    end
+    return hold
+end
+
 local function readEquippedSlot(slot)
     if not ns.PlainNum(slot) or type(GetInventoryItemID) ~= "function" or type(GetInventoryItemLink) ~= "function" then
         return false
@@ -1994,6 +2029,15 @@ local function equipSlotLocked(slot)
     return false
 end
 
+-- What the hand next to the restored weapon holds: a GUID, "" for nothing and
+-- the sword about to be used up, or nil while the client can't read it.
+local function otherHand(restore)
+    local cur = readEquippedSlot(restore.slot == 16 and 17 or 16)
+    if cur == false then return nil end
+    if type(cur) ~= "table" or cur.guid == restore.useGuid then return "" end
+    return cur.guid, cur.id
+end
+
 local function tryRestoreCombineWeapon()
     local restore = getCombineRestore()
     if not restore or not restore.armed then return false end
@@ -2026,6 +2070,14 @@ local function tryRestoreCombineWeapon()
     if type(UnitIsDeadOrGhost) == "function" then
         local okD, dead = pcall(UnitIsDeadOrGhost, "player")
         if not okD or ns.IsSecret(dead) or dead then return false end
+    end
+    -- Someone who already picked a new weapon, usually the finished two-hander,
+    -- must not lose it to the old off-hand.
+    local other, otherID = otherHand(restore)
+    if not other then return false end
+    if otherID == restore.resultID or (restore.otherHand and restore.otherHand ~= other) then
+        clearCombineRestore()
+        return false
     end
     local mono = monoTime()
     if combineSwap.lastTryAt and (mono - combineSwap.lastTryAt) < 0.4 then return false end
@@ -2087,6 +2139,7 @@ local function armCombineRestore(resultID, spellID)
         restore.armed = true
         restore.armedBySpell = (not matchResult) and true or nil
         restore.armedAt = ns.Now()
+        restore.otherHand = otherHand(restore)
         restore.attempts = 0
         combineSwap.lastTryAt = nil
     end

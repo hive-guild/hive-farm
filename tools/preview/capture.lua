@@ -833,6 +833,16 @@ local function windowSet(locale, tabs)
             n.Window.SetRunsView("best")
             snapshot(e, "window-session-best-" .. locale, WIN_FOCUS)
             n.Window.SetRunsView("recent")
+        elseif tabs[i] == "stats" then
+            for _, f in ipairs(e.state.frames) do
+                if f.colHeads then
+                    f.SetView("log")
+                    assert(f.rows[1].when:IsShown())
+                    snapshot(e, "window-stats-sessions-" .. locale, WIN_FOCUS, { margin = 24 })
+                    f.SetView("all")
+                    break
+                end
+            end
         elseif tabs[i] == "prices" then
             local origTSM, origAHDB, origAuc, origAux = e.TSM_API, e.AuctionDB, e.AucAdvanced, e.AuxForeverAPI
             e.TSM_API = { GetCustomPriceValue = function() return nil end, IsCustomPriceValid = function() return true end }
@@ -1336,6 +1346,12 @@ local function goalJunkSet(locale, mode)
     e.FireEvent("BAG_UPDATE_DELAYED")
     refreshAll(n)
     snapshot(e, "hud-" .. mode .. "-e-goal-junk-" .. locale, HUD_FOCUS)
+    if mode == "compact" then
+        n.Window.Show("session")
+        refreshAll(n)
+        snapshot(e, "window-session-goal-" .. locale, WIN_FOCUS)
+        e.HIVEFarmWindow:Hide()
+    end
     n.HUD.GetJunkButton():Click()
     snapshot(e, "hud-" .. mode .. "-e2-confirm-" .. locale, HUD_FOCUS)
 end

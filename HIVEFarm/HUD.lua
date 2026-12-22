@@ -1752,6 +1752,12 @@ local function styleResetButton(btn, isMicro, frameless, lockCount, nextFreeIn)
     return ok
 end
 
+-- "33% · ~48m": how far, and how long at the current rate.
+local function goalProgress(pct, minutes)
+    if not minutes then return ("%d%%"):format(pct) end
+    return ("%d%% · ~%s"):format(pct, ns.FormatMinutes(minutes))
+end
+
 local function updateAccentGoalBar(f, cfg, shownTotal)
     local goalGold = tonumber(cfg.goldGoal) or 0
     if cfg.frameless then
@@ -2014,7 +2020,8 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
         f.goalTxt:SetTextColor(txtCol[1], txtCol[2], txtCol[3], 1)
         f.goalTargetFs:SetText(("/ %dg"):format(goalGold))
         f.goalTargetFs:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
-        f.goalPct:SetText(("%d%%"):format(pct))
+        hudCache.goalPct, hudCache.goalMinutes = pct, ns.GoalMinutes(shownTotal, shownGph)
+        f.goalPct:SetText(goalProgress(pct, hudCache.goalMinutes))
         local pc = reached and C.okText or metaCol
         f.goalPct:SetTextColor(pc[1], pc[2], pc[3], 1)
         f.goalTrack:SetShown(not fl)
@@ -2664,6 +2671,13 @@ local function tickHUD(now)
                 compactBox.gph:SetText(gphStr)
             end
             local isLiveOrData = running or hasData
+            if (cfg.goldGoal or 0) > 0 then
+                local minutes = ns.GoalMinutes(useNet and net or gross, shownGph)
+                if minutes ~= hudCache.goalMinutes then
+                    hudCache.goalMinutes = minutes
+                    compactBox.goalPct:SetText(goalProgress(hudCache.goalPct, minutes))
+                end
+            end
             local gc = (isLiveOrData and shownGph ~= 0) and UI.MoneyColor(shownGph, true) or (fl and C.text2 or C.textDim)
             if gc ~= hudCache.gphCol then
                 hudCache.gphCol = gc

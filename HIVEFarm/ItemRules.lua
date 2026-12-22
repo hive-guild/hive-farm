@@ -691,10 +691,6 @@ function ItemRules.ShowPopover(anchor, target, fromHUD)
     return true
 end
 
-function ItemRules.GetPopover()
-    return popover
-end
-
 -- ---------------------------------------------------------------------------
 -- Saved Item Rules Manager (sub-view inside Prices tab; zero extra top-level tab)
 -- ---------------------------------------------------------------------------

@@ -1,0 +1,176 @@
+-- Finished sessions, time left to the gold goal and what a shared session says.
+return function(test, eq, boot)
+    local function find(e, key)
+        for _, frame in ipairs(e.state.frames) do
+            if frame[key] then return frame end
+        end
+    end
+
+    local function zone(e, name, id)
+        e.state.inInstance = id ~= nil
+        e.state.instanceType = id and "party" or "none"
+        e.state.instanceID, e.state.instanceName = id or 0, id and name or ""
+        e.state.zoneName = name
+        e.FireEvent("ZONE_CHANGED_NEW_AREA")
+    end
+
+    -- A trip through Tanaris into Zul'Farrak, finished with New.
+    local function farm(e, n, gold, minutes)
+        zone(e, "Tanaris")
+        n.Tracker.StartSession()
+        e.state.now = e.state.now + 60
+        zone(e, "Zul'Farrak", 209)
+        e.state.now = e.state.now + (minutes - 1) * 60
+        e.FireEvent("CHAT_MSG_MONEY", "Ihr plündert " .. gold .. " Gold.")
+        n.Tracker.ResetSession()
+    end
+
+    test("New keeps the finished session with its main spot, time and value", function()
+        local e, n = boot({ locale = "deDE" })
+        farm(e, n, 30, 30)
+        local rows = n.RunReview.SessionRows()
+        eq(#rows, 1)
+        eq(rows[1].name, "Zul'Farrak", "the longest stay names the session, not the last or first zone")
+        eq(rows[1].isInstance, true)
+        eq(rows[1].elapsed, 1800)
+        eq(rows[1].total, 300000)
+        eq(rows[1].confirmed, 300000)
+        eq(rows[1].gph, 600000)
+        eq(rows[1].log.received, 300000)
+        eq(#rows[1].log.spots, 2)
+        eq(n.Tracker.GetStats().gross, 0, "the live session starts from zero")
+        eq(n.Tracker.GetLifetimeStats().total, 300000, "the sum still counts it exactly once")
+    end)
+
+    test("An untouched or empty session leaves no entry and the list stays short", function()
+        local e, n = boot({ locale = "deDE" })
+        n.Tracker.ResetSession()
+        n.Tracker.StartSession()
+        e.state.now = e.state.now + 30
+        n.Tracker.ResetSession()
+        eq(#n.db.sessionLog, 0)
+        for i = 1, 33 do farm(e, n, i, 5) end
+        eq(#n.db.sessionLog, 30)
+        eq(n.db.sessionLog[1].copper, 330000, "newest first")
+        eq(n.db.sessionLog[30].copper, 40000)
+    end)
+
+    test("Session totals follow the cost settings and a broken entry is dropped on load", function()
+        local e, n = boot({ locale = "deDE" })
+        zone(e, "Winterquell")
+        n.Tracker.StartSession()
+        e.state.now = e.state.now + 3600
+        e.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 10 Gold.")
+        n.Tracker.AddRepairCost(40000)
+        n.Tracker.ResetSession()
+        n.db.prices.deductRepairs = true
+        eq(n.RunReview.SessionRows()[1].total, 60000)
+        eq(n.RunReview.SessionRows()[1].safeGph, 100000)
+        n.db.prices.deductRepairs = false
+        eq(n.RunReview.SessionRows()[1].total, 100000)
+        table.insert(n.db.sessionLog, 1, { at = "gestern" })
+        table.insert(n.db.sessionLog, false)
+        e.HIVEFarmDB = n.db
+        n.InitDB()
+        eq(#n.db.sessionLog, 1)
+        eq(n.db.sessionLog[1].copper, 100000)
+    end)
+
+    test("The Stats tab lists, shares, removes and clears sessions without touching spot totals", function()
+        for _, locale in ipairs({ "deDE", "enUS" }) do
+            local e, n = boot({ locale = locale })
+            local L = n.L
+            for i = 1, 3 do
+                zone(e, "Zul'Farrak", 209)
+                n.Tracker.StartSession()
+                e.state.now = e.state.now + 1200
+                e.FireEvent("CHAT_MSG_MONEY", (locale == "deDE" and "Ihr plündert %d Gold." or "You loot %d Gold"):format(i * 10))
+                n.Tracker.ResetSession()
+            end
+            local before = n.Tracker.GetLifetimeStats().total
+            n.Window.Show("stats")
+            local p = find(e, "colHeads")
+            eq(p.rows[2]:IsShown(), false, "one spot")
+            p.SetView("log")
+            eq(p.sortSeg:IsShown(), false)
+            eq(p.colHeads[4]:GetText(), L.GOLD_RECEIVED)
+            eq(p.rows[3]:IsShown(), true)
+            eq(p.rows[1].val:GetText(), n.FormatGold(300000, true))
+            assert(p.rows[1].when:GetText():find(L.DAY_TODAY, 1, true))
+            assert(p.footnote:GetText():find("90g", 1, true), "best rate: " .. tostring(p.footnote:GetText()))
+
+            local row = p.rows[1]
+            eq(row.del:GetAlpha(), 0, "crosses stay out of the way")
+            row._scripts.OnEnter(row)
+            eq(row.del:GetAlpha(), 1)
+            assert(table.concat(e.GameTooltip.lines, "\n"):find(L.SESSIONS_SHARE, 1, true))
+            local shared
+            n.Tracker.ShareSummary = function(_, kind, rec) shared = n.Tracker.FormatShareText(kind, nil, rec) end
+            row:Click("LeftButton")
+            eq(shared, nil, "a plain click does nothing")
+            e.state.shiftDown = true
+            row:Click("LeftButton")
+            e.state.shiftDown = false
+            assert(shared:find("90g/h", 1, true) and shared:find("Zul'Farrak", 1, true), shared)
+
+            row:Click("RightButton")
+            eq(#n.db.sessionLog, 3, "the first right-click only asks")
+            row._scripts.OnLeave(row)
+            eq(row.del:GetAlpha(), 1, "the open question stays visible")
+            row:Click("RightButton")
+            eq(#n.db.sessionLog, 2)
+            p.clearBtn:Click()
+            eq(#n.db.sessionLog, 2)
+            p.SetView("all")
+            p.clearBtn:Click()
+            assert(n.Tracker.GetLifetimeStats().total == before, "switching lists cancels the open question")
+            p.SetView("log")
+            p.clearBtn:Click()
+            p.clearBtn:Click()
+            eq(#n.db.sessionLog, 0)
+            eq(p.empty:GetText(), L.SESSIONS_EMPTY)
+            eq(n.Tracker.GetLifetimeStats().total, before)
+            p.SetView("all")
+            eq(p.sortSeg:IsShown(), true)
+            eq(p.rows[1].when:IsShown(), false)
+        end
+    end)
+
+    test("The goal shows the time left in the tile and the window and follows the clock", function()
+        local e, n = boot({ locale = "enUS" })
+        eq(n.FormatMinutes(48), "48m")
+        eq(n.FormatMinutes(65), "1h 05m")
+        n.HUD.SetShown(true)
+        n.HUD.SetMode("compact")
+        n.SetGoldGoal(100)
+        eq(n.GoalMinutes(0, 0), nil)
+        zone(e, "Winterspring")
+        n.Tracker.StartSession()
+        e.state.now = e.state.now + 1800
+        e.FireEvent("CHAT_MSG_MONEY", "You loot 25 Gold")
+        n.HUD.Refresh()
+        n.Window.Show("session")
+        local tile, page = find(e, "goalPct"), find(e, "goalEta")
+        eq(tile.goalPct:GetText(), "25% · ~1h 30m")
+        eq(page.goalEta:GetText(), "~1h 30m")
+        e.state.now = e.state.now + 600
+        n.HUD.Refresh(true, e.state.now)
+        n.Window.Refresh(true, e.state.now)
+        eq(tile.goalPct:GetText(), "25% · ~2h 00m", "a slower hour needs longer")
+        eq(page.goalEta:GetText(), "~2h 00m")
+        e.FireEvent("CHAT_MSG_MONEY", "You loot 80 Gold")
+        n.HUD.Refresh()
+        n.Window.Refresh()
+        eq(tile.goalPct:GetText(), "100%")
+        eq(page.goalEta:GetText(), "")
+    end)
+
+    test("Sharing a running session names the spot", function()
+        local e, n = boot({ locale = "enUS" })
+        zone(e, "Winterspring")
+        n.Tracker.StartSession()
+        e.state.now = e.state.now + 1800
+        e.FireEvent("CHAT_MSG_MONEY", "You loot 25 Gold")
+        assert(n.Tracker.FormatShareText("session"):find("· Winterspring ·", 1, true), n.Tracker.FormatShareText("session"))
+    end)
+end

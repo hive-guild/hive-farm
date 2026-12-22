@@ -85,6 +85,10 @@ function Tracker.GetSessionCombineRecipes()
     end
 end
 
+function Tracker.CombineRecipes()
+    return COMBINE_RECIPES
+end
+
 function Tracker.IsCombineUseItem(itemID)
     return ns.PlainNum(itemID) and COMBINE_USE_ITEMS[itemID] ~= nil
 end
@@ -1277,6 +1281,7 @@ function Tracker.ResetSession(startImmediately)
     if not ns.db then ns.InitDB() end
     local now = ns.Now()
     if type(ns.db.session) == "table" then
+        ns.RunReview.LogSession(ns.db.session, Tracker.GetStats(now), now)
         flushActiveZoneTime(ns.db.session, now)
         commitSessionToLifetime(ns.db.session, now)
         if type(ns.db.run) == "table" then freezeSessionRun(ns.db.run, ns.db.session) end
@@ -3812,10 +3817,18 @@ function Tracker.FormatShareText(kind, now, runEntry)
         return table.concat(parts, " · ")
     end
 
+    if kind == "log" then
+        local row = ns.RunReview.SessionRow(runEntry)
+        local mark = row.ahEstCopper > 0 and "*" or ""
+        return ("HIVE Farm: %s%s · %s (%s) · %s"):format(ns.FormatGPH(row.gph), L.GPH_SUFFIX .. mark,
+            ns.FormatGold(row.total, true) .. mark, ns.FormatDuration(row.elapsed, row.elapsed >= 3600), row.name)
+    end
+
     local st = Tracker.GetStats(t)
     if (st.gross or 0) <= 0 and (st.repairCopper or 0) <= 0 and (st.consumableCopper or 0) <= 0 then
         return nil
     end
+    local spot = ns.RunReview.Spots(ns.db.session, t)[1]
     local useNet = ns.db and ns.db.prices and (ns.db.prices.deductRepairs or ns.db.prices.deductConsumables)
     local shownGph = useNet and (st.netGph or 0) or (st.gph or 0)
     local shownTot = useNet and (st.net or 0) or (st.gross or 0)
@@ -3823,7 +3836,7 @@ function Tracker.FormatShareText(kind, now, runEntry)
     local star = st.ahEstCopper > 0 and "*" or ""
     return ("HIVE Farm: %s%s · %s (%s) · %s"):format(
         ns.FormatGPH(shownGph), (L.GPH_SUFFIX or "/h") .. star,
-        ns.FormatGold(shownTot, true) .. star, durStr, lockStr
+        ns.FormatGold(shownTot, true) .. star, durStr, (spot and spot.name .. " · " or "") .. lockStr
     )
 end
 

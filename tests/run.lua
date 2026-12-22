@@ -3542,7 +3542,7 @@ test("Merchant tooltip marks rare BoP pieces and Stats KPIs keep exact arithmeti
         if line:find("Klinge des Bosses", 1, true) and line:find("(BoP)", 1, true) then
             foundBoPTag = true
         end
-        if line:find("blaues, seelengebundenes Teil", 1, true) then
+        if line:find("wertvolles, seelengebundenes Teil", 1, true) then
             foundBoPWarn = true
         end
     end
@@ -5611,35 +5611,18 @@ test("All-8-sources cascade fits cleanly above TSM label (EN + deDE), vendor sto
 
         local pricesPage
         for i = 1, #env.state.frames do
-            if env.state.frames[i].cascadeFs and env.state.frames[i].tsmLbl then
+            if env.state.frames[i].srcRows and env.state.frames[i].tsmLbl then
                 pricesPage = env.state.frames[i]
                 break
             end
         end
-        assert(pricesPage, loc .. ": pricesPage with cascadeFs and tsmLbl found")
-
-        local rawTxt = tostring(pricesPage.cascadeFs._text or "")
-        local plainTxt = rawTxt:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
-        assert(not plainTxt:find("•", 1, true), loc .. ": cascade has no orphan bullet prefix: " .. plainTxt)
-        assert(plainTxt:find("auxForever", 1, true), loc .. ": cascade uses unified auxForever label: " .. plainTxt)
-        assert(plainTxt:find("Goldwright", 1, true), loc .. ": cascade lists Goldwright: " .. plainTxt)
-        assert(plainTxt:find("AHDB", 1, true), loc .. ": cascade lists AHDB: " .. plainTxt)
-
-        -- Estimate wrapped line count using UTF-8 character count (~6.0px/char at 12px Inter across LW=332px)
-        local cascadeW = pricesPage.cascadeFs._width or 332
-        local words, lines, curW = {}, 1, 0
-        for w in plainTxt:gmatch("%S+") do words[#words + 1] = w end
-        for i = 1, #words do
-            local _, nChars = words[i]:gsub("[^\128-\191]", "")
-            local ww = nChars * 6.0
-            if curW > 0 and curW + 4 + ww > cascadeW then
-                lines = lines + 1
-                curW = ww
-            else
-                curW = (curW > 0) and (curW + 4 + ww) or ww
-            end
+        assert(pricesPage, loc .. ": pricesPage with srcRows and tsmLbl found")
+        local shown = {}
+        for i = 1, 8 do shown[pricesPage.srcRows[i].name:GetText()] = i end
+        for _, name in ipairs({ "auxForever", "Goldwright", ns.L.SRC_AHDB, ns.L.SRC_VENDOR }) do
+            assert(shown[name], loc .. ": the ordered list names " .. name)
         end
-        assert(lines <= 2, loc .. ": all-8 cascade wraps to <= 2 lines (got " .. lines .. "): " .. plainTxt)
+        eq(pricesPage.srcRows[1].primaryFs:IsShown(), true, loc .. ": the first available source is marked")
 
         local function topOffsetY(w)
             local pt = w._points and w._points[1]
@@ -5650,14 +5633,9 @@ test("All-8-sources cascade fits cleanly above TSM label (EN + deDE), vendor sto
         local lastRow = pricesPage.srcRows[8]
         assert(lastRow, loc .. ": 8th price source row exists")
         local lastRowBottom = math.abs(assert(topOffsetY(lastRow), loc .. ": row 8 Y anchor missing")) + lastRow:GetHeight()
-        local cascY = math.abs(assert(topOffsetY(pricesPage.cascadeFs), loc .. ": cascadeFs Y anchor missing"))
         local tsmY = math.abs(assert(topOffsetY(pricesPage.tsmLbl), loc .. ": tsmLbl Y anchor missing"))
-        assert(lastRowBottom < cascY,
-            ("%s: row 8 bottom (%d) stays strictly above cascadeFs (%d)"):format(loc, lastRowBottom, cascY))
-        assert(cascY > 0 and tsmY > 0, loc .. ": cascadeFs and tsmLbl have non-zero Y offsets")
-        local estBottom = cascY + lines * 15
-        assert(estBottom < tsmY,
-            ("%s: cascade bottom (%d) stays strictly above tsmLbl top (%d)"):format(loc, estBottom, tsmY))
+        assert(lastRowBottom < tsmY,
+            ("%s: row 8 bottom (%d) stays strictly above tsmLbl (%d)"):format(loc, lastRowBottom, tsmY))
     end
 
     -- (b) Moving vendor above AH sources stops both direct DE and Forever DE fallback
@@ -6765,7 +6743,10 @@ test("Council R3 regression suite: multi-copy/worn Sang'thraze, bag-before-equip
 
         -- Clicking New without combining must keep both BoP swords queued in pendingVendor
         ns.Tracker.ResetSession(false)
-        eq(#ns.BagActions.ScanMerchant(), 2, "ResetSession persists uncombined ZF swords to pendingVendor")
+        local kept = 0
+        for _ in pairs(ns.db.pendingVendor[ns.CharKey()]) do kept = kept + 1 end
+        eq(kept, 2, "ResetSession persists uncombined ZF swords to pendingVendor")
+        eq(#ns.BagActions.ScanMerchant(), 0, "but never sells the pair below the value of the finished sword")
     end
 
     do
@@ -7340,6 +7321,8 @@ dofile("tests/transitions.lua")(test, eq, boot)
 dofile("tests/presentation.lua")(test, eq, boot)
 dofile("tests/item_rules.lua")(test, eq, boot)
 dofile("tests/instances.lua")(test, eq, boot)
+dofile("tests/sessions.lua")(test, eq, boot)
+dofile("tests/actions.lua")(test, eq, boot, registerSulthrazeItems)
 
 if failed > 0 then
     io.stderr:write(("\n%d passed, %d FAILED\n"):format(passed, failed))
