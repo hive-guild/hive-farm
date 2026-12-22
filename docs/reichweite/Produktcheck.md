@@ -1,6 +1,14 @@
 # HIVE Farm im Spiel prüfen
 
-**HIVE Farm 1.1.3 für WoW Forever 1.60.1.** Beim Update von 1.1.2 oder älter starte WoW einmal neu, damit es die zusätzliche Datei für Händlerverkäufe kennt. Mit `/hf status` prüfst du die geladene Version.
+**HIVE Farm 1.3.0 für WoW Forever 1.60.1.** Beim Update von 1.1.4 oder älter starte WoW einmal neu. Mit `/hf status` prüfst du die geladene Version.
+
+## Neu in 1.3.0
+
+1. Farm ein paar Minuten und klick auf **Neu**, dann auf **Sicher?**. Unter **Statistik → Sessions** soll die Session oben stehen, mit dem richtigen Spot und der richtigen Zeit.
+2. Setz mit `/hf goal 50` ein Ziel. In der Kachel steht neben den Prozent die Restzeit. Sie wird länger, wenn gerade nichts droppt.
+3. Entzaubere ein erbeutetes Teil direkt aus dem Zauberbuch. In der Beuteliste sollen nur die Materialien stehen. Danach dasselbe mit einem alten Teil aus deiner Tasche. Hier darf nichts dazukommen.
+4. Liegen beide Schwerter aus Zul’Farrak in der Tasche, klick auf **Neu** und geh zum Händler. Der Verkaufsknopf soll beide auslassen, solange Sul’thraze mehr wert ist.
+5. Nimm nach dem Anlegen von Jang’thraze einen Schild oder eine Nebenhand dazu und kombiniere dann. Deine neue Ausrüstung soll dranbleiben.
 
 ## Schrift im HUD vergleichen
 

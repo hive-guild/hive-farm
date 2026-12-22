@@ -11,7 +11,15 @@ Prüfe zuerst die vorhandenen Beiträge. Einen eigenen, noch offenen Thread kann
 | [r/WowUI · bisheriger Thread](https://www.reddit.com/r/WowUI/comments/1yib4j4/addon_hive_farm_gold_farming_addon_for_wow_forever/) | Die Micro-Leiste mit Timer, Instanzzähler und Knopf zum Entzaubern. | [Regeln](https://www.reddit.com/r/WowUI/about/rules/) zu Titel-Tag, Bildformat, Eigenwerbung und KI. Bei einem gesperrten Textfeld nur auf Fragen antworten. |
 | [r/woweconomy](https://www.reddit.com/r/woweconomy/) | Eine echte Stunde ZF. In der Mappe unter **Stundentest** Klasse und Route auf Englisch eintragen und **r/woweconomy** wählen. Der Bericht lässt unverkaufte Beute aus der Bilanz. | [Regeln](https://www.reddit.com/r/woweconomy/about/rules/) zu eigenen Projekten und KI prüfen. Ein [früherer Forever-Thread](https://www.reddit.com/r/woweconomy/comments/1woo4f5/new_to_wow_forever_strategy/) zeigt, dass das Spiel dort Thema war. Den Downloadlink würde ich weglassen. |
 
-**Stand 20. Dezember 2026.** Die Texte passen zu HIVE Farm 1.1.3 für WoW Forever. Die Moderationshinweise waren im Suchindex lesbar. Die aktuellen Regeln und der Status der alten Threads ließen sich direkt nicht bestätigen. Prüfe Flair, Eigenwerbung und KI-Hinweise vor dem Posten. Wenn KI-Texte untersagt sind, lass die Vorlage weg.
+**Stand 22. Dezember 2026.** Die Texte passen zu HIVE Farm 1.3.0 für WoW Forever. Die Moderationshinweise waren im Suchindex lesbar. Die aktuellen Regeln und der Status der alten Threads ließen sich direkt nicht bestätigen. Prüfe Flair, Eigenwerbung und KI-Hinweise vor dem Posten. Wenn KI-Texte untersagt sind, lass die Vorlage weg.
+
+## Kommentar zum Update auf 1.3.0
+
+Für die drei bisherigen Threads, je einmal als Antwort im eigenen Beitrag.
+
+> Version 1.3.0 is out. Finished sessions now stay in a list with their main spot, time, gold received and gold per hour, and the HUD shows how long your gold goal will take. Disenchanting from the spellbook no longer counts the item and its materials.
+>
+> AI Disclaimer: AI helped with code, testing and this post.
 
 ## Deutsche Fassung für eine deutschsprachige Runde
 

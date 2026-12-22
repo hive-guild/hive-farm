@@ -227,6 +227,9 @@ def reddit_bundle(root, post, media):
 def docs(root, posts, media):
     for name in ("Produktcheck.md", "Antworten.md", "stand.json", "medien.json", "ziele.json"):
         shutil.copyfile(DOCS / name, root / name)
+    # The guide is called Leitfaden.md inside the kit.
+    analysis = read(DOCS / "Marktanalyse.md").replace("](README.md", "](Leitfaden.md")
+    write(root / "Marktanalyse.md", analysis)
     reddit = reddit_bundle(root, next(p for p in posts if p["id"] == "reddit-addon"), media)
     for post in posts:
         if post["group"] == "Reddit" and "text" in post:
