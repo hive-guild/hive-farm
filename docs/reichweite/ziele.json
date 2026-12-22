@@ -4,10 +4,10 @@
     "group": "Einträge",
     "name": "WoW Forever Addons",
     "lang": "EN",
-    "when": "Zuerst · 8 Min.",
-    "url": "https://wowforeveraddons.com/forum/new?b=compatibility",
+    "when": "Gemeldet · nach 7 Tagen prüfen",
+    "url": "https://wowforeveraddons.com/forum/post?id=239c10c6-ac68-4086-a169-7f3f75d48c54",
     "place": "Forum → Compatibility reports → New post",
-    "guide": "Suche im Board nach HIVE Farm. Ist schon eine Meldung offen, ergänze dort nur fehlende Angaben. Sonst Titel und Text getrennt einfügen. Die Seite bittet um die Addon-Version. Poste ohne Bild und prüfe vorab den Download.",
+    "guide": "Der Beitrag vom 19.12. steht, das Update auf 1.3.0 kam am 22.12.2026 als Kommentar dazu. Keinen zweiten Beitrag anlegen. Nach sieben Tagen nur nachsehen, ob HIVE Farm in der Kategorie auftaucht.",
     "links": {
       "Board durchsuchen": "https://wowforeveraddons.com/forum/board?b=compatibility",
       "Kategorie prüfen": "https://wowforeveraddons.com/category/auction",
@@ -20,10 +20,10 @@
     "group": "Einträge",
     "name": "WarcraftMaps",
     "lang": "EN",
-    "when": "Danach · 5 Min.",
+    "when": "Gemeldet · nach 7 Tagen prüfen",
     "url": "https://warcraftmaps.com/corrections",
     "place": "Something is missing → Page or record → /addons",
-    "guide": "Prüfe die Liste noch einmal. Fehlt der Eintrag, kommt der Text in „What did you find?“. Die Felder für Nachweise und E-Mail sind optional. Falls das Formular sicher nicht gesendet hat, nennt die About-Seite post@warcraftmaps.com als Kontakt. Nutze nur einen Weg.",
+    "guide": "Am 22.12.2026 über das Feedback-Feld auf /addons gemeldet und bestätigt. Das eigentliche Formular unter /corrections ist im Browser defekt. Nur nachfassen, wenn der Eintrag nach einer Woche noch fehlt.",
     "links": {
       "Addon-Liste": "https://warcraftmaps.com/addons",
       "Kontakt prüfen": "https://warcraftmaps.com/about"
@@ -38,7 +38,7 @@
     "when": "Einmalig · 5 Min.",
     "url": "https://forms.gle/juPBtRHhUZHYvrr18",
     "place": "WowUp Addon Form",
-    "guide": "Die GitHub-Anfrage #1806 vom 20.12. ist offen. Keine zweite aufmachen. Das Formular ist der andere Weg, den WowUp in einer früheren Anfrage selbst genannt hat. Einmal ausfüllen und nach sieben Tagen die Hub-Suche prüfen.",
+    "guide": "Die GitHub-Anfrage #1806 vom 20.12. ist offen. Keine zweite aufmachen. Das Formular ist der andere Weg, den WowUp in einer früheren Anfrage selbst genannt hat. Es fragt nach der GitHub-Adresse, deinem Discord-Namen und den Rechten am Addon.",
     "links": {
       "HIVE Farm": "https://wowup.io/addons/search?q=HIVE%20Farm&game=forever",
       "hivefarm": "https://wowup.io/addons/search?q=hivefarm&game=forever",
@@ -95,10 +95,10 @@
     "group": "Einträge",
     "name": "CurseForge",
     "lang": "EN",
-    "when": "Nach Sichtprüfung · 10 Min.",
+    "when": "Erledigt mit 1.3.0",
     "url": "https://www.curseforge.com/wow/addons/hive-farm",
     "place": "Projekt 1863739 → Autorenansicht → Summary und Description",
-    "guide": "Prüfe die Seite abgemeldet. Auf den ersten vier Bildern sollten Kachel, Farmvergleich, letzte Sessions und Verkauf zu sehen sein. Die englische Beschreibung liegt mit geprüfter Bildadresse und als Klartext bei. Vor dem Upload ältere, doppelte Bilder aussortieren, CurseForge erlaubt höchstens 20.",
+    "guide": "Titel, Kurztext, Beschreibung und zehn Bilder sind seit dem 22.12.2026 live und abgemeldet geprüft. Nach sieben Tagen die Suchplätze vergleichen, erst danach wieder etwas ändern.",
     "links": {
       "Seitensimulation": "curseforge/vorschau.html",
       "Projektfelder": "curseforge/Projektfelder.txt",
@@ -145,10 +145,10 @@
     "group": "Eigene Kanäle",
     "name": "HIVE Combat",
     "lang": "EN",
-    "when": "Einmalig · falls noch kein Link steht",
+    "when": "Erledigt",
     "url": "https://www.curseforge.com/wow/addons/hive-combat",
     "place": "HIVE Combat → Beschreibung → unter dem letzten Absatz zur Einrichtung",
-    "guide": "Prüfe zuerst den aktuellen Text und deine Bearbeitungsrechte. Falls HIVE Farm noch fehlt, genügt dieser eine Satz mit Projektlink. Beide Addons laufen eigenständig. Der Eintrag von HIVE Combat im Forever-Verzeichnis nennt denselben Autor. Die aktuelle CurseForge-Beschreibung war beim Abruf nicht lesbar.",
+    "guide": "Die Beschreibung von HIVE Combat verlinkt HIVE Farm schon. Live geprüft am 22.12.2026.",
     "links": {
       "Eintrag im Forever-Verzeichnis": "https://wowforeveraddons.com/addons/hive-combat"
     },

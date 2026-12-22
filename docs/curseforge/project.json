@@ -27,12 +27,5 @@
     "lua"
   ],
   "campaign": "1.3.0",
-  "pending": [
-    "showcase-overview-en.png",
-    "gallery-sessions-en.png",
-    "gallery-session-en.png",
-    "gallery-item-rules-en.png",
-    "gallery-sulthraze-en.png",
-    "gallery-prices-hud-en.png"
-  ]
+  "pending": []
 }

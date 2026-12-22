@@ -22,7 +22,7 @@ Der neue Titel nennt „Loot Tracker“ und „Dungeon Timer“ wörtlich, weil 
 
 ## Galerie in dieser Reihenfolge
 
-Das Titelbild steht über dem Einstieg, fünf weitere Bilder stehen in der Beschreibung. Die [Vorlage](description-draft.md) nutzt relative Bildpfade. Welche Bilder noch hochgeladen werden müssen, steht unter `pending` in den [Projektfeldern](project.json). CurseForge erlaubt 20 Bilder, am 22.12.2026 lagen dort 18. Vor dem Upload müssen also ältere, doppelte Bilder weichen.
+Das Titelbild steht über dem Einstieg, fünf weitere Bilder stehen in der Beschreibung. Die [Vorlage](description-draft.md) nutzt relative Bildpfade. Seit dem 22.12.2026 liegen genau diese zehn Bilder auf CurseForge. Neue Bilder, die noch hochgeladen werden müssen, stehen unter `pending` in den [Projektfeldern](project.json).
 
 1. [Gold pro Stunde](art/gallery-farms-en.png) zeigt die Kompakt-Kachel mit Beutewert, erhaltenem Gold und der Dauer des letzten Runs.
 2. [Farmspots](art/showcase-overview-en.png) vergleicht Dungeons und offene Gebiete nach Gold pro Stunde.
@@ -66,6 +66,12 @@ Am 20.12.2026 fehlte der Eintrag in [Suche](https://wowforeveraddons.com/search-
 ### Nach sieben und vierzehn Tagen
 
 Prüfe dieselben Suchbegriffe mit unverändertem Spiel-, Sprach- und Sortierfilter. Vergleiche eindeutige Projektdownloads pro vergleichbarem Tag, soweit verfügbar. Update-Tage gesondert markieren. Datei- und Projektzähler überschneiden sich. Ein Edit oder eine zusätzliche Downloadquelle kann die Sichtbarkeit verbessern, auch wenn CurseForge keine zusätzlichen Downloads meldet.
+
+## Stolperfallen im Autorenportal
+
+- Gelöschte Bilder können kurz wieder auftauchen. Ist die Medienseite in einem Fenster offen, speichert sie ihre alte Liste zurück. Vor dem Löschen alle Medienseiten schließen und danach mehrmals zurücklesen.
+- Läuft das Autorenfenster verdeckt im Hintergrund, zeichnet der Browser nicht und `gallery.mjs --apply` bleibt beim Sortieren hängen. Fenster sichtbar lassen oder die Reihenfolge per `PUT /_api/image-attachments/1863739/update-display-order` setzen. Der Editor schickt dort die komplette Bildliste mit fortlaufendem `displayIndex`.
+- Aus einem T3-Worktree braucht das Werkzeug `HIVE_PLAYWRIGHT_PATH` mit dem Pfad zu `Website/node_modules/@playwright/test/index.mjs`.
 
 ## Lokal bauen und prüfen
 

@@ -1,6 +1,6 @@
 # Marktanalyse und Maßnahmen
 
-Stand 22. Dezember 2026 · HIVE Farm 1.2.1 live, 1.3.0 vorbereitet. Alle Zahlen wurden an diesem Tag abgerufen. Was nicht belegt ist, steht als Einschätzung da.
+Stand 22. Dezember 2026 · HIVE Farm 1.3.0 ist seit heute live. Die Zahlen zur Suche und zur Konkurrenz stammen von kurz davor. Alle Zahlen wurden an diesem Tag abgerufen. Was nicht belegt ist, steht als Einschätzung da.
 
 ## Wo HIVE Farm steht
 
@@ -57,6 +57,10 @@ Die Minuten sind Schätzungen für die Arbeit am Konto. Fertige Texte stehen in 
 | 15 | WoWInterface | 25 | Kleine, aber dauerhafte Fundstelle |
 
 **Nicht machen:** Updates nur für die Sichtbarkeit. Die [Regeln von CurseForge](https://support.curseforge.com/support/solutions/articles/9000197279-moderation-policies) verbieten das. Lieber seltener und mit echtem Inhalt veröffentlichen.
+
+## Was schon erledigt ist
+
+Am 22. Dezember 2026 erledigt: Nr. 1 (Release samt neuer Projektseite), Nr. 4 (Update im [vorhandenen Beitrag](https://wowforeveraddons.com/forum/post?id=239c10c6-ac68-4086-a169-7f3f75d48c54)), Nr. 5 (gemeldet und bestätigt), Nr. 6 ([Antwort](https://github.com/hive-guild/hive-farm/issues/1#issuecomment-7940676481) mit allen fehlenden Texten) und Nr. 11 (stand schon live). Für die übrigen Punkte braucht es ein eigenes Konto oder eine echte Messung.
 
 ## Messen
 
