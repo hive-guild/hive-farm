@@ -359,6 +359,18 @@ def side_by_side(title, columns, *, unit):
     return page
 
 
+def loot_list(d):
+    tile, fresh, tip = "loot-value-enUS", "loot-fresh-enUS", "loot-tip-stack-enUS"
+    require_labels(d, tile, "by value", "Mageweave Cloth", "×34", "3g 23s", "4 more · 7g 09s")
+    require_labels(d, fresh, "Runecloth", "+4", "×26")
+    require_labels(d, tip, "Total value", "3g 23s 00c", "Count × price", "34 × 9s 50c")
+    return side_by_side("Your loot, worth most first", (
+        (crop_exact(d, tile), True, "One row per item", "34 Mageweave Cloth, one value. Click for newest first."),
+        (crop_exact(d, fresh), True, "New drops light up", "4 Runecloth just came in, from further down the list."),
+        (crop_exact(d, tip, ["HIVEFarmLootTip"]), True, "How it adds up", "Point at a row for count, price and source."),
+    ), unit=2.5)
+
+
 def timer(d):
     run, limit = "hud-compact-c-instance-enUS", "hud-compact-limit-enUS"
     require_labels(d, run, "10:15", "12:07", "-1:52", "4/5")
@@ -366,7 +378,7 @@ def timer(d):
     return side_by_side("Run timer and instance limit", (
         (crop_exact(d, run), True, "Against your best", "10:15 now, 12:07 is the time to beat."),
         (crop_exact(d, limit), True, "Five per hour", "At the limit you see when the next one is free."),
-    ), unit=2.6)
+    ), unit=2.2)
 
 
 def layouts(d):
@@ -374,10 +386,10 @@ def layouts(d):
     for name in (tile, bar):
         require_labels(d, name, "62g", "52g 74s*", "4/5")
     return side_by_side("Tile, bar or no frame at all", (
-        (crop_exact(d, tile), True, "Compact tile", "Rate, value, last run and limit."),
-        (crop_exact(d, bar), True, "Micro bar", "The same run, a third of the height."),
+        (crop_exact(d, tile), True, "Compact tile", "Rate, loot, last run and limit."),
+        (crop_exact(d, bar), True, "Micro bar", "The same run, a quarter of the height."),
         (crop_exact(d, bare, clear=True), False, "No background", "Works for both of them."),
-    ), unit=2.4)
+    ), unit=2.15)
 
 
 def prices(d):
@@ -418,6 +430,7 @@ PICTURES = {
     "gallery-farms-en": cover,
     "showcase-overview-en": spots,
     "gallery-sessions-en": sessions,
+    "gallery-loot-en": loot_list,
     "gallery-session-en": vendor,
     "gallery-item-rules-en": item_rules,
     "gallery-sulthraze-en": swords,

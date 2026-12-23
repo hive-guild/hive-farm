@@ -12,7 +12,7 @@ esac
 WORK="$OUT/.work"
 rm -rf "$WORK"
 mkdir -p "$WORK/json" "$OUT"
-rm -f "$OUT"/hud-*.png "$OUT"/window-*.png "$OUT"/toast-*.png "$OUT"/tour-*.png "$OUT"/merchant-*.png "$OUT"/minimap-*.png
+rm -f "$OUT"/hud-*.png "$OUT"/window-*.png "$OUT"/toast-*.png "$OUT"/tour-*.png "$OUT"/merchant-*.png "$OUT"/minimap-*.png "$OUT"/loot-*.png
 cd "$ROOT"
 python3 -I tools/preview/render.py metrics "$WORK/metrics.lua"
 lua5.1 tools/preview/capture.lua "$ROOT" "$WORK/metrics.lua" "$WORK/json" ${FILTER:+"$FILTER"} >/dev/null

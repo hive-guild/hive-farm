@@ -4,7 +4,7 @@ local ADDON_NAME, ns = ...
 
 ns.NAME = ADDON_NAME or "HIVEFarm"
 ns.TITLE = "HIVE Farm"
-ns.VERSION = "1.4.2"
+ns.VERSION = "1.5.0"
 ns.FOREVER_CAP = 5
 ns.LOCKOUT_WINDOW = 3600
 ns.DEFAULT_MIN_PROFIT_PCT = 5
@@ -362,7 +362,7 @@ end
 local DEFAULT_PRIORITY = { "tsm", "auctionator", "naowh", "goldwright", "ahdb", "auctioneer", "aux", "vendor" }
 
 local DEFAULTS = {
-    schema = 4,
+    schema = 5,
     tourSeen = false,
     hud = {
         shown = false,
@@ -381,7 +381,8 @@ local DEFAULTS = {
         showBagActions = true,
         dropAlert = true,
         dropAlertGold = 20,
-        showLootTicker = false,
+        showLootTicker = true,
+        lootSort = "value",      -- "value" | "latest"
         lootLines = 3,
         autoPauseIdle = true,
         autoStart = false,       -- start a fresh session on entering an instance
@@ -494,7 +495,11 @@ function ns.InitDB()
     if isExistingInstall and oldSchema < 4 then
         HIVEFarmDB.hud.showSplit = false
     end
-    HIVEFarmDB.schema = 4
+    -- Schema 5 (1.5.0): the loot list is on by default, once for existing installs too. A later choice stays.
+    if isExistingInstall and oldSchema < 5 then
+        HIVEFarmDB.hud.showLootTicker = true
+    end
+    HIVEFarmDB.schema = 5
     HIVEFarmDB.prices.priority = sanitizePriority(HIVEFarmDB.prices.priority)
     HIVEFarmDB.prices.enabled.vendor = true
     if HIVEFarmDB.prices.protectTrashBoE == nil then

@@ -501,6 +501,7 @@ return function(test, eq, boot)
         n.Tracker.GetStats = get
         n.Tracker.StartSession()
         n.Window.Show("session")
+        tick() -- the first second turns Ready into a session and draws everything once
         local sort = n.Tracker.GetSortedItems
         n.Tracker.GetSortedItems = function() error("tick sorted loot") end
         tick()
@@ -549,7 +550,11 @@ return function(test, eq, boot)
                 for i = 1, 2 do
                     local row = ticker.lootRows[i]
                     row._scripts.OnEnter(row)
-                    local tip = table.concat(e.GameTooltip.lines, "\n")
+                    local tip = {}
+                    for _, r in ipairs(e.HIVEFarmLootTip.rows) do
+                        if r.l:IsShown() then tip[#tip + 1] = r.l:GetText() .. " " .. r.r:GetText() end
+                    end
+                    tip = table.concat(tip, "\n")
                     local owner = n.db.session.items[row._item.key].looter
                     assert(tip:find(n.L.LOOTED_BY, 1, true) and tip:find(realms[2 + owner], 1, true), tip)
                     assert(not tip:find("Player-", 1, true))

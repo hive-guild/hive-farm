@@ -131,10 +131,7 @@ local function buildSessionTab(parent)
     local runsMode = "recent"
     local recentOffset = 0
     local sc = {}
-    local fullSrcMap = {
-        TSM = L.SRC_TSM, ATR = L.SRC_AUCTIONATOR, NF = L.SRC_NAOWH,
-        GW = L.SRC_GOLDWRIGHT, AHDB = L.SRC_AHDB, AUC = L.SRC_AUCTIONEER, AUX = L.SRC_AUX, VND = L.SRC_CHIP_VND,
-    }
+    local fullSrcMap = ns.LootTip.SourceNames()
     local UPPER_KPI_NET = ns.Upper(L.KPI_NET)
     local UPPER_KPI_SESSION = ns.Upper(L.KPI_SESSION)
     local UPPER_LOCKOUTS = ns.Upper(L.LOCKOUTS_LABEL)
@@ -2633,6 +2630,17 @@ local function buildHudTab(parent)
         p.partToggles[i] = shown:Add(UI.Toggle(shown, shown.inner, def.label, nil,
             function() return ns.db.hud[def.key] end,
             function(v) ns.db.hud[def.key] = v; changed() end))
+        if def.key == "showLootTicker" then
+            local sortRow = shown:Add(UI.Row(shown, shown.inner, L.PART_LOOT_SORT, 40))
+            p.sortSeg = UI.Segmented(sortRow, 162, 26, {
+                { value = "value",  label = L.SORT_VALUE },
+                { value = "latest", label = L.SORT_LATEST },
+            }, function() return ns.db.hud.lootSort end, function(v)
+                ns.db.hud.lootSort = v
+                changed()
+            end)
+            p.sortSeg:SetPoint("RIGHT", 0, 0)
+        end
     end
     local lockRow = shown:Add(UI.Row(shown, shown.inner, L.PART_LOCKOUTS, 40))
     p.lockSeg = UI.Segmented(lockRow, 162, 26, {
@@ -2682,6 +2690,8 @@ local function buildHudTab(parent)
             end
             t:Sync()
         end
+        p.sortSeg:SetSoftDisabled(isMicro or not ns.db.hud.showLootTicker)
+        p.sortSeg:Sync()
         p.lockSeg:Sync()
         p.tDrop:Sync()
         p.dropSeg:SetSoftDisabled(not ns.db.hud.dropAlert)

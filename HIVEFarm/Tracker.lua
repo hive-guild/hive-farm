@@ -17,7 +17,7 @@ local perf = {
     gearVariants = {}, gearVariantN = 0,
     bonusScratch = {},
     classCache = {}, classN = 0, classFn = nil,
-    sorted = {}, sortedSession = nil, sortedDirty = true,
+    sorted = {}, sortedSession = nil, sortedDirty = true, latest = {}, latestDirty = true,
     bestRuns = {}, bestDirty = true,
     runHist = {}, histDirty = true,
     statsScratch = {},
@@ -1484,7 +1484,15 @@ local function sortItemsByValue(a, b)
     if (a.totalValue or 0) ~= (b.totalValue or 0) then
         return (a.totalValue or 0) > (b.totalValue or 0)
     end
-    return (a.lastAt or 0) > (b.lastAt or 0)
+    if (a.lastAt or 0) ~= (b.lastAt or 0) then return (a.lastAt or 0) > (b.lastAt or 0) end
+    return tostring(a.key) < tostring(b.key)
+end
+
+-- One corpse can fill several rows in the same second, so the running number decides.
+local function sortItemsByLatest(a, b)
+    if (a.lastAt or 0) ~= (b.lastAt or 0) then return (a.lastAt or 0) > (b.lastAt or 0) end
+    if (a.lastSerial or 0) ~= (b.lastSerial or 0) then return (a.lastSerial or 0) > (b.lastSerial or 0) end
+    return sortItemsByValue(a, b)
 end
 
 local function sortBestRuns(a, b)
@@ -2606,6 +2614,9 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed)
     entry.stale = stale
     entry.saleRate = saleRate
     entry.lastAt = now
+    s.dropSerial = (s.dropSerial or 0) + 1
+    entry.lastSerial = s.dropSerial
+    perf.latestDirty = true
 
     table.insert(s.recent, 1, {
         key = key,
@@ -2711,6 +2722,7 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed)
     if not isPushed and ns.LootIdentity.OnLoot(s, key, qty, zk, serial, nil, followup) then
         ns.Emit("SESSION_ITEMS_CHANGED")
     end
+    ns.Emit("LOOT_ADDED", entry, qty)
     emitTrackerUpdated()
 end
 
@@ -3709,6 +3721,18 @@ function Tracker.GetSortedItems()
     if n > 1 then table.sort(out, sortItemsByValue) end
     perf.sortedSession = s
     perf.sortedDirty = false
+    perf.latestDirty = true
+    return out
+end
+
+-- The same rows with the newest drop on top.
+function Tracker.GetLatestItems()
+    local src = Tracker.GetSortedItems()
+    local out = perf.latest
+    if not perf.latestDirty and #out == #src then return out end
+    for i = 1, math.max(#src, #out) do out[i] = src[i] end
+    if #out > 1 then table.sort(out, sortItemsByLatest) end
+    perf.latestDirty = false
     return out
 end
 

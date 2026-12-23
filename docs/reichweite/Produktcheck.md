@@ -1,21 +1,21 @@
 # HIVE Farm im Spiel prüfen
 
-**HIVE Farm 1.4.0 für WoW Forever 1.60.1.** Starte WoW nach dem Update einmal neu, es sind neue Schriften und ein neues Logo dabei. Mit `/hf status` prüfst du die geladene Version.
+**HIVE Farm 1.5.0 für WoW Forever 1.60.1.** Starte WoW nach dem Update einmal neu, es ist eine neue Datei dabei. Mit `/hf status` prüfst du die geladene Version.
 
-## Neu in 1.4.0
+## Neu in 1.5.0
 
-1. Öffne `/hf` und klick alle vier Reiter durch. Überschriften und `FARM` erscheinen in der breiten, hohen Schrift. Steht dort die normale Spielschrift, fehlt der Neustart.
-2. Schau dir das Logo in Fenster, Kachel, Leiste, Minimap und AddOn-Liste an. Überall dasselbe Pferd, in den kleinen Bildern mit Geldsack.
-3. Die Kachel zeigt oben nur Rate und Sessionwert. Die Aufschlüsselung kommt mit **HUD → Aufschlüsselung** zurück und steht sonst im Tooltip.
-4. Schalte **HUD → In Instanzen automatisch starten** ein, drück **Neu** und geh in einen Dungeon. Die Session läuft los. Drück drinnen **Pause**, geh raus und wieder rein: Sie bleibt pausiert.
-5. Unter **Preise** stehen nur deine installierten Preis-Addons in der Liste, die übrigen in einer Zeile darunter. Der Schalter für Dämonische Runen liegt unter **Item-Regeln**.
-6. Unter **Statistik** wechselt ein Schalter zwischen **Spots** und **Sessions**.
+1. Nach dem Update steht die Lootliste in der Kachel, auch wenn sie vorher aus war. Schalte sie unter **HUD → Lootliste** aus und gib `/reload` ein: Sie bleibt aus.
+2. Plündere zweimal dasselbe Item. Es bleibt bei einer Zeile, die Anzahl am Namen und der Wert rechts steigen, und `+1` leuchtet ein paar Sekunden.
+3. Klick über der Liste auf **nach Wert**. Oben stehen jetzt die neuesten Drops. Ein `/reload` ändert daran nichts.
+4. Fahr über ein Item. Der HIVE-Tooltip steht neben der Kachel, auch am linken und rechten Bildschirmrand und bei anderer HUD-Größe. Halte **Shift**: Der Tooltip von WoW erscheint. Lass los: Der von HIVE kommt zurück.
+5. Rechtsklick auf eine Zeile öffnet das Preismenü, der Tooltip verschwindet. Zieh einen Gegner mit offenem Tooltip: Er schließt sich.
+6. Schieb die Kachel ganz nach unten und klapp die Liste auf. Nichts ragt aus dem Bild.
 
 ## Schrift im HUD vergleichen
 
 Lass deine aktuelle Session weiterlaufen. Die Hinweise im Menü und in der Kurztour kannst du jederzeit mit `/hf` ansehen. Für die Startzeile warte bis zur nächsten frischen Session.
 
-1. Wähle im Reiter **HUD** die **Kompakt-Kachel**. Schalte **Aufschlüsselung** und **Letzte Drops** ein. Vergleiche bei deiner üblichen Skalierung den Start-Hinweis mit „Noch keine Drops“.
+1. Wähle im Reiter **HUD** die **Kompakt-Kachel**. Schalte **Aufschlüsselung** und **Lootliste** ein. Vergleiche bei deiner üblichen Skalierung den Start-Hinweis mit „Noch keine Drops“.
 2. Schau dir die Kachel mit und ohne Rahmen an. Nur ohne Rahmen haben die beiden Zeilen einen Schatten. Im Dungeon soll der Hinweis auf die laufende Uhr in eine Zeile passen.
 3. Klick auf **Start**. Die Beträge sollen den Hinweis ersetzen, ohne dass die Kachel springt. Stell danach deine gewohnte Ansicht wieder ein.
 

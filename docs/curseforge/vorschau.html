@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>HIVE Farm 1.4.0 · Lokaler Entwurf</title>
+<title>HIVE Farm 1.5.0 · Lokaler Entwurf</title>
 <style>
 :root{color-scheme:light dark}
 *{box-sizing:border-box}
@@ -94,7 +94,7 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 </head>
 <body>
 <main id="draft">
-<div class="top"><span>Seitenentwurf · Addon 1.4.0</span><button id="theme" aria-pressed="false">Helle Ansicht</button></div>
+<div class="top"><span>Seitenentwurf · Addon 1.5.0</span><button id="theme" aria-pressed="false">Helle Ansicht</button></div>
 <nav aria-label="Vorschau">
 <button data-view="project" aria-pressed="true">CurseForge</button>
 <button data-view="search" aria-pressed="false">Suchtreffer</button>
@@ -111,13 +111,13 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 </header>
 <div class="tabs" aria-label="Project">
 <button data-tab="description" aria-pressed="true">Description</button>
-<button data-tab="gallery" aria-pressed="false">Gallery (9)</button>
+<button data-tab="gallery" aria-pressed="false">Gallery (10)</button>
 <button data-tab="files" aria-pressed="false">Files</button>
 </div>
 <div class="flex" id="description">
 <div class="desc">
 <div class="carousel" aria-label="Gallery">
-<button id="enlarge" aria-label="Open in gallery"><img id="featured" src="art/gallery-farms-en.png" alt="Know what your farming pays. Gold per hour, session value and the last run in the compact HUD. An asterisk marks an estimate. All pictures use sample data."></button>
+<button id="enlarge" aria-label="Open in gallery"><img id="featured" src="art/gallery-farms-en.png" alt="Know what your farming pays. Gold per hour, session value, the last run and your best loot in the compact HUD. An asterisk marks an estimate. All pictures use sample data."></button>
 <div class="dots" id="dots"></div>
 </div>
 <p style="font-size:18px;line-height:1.5"><strong>What did your last hour of farming really pay?</strong> HIVE Farm shows gold per hour, loot value and run time while you farm gold in WoW Forever. Afterwards you can see which dungeon or open-world spot paid best, and sell or disenchant the loot with one click.</p>
@@ -133,6 +133,12 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 <p>Finished for today? Your last 30 sessions stay in the list with time, rate and the gold you actually received.</p>
 
 <p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-sessions-en.png" alt="Past sessions in HIVE Farm with main spot, date, duration, gold received and gold per hour. Sample data." style="width:100%;display:block;border-radius:4px"/></a></p>
+
+<h2>See what your loot is worth</h2>
+
+<p>The HUD lists your loot by item, worth most first. 34 Mageweave Cloth take one row, with the value of all of them on the right. A new drop lights up for a moment, even if it ranks further down. Want the newest on top? Click the sorting above the list. Point at an item to see how its value adds up.</p>
+
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-loot-en.png" alt="The loot list in the HIVE Farm HUD: one row per item with its total value, a fresh drop lit up, and the tooltip with count and price. Sample data." style="width:100%;display:block;border-radius:4px"/></a></p>
 
 <h2>Less bag work between pulls</h2>
 
@@ -177,7 +183,7 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 </div>
 <aside>
 <h3>About Project</h3>
-<dl><dt>Project ID</dt><dd>1863739</dd><dt>Game Version</dt><dd>1.60.1</dd><dt>Release</dt><dd>1.4.0</dd><dt>License</dt><dd>MIT</dd></dl>
+<dl><dt>Project ID</dt><dd>1863739</dd><dt>Game Version</dt><dd>1.60.1</dd><dt>Release</dt><dd>1.5.0</dd><dt>License</dt><dd>MIT</dd></dl>
 <h3>Categories</h3>
 <div class="tags"><span>Auction &amp; Economy</span><span>Bags &amp; Inventory</span><span>Enchanting</span></div>
 <a href="https://github.com/hive-guild/hive-farm" target="_blank" rel="noopener">Source</a>
@@ -186,8 +192,9 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 <div id="gallery" class="gallery" hidden>
 <div class="bar"><h2 id="caption"></h2><div class="pager"><button id="prev" aria-label="Previous image">‹</button><span id="position"></span><button id="next" aria-label="Next image">›</button></div></div>
 <figure aria-live="polite"><img id="big" alt=""><figcaption id="detail"></figcaption></figure>
-<div class="thumbs"><button><img src="art/gallery-farms-en.png" alt="Know what your farming pays" data-detail="Gold per hour, session value and the last run in the compact HUD. An asterisk marks an estimate. All pictures use sample data."></button>
+<div class="thumbs"><button><img src="art/gallery-farms-en.png" alt="Know what your farming pays" data-detail="Gold per hour, session value, the last run and your best loot in the compact HUD. An asterisk marks an estimate. All pictures use sample data."></button>
 <button><img src="art/showcase-overview-en.png" alt="Which farm pays best?" data-detail="Dungeons and open-world zones by gold per hour. The typical run is the median of your last three to five full runs. Sample data."></button>
+<button><img src="art/gallery-loot-en.png" alt="Your loot, worth most first" data-detail="One row per item with the value of all of them. New drops light up, and the tooltip shows count, price and source. Sample data."></button>
 <button><img src="art/gallery-sessions-en.png" alt="Your last 30 sessions" data-detail="Main spot, time, gold received and gold per hour of every session you finished. Shift-click one to share it. Sample data."></button>
 <button><img src="art/gallery-session-en.png" alt="Sell the loot, keep the cloth" data-detail="The vendor takes 14 items in two clicks. The Mageweave Cloth stays in your bags because it&#x27;s worth more at auction. Sample data."></button>
 <button><img src="art/gallery-item-rules-en.png" alt="Your own price for any item" data-detail="Right-click a drop and pick Market value, Vendor price or a Custom price, like 0g for Big-mouth Clams you open anyway. Sample data."></button>
@@ -197,12 +204,12 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 <button><img src="art/gallery-prices-hud-en.png" alt="Prices from your auction addon" data-detail="TradeSkillMaster, Auctionator, NaowhForever, Goldwright, AuctionDB (AHDB), Auctioneer, auxForever or the vendor, in the order you like."></button></div>
 </div>
 <div id="files" class="file" hidden>
-<div class="bar"><h2>HIVE Farm 1.4.0</h2><span class="version">WoW Forever 1.60.1</span></div>
+<div class="bar"><h2>HIVE Farm 1.5.0</h2><span class="version">WoW Forever 1.60.1</span></div>
 <div class="selectors"><button data-lang="en" aria-pressed="true">English</button> <button data-lang="de" aria-pressed="false">Deutsch</button></div>
-<div id="lang-en" lang="en"><p>HIVE Farm explained itself too much. Window, HUD and tooltips got a good clear-out, and there&#x27;s a new logo: the HIVE horse now carries a money sack.</p>
-<ul><li><strong>New look:</strong> The window now matches HIVE Guild Tools and HIVE Combat, with clear headings and red switches. Everything is still in the same four tabs.</li><li><strong>Way fewer words:</strong> Short names, short tooltips, and no more lines that repeat the label.</li><li><strong>Calmer HUD:</strong> You see your gold per hour and what the session is worth. The split into safe and estimated gold, and what you&#x27;ve received, is still in the tooltip. Want it back in the HUD? Turn on <strong>HUD → Earnings split</strong>.</li><li><strong>Start by itself:</strong> Turn on <strong>HUD → Start in instances</strong> and a fresh session starts when you go in. It&#x27;s off unless you want it, and a session you paused yourself stays paused.</li><li><strong>Stats:</strong> One switch takes you from your spots to your past sessions.</li><li><strong>Prices:</strong> Only the price addons you have are in the list. The rest share one line below it. The switch for Demonic Runes is now under <strong>Prices → Item rules</strong>.</li><li><strong>No more &quot;Near the limit&quot;:</strong> The count and the bar already say it. At five instances the tile still shows when the next one is free.</li><li><strong>Shorter tour:</strong> Pick tile or bar, press Start, done.</li><li><strong>Please restart WoW once</strong> after this update. A <code>/reload</code> isn&#x27;t enough, because there are new fonts and a new logo.</li></ul></div>
-<div id="lang-de" lang="de" hidden><p>HIVE Farm hat zu viel erklärt. Fenster, HUD und Tooltips sind jetzt ordentlich entrümpelt, und es gibt ein neues Logo: Das HIVE-Pferd trägt jetzt einen Geldsack.</p>
-<ul><li><strong>Neuer Look:</strong> Das Fenster passt jetzt zu HIVE Guild Tools und HIVE Combat, mit klaren Überschriften und roten Schaltern. Alles liegt weiter in denselben vier Reitern.</li><li><strong>Viel weniger Text:</strong> Kurze Namen, kurze Tooltips und keine Zeilen mehr, die nur den Namen wiederholen.</li><li><strong>Ruhigeres HUD:</strong> Du siehst dein Gold pro Stunde und den Wert der Session. Was davon sicher, geschätzt und schon erhalten ist, steht weiter im Tooltip. Willst du es wieder im HUD, schalte <strong>HUD → Aufschlüsselung</strong> ein.</li><li><strong>Startet auch von selbst:</strong> Mit <strong>HUD → In Instanzen automatisch starten</strong> startet eine frische Session, sobald du reingehst. Das ist aus, bis du es einschaltest, und eine Session, die du selbst pausiert hast, bleibt pausiert.</li><li><strong>Statistik:</strong> Ein Schalter wechselt zwischen deinen Spots und den letzten Sessions.</li><li><strong>Preise:</strong> In der Liste stehen nur noch die Preis-Addons, die du hast. Der Rest teilt sich eine Zeile darunter. Den Schalter für Dämonische Runen findest du jetzt unter <strong>Preise → Item-Regeln</strong>.</li><li><strong>Kein „Fast am Limit“ mehr:</strong> Zahl und Balken sagen das schon. Bei fünf Instanzen zeigt die Kachel weiter, wann die nächste frei wird.</li><li><strong>Kürzere Tour:</strong> Kachel oder Leiste wählen, Start drücken, fertig.</li><li><strong>Bitte starte WoW nach dem Update einmal neu.</strong> Ein <code>/reload</code> reicht nicht, weil neue Schriften und ein neues Logo dabei sind.</li></ul></div>
+<div id="lang-en" lang="en"><p>The loot list in the HUD now adds up the same items, puts the most valuable first and is on from the start.</p>
+<ul><li><strong>Restart WoW once:</strong> This update adds a new file, so a <code>/reload</code> isn&#x27;t enough.</li><li><strong>Loot list:</strong> Every item gets one row, with its count next to the name and the value of all of them on the right. The update turns the list on once for everyone. If you&#x27;d rather not have it, switch it off under <strong>HUD → Loot list</strong> and it stays off.</li><li><strong>Your order:</strong> The most valuable item comes first. Click <strong>by value</strong> above the list to put the newest drops on top, or choose it under <strong>HUD → Sort by</strong>.</li><li><strong>New drops light up:</strong> For a few seconds you see what just came in, like <strong>+4</strong>. If the item ranks further down, it borrows the last row for that time.</li><li><strong>The rest at a glance:</strong> Instead of just <strong>More</strong>, the list tells you how many items it isn&#x27;t showing and what they&#x27;re worth.</li><li><strong>New tooltip:</strong> Point at an item for a large icon, the total, how it adds up and where the price comes from. Hold <strong>Shift</strong> for WoW&#x27;s own tooltip.</li></ul></div>
+<div id="lang-de" lang="de" hidden><p>Die Lootliste im HUD rechnet gleiche Items jetzt zusammen, zeigt das Wertvollste zuerst und ist von Anfang an dabei.</p>
+<ul><li><strong>WoW einmal neu starten:</strong> Mit dem Update kommt eine neue Datei dazu, ein <code>/reload</code> reicht deshalb nicht.</li><li><strong>Lootliste:</strong> Jedes Item bekommt eine Zeile. Die Anzahl steht am Namen, rechts der Wert für alle zusammen. Das Update schaltet die Liste einmal bei allen ein. Magst du sie nicht, schalte sie unter <strong>HUD → Lootliste</strong> aus, dann bleibt sie auch aus.</li><li><strong>Deine Reihenfolge:</strong> Oben steht das Wertvollste. Ein Klick auf <strong>nach Wert</strong> über der Liste holt die neuesten Drops nach oben. Das geht auch unter <strong>HUD → Sortieren nach</strong>.</li><li><strong>Neue Drops leuchten auf:</strong> Ein paar Sekunden lang siehst du, was gerade dazukam, zum Beispiel <strong>+4</strong>. Steht das Item weiter unten, leiht es sich so lange die letzte Zeile.</li><li><strong>Der Rest auf einen Blick:</strong> Statt nur <strong>Mehr</strong> steht dort jetzt, wie viele Items noch fehlen und was sie wert sind.</li><li><strong>Neuer Tooltip:</strong> Fahr mit der Maus über ein Item und du siehst ein großes Icon, den Gesamtwert, die Rechnung dahinter und woher der Preis kommt. Mit gehaltener <strong>Shift-Taste</strong> kommt der Tooltip von WoW.</li></ul></div>
 </div>
 </section>
 <section id="search" hidden>
@@ -214,7 +221,7 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 <section id="wowup" class="wow" lang="en" hidden>
 <header class="project">
 <img class="logo" alt="" src="art/avatar.png">
-<div><h2>HIVE Farm – Gold per Hour, Loot Tracker, Dungeon Timer &amp; Instance Lockouts</h2><div class="by">By flyleaf_ · 1.4.0 · WoW Forever 1.60.1</div></div>
+<div><h2>HIVE Farm – Gold per Hour, Loot Tracker, Dungeon Timer &amp; Instance Lockouts</h2><div class="by">By flyleaf_ · 1.5.0 · WoW Forever 1.60.1</div></div>
 </header>
 <div class="tabs"><button data-wow="wowdesc" aria-pressed="true">Description</button><button data-wow="wowlog" aria-pressed="false">Changelog</button></div>
 <div id="wowdesc" class="desc">
@@ -231,6 +238,12 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 <p>Finished for today? Your last 30 sessions stay in the list with time, rate and the gold you actually received.</p>
 
 <p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-sessions-en.png" alt="Past sessions in HIVE Farm with main spot, date, duration, gold received and gold per hour. Sample data."/></a></p>
+
+<h2>See what your loot is worth</h2>
+
+<p>The HUD lists your loot by item, worth most first. 34 Mageweave Cloth take one row, with the value of all of them on the right. A new drop lights up for a moment, even if it ranks further down. Want the newest on top? Click the sorting above the list. Point at an item to see how its value adds up.</p>
+
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-loot-en.png" alt="The loot list in the HIVE Farm HUD: one row per item with its total value, a fresh drop lit up, and the tooltip with count and price. Sample data."/></a></p>
 
 <h2>Less bag work between pulls</h2>
 
@@ -273,10 +286,10 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 
 <p>My other addon: <a href="https://www.curseforge.com/wow/addons/hive-combat" target="_blank">HIVE Combat</a> shows proc damage at your target and timers for your talents.</p>
 </div>
-<div id="wowlog" class="file" hidden><h3>English</h3><div lang="en"><p>HIVE Farm explained itself too much. Window, HUD and tooltips got a good clear-out, and there&#x27;s a new logo: the HIVE horse now carries a money sack.</p>
-<ul><li><strong>New look:</strong> The window now matches HIVE Guild Tools and HIVE Combat, with clear headings and red switches. Everything is still in the same four tabs.</li><li><strong>Way fewer words:</strong> Short names, short tooltips, and no more lines that repeat the label.</li><li><strong>Calmer HUD:</strong> You see your gold per hour and what the session is worth. The split into safe and estimated gold, and what you&#x27;ve received, is still in the tooltip. Want it back in the HUD? Turn on <strong>HUD → Earnings split</strong>.</li><li><strong>Start by itself:</strong> Turn on <strong>HUD → Start in instances</strong> and a fresh session starts when you go in. It&#x27;s off unless you want it, and a session you paused yourself stays paused.</li><li><strong>Stats:</strong> One switch takes you from your spots to your past sessions.</li><li><strong>Prices:</strong> Only the price addons you have are in the list. The rest share one line below it. The switch for Demonic Runes is now under <strong>Prices → Item rules</strong>.</li><li><strong>No more &quot;Near the limit&quot;:</strong> The count and the bar already say it. At five instances the tile still shows when the next one is free.</li><li><strong>Shorter tour:</strong> Pick tile or bar, press Start, done.</li><li><strong>Please restart WoW once</strong> after this update. A <code>/reload</code> isn&#x27;t enough, because there are new fonts and a new logo.</li></ul></div>
-<h3>Deutsch</h3><div lang="de"><p>HIVE Farm hat zu viel erklärt. Fenster, HUD und Tooltips sind jetzt ordentlich entrümpelt, und es gibt ein neues Logo: Das HIVE-Pferd trägt jetzt einen Geldsack.</p>
-<ul><li><strong>Neuer Look:</strong> Das Fenster passt jetzt zu HIVE Guild Tools und HIVE Combat, mit klaren Überschriften und roten Schaltern. Alles liegt weiter in denselben vier Reitern.</li><li><strong>Viel weniger Text:</strong> Kurze Namen, kurze Tooltips und keine Zeilen mehr, die nur den Namen wiederholen.</li><li><strong>Ruhigeres HUD:</strong> Du siehst dein Gold pro Stunde und den Wert der Session. Was davon sicher, geschätzt und schon erhalten ist, steht weiter im Tooltip. Willst du es wieder im HUD, schalte <strong>HUD → Aufschlüsselung</strong> ein.</li><li><strong>Startet auch von selbst:</strong> Mit <strong>HUD → In Instanzen automatisch starten</strong> startet eine frische Session, sobald du reingehst. Das ist aus, bis du es einschaltest, und eine Session, die du selbst pausiert hast, bleibt pausiert.</li><li><strong>Statistik:</strong> Ein Schalter wechselt zwischen deinen Spots und den letzten Sessions.</li><li><strong>Preise:</strong> In der Liste stehen nur noch die Preis-Addons, die du hast. Der Rest teilt sich eine Zeile darunter. Den Schalter für Dämonische Runen findest du jetzt unter <strong>Preise → Item-Regeln</strong>.</li><li><strong>Kein „Fast am Limit“ mehr:</strong> Zahl und Balken sagen das schon. Bei fünf Instanzen zeigt die Kachel weiter, wann die nächste frei wird.</li><li><strong>Kürzere Tour:</strong> Kachel oder Leiste wählen, Start drücken, fertig.</li><li><strong>Bitte starte WoW nach dem Update einmal neu.</strong> Ein <code>/reload</code> reicht nicht, weil neue Schriften und ein neues Logo dabei sind.</li></ul></div></div>
+<div id="wowlog" class="file" hidden><h3>English</h3><div lang="en"><p>The loot list in the HUD now adds up the same items, puts the most valuable first and is on from the start.</p>
+<ul><li><strong>Restart WoW once:</strong> This update adds a new file, so a <code>/reload</code> isn&#x27;t enough.</li><li><strong>Loot list:</strong> Every item gets one row, with its count next to the name and the value of all of them on the right. The update turns the list on once for everyone. If you&#x27;d rather not have it, switch it off under <strong>HUD → Loot list</strong> and it stays off.</li><li><strong>Your order:</strong> The most valuable item comes first. Click <strong>by value</strong> above the list to put the newest drops on top, or choose it under <strong>HUD → Sort by</strong>.</li><li><strong>New drops light up:</strong> For a few seconds you see what just came in, like <strong>+4</strong>. If the item ranks further down, it borrows the last row for that time.</li><li><strong>The rest at a glance:</strong> Instead of just <strong>More</strong>, the list tells you how many items it isn&#x27;t showing and what they&#x27;re worth.</li><li><strong>New tooltip:</strong> Point at an item for a large icon, the total, how it adds up and where the price comes from. Hold <strong>Shift</strong> for WoW&#x27;s own tooltip.</li></ul></div>
+<h3>Deutsch</h3><div lang="de"><p>Die Lootliste im HUD rechnet gleiche Items jetzt zusammen, zeigt das Wertvollste zuerst und ist von Anfang an dabei.</p>
+<ul><li><strong>WoW einmal neu starten:</strong> Mit dem Update kommt eine neue Datei dazu, ein <code>/reload</code> reicht deshalb nicht.</li><li><strong>Lootliste:</strong> Jedes Item bekommt eine Zeile. Die Anzahl steht am Namen, rechts der Wert für alle zusammen. Das Update schaltet die Liste einmal bei allen ein. Magst du sie nicht, schalte sie unter <strong>HUD → Lootliste</strong> aus, dann bleibt sie auch aus.</li><li><strong>Deine Reihenfolge:</strong> Oben steht das Wertvollste. Ein Klick auf <strong>nach Wert</strong> über der Liste holt die neuesten Drops nach oben. Das geht auch unter <strong>HUD → Sortieren nach</strong>.</li><li><strong>Neue Drops leuchten auf:</strong> Ein paar Sekunden lang siehst du, was gerade dazukam, zum Beispiel <strong>+4</strong>. Steht das Item weiter unten, leiht es sich so lange die letzte Zeile.</li><li><strong>Der Rest auf einen Blick:</strong> Statt nur <strong>Mehr</strong> steht dort jetzt, wie viele Items noch fehlen und was sie wert sind.</li><li><strong>Neuer Tooltip:</strong> Fahr mit der Maus über ein Item und du siehst ein großes Icon, den Gesamtwert, die Rechnung dahinter und woher der Preis kommt. Mit gehaltener <strong>Shift-Taste</strong> kommt der Tooltip von WoW.</li></ul></div></div>
 </section>
 <section id="post" class="post" hidden>
 <div class="bar"><div class="selectors"><button data-post="de" aria-pressed="true">Deutsch</button> <button data-post="en" aria-pressed="false">English</button></div><small>Entwürfe für die Community</small></div>

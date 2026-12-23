@@ -21,8 +21,11 @@ local lastFrameless = nil
 local lastEffScale = nil
 local lootExpanded = false
 local lootOffset = 0
-local lastRecentTop = nil
+local lootAnchor = nil -- the row on top of a scrolled list
 local LOOT_MAX_EXPANDED = 8
+local NO_ITEMS = {}
+local FRESH_SECONDS = 5
+local freshDrops, freshTimer = {}, false -- entry -> { qty, untilAt }: what just dropped, lit up for a moment
 local dropQueue = {}
 local dropShowing = false
 local dropShownAt = 0
@@ -415,58 +418,65 @@ local function shouldShowInstances(lockCount, run)
     return inInst or unreset or (lockCount > 0) or (run and (run.active or run.pbFlash))
 end
 
-local function showLootRowTooltip(owner)
-    local tip = _G.GameTooltip
-    local it = owner and owner._item
-    if not tip or not owner or not it then return end
-    local session = ns.db and ns.db.session
-    local entry = session and session.items and session.items[it.key]
-    local link = it.link or (entry and entry.link)
-    tip:SetOwner(owner, UI.TipAnchor(owner, "SIDE"))
-    tip:ClearLines()
-    if ns.PlainStr(link) and link ~= "" and tip.SetHyperlink then
-        local ok = pcall(tip.SetHyperlink, tip, link)
-        if not ok then
-            tip:SetText(it.name or "Item")
-        end
-    else
-        local qr, qg, qb = UI.QualityTextColor(it.quality)
-        tip:AddLine(it.name or "Item", qr, qg, qb)
-    end
-    if ns.PlainNum(it.totalValue) then
-        local L = ns.L or {}
-        local isRuneProxy = entry and entry.id == ns.Prices.DEMONIC_RUNE_ID
-            and it.source and it.source ~= "VND" and it.source ~= "CUSTOM"
-            and not entry.forcedVendor and not ns.Prices.GetEntryRule(entry)
-        local srcLbl = it.source
-        if srcLbl == "CUSTOM" then
-            srcLbl = (it.totalValue == 0) and L.SRC_CHIP_IGNORED or L.SRC_CHIP_CUSTOM
-        end
-        local srcTag = srcLbl and (" (" .. (isRuneProxy and (L.DARK_RUNE_NAME .. " · ") or "") .. tostring(srcLbl) .. ")") or ""
-        if it.totalValue > 0 or it.source == "CUSTOM" then
-            UI.TipSpacer(tip)
-            UI.TipRow(tip, L.TIP_VALUATION or ns.TITLE, ns.FormatGold(it.totalValue, true) .. srcTag, C.text3,
-                (it.source == "CUSTOM" and it.totalValue == 0) and C.textDim or UI.MoneyColor(it.totalValue, false))
-            if isRuneProxy and L.TIP_DEMONIC_RUNE_PROXY then
-                tip:AddLine(L.TIP_DEMONIC_RUNE_PROXY, C.text2[1], C.text2[2], C.text2[3], true)
-            end
+-- One row per item: the most valuable first, or the newest.
+local function lootItems()
+    if ns.db.hud.lootSort == "latest" then return ns.Tracker.GetLatestItems() end
+    return ns.Tracker.GetSortedItems()
+end
+
+local function lootListShown()
+    local cfg = ns.db and ns.db.hud
+    return built and cfg and cfg.shown and cfg.mode ~= "micro" and cfg.showLootTicker and true or false
+end
+
+local function pruneFresh()
+    freshTimer = false
+    local now, nextAt = ns.Now(), nil
+    for entry, d in pairs(freshDrops) do
+        if d.untilAt <= now then
+            freshDrops[entry] = nil
+        elseif not nextAt or d.untilAt < nextAt then
+            nextAt = d.untilAt
         end
     end
-    local character = entry and ns.Tracker.LootCharacter(entry)
-    if character then UI.TipRow(tip, ns.L.LOOTED_BY, character) end
-    local cand = it.key and ns.Disenchant and ns.Disenchant.GetCandidate and ns.Disenchant.GetCandidate(it.key)
-    if cand and ns.L and ns.L.DE_TIP_ROW then
-        tip:AddLine(ns.L.DE_TIP_ROW:format(
-            ns.FormatGold(cand.gain, true),
-            ns.FormatGold(cand.deValue, true),
-            ns.FormatGold(cand.altValue, true)
-        ), C.arcane[1], C.arcane[2], C.arcane[3], true)
+    if nextAt then
+        freshTimer = true
+        C_Timer.After(math.min(FRESH_SECONDS, math.max(1, nextAt - now)), pruneFresh)
     end
-    if entry and not (type(InCombatLockdown) == "function" and InCombatLockdown()) and ns.L and ns.L.TIP_ACT_PRICE_MENU then
-        UI.TipSpacer(tip)
-        UI.TipHint(tip, ns.L.TIP_KEY_RCLICK, ns.L.TIP_ACT_PRICE_MENU)
+    HUD.Refresh()
+end
+
+local function markFresh(entry, qty)
+    if not lootListShown() or not (C_Timer and type(C_Timer.After) == "function") then return end
+    local d, now = freshDrops[entry], ns.Now()
+    if not d then
+        d = { qty = 0, untilAt = 0 }
+        freshDrops[entry] = d
     end
-    tip:Show()
+    if d.untilAt <= now then d.qty = 0 end
+    d.qty, d.untilAt = d.qty + qty, now + FRESH_SECONDS
+    if not freshTimer then
+        freshTimer = true
+        C_Timer.After(FRESH_SECONDS, pruneFresh)
+    end
+end
+
+local function freshQty(entry, now)
+    local d = freshDrops[entry]
+    return d and d.untilAt > now and d.qty or nil
+end
+
+-- Sorted by value, a drop further down would go unnoticed. The best one takes the last row for a moment,
+-- unless the mouse is on that row or the list is scrolled.
+local function freshBelow(items, from, lastRow, now)
+    if lootOffset > 0 or not next(freshDrops) or (lastRow:IsShown() and lastRow:IsMouseOver()) then return nil end
+    local best, bestValue
+    for i = from, #items do
+        local qty = freshQty(items[i], now)
+        local value = qty and qty * (items[i].unitValue or 0)
+        if value and (not best or value > bestValue) then best, bestValue = items[i], value end
+    end
+    return best
 end
 
 local function applyRunIcon(f, record, isPaused, vecSize, iconSize)
@@ -891,18 +901,18 @@ local function buildCompact(parent)
     f.lootBlock:SetScript("OnDragStop", stopRootDrag)
     if f.lootBlock.EnableMouseWheel then f.lootBlock:EnableMouseWheel(true) end
     f.lootBlock:SetScript("OnMouseWheel", function(_, delta)
-        local st = ns.Tracker and ns.Tracker.GetStats and ns.Tracker.GetStats() or nil
-        local recent = st and st.recent or nil
-        if not recent or #recent == 0 then return end
+        if not ns.db then return end
+        local total = #lootItems()
+        if total == 0 then return end
         local cfg = ns.db and ns.db.hud
         local baseRows = math.max(1, math.min((cfg and cfg.lootLines) or 3, 5))
         local maxRows = lootExpanded and LOOT_MAX_EXPANDED or baseRows
-        local maxOff = math.max(0, #recent - maxRows)
+        local maxOff = math.max(0, total - maxRows)
         if maxOff == 0 then return end
         local step = (ns.PlainNum(delta) and delta > 0) and -1 or 1
         local nextOff = math.max(0, math.min(maxOff, lootOffset + step))
         if nextOff ~= lootOffset then
-            lootOffset = nextOff
+            lootOffset, lootAnchor = nextOff, nil
             HUD.Refresh()
         end
     end)
@@ -939,17 +949,22 @@ local function ensureLootRows(f)
         r:RegisterForDrag("LeftButton")
         r:SetScript("OnDragStart", startRootDrag)
         r:SetScript("OnDragStop", stopRootDrag)
+        r.glow = r:CreateTexture(nil, "BACKGROUND", nil, -1)
+        r.glow:SetAllPoints(r)
+        UI.SetColor(r.glow, C.okBg, 0.75)
+        r.glow:Hide()
         r.hl = r:CreateTexture(nil, "BACKGROUND")
         r.hl:SetAllPoints(r)
         UI.SetColor(r.hl, C.stone3, 0)
         r:SetScript("OnEnter", function(self)
             UI.SetColor(self.hl, C.stone3, 0.48)
-            showLootRowTooltip(self)
+            ns.LootTip.Show(self, self._item)
         end)
         r:SetScript("OnLeave", function(self)
             UI.SetColor(self.hl, C.stone3, 0)
-            hideTip()
+            ns.LootTip.Hide(self)
         end)
+        r:SetScript("OnHide", function(self) ns.LootTip.Hide(self) end)
         r:SetScript("OnMouseDown", function(self, btn)
             if btn == "RightButton" then
                 self._pressedKey = self._item and self._item.key
@@ -967,6 +982,7 @@ local function ensureLootRows(f)
             if not it or not s or s ~= pSess or it.key ~= pKey then return end
             local entry = s.items and s.items[it.key]
             if not entry or not ns.ItemRules then return end
+            ns.LootTip.Hide()
             ns.ItemRules.ShowPopover(self, {
                 id = entry.id,
                 key = entry.key,
@@ -990,10 +1006,13 @@ local function ensureLootRows(f)
         r.val = UI.Text(r, 12, C.goldCoin, "num")
         r.val:SetPoint("RIGHT", -1, 0)
         r.qty = UI.Text(r, 12, C.text3, "num")
-        r.qty:SetPoint("RIGHT", r.val, "LEFT", -6, 0)
-        r.qty:SetJustifyH("RIGHT")
+        -- The count belongs to the item, as in WoW's own loot messages. The value on the right is for all of them.
+        r.qty:SetPoint("LEFT", r.name, "RIGHT", 5, 0)
         r.qty:Hide()
+        r.add = UI.Text(r, 12, C.ok, "num")
+        r.add:Hide()
         if lastFrameless then
+            UI.SetFloatingLegibility(r.add, true, 12, "num")
             UI.SetFloatingLegibility(r.name, true, 12, "body")
             UI.SetFloatingLegibility(r.qty, true, 12, "num")
             UI.SetFloatingLegibility(r.val, true, 12, "num")
@@ -1005,8 +1024,45 @@ local function ensureLootRows(f)
     -- Quiet inline header expand toggle (shown only when more drops exist than base rows; zero height shift)
     f.lootFoot = CreateFrame("Frame", nil, f.lootBlock)
     f.lootFoot:SetSize(84, 18)
-    f.lootFoot:SetPoint("TOPRIGHT", f.lootBlock, "TOPRIGHT", 0, -5)
+    f.lootFoot:SetPoint("TOPRIGHT", f.lootBlock, "TOPRIGHT", 0, -6)
     f.lootFoot:Hide()
+
+    -- The order of the list, right where it is read. A click switches it.
+    local sortBtn = CreateFrame("Button", nil, f.lootBlock)
+    sortBtn:SetHeight(18)
+    sortBtn:SetPoint("LEFT", f.lootTitle, "RIGHT", 6, 0)
+    sortBtn:EnableMouse(mouseOn)
+    sortBtn.lbl = UI.Text(sortBtn, 12, C.text3, "body")
+    sortBtn.lbl:SetPoint("LEFT", 0, 0)
+    sortBtn.line = sortBtn:CreateTexture(nil, "ARTWORK")
+    sortBtn.line:SetHeight(1)
+    sortBtn.line:SetPoint("BOTTOMLEFT", 0, 0)
+    sortBtn.line:SetPoint("BOTTOMRIGHT", 0, 0)
+    UI.SetColor(sortBtn.line, C.text3, 0.45)
+    if lastFrameless then
+        UI.SetFloatingLegibility(sortBtn.lbl, true, 12, "body")
+    end
+    local function sortTip(self)
+        local latest = ns.db.hud.lootSort == "latest"
+        showTip(self, latest and L.LOOT_BY_LATEST or L.LOOT_BY_VALUE,
+            latest and L.LOOT_SORT_TO_VALUE or L.LOOT_SORT_TO_LATEST, C.gold)
+    end
+    sortBtn:SetScript("OnEnter", function(self)
+        self.lbl:SetTextColor(C.white[1], C.white[2], C.white[3], 1)
+        sortTip(self)
+    end)
+    sortBtn:SetScript("OnLeave", function(self)
+        local c = lastFrameless and FRAMELESS_META_COL or C.text3
+        self.lbl:SetTextColor(c[1], c[2], c[3], 1)
+        hideTip()
+    end)
+    sortBtn:SetScript("OnClick", function(self)
+        ns.db.hud.lootSort = ns.db.hud.lootSort == "latest" and "value" or "latest"
+        lootOffset, lootAnchor = 0, nil
+        ns.Emit("HUD_CHANGED")
+        sortTip(self)
+    end)
+    f.lootSortBtn = sortBtn
 
     local expBtn = CreateFrame("Button", nil, f.lootFoot)
     expBtn:SetAllPoints(f.lootFoot)
@@ -1035,7 +1091,7 @@ local function ensureLootRows(f)
     end)
     expBtn:SetScript("OnClick", function()
         lootExpanded = not lootExpanded
-        if not lootExpanded then lootOffset = 0 end
+        if not lootExpanded then lootOffset, lootAnchor = 0, nil end
         HUD.Refresh()
     end)
     f.lootExpandBtn = expBtn
@@ -1637,6 +1693,12 @@ local function applyFloatingLegibility(frameless)
             UI.SetFloatingLegibility(cf.lootRows[i].name, frameless, 12, "body")
             UI.SetFloatingLegibility(cf.lootRows[i].qty, frameless, 12, "num")
             UI.SetFloatingLegibility(cf.lootRows[i].val, frameless, 12, "num")
+            UI.SetFloatingLegibility(cf.lootRows[i].add, frameless, 12, "num")
+        end
+        if cf.lootSortBtn then
+            UI.SetFloatingLegibility(cf.lootSortBtn.lbl, frameless, 12, "body")
+            local c = frameless and FRAMELESS_META_COL or C.text3
+            cf.lootSortBtn.lbl:SetTextColor(c[1], c[2], c[3], 1)
         end
         if cf.lootExpandBtn and cf.lootExpandBtn.lbl then
             UI.SetFloatingLegibility(cf.lootExpandBtn.lbl, frameless, 12, "strong")
@@ -2216,35 +2278,32 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
         y = y + 38
     end
 
-    -- Optional Loot Ticker (scrollable across all drops + expandable 3 <-> 8 rows when more exist)
-    local recent = stats.recent or {}
-    local totalDrops = #recent
+    -- Loot list: one row per item, scrollable, 3 rows or 8 once expanded
+    local showLoot = cfg.showLootTicker and true or false
+    local items = showLoot and lootItems() or NO_ITEMS
+    local totalDrops = #items
     if totalDrops == 0 then
         lootExpanded = false
-        lootOffset = 0
-        lastRecentTop = nil
-    else
-        -- Keep scrolled viewport anchored on the same item when new drops arrive at index 1
-        if lootOffset > 0 and lastRecentTop and recent[1] ~= lastRecentTop then
-            for k = 2, totalDrops do
-                if recent[k] == lastRecentTop then
-                    lootOffset = lootOffset + (k - 1)
-                    break
-                end
+        lootOffset, lootAnchor = 0, nil
+    elseif lootOffset > 0 and lootAnchor and items[lootOffset + 1] ~= lootAnchor then
+        -- A scrolled list stays on its top row when new drops move things around
+        for k = 1, totalDrops do
+            if items[k] == lootAnchor then
+                lootOffset = k - 1
+                break
             end
         end
-        lastRecentTop = recent[1]
     end
     local baseRows = math.max(1, math.min(cfg.lootLines or 3, 5))
     if totalDrops <= baseRows then lootExpanded = false end
     local maxRows = lootExpanded and LOOT_MAX_EXPANDED or baseRows
-    local showLoot = cfg.showLootTicker and true or false
     f.lootBlock:SetShown(showLoot)
     if showLoot then
         ensureLootRows(f)
         local maxOff = math.max(0, totalDrops - maxRows)
         if lootOffset > maxOff then lootOffset = maxOff end
         if lootOffset < 0 then lootOffset = 0 end
+        lootAnchor = lootOffset > 0 and items[lootOffset + 1] or nil
         if f._yLoot ~= y then
             f._yLoot = y
             f.lootBlock:ClearAllPoints()
@@ -2258,24 +2317,37 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
             f.lootTitle:SetTextColor(ltCol[1], ltCol[2], ltCol[3], 1)
         end
         local shown = (totalDrops > 0) and math.min(maxRows, totalDrops - lootOffset) or 0
-        local tip = _G.GameTooltip
+        local sortKey = cfg.lootSort == "latest" and "latest" or "value"
+        f.lootSortBtn:SetShown(totalDrops > 1)
+        if f._lootSortLbl ~= sortKey or f._lootSortFl ~= fl then
+            f._lootSortLbl, f._lootSortFl = sortKey, fl
+            f.lootSortBtn.lbl:SetText(sortKey == "latest" and L.LOOT_BY_LATEST or L.LOOT_BY_VALUE)
+            f.lootSortBtn:SetWidth(measureTextW(f.lootSortBtn.lbl, 50))
+            f._lootRest = nil
+        end
+        local tip, lootTip = _G.GameTooltip, ns.LootTip
+        local pinned = shown > 0 and totalDrops > shown and freshBelow(items, shown + 1, f.lootRows[shown], now) or nil
+        local shownValue = 0
         for i = 1, #f.lootRows do
             local r = f.lootRows[i]
             local prevItem = r._item
             if i <= shown then
-                local it = recent[lootOffset + i]
+                local it = i == shown and pinned or items[lootOffset + i]
                 r._item = it
                 local val = it.totalValue or 0
-                local qty = it.qty or 1
+                local qty = it.count or 1
+                local add = freshQty(it, now)
+                local pend = it.pendingQualityCheck and true or false
+                if not pend then shownValue = shownValue + val end
                 local src = it.source
                 local nm = it.name or "?"
                 local ico = it.icon or 134400
                 local qual = it.quality
                 if not (r:IsShown() and prevItem == it and r._cQty == qty and r._cVal == val
                     and r._cSrc == src and r._cFl == fl and r._cName == nm
-                    and r._cIcon == ico and r._cQual == qual) then
+                    and r._cIcon == ico and r._cQual == qual and r._cAdd == add and r._cPend == pend) then
                     r._cQty, r._cVal, r._cSrc, r._cFl = qty, val, src, fl
-                    r._cName, r._cIcon, r._cQual = nm, ico, qual
+                    r._cName, r._cIcon, r._cQual, r._cAdd, r._cPend = nm, ico, qual, add, pend
                     r:Show()
                     ns.Media.SetTex(r.icon, ico)
                     local hasQty = (qty > 1)
@@ -2291,30 +2363,54 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
                         local qr, qg, qb = UI.QualityTextColor(qual)
                         r.name:SetTextColor(qr, qg, qb, 1)
                     end
-                    r.val:SetText(ns.FormatGold(val, true))
-                    local vc = ignored and C.textDim or UI.MoneyColorNum(val, false)
+                    r.val:SetText(pend and "–" or ns.FormatGold(val, true))
+                    local vc = (ignored or pend) and C.textDim or UI.MoneyColorNum(val, false)
                     r.val:SetTextColor(vc[1], vc[2], vc[3], 1)
-                    r.qty:SetText(hasQty and (qty .. "×") or "")
+                    r.qty:SetText(hasQty and ("×" .. qty) or "")
                     r.qty:SetShown(hasQty)
                     local qc = fl and metaCol or C.text3
                     r.qty:SetTextColor(qc[1], qc[2], qc[3], 1)
                     local vw = measureTextW(r.val, 36)
-                    local qw = hasQty and (measureTextW(r.qty, 18) + 6) or 0
-                    r.name:SetWidth(math.max(84, (TILE_W - 20) - 24 - vw - qw - 10))
+                    local qw = hasQty and (measureTextW(r.qty, 18) + 5) or 0
+                    r.glow:SetShown(add ~= nil and not fl)
+                    r.add:SetShown(add ~= nil)
+                    local aw = 0
+                    if add then
+                        r.add:SetText("+" .. add)
+                        r.add:ClearAllPoints()
+                        r.add:SetPoint("LEFT", hasQty and r.qty or r.name, "RIGHT", 6, 0)
+                        aw = measureTextW(r.add, 18) + 6
+                    end
+                    r.name:SetWidth(math.max(60, math.min(measureTextW(r.name, 60) + 1, (TILE_W - 20) - 24 - vw - qw - aw - 10)))
+                    if prevItem == it and lootTip.IsOwned(r) then lootTip.Show(r, it) end
                 end
-                if tip and tip.IsOwned and tip:IsOwned(r) and prevItem ~= it then
-                    showLootRowTooltip(r)
-                end
+                if prevItem ~= it and lootTip.IsOwned(r) then lootTip.Show(r, it) end
             else
                 r._item, r._cQty = nil, nil
-                if tip and tip.IsOwned and tip:IsOwned(r) then hideTip() end
+                lootTip.Hide(r)
                 if r:IsShown() then r:Hide() end
             end
         end
         local showFoot = (totalDrops > baseRows)
         f.lootFoot:SetShown(showFoot)
         if showFoot then
-            f.lootExpandBtn.lbl:SetText(lootExpanded and (L.LOOT_LESS or "Less") or (L.LOOT_MORE or "More"))
+            local rest = totalDrops - shown
+            local restValue = 0
+            if not lootExpanded then
+                for i = 1, totalDrops do
+                    if not items[i].pendingQualityCheck then restValue = restValue + (items[i].totalValue or 0) end
+                end
+                restValue = restValue - shownValue
+            end
+            if f._lootRest ~= rest or f._lootRestValue ~= restValue or f._lootWide ~= lootExpanded or f._lootSort ~= sortKey then
+                f._lootRest, f._lootRestValue, f._lootWide, f._lootSort = rest, restValue, lootExpanded, sortKey
+                local lbl = f.lootExpandBtn.lbl
+                local short = lootExpanded and L.LOOT_LESS or L.LOOT_MORE_N:format(rest)
+                lbl:SetText(restValue > 0 and (short .. " · " .. ns.FormatGold(restValue, true)) or short)
+                local room = TILE_W - 20 - 2 - measureTextW(f.lootTitle, 30) - 6 - measureTextW(f.lootSortBtn.lbl, 50) - 10
+                if measureTextW(lbl, 40) + 17 > room then lbl:SetText(short) end
+                f.lootFoot:SetWidth(measureTextW(lbl, 40) + 17)
+            end
             ns.Media.SetIcon(f.lootExpandBtn.ico, lootExpanded and "chevron-up" or "chevron-down")
         elseif tip and tip.IsOwned and tip:IsOwned(f.lootExpandBtn) then
             hideTip()
@@ -2659,6 +2755,8 @@ function HUD.ApplyCombatMouse()
             if compactBox.lootBlock.EnableMouseWheel then compactBox.lootBlock:EnableMouseWheel(on) end
         end
         if compactBox.lootExpandBtn then compactBox.lootExpandBtn:EnableMouse(on) end
+        if compactBox.lootSortBtn then compactBox.lootSortBtn:EnableMouse(on) end
+        if pass then ns.LootTip.Hide() end
         for i = 1, #compactBox.lootRows do
             compactBox.lootRows[i]:EnableMouse(on)
         end
@@ -2873,6 +2971,7 @@ function HUD.Refresh(clockOnly, now, knownInside)
     root:SetShown(cfg.shown and true or false)
     if not cfg.shown then
         hudCache.valid, hudCache.shown = false, false
+        ns.LootTip.Hide()
         if deBtn then ns.Disenchant.HideSecureOverlay(deBtn) end
         return
     end
@@ -2900,6 +2999,7 @@ function HUD.Refresh(clockOnly, now, knownInside)
     local isMicro = (cfg.mode == "micro")
     microBox:SetShown(isMicro)
     compactBox:SetShown(not isMicro)
+    if isMicro or not cfg.showLootTicker then ns.LootTip.Hide() end
 
     if isMicro then
         layoutMicro(stats, run, lockCount, nextFreeIn, t)
@@ -3055,6 +3155,7 @@ ns.On("LOGIN_UI", function()
     end)
 end)
 
+ns.On("LOOT_ADDED", markFresh)
 ns.On("TRACKER_UPDATED", function() HUD.Refresh() end)
 ns.On("LOCKOUTS_CHANGED", function() HUD.Refresh() end)
 ns.On("DISENCHANT_UPDATED", function() HUD.Refresh() end)

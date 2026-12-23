@@ -2,7 +2,7 @@
 
 [Lokale Vorschau](vorschau.html) · [Plan und Texte](../reichweite/README.md) · [CurseForge-Dateien](https://www.curseforge.com/wow/addons/hive-farm/files/all) · [Changelog](../../CHANGELOG.md)
 
-Die [Datei für 1.4.0](https://www.curseforge.com/wow/addons/hive-farm/files/10538324) gehört zu WoW Forever 1.60.1. Die Vorschau zeigt Beispielwerte und simuliert das Layout von CurseForge und WowUp.
+Die [Datei für 1.5.0](https://www.curseforge.com/wow/addons/hive-farm/files/10538324) gehört zu WoW Forever 1.60.1. Die Vorschau zeigt Beispielwerte und simuliert das Layout von CurseForge und WowUp.
 
 ## Projektfelder
 
@@ -22,17 +22,18 @@ Der neue Titel nennt „Loot Tracker“ und „Dungeon Timer“ wörtlich, weil 
 
 ## Galerie in dieser Reihenfolge
 
-Seit 1.4.0 im selben Rahmen wie HIVE Combat: 2560 x 1440, großer Titel links oben, Logo rechts oben, die Ansicht als Hauptsache und je Punkt ein kurzer Satz. Das Titelbild steht über dem Einstieg, fünf weitere Bilder stehen in der Beschreibung. Die [Vorlage](description-draft.md) nutzt relative Bildpfade. Seit dem 23.12.2026 liegen genau diese neun Bilder auf CurseForge. Neue Bilder, die noch hochgeladen werden müssen, stehen unter `pending` in den [Projektfeldern](project.json).
+Seit 1.4.0 im selben Rahmen wie HIVE Combat: 2560 x 1440, großer Titel links oben, Logo rechts oben, die Ansicht als Hauptsache und je Punkt ein kurzer Satz. Das Titelbild steht über dem Einstieg, sechs weitere Bilder stehen in der Beschreibung. Die [Vorlage](description-draft.md) nutzt relative Bildpfade. Neue Bilder, die noch hochgeladen werden müssen, stehen unter `pending` in den [Projektfeldern](project.json).
 
-1. [Gold pro Stunde](art/gallery-farms-en.png) zeigt die Kompakt-Kachel mit Rate, Sessionwert und dem letzten Run.
+1. [Gold pro Stunde](art/gallery-farms-en.png) zeigt die Kompakt-Kachel mit Rate, Sessionwert, letztem Run und Lootliste.
 2. [Farmspots](art/showcase-overview-en.png) vergleicht Dungeons und offene Gebiete nach Gold pro Stunde.
-3. [Letzte Sessions](art/gallery-sessions-en.png) zeigt den Verlauf mit Farmspot, Dauer, erhaltenem Gold und der besten Rate.
-4. [Verkauf](art/gallery-session-en.png) zeigt die Beuteliste und drei Zustände am Händler. Zwei Klicks verkaufen 14 Stücke, die 20 Magiestoff bleiben.
-5. [Preisregeln pro Item](art/gallery-item-rules-en.png) zeigt das Preismenü per Rechtsklick auf Big-mouth Clam.
-6. [Sul’thraze](art/gallery-sulthraze-en.png) zeigt Anlegen, Countdown und den grünen Knopf zum Kombinieren.
-7. [Run-Timer und Limit](art/gallery-timer-en.png) zeigt einen Run gegen die eigene Bestzeit und den Countdown bei fünf von fünf Instanzen.
-8. [Ansichten](art/gallery-hud-en.png) zeigt Kachel, Micro-Leiste und die Kachel ohne Hintergrund im gleichen Maßstab.
-9. [Preise](art/gallery-prices-hud-en.png) zeigt alle acht Preisquellen, die Auktionsgebühr und den Mindestgewinn.
+3. [Lootliste](art/gallery-loot-en.png) zeigt eine Zeile pro Item, einen frischen Drop und den Tooltip mit der Rechnung.
+4. [Letzte Sessions](art/gallery-sessions-en.png) zeigt den Verlauf mit Farmspot, Dauer, erhaltenem Gold und der besten Rate.
+5. [Verkauf](art/gallery-session-en.png) zeigt die Beuteliste und drei Zustände am Händler. Zwei Klicks verkaufen 14 Stücke, die 20 Magiestoff bleiben.
+6. [Preisregeln pro Item](art/gallery-item-rules-en.png) zeigt das Preismenü per Rechtsklick auf Big-mouth Clam.
+7. [Sul’thraze](art/gallery-sulthraze-en.png) zeigt Anlegen, Countdown und den grünen Knopf zum Kombinieren.
+8. [Run-Timer und Limit](art/gallery-timer-en.png) zeigt einen Run gegen die eigene Bestzeit und den Countdown bei fünf von fünf Instanzen.
+9. [Ansichten](art/gallery-hud-en.png) zeigt Kachel, Micro-Leiste und die Kachel ohne Hintergrund im gleichen Maßstab.
+10. [Preise](art/gallery-prices-hud-en.png) zeigt alle acht Preisquellen, die Auktionsgebühr und den Mindestgewinn.
 
 Die Ansichten stammen aus dem Addon mit simulierten Beutedaten, der Hintergrund ist die Zul’Farrak-Zeichnung aus dem Instanzjournal. Zahlen aus den Bildtexten müssen auch in der gezeigten Ansicht stehen, das prüft der Bildbau anhand der eingeblendeten Beschriftungen. Alle Erträge sind Beispiele. Für die Auswahl der Routen siehe [Solo-Farmen](../FARM-1.0.md#solo-farmen-im-vergleich).
 
@@ -40,15 +41,15 @@ Die Ansichten stammen aus dem Addon mit simulierten Beutedaten, der Hintergrund 
 
 ## Aufmerksamkeit für HIVE Farm
 
-Beginne mit dauerhaften Fundstellen. Prüfe vorab, ob die [Projektseite](https://www.curseforge.com/wow/addons/hive-farm) und der [Download](https://www.curseforge.com/wow/addons/hive-farm/files/all) für Forever 1.60.1 funktionieren. Die folgenden Texte beschreiben 1.4.0. Für die Community liegt ein deutscher und ein englischer Text samt Bild bei.
+Beginne mit dauerhaften Fundstellen. Prüfe vorab, ob die [Projektseite](https://www.curseforge.com/wow/addons/hive-farm) und der [Download](https://www.curseforge.com/wow/addons/hive-farm/files/all) für Forever 1.60.1 funktionieren. Die folgenden Texte beschreiben 1.5.0. Für die Community liegt ein deutscher und ein englischer Text samt Bild bei.
 
 ### WoW Forever Addons
 
 Am 20.12.2026 fehlte der Eintrag in [Suche](https://wowforeveraddons.com/search-index.json) und [Sitemap](https://wowforeveraddons.com/sitemap.xml). Suche zuerst im [Board](https://wowforeveraddons.com/forum/board?b=compatibility) nach HIVE Farm. Falls es schon eine Meldung gibt, ergänze dort nur fehlende Informationen. Sonst öffne [Compatibility reports](https://wowforeveraddons.com/forum/new?b=compatibility). Titel und reiner Text genügen.
 
-> HIVE Farm 1.4.0 is missing from Auction house & gold
+> HIVE Farm 1.5.0 is missing from Auction house & gold
 >
-> Could you add HIVE Farm to the WoW Forever directory under Auction house & gold? Version 1.4.0 is built for Forever 1.60.1 (Interface 16001).
+> Could you add HIVE Farm to the WoW Forever directory under Auction house & gold? Version 1.5.0 is built for Forever 1.60.1 (Interface 16001).
 >
 > It tracks loot value, gold per hour and dungeon runs, compares dungeons with open-world spots and keeps the last 30 sessions. Vendor prices work without an auction addon.
 >
@@ -56,7 +57,7 @@ Am 20.12.2026 fehlte der Eintrag in [Suche](https://wowforeveraddons.com/search-
 > https://www.curseforge.com/wow/addons/hive-farm
 >
 > Source and interface version
-> https://github.com/hive-guild/hive-farm/blob/v1.4.0/HIVEFarm/HIVEFarm.toc
+> https://github.com/hive-guild/hive-farm/blob/v1.5.0/HIVEFarm/HIVEFarm.toc
 
 ### Weitere Fundstellen
 

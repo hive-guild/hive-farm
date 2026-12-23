@@ -62,7 +62,9 @@ test("load-time silence, defaults and schema 1->2 migration", function()
     eq(#env.state.frames, 1, "only boot driver at load time")
     env.FireEvent("ADDON_LOADED", "HIVEFarm")
     env.FireEvent("PLAYER_LOGIN")
-    eq(ns.db.schema, 4, "schema 4")
+    eq(ns.db.schema, 5, "schema 5")
+    eq(ns.db.hud.showLootTicker, true, "the loot list is on from the start")
+    eq(ns.db.hud.lootSort, "value", "the most valuable item leads")
     eq(ns.db.hud.showSplit, false, "the earnings split is a choice")
     eq(ns.db.hud.autoStart, false, "a session starts by hand unless the player wants otherwise")
     eq(ns.db.hud.shown, false, "HUD starts hidden by default on fresh install")
@@ -86,24 +88,35 @@ test("load-time silence, defaults and schema 1->2 migration", function()
         session = { running = true, itemCopper = 6520000, items = { fake = { count = 1 } } },
     }
     local _, nsM = boot({ savedDB = oldDB })
-    eq(nsM.db.schema, 4, "migrated to schema 4")
+    eq(nsM.db.schema, 5, "migrated to schema 5")
     eq(nsM.db.hud.lockoutDisplay, "auto", "migration sets auto lockout display")
     eq(nsM.db.hud.autoPauseIdle, true, "migration enables autoPauseIdle once")
     -- 1.4.0 turns the earnings split off once. Whoever wants it back keeps it.
     local _, nsSplit = boot({ savedDB = { schema = 3, tourSeen = true, hud = { showSplit = true, autoPauseIdle = false } } })
-    eq(nsSplit.db.schema, 4)
+    eq(nsSplit.db.schema, 5)
     eq(nsSplit.db.hud.showSplit, false, "the update tidies the tile once")
     eq(nsSplit.db.hud.autoPauseIdle, false, "an opt-out from before stays")
     eq(nsSplit.db.hud.autoStart, false, "the update never starts sessions by itself")
     local _, nsKeep = boot({ savedDB = { schema = 4, tourSeen = true, hud = { showSplit = true } } })
     eq(nsKeep.db.hud.showSplit, true, "a later choice stays")
+    -- 1.5.0 turns the loot list on once, for existing installs too. Whoever turns it off again keeps it off.
+    for schema = 1, 4 do
+        local _, nsLoot = boot({ savedDB = { schema = schema, tourSeen = true, hud = { shown = true, showLootTicker = false } } })
+        eq(nsLoot.db.hud.showLootTicker, true, "the update from schema " .. schema .. " turns the loot list on")
+        eq(nsLoot.db.hud.lootSort, "value")
+        eq(nsLoot.db.schema, 5)
+        nsLoot.db.hud.showLootTicker, nsLoot.db.hud.lootSort = false, "latest"
+        local _, nsOff = boot({ savedDB = nsLoot.db })
+        eq(nsOff.db.hud.showLootTicker, false, "turned off again stays off")
+        eq(nsOff.db.hud.lootSort, "latest", "the chosen order stays")
+    end
     eq(nsM.Tracker.GetStats().itemCopper, 0, "accidental v0.1.0 bag-scan session cleared")
     eq(nsM.Tracker.GetStats().running, false, "migrated session starts idle")
 
     -- Existing schema 2 DB with old default autoPauseIdle=false upgrades once (true);
     -- explicit opt-out since schema 3 stays false forever.
     local _, nsM2 = boot({ savedDB = { schema = 2, hud = { autoPauseIdle = false } } })
-    eq(nsM2.db.schema, 4, "schema 2 migrated to schema 4")
+    eq(nsM2.db.schema, 5, "schema 2 migrated to schema 5")
     eq(nsM2.db.hud.autoPauseIdle, true, "schema 2->3 enables autoPauseIdle")
     local _, nsM3 = boot({ savedDB = { schema = 3, hud = { autoPauseIdle = false } } })
     eq(nsM3.db.hud.autoPauseIdle, false, "explicit schema 3 opt-out preserved")
@@ -1635,9 +1648,18 @@ test("instance run timer pause, slim 2-row micro bar and safe Blizzard icon SetT
     local sawLink = nil
     envD.GameTooltip.SetHyperlink = function(_, lnk) sawLink = lnk end
     compactBox.lootRows[1]._scripts.OnEnter(compactBox.lootRows[1])
-    eq(sawLink, vestLink, "HUD loot row mouseover displays item hyperlink tooltip")
+    eq(sawLink, nil, "HUD loot row mouseover shows HIVE's own tooltip")
+    eq(envD.HIVEFarmLootTip:IsShown(), true)
+    envD.state.shiftDown = true
+    envD.HIVEFarmLootTip._scripts.OnEvent(envD.HIVEFarmLootTip, "MODIFIER_STATE_CHANGED", "LSHIFT", 1)
+    eq(sawLink, vestLink, "holding Shift displays the item hyperlink tooltip")
+    eq(envD.HIVEFarmLootTip:IsShown(), false)
+    envD.state.shiftDown = false
+    envD.HIVEFarmLootTip._scripts.OnEvent(envD.HIVEFarmLootTip, "MODIFIER_STATE_CHANGED", "LSHIFT", 0)
+    eq(envD.HIVEFarmLootTip:IsShown(), true)
     envD.FireEvent("PLAYER_REGEN_DISABLED")
     eq(compactBox.lootRows[1]:IsMouseEnabled(), false, "HUD loot row click-through in combat")
+    eq(envD.HIVEFarmLootTip:IsShown(), false, "the tooltip closes with the pull")
     eq(compactBox.goalRow:IsMouseEnabled(), false, "Gold Goal row click-through in combat")
     envD.FireEvent("PLAYER_REGEN_ENABLED")
     eq(compactBox.lootRows[1]:IsMouseEnabled(), true, "HUD loot row mouseover restored after combat")
@@ -3395,7 +3417,7 @@ test("visual tuning pass: locale formatting, MoneyColor, Toast DE source, /hf st
     eq(compactF.totalVal:GetText(), "116g", "116g 99s compact total floors to 116g")
     eq(compactF.splitVal1:GetText(), "40g", "compact raw split matches whole-gold rounding >= 100g (40g)")
     eq(compactF.splitVal2:GetText(), "76g", "compact items split matches whole-gold rounding >= 100g (76g; 40+76 <= 116)")
-    eq(compactF.lootRows[1].qty:GetText(), "4×", "compact HUD loot row uses dedicated right-aligned N× quantity column")
+    eq(compactF.lootRows[1].qty:GetText(), "×4", "compact HUD loot row keeps the count at the name, apart from the value of all")
     eq(sessF.lootRows[1].qty:GetText(), "4×", "Session window loot row uses unified N× quantity")
     nsDE.Window.Show("stats")
     nsDE.Window.Refresh()
@@ -3778,6 +3800,7 @@ test("30. HUD top-anchor migration, drag normalization & steady New-session rese
     eq(ns0.db.hud.point, "TOPRIGHT", "default HUD point is TOPRIGHT")
     eq(ns0.db.hud.relPoint, "TOPRIGHT", "default HUD relPoint is TOPRIGHT")
     ns0.db.hud.shown = true
+    ns0.db.hud.showLootTicker = false
     ns0.HUD.Refresh()
     local c0
     for i = 1, #env0.state.frames do
@@ -7358,6 +7381,7 @@ dofile("tests/sessions.lua")(test, eq, boot)
 dofile("tests/actions.lua")(test, eq, boot, registerSulthrazeItems)
 dofile("tests/perf_regressions.lua")(test, eq, boot)
 dofile("tests/costs.lua")(test, eq, boot)
+dofile("tests/loot_list.lua")(test, eq, boot)
 
 if failed > 0 then
     io.stderr:write(("\n%d passed, %d FAILED\n"):format(passed, failed))

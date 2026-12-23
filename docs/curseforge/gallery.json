@@ -2,13 +2,19 @@
   {
     "file": "gallery-farms-en.png",
     "title": "Know what your farming pays",
-    "description": "Gold per hour, session value and the last run in the compact HUD. An asterisk marks an estimate. All pictures use sample data.",
+    "description": "Gold per hour, session value, the last run and your best loot in the compact HUD. An asterisk marks an estimate. All pictures use sample data.",
     "featured": true
   },
   {
     "file": "showcase-overview-en.png",
     "title": "Which farm pays best?",
     "description": "Dungeons and open-world zones by gold per hour. The typical run is the median of your last three to five full runs. Sample data.",
+    "featured": false
+  },
+  {
+    "file": "gallery-loot-en.png",
+    "title": "Your loot, worth most first",
+    "description": "One row per item with the value of all of them. New drops light up, and the tooltip shows count, price and source. Sample data.",
     "featured": false
   },
   {

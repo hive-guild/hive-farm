@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.5.0
+
+### English
+
+The loot list in the HUD now adds up the same items, puts the most valuable first and is on from the start.
+
+- **Restart WoW once:** This update adds a new file, so a `/reload` isn't enough.
+- **Loot list:** Every item gets one row, with its count next to the name and the value of all of them on the right. The update turns the list on once for everyone. If you'd rather not have it, switch it off under **HUD → Loot list** and it stays off.
+- **Your order:** The most valuable item comes first. Click **by value** above the list to put the newest drops on top, or choose it under **HUD → Sort by**.
+- **New drops light up:** For a few seconds you see what just came in, like **+4**. If the item ranks further down, it borrows the last row for that time.
+- **The rest at a glance:** Instead of just **More**, the list tells you how many items it isn't showing and what they're worth.
+- **New tooltip:** Point at an item for a large icon, the total, how it adds up and where the price comes from. Hold **Shift** for WoW's own tooltip.
+
+### Deutsch
+
+Die Lootliste im HUD rechnet gleiche Items jetzt zusammen, zeigt das Wertvollste zuerst und ist von Anfang an dabei.
+
+- **WoW einmal neu starten:** Mit dem Update kommt eine neue Datei dazu, ein `/reload` reicht deshalb nicht.
+- **Lootliste:** Jedes Item bekommt eine Zeile. Die Anzahl steht am Namen, rechts der Wert für alle zusammen. Das Update schaltet die Liste einmal bei allen ein. Magst du sie nicht, schalte sie unter **HUD → Lootliste** aus, dann bleibt sie auch aus.
+- **Deine Reihenfolge:** Oben steht das Wertvollste. Ein Klick auf **nach Wert** über der Liste holt die neuesten Drops nach oben. Das geht auch unter **HUD → Sortieren nach**.
+- **Neue Drops leuchten auf:** Ein paar Sekunden lang siehst du, was gerade dazukam, zum Beispiel **+4**. Steht das Item weiter unten, leiht es sich so lange die letzte Zeile.
+- **Der Rest auf einen Blick:** Statt nur **Mehr** steht dort jetzt, wie viele Items noch fehlen und was sie wert sind.
+- **Neuer Tooltip:** Fahr mit der Maus über ein Item und du siehst ein großes Icon, den Gesamtwert, die Rechnung dahinter und woher der Preis kommt. Mit gehaltener **Shift-Taste** kommt der Tooltip von WoW.
+
 ## 1.4.2
 
 ### English

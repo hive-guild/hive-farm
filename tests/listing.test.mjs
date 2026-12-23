@@ -242,9 +242,9 @@ test("the page opens with the question every farmer has and shows each claim in 
   assert.match(project.summary, /gold farming.*WoW Forever.*gold per hour \(GPH\).*dungeon timer.*instance lockouts/i);
   // CurseForge only finds the straight apostrophe people type.
   assert.match(project.summary, /Zul'Farrak \(ZF\)/);
-  assert.equal(entries.length, 9);
+  assert.equal(entries.length, 10);
   assert.deepEqual(entries.slice(0, 4).map(e => e.file), [
-    "gallery-farms-en.png", "showcase-overview-en.png", "gallery-sessions-en.png", "gallery-session-en.png",
+    "gallery-farms-en.png", "showcase-overview-en.png", "gallery-loot-en.png", "gallery-sessions-en.png",
   ]);
   assert.equal(entries[0].featured, true);
   assert.ok(!draft.body.includes(entries[0].file));
@@ -254,11 +254,11 @@ test("the page opens with the question every farmer has and shows each claim in 
   const source = readFileSync(new URL("../docs/curseforge/vorschau.html", import.meta.url), "utf8");
   const html = source.split('id="description"')[1].split("<aside>")[0];
   assert.equal(html.split(entries[0].file).length, 2);
-  assert.equal(html.match(/<img\b/g).length, 7);
+  assert.equal(html.match(/<img\b/g).length, 8);
   const text = draft.body.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
   for (const claim of [
     /What did your last hour of farming really pay\?.*gold per hour.*WoW Forever/, /\/hf start before your first pull/,
-    /median of your last three to five full runs/, /last 30 sessions/, /older gear stays put/, /five instances per hour/,
+    /median of your last three to five full runs/, /last 30 sessions/, /by item, worth most first.*newest on top/, /older gear stays put/, /five instances per hour/,
     /TradeSkillMaster.*Auctionator.*NaowhForever.*Goldwright.*AuctionDB \(AHDB\).*Auctioneer.*auxForever.*vendor/,
     /\/hf gold.*before expenses/, /Jang'thraze.*Sang'thraze.*Sul'thraze the Lasher.*goes back on by itself/,
     /Mail and auction house payouts are not tracked/, /English and German/,
@@ -267,7 +267,7 @@ test("the page opens with the question every farmer has and shows each claim in 
   assert.doesNotMatch(text, /put your usual weapon back|New in \d|\b1\.\d\.\d\b(?<!1\.60\.1)/i);
   assert.doesNotMatch(draft.body, /(?<!HIVE )\bFarm\b/);
   // Headings carry the structure where WowUp drops every style.
-  assert.equal(draft.body.match(/<h2>/g).length, 5);
+  assert.equal(draft.body.match(/<h2>/g).length, 6);
 });
 
 test("the four Hub images follow the current gallery without older duplicate slots", () => {
@@ -339,7 +339,7 @@ test("verified picture URLs are inserted only into the outgoing copy", async () 
   const verified = await verifyGallery(entries, [previous, ...upload], cdn);
   const html = publicDescription(draft.body, verified, banner);
   assert.match(html, /src="https:\/\/media\.forgecdn\.net\/attachments\/1900\/1\/showcase-overview-en-/);
-  assert.match(html, /src="https:\/\/media\.forgecdn\.net\/attachments\/1900\/2\/gallery-sessions-en-/);
+  assert.match(html, /src="https:\/\/media\.forgecdn\.net\/attachments\/1900\/2\/gallery-loot-en-/);
   assert.ok(!html.includes("art/"));
   assert.ok(draft.body.includes('src="art/'));
   assert.ok(!html.includes(upload[0].url));

@@ -28,7 +28,7 @@
       "Addon-Liste": "https://warcraftmaps.com/addons",
       "Kontakt prüfen": "https://warcraftmaps.com/about"
     },
-    "text": "HIVE Farm was missing from the WoW Forever addon list on 22 December 2026. Could you review HIVE Farm for “Made for Forever”?\n\nHIVE Farm 1.4.0 tracks loot, gold per hour and dungeon runs. It’s built for WoW Forever 1.60.1 (Interface 16001). The UI is available in English and German.\n\nDownload\nhttps://www.curseforge.com/wow/addons/hive-farm\n\nSource and interface version\nhttps://github.com/hive-guild/hive-farm/blob/v1.4.0/HIVEFarm/HIVEFarm.toc"
+    "text": "HIVE Farm was missing from the WoW Forever addon list on 22 December 2026. Could you review HIVE Farm for “Made for Forever”?\n\nHIVE Farm 1.5.0 tracks loot, gold per hour and dungeon runs. It’s built for WoW Forever 1.60.1 (Interface 16001). The UI is available in English and German.\n\nDownload\nhttps://www.curseforge.com/wow/addons/hive-farm\n\nSource and interface version\nhttps://github.com/hive-guild/hive-farm/blob/v1.5.0/HIVEFarm/HIVEFarm.toc"
   },
   {
     "id": "wowup",
@@ -46,7 +46,7 @@
       "Bisherige Anfragen": "https://github.com/WowUp/WowUp/issues?q=is%3Aissue%20%22hive-guild%2Fhive-farm%22",
       "Eigene Anfrage #1806": "https://github.com/WowUp/WowUp/issues/1806"
     },
-    "text": "Could you add HIVE Farm to the WowUp Hub for WoW Forever? Both files download from GitHub, but the Hub search and fingerprint check don’t find it.\n\nhttps://github.com/hive-guild/hive-farm/releases/tag/v1.4.0\n\nThe release includes HIVEFarm-1.4.0-forever.zip and release.json. Both the TOC and the release metadata specify interface 16001."
+    "text": "Could you add HIVE Farm to the WowUp Hub for WoW Forever? Both files download from GitHub, but the Hub search and fingerprint check don’t find it.\n\nhttps://github.com/hive-guild/hive-farm/releases/tag/v1.5.0\n\nThe release includes HIVEFarm-1.5.0-forever.zip and release.json. Both the TOC and the release metadata specify interface 16001."
   },
   {
     "id": "wago",

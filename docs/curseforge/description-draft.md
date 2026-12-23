@@ -12,6 +12,12 @@
 
 <p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-sessions-en.png" alt="Past sessions in HIVE Farm with main spot, date, duration, gold received and gold per hour. Sample data." style="width:100%;display:block;border-radius:4px"/></a></p>
 
+<h2>See what your loot is worth</h2>
+
+<p>The HUD lists your loot by item, worth most first. 34 Mageweave Cloth take one row, with the value of all of them on the right. A new drop lights up for a moment, even if it ranks further down. Want the newest on top? Click the sorting above the list. Point at an item to see how its value adds up.</p>
+
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-loot-en.png" alt="The loot list in the HIVE Farm HUD: one row per item with its total value, a fresh drop lit up, and the tooltip with count and price. Sample data." style="width:100%;display:block;border-radius:4px"/></a></p>
+
 <h2>Less bag work between pulls</h2>
 
 <ul>

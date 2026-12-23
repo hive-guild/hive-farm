@@ -560,6 +560,14 @@ local function leaveAndReset(env, ns, zone, name)
     env.FireEvent("CHAT_MSG_SYSTEM", env.INSTANCE_RESET_SUCCESS:format(name))
 end
 
+-- The highlight of a fresh drop ends with a timer of five seconds.
+local function endFreshDrops(env)
+    for i = 1, #env.state.timers do -- a drop from this very second starts the next timer
+        local t = env.state.timers[i]
+        if t.delay == 5 and not t._ran then t._ran = true; t.cb() end
+    end
+end
+
 local function refreshAll(ns)
     ns.HUD.Refresh()
     if ns.Window and ns.Window.Refresh then ns.Window.Refresh() end
@@ -598,6 +606,7 @@ end
 local function instanceEnv(locale, freeSlots)
     local de = locale == "deDE"
     local env, ns = boot({ locale = locale, now = 1700000000, money = 2500000, enchanter = true })
+    ns.db.hud.shown = false -- loot from building the scene should not light up
     setupItems(env, ns)
     setBags(env, 30)
     env.FireEvent("BAG_UPDATE_DELAYED")
@@ -715,6 +724,7 @@ local function instanceEnv(locale, freeSlots)
     checkUniqueLoot(env)
     env.FireEvent("LOOT_OPENED")
     refreshAll(ns)
+    ns.HUD.SetShown(true)
     return env, ns
 end
 
@@ -759,6 +769,7 @@ local function hudSet(locale, mode)
         n.db.hud.showLootTicker = true
         n.Emit("HUD_CHANGED")
         runWorldSession(e, n, false)
+        endFreshDrops(e)
         refreshAll(n)
         snapshot(e, prefix .. "b-running-" .. tag, HUD_FOCUS)
         if mode == "compact" then
@@ -807,6 +818,7 @@ local function hudSet(locale, mode)
     do
         local e, n = instanceEnv(locale)
         finishDropToast(e)
+        endFreshDrops(e)
         n.HUD.SetMode(mode)
         refreshAll(n)
         snapshot(e, prefix .. "c-instance-" .. tag, HUD_FOCUS)
@@ -820,6 +832,53 @@ local function hudSet(locale, mode)
             snapshot(e, fname, HUD_FOCUS)
         end
     end
+end
+
+-- The loot list: both orders, fresh drops and the tooltip of a stack, a drop worth disenchanting and an open price.
+local function lootSet(locale)
+    local e, n = worldEnv(locale)
+    local TIP_FOCUS = { "HIVEFarmHUD", "HIVEFarmLootTip" }
+    n.Tracker.StartSession()
+    e.state.now = e.state.now + 900
+    money(e, 9, 12, 40)
+    loot(e, 14344, 2)
+    loot(e, 12364)
+    loot(e, 4338, 34)
+    loot(e, 14047, 22)
+    loot(e, 9999, 11)
+    loot(e, 4306, 18)
+    loot(e, 7973, 9)
+    e.state.now = e.state.now + 2170
+    endFreshDrops(e)
+    refreshAll(n)
+    local tile
+    for _, f in ipairs(e.state.frames) do if f.lootBlock then tile = f end end
+    local function hover(i, name)
+        local r = tile.lootRows[i]
+        r._scripts.OnEnter(r)
+        snapshot(e, "loot-tip-" .. name .. "-" .. locale, TIP_FOCUS)
+        r._scripts.OnLeave(r)
+    end
+    snapshot(e, "loot-value-" .. locale, HUD_FOCUS)
+    hover(3, "stack")
+    loot(e, 14047, 4)
+    snapshot(e, "loot-fresh-" .. locale, HUD_FOCUS)
+    e.state.now = e.state.now + 130
+    endFreshDrops(e)
+    n.db.hud.frameless = true
+    n.Emit("HUD_CHANGED")
+    snapshot(e, "loot-frameless-" .. locale, HUD_FOCUS)
+    n.db.hud.frameless = false
+    tile.lootSortBtn:Click()
+    snapshot(e, "loot-latest-" .. locale, HUD_FOCUS)
+    hover(1, "latest")
+
+    e, n = instanceEnv(locale)
+    finishDropToast(e)
+    endFreshDrops(e)
+    refreshAll(n)
+    for _, f in ipairs(e.state.frames) do if f.lootBlock then tile = f end end
+    hover(2, "gear")
 end
 
 local function windowSet(locale, tabs)
@@ -1050,6 +1109,12 @@ local function deniedSet(locale)
         n.Lockouts.RecordSlot("Zul'Farrak", 209, e.state.now - age)
     end
     n.HUD.SetMode("compact")
+    n.db.hud.shown = false
+    loot(e, 4338, 41)
+    loot(e, 9477)
+    loot(e, 9476)
+    loot(e, 9999, 8)
+    n.HUD.SetShown(true)
     refreshAll(n)
     snapshot(e, "hud-compact-limit-" .. locale, HUD_FOCUS)
     n.Lockouts.ClearAll()
@@ -1497,6 +1562,7 @@ for _, locale in ipairs({ "deDE", "enUS" }) do
     toastSet(locale)
     windowSet(locale, { "session", "stats", "prices", "hud" })
     recapSet(locale)
+    lootSet(locale)
     raidSet(locale)
     longNamesSet(locale)
     valueSet(locale)

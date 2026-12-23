@@ -14,12 +14,13 @@ Gold per hour, loot value, dungeon run times, and 5/hour instance lockouts for *
 
 ## Getting started
 
-> **Updating to 1.4.0?** Restart WoW once. A `/reload` isn't enough, because there are new fonts and a new logo. Confirm your version with `/hf status`.
+> **Updating to 1.5.0?** Restart WoW once. A `/reload` isn't enough, because there is a new file. Confirm your version with `/hf status`.
 
 1. **Start your session:** Press **Start** or type `/hf start` before your first pull. The dungeon timer starts automatically at the portal, while loot tracking only runs after you start a session. If you'd rather not think about it, turn on **HUD → Start in instances** (off by default). HIVE Farm waits until at least 60 seconds have passed before projecting gold per hour.
 2. **Keep farming across reloads:** Active sessions survive `/reload`, logouts, and quick character swaps. Click **New** then **Sure?** when you want a fresh session; your best times and lifetime stats stay untouched.
 3. **Pick your layout:** Use the arrows next to the gear icon (or `/hf swap`) to switch between the compact tile and the micro bar. Both layouts work with or without a background (frameless mode). Click the gear icon or type `/hf` to open the main window.
-4. **Set an optional goal:** Click the gold figure on the micro bar or type `/hf goal 150`. The compact tile shows how long it will take at your current rate. Use `/hf goal` to check your target and `/hf goal 0` to turn it off.
+4. **Read your loot at a glance:** The compact tile lists your loot with one row per item, the count next to its name and the value of all of them on the right. Click **by value** to switch to **newest first**. A new drop lights up for a few seconds, and the number at the top right adds up what the list doesn't show. Point at an item to see how its value adds up, or hold **Shift** for WoW's own tooltip. Turn the list off under **HUD → Loot list**.
+5. **Set an optional goal:** Click the gold figure on the micro bar or type `/hf goal 150`. The compact tile shows how long it will take at your current rate. Use `/hf goal` to check your target and `/hf goal 0` to turn it off.
 
 ## Loot value, received gold & stats
 
@@ -44,7 +45,7 @@ Gold per hour, loot value, dungeon run times, and 5/hour instance lockouts for *
 ## Prices, runes & Zul'Farrak swords
 
 - **Price source order:** Under **Prices**, drag **TradeSkillMaster**, **Auctionator**, **NaowhForever**, **Goldwright**, **AuctionDB (AHDB)**, **Auctioneer**, **auxForever**, and the **Vendor sell price** fallback into your preferred order. The first available price wins. Price addons you don't have share one line below the list. With TradeSkillMaster installed you can pick `DBMinBuyout`, `DBMarket`, `DBRegionSaleAvg`, or `AHDBMinBuyout`.
-- **Per-item price rules (right-click & `/hf price`):** Right-click any item in the **Session** loot list or compact HUD drop list to switch it between **Automatic**, **Market value (AH)**, **Vendor price**, or a **Custom price** (`2g 50s`, `1.5`, `50s`, or click **0g** to ignore clams and containers you open instead of selling).
+- **Per-item price rules (right-click & `/hf price`):** Right-click any item in the **Session** loot list or compact HUD loot list to switch it between **Automatic**, **Market value (AH)**, **Vendor price**, or a **Custom price** (`2g 50s`, `1.5`, `50s`, or click **0g** to ignore clams and containers you open instead of selling).
   - **Vendor price** updates your session and gold per hour without authorizing automatic vendor sales or disenchanting. Turn on **Also offer at merchant** inside the same menu (or Shift-click a row) only when you want the vendor button to sell that item for you.
   - **Market value** and **Custom price** rules persist across sessions, keep the item protected at the merchant and from low-bag junk deletion, and apply exact custom copper with no 5% auction cut (counted as an estimate when above `0g`).
   - Open **Prices → Item rules** to review, edit, or clear every saved rule, drag an item straight from your bags onto the drop bar to price it before your first pull, or run `/hf price [Item] auto | ah | vendor | sell | 2g50s | 0`.
