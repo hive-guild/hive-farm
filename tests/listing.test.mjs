@@ -241,7 +241,7 @@ test("the page opens with the question every farmer has and shows each claim in 
   assert.match(project.title, /^HIVE Farm . Gold per Hour, Loot Tracker, Dungeon Timer & Instance Lockouts$/);
   assert.match(project.summary, /gold farming.*WoW Forever.*gold per hour \(GPH\).*dungeon timer.*instance lockouts/i);
   // CurseForge only finds the straight apostrophe people type.
-  assert.match(project.summary, /Zul'Farrak \(ZF\)/);
+  assert.match(project.summary, /Zul'Farrak/);
   assert.equal(entries.length, 10);
   assert.deepEqual(entries.slice(0, 4).map(e => e.file), [
     "gallery-farms-en.png", "showcase-overview-en.png", "gallery-loot-en.png", "gallery-sessions-en.png",

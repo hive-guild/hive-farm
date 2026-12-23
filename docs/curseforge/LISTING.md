@@ -10,7 +10,7 @@ Die [Datei für 1.5.0](https://www.curseforge.com/wow/addons/hive-farm/files/105
 | --- | --- |
 | [Projekt](https://www.curseforge.com/wow/addons/hive-farm) | `1863739` · `hive-farm` · `flyleaf_` |
 | Titel | HIVE Farm – Gold per Hour, Loot Tracker, Dungeon Timer & Instance Lockouts |
-| Kurztext · 204 von 256 Zeichen | See what your gold farming really pays in WoW Forever: gold per hour (GPH), loot value, dungeon timer and instance lockouts, with one-click vendor and disenchant, from Zul'Farrak (ZF) to open-world spots. |
+| Kurztext · 199 von 256 Zeichen | See what your gold farming really pays in WoW Forever: gold per hour (GPH), loot value, dungeon timer and instance lockouts, with one-click vendor and disenchant, from Zul'Farrak to open-world spots. |
 | Hauptkategorie | Auction & Economy |
 | Weitere Kategorien | Bags & Inventory, Enchanting |
 | Client | World of Warcraft Forever 1.60.1 · Interface `16001` · Englisch und Deutsch |
