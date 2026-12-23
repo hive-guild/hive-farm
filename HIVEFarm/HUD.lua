@@ -22,6 +22,7 @@ local lastEffScale = nil
 local lootExpanded = false
 local lootOffset = 0
 local lootHeld, lootSeen = false, 0 -- keep a scrolled list in place, and the last drop it has drawn
+local lootWheel = false -- drawing for the mouse wheel: rows move under the mouse on purpose
 local LOOT_MAX_EXPANDED = 8
 local NO_ITEMS = {}
 local FRESH_SECONDS = 5
@@ -467,16 +468,17 @@ local function freshQty(entry, now)
 end
 
 -- Sorted by value, a drop further down would go unnoticed. The best one takes the last row for a moment, unless
--- that row's own item just dropped and is worth more. Under the mouse the last row keeps what it shows.
+-- that row's own item just dropped and is worth more. With the newest first, fresh drops are on top anyway.
+-- Under the mouse the last row keeps what it shows, until the wheel moves the list.
 local function lastRowItem(items, last, row, now)
-    if lootOffset > 0 then return nil end
+    if lootOffset > 0 or lootWheel then return nil end
     if row:IsShown() and row:IsMouseEnabled() and row:IsMouseOver() then
         for i = last + 1, #items do
             if items[i] == row._item then return items[i] end
         end
         return nil
     end
-    if not next(freshDrops) then return nil end
+    if ns.db.hud.lootSort == "latest" or not next(freshDrops) then return nil end
     local best, bestValue
     for i = last, #items do
         local qty = freshQty(items[i], now)
@@ -936,8 +938,9 @@ local function buildCompact(parent)
         local step = (ns.PlainNum(delta) and delta > 0) and -1 or 1
         local nextOff = math.max(0, math.min(maxOff, lootOffset + step))
         if nextOff ~= lootOffset then
-            lootOffset, lootHeld = nextOff, false
+            lootOffset, lootHeld, lootWheel = nextOff, false, true
             HUD.Refresh()
+            lootWheel = false
         end
     end)
     f.lootLine = f.lootBlock:CreateTexture(nil, "ARTWORK")
@@ -1093,7 +1096,6 @@ local function ensureLootRows(f)
     end)
     sortBtn:SetScript("OnClick", function(self)
         ns.db.hud.lootSort = ns.db.hud.lootSort == "latest" and "value" or "latest"
-        lootOffset, lootHeld = 0, false
         ns.Emit("HUD_CHANGED")
         sortTip(self)
     end)
@@ -2319,6 +2321,12 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
     local showLoot = cfg.showLootTicker and true or false
     local items = showLoot and lootItems() or NO_ITEMS
     local totalDrops = #items
+    local sortKey = cfg.lootSort == "latest" and "latest" or "value"
+    if f._lootOrder ~= sortKey then
+        -- A new order starts at its top, whether it was picked here or in the settings
+        f._lootOrder = sortKey
+        lootOffset, lootHeld = 0, false
+    end
     if totalDrops == 0 then
         lootExpanded = false
         lootOffset, lootHeld = 0, false
@@ -2349,7 +2357,6 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
             f.lootTitle:SetTextColor(ltCol[1], ltCol[2], ltCol[3], 1)
         end
         local shown = (totalDrops > 0) and math.min(maxRows, totalDrops - lootOffset) or 0
-        local sortKey = cfg.lootSort == "latest" and "latest" or "value"
         f.lootSortBtn:SetShown(totalDrops > 1)
         if f._lootSortLbl ~= sortKey or f._lootSortFl ~= fl then
             f._lootSortLbl, f._lootSortFl = sortKey, fl
@@ -2428,14 +2435,17 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
         f.lootFoot:SetShown(showFoot)
         if showFoot then
             local rest = totalDrops - shown
+            -- Scrolled, the rest is above and below, so "more" would point the wrong way
+            local restText = lootOffset > 0 and L.LOOT_HIDDEN_N or L.LOOT_MORE_N
             local restValue = -shownValue
             for i = 1, totalDrops do
                 if not items[i].pendingQualityCheck then restValue = restValue + (items[i].totalValue or 0) end
             end
-            if f._lootRest ~= rest or f._lootRestValue ~= restValue or f._lootWide ~= lootExpanded or f._lootSort ~= sortKey then
+            if f._lootRestText ~= restText or f._lootRest ~= rest or f._lootRestValue ~= restValue or f._lootWide ~= lootExpanded or f._lootSort ~= sortKey then
                 f._lootRest, f._lootRestValue, f._lootWide, f._lootSort = rest, restValue, lootExpanded, sortKey
+                f._lootRestText = restText
                 local lbl = f.lootExpandBtn.lbl
-                local short = lootExpanded and L.LOOT_LESS or L.LOOT_MORE_N:format(rest)
+                local short = lootExpanded and L.LOOT_LESS or restText:format(rest)
                 lbl:SetText(restValue > 0 and not lootExpanded and (short .. " · " .. ns.FormatGold(restValue, true)) or short)
                 local room = TILE_W - 20 - 2 - measureTextW(f.lootTitle, 30) - 6 - measureTextW(f.lootSortBtn.lbl, 50) - 10
                 if measureTextW(lbl, 40) + 17 > room then lbl:SetText(short) end
@@ -2451,7 +2461,7 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
         f.lootRestLbl:SetShown(restLine)
         f.lootRestVal:SetShown(restLine and f._lootRestValue > 0)
         if restLine then
-            f.lootRestLbl:SetText(L.LOOT_MORE_N:format(f._lootRest))
+            f.lootRestLbl:SetText(f._lootRestText:format(f._lootRest))
             f.lootRestLbl:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
             f.lootRestVal:SetText(ns.FormatGold(f._lootRestValue, true))
             local rc = UI.MoneyColorNum(f._lootRestValue, false)

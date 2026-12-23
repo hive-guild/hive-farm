@@ -210,6 +210,51 @@ return function(test, eq, boot)
         end
     end)
 
+    local function many(e, loot, count)
+        for i = 1, count do
+            local id = 6200 + i
+            e.state.items[id] = { id = id, name = "Item" .. i, quality = 1, sellPrice = 1000 * (count + 1 - i), icon = 1,
+                bindType = 0, classID = 7, link = ("|cffffffff|Hitem:%d::::::::60:::::::|h[Item%d]|h|r"):format(id, i) }
+        end
+        for i = 1, count do loot(6200 + i, 1, 1) end
+    end
+
+    test("Scrolling back with the mouse on the last row shows every row again", function()
+        for _, order in ipairs({ "value", "latest" }) do
+            local e, n, tile, loot, names, settle = setup()
+            n.db.hud.lootSort = order
+            many(e, loot, 6)
+            settle()
+            local top = names()
+            local function scroll(d) tile.lootBlock._scripts.OnMouseWheel(tile.lootBlock, d) end
+            tile.lootRows[3]._mouseOver = true
+            scroll(-1); scroll(-1); scroll(1); scroll(1)
+            eq(names(), top, order)
+            n.HUD.Refresh()
+            eq(names(), top, order)
+        end
+    end)
+
+    test("With the newest first nothing is borrowed, and a new order starts at its top from the settings too", function()
+        local e, n, tile, loot, names, settle = setup()
+        many(e, loot, 10)
+        n.db.hud.lootSort = "latest"
+        n.Emit("HUD_CHANGED")
+        eq(names(), "Item10, Item9, Item8", "the valuable fresh ones below stay below")
+        settle()
+        tile.lootBlock._scripts.OnMouseWheel(tile.lootBlock, -1)
+        eq(names(), "Item9, Item8, Item7")
+        n.Window.Show("hud")
+        local seg = find(e, "sortSeg").sortSeg
+        seg.buttons[1]:Click()
+        eq(names(), "Item1, Item2, Item3")
+        tile.lootBlock._scripts.OnMouseWheel(tile.lootBlock, -1)
+        eq(tile.lootExpandBtn.lbl:GetText():find(n.L.LOOT_HIDDEN_N:format(7), 1, true), 1, "above and below, not just more")
+        seg.buttons[2]:Click()
+        eq(names(), "Item10, Item9, Item8")
+        eq(tile.lootExpandBtn.lbl:GetText():find(n.L.LOOT_MORE_N:format(7), 1, true), 1)
+    end)
+
     test("The expanded loot list adds up what still doesn't fit", function()
         local e, n, tile, loot, _, settle = setup()
         for i = 1, 12 do
@@ -224,6 +269,11 @@ return function(test, eq, boot)
         eq(tile.lootRestLbl:IsShown(), true)
         eq(tile.lootRestLbl:GetText(), n.L.LOOT_MORE_N:format(4))
         eq(tile.lootRestVal:GetText(), n.FormatGold(10000, true), "1 + 2 + 3 + 4 of ten silver each")
+        tile.lootBlock._scripts.OnMouseWheel(tile.lootBlock, -1)
+        eq(tile.lootRestLbl:GetText(), n.L.LOOT_HIDDEN_N:format(4), "the most valuable one is above now")
+        eq(tile.lootRestVal:GetText(), n.FormatGold(18000, true))
+        tile.lootBlock._scripts.OnMouseWheel(tile.lootBlock, 1)
+        eq(tile.lootRestLbl:GetText(), n.L.LOOT_MORE_N:format(4))
         local tall = tile.lootBlock:GetHeight()
         tile.lootExpandBtn._scripts.OnClick(tile.lootExpandBtn)
         eq(tile.lootRestLbl:IsShown(), false)
