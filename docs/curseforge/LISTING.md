@@ -2,7 +2,7 @@
 
 [Lokale Vorschau](vorschau.html) · [Plan und Texte](../reichweite/README.md) · [CurseForge-Dateien](https://www.curseforge.com/wow/addons/hive-farm/files/all) · [Changelog](../../CHANGELOG.md)
 
-Die [Dateien](https://www.curseforge.com/wow/addons/hive-farm/files/all) gehören zu WoW Forever 1.60.1. Die Vorschau zeigt Beispielwerte und simuliert das Layout von CurseForge und WowUp.
+Die [Datei für 1.4.0](https://www.curseforge.com/wow/addons/hive-farm/files/10538324) gehört zu WoW Forever 1.60.1. Die Vorschau zeigt Beispielwerte und simuliert das Layout von CurseForge und WowUp.
 
 ## Projektfelder
 
@@ -22,7 +22,7 @@ Der neue Titel nennt „Loot Tracker“ und „Dungeon Timer“ wörtlich, weil 
 
 ## Galerie in dieser Reihenfolge
 
-Seit 1.4.0 im selben Rahmen wie HIVE Combat: 2560 x 1440, großer Titel links oben, Logo rechts oben, die Ansicht als Hauptsache und je Punkt ein kurzer Satz. Das Titelbild steht über dem Einstieg, fünf weitere Bilder stehen in der Beschreibung. Die [Vorlage](description-draft.md) nutzt relative Bildpfade. Bilder, die noch hochgeladen werden müssen, stehen unter `pending` in den [Projektfeldern](project.json).
+Seit 1.4.0 im selben Rahmen wie HIVE Combat: 2560 x 1440, großer Titel links oben, Logo rechts oben, die Ansicht als Hauptsache und je Punkt ein kurzer Satz. Das Titelbild steht über dem Einstieg, fünf weitere Bilder stehen in der Beschreibung. Die [Vorlage](description-draft.md) nutzt relative Bildpfade. Seit dem 23.12.2026 liegen genau diese neun Bilder auf CurseForge. Neue Bilder, die noch hochgeladen werden müssen, stehen unter `pending` in den [Projektfeldern](project.json).
 
 1. [Gold pro Stunde](art/gallery-farms-en.png) zeigt die Kompakt-Kachel mit Rate, Sessionwert und dem letzten Run.
 2. [Farmspots](art/showcase-overview-en.png) vergleicht Dungeons und offene Gebiete nach Gold pro Stunde.
