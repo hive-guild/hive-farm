@@ -1,6 +1,6 @@
 # KI offen nennen
 
-Stand 23. Dezember 2026. Der erste Satz steht in der [README](../../README.md), auf CurseForge noch nicht. Die übrigen Texte sind Entwürfe.
+Stand 23. Dezember 2026. Der erste Text steht in der [README](../../README.md) und am Ende der [CurseForge-Seite](https://www.curseforge.com/wow/addons/hive-farm). Die übrigen Texte sind Entwürfe.
 
 „AI helped with code“ aus den bisherigen Vorlagen ist zu klein formuliert. In der öffentlichen Git-Historie stammen 91 von 121 Commits direkt von KI-Agenten. Wer nachschaut, sieht das sofort.
 
