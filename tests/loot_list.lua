@@ -126,6 +126,32 @@ return function(test, eq, boot)
         eq(names(), quiet)
         tile.lootRows[3]._mouseOver = false
         settle()
+        -- A borrowed row stays under the mouse, past the highlight too, and goes back when the mouse leaves
+        loot(4306)
+        local last = tile.lootRows[3]
+        local borrowed = "Large Brilliant Shard, Huge Emerald, Silk Cloth"
+        eq(names(), borrowed)
+        last._mouseOver = true
+        last._scripts.OnEnter(last)
+        loot(9999)
+        eq(names(), borrowed, "a better drop doesn't push it away")
+        settle()
+        eq(names(), borrowed)
+        eq(e.HIVEFarmLootTip.name:GetText(), "Silk Cloth")
+        eq(last.add:IsShown(), false)
+        last._mouseOver = false
+        last._scripts.OnLeave(last)
+        eq(names(), quiet)
+        -- Click-through in combat: the mouse no longer counts
+        last._mouseOver = true
+        e.state.combat = true
+        e.FireEvent("PLAYER_REGEN_DISABLED")
+        loot(4306)
+        eq(names(), borrowed)
+        e.state.combat = false
+        last._mouseOver = false
+        e.FireEvent("PLAYER_REGEN_ENABLED")
+        settle()
         -- A late timer never adds an old drop to a new one
         loot(4338, 1)
         loot(4338, 2, 30)
@@ -146,6 +172,65 @@ return function(test, eq, boot)
         for i = timers + 1, #e.state.timers do assert(e.state.timers[i].delay ~= 5, "no highlight timer in the micro bar") end
         n.HUD.SetMode("compact")
         eq(tile.lootRows[1].add:IsShown(), false)
+    end)
+
+    test("A cheap drop never pushes a better fresh one out of the last row", function()
+        local _, _, tile, loot, names, settle = setup()
+        loot(14344, 2); loot(12364); loot(14047, 9)
+        settle()
+        loot(14047, 4); loot(4306)
+        eq(names(), "Large Brilliant Shard, Huge Emerald, Runecloth")
+        eq(tile.lootRows[3].add:GetText(), "+4")
+        loot(4338, 8)
+        eq(names(), "Large Brilliant Shard, Huge Emerald, Mageweave Cloth", "8 cloth are worth more than 4")
+    end)
+
+    test("A scrolled loot list stays in place when its top item drops again", function()
+        for _, order in ipairs({ "value", "latest" }) do
+            local e, n, tile, loot, names, settle = setup()
+            n.db.hud.lootSort = order
+            for i = 1, 10 do
+                local id = 6000 + i
+                e.state.items[id] = { id = id, name = "Item" .. i, quality = 1, sellPrice = 1000 * (11 - i), icon = 1, bindType = 0,
+                    classID = 7, link = ("|cffffffff|Hitem:%d::::::::60:::::::|h[Item%d]|h|r"):format(id, i) }
+            end
+            for i = 10, 1, -1 do loot(6000 + i, 1, 1) end
+            settle()
+            local function scroll(d) tile.lootBlock._scripts.OnMouseWheel(tile.lootBlock, d) end
+            for _ = 1, 5 do scroll(-1) end
+            eq(names(), "Item6, Item7, Item8")
+            loot(6006, 9)
+            eq(names(), "Item5, Item7, Item8", order .. ": the rows around it stay")
+            loot(6001)
+            eq(names(), "Item5, Item7, Item8")
+            scroll(-1)
+            eq(names(), "Item7, Item8, Item9", "the wheel still moves it")
+            for _ = 1, 9 do scroll(1) end
+            eq(tile.lootRows[1]._item, (order == "latest" and n.Tracker.GetLatestItems() or n.Tracker.GetSortedItems())[1])
+        end
+    end)
+
+    test("The expanded loot list adds up what still doesn't fit", function()
+        local e, n, tile, loot, _, settle = setup()
+        for i = 1, 12 do
+            local id = 6100 + i
+            e.state.items[id] = { id = id, name = "Item" .. i, quality = 1, sellPrice = 1000 * i, icon = 1, bindType = 0, classID = 7,
+                link = ("|cffffffff|Hitem:%d::::::::60:::::::|h[Item%d]|h|r"):format(id, i) }
+            loot(id)
+        end
+        settle()
+        tile.lootExpandBtn._scripts.OnClick(tile.lootExpandBtn)
+        eq(tile.lootExpandBtn.lbl:GetText(), n.L.LOOT_LESS)
+        eq(tile.lootRestLbl:IsShown(), true)
+        eq(tile.lootRestLbl:GetText(), n.L.LOOT_MORE_N:format(4))
+        eq(tile.lootRestVal:GetText(), n.FormatGold(10000, true), "1 + 2 + 3 + 4 of ten silver each")
+        local tall = tile.lootBlock:GetHeight()
+        tile.lootExpandBtn._scripts.OnClick(tile.lootExpandBtn)
+        eq(tile.lootRestLbl:IsShown(), false)
+        for i = 1, 4 do n.Tracker.RemoveItem("item:" .. (6100 + i) .. ":0") end
+        tile.lootExpandBtn._scripts.OnClick(tile.lootExpandBtn)
+        eq(tile.lootRestLbl:IsShown(), false, "nothing is left out")
+        eq(tile.lootBlock:GetHeight(), tall - 18)
     end)
 
     test("The loot tooltip shows icon, total, price each and source, and follows new drops", function()

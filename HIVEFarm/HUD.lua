@@ -21,7 +21,7 @@ local lastFrameless = nil
 local lastEffScale = nil
 local lootExpanded = false
 local lootOffset = 0
-local lootAnchor = nil -- the row on top of a scrolled list
+local lootHeld, lootSeen = false, 0 -- keep a scrolled list in place, and the last drop it has drawn
 local LOOT_MAX_EXPANDED = 8
 local NO_ITEMS = {}
 local FRESH_SECONDS = 5
@@ -466,17 +466,41 @@ local function freshQty(entry, now)
     return d and d.untilAt > now and d.qty or nil
 end
 
--- Sorted by value, a drop further down would go unnoticed. The best one takes the last row for a moment,
--- unless the mouse is on that row or the list is scrolled.
-local function freshBelow(items, from, lastRow, now)
-    if lootOffset > 0 or not next(freshDrops) or (lastRow:IsShown() and lastRow:IsMouseOver()) then return nil end
+-- Sorted by value, a drop further down would go unnoticed. The best one takes the last row for a moment, unless
+-- that row's own item just dropped and is worth more. Under the mouse the last row keeps what it shows.
+local function lastRowItem(items, last, row, now)
+    if lootOffset > 0 then return nil end
+    if row:IsShown() and row:IsMouseEnabled() and row:IsMouseOver() then
+        for i = last + 1, #items do
+            if items[i] == row._item then return items[i] end
+        end
+        return nil
+    end
+    if not next(freshDrops) then return nil end
     local best, bestValue
-    for i = from, #items do
+    for i = last, #items do
         local qty = freshQty(items[i], now)
         local value = qty and qty * (items[i].unitValue or 0)
-        if value and (not best or value > bestValue) then best, bestValue = items[i], value end
+        if value and (not best or value > bestValue) then best, bestValue = i, value end
     end
-    return best
+    return best and best > last and items[best] or nil
+end
+
+-- A scrolled list stays where it is while drops move things around. What just dropped moves itself, so the first
+-- visible row that didn't is the one to hold on to.
+local function holdScroll(items, rows)
+    for j = 1, #rows do
+        local it = rows[j]._item
+        if not it then return end
+        if (it.lastSerial or 0) <= lootSeen then
+            for k = 1, #items do
+                if items[k] == it then
+                    lootOffset = k - j
+                    return
+                end
+            end
+        end
+    end
 end
 
 local function applyRunIcon(f, record, isPaused, vecSize, iconSize)
@@ -912,7 +936,7 @@ local function buildCompact(parent)
         local step = (ns.PlainNum(delta) and delta > 0) and -1 or 1
         local nextOff = math.max(0, math.min(maxOff, lootOffset + step))
         if nextOff ~= lootOffset then
-            lootOffset, lootAnchor = nextOff, nil
+            lootOffset, lootHeld = nextOff, false
             HUD.Refresh()
         end
     end)
@@ -963,6 +987,7 @@ local function ensureLootRows(f)
         r:SetScript("OnLeave", function(self)
             UI.SetColor(self.hl, C.stone3, 0)
             ns.LootTip.Hide(self)
+            if self._item and self._item == f._lootPinned then HUD.Refresh() end
         end)
         r:SetScript("OnHide", function(self) ns.LootTip.Hide(self) end)
         r:SetScript("OnMouseDown", function(self, btn)
@@ -1027,6 +1052,16 @@ local function ensureLootRows(f)
     f.lootFoot:SetPoint("TOPRIGHT", f.lootBlock, "TOPRIGHT", 0, -6)
     f.lootFoot:Hide()
 
+    -- Even the long list can leave items out. Then a last line adds them up.
+    f.lootRestLbl = UI.Text(f.lootBlock, 12, C.text3, "body")
+    f.lootRestLbl:SetPoint("LEFT", f.lootBlock, "TOPLEFT", 24, -26 - LOOT_MAX_EXPANDED * 22 - 9)
+    f.lootRestVal = UI.Text(f.lootBlock, 12, C.goldCoin, "num")
+    f.lootRestVal:SetPoint("RIGHT", f.lootBlock, "TOPRIGHT", -1, -26 - LOOT_MAX_EXPANDED * 22 - 9)
+    if lastFrameless then
+        UI.SetFloatingLegibility(f.lootRestLbl, true, 12, "body")
+        UI.SetFloatingLegibility(f.lootRestVal, true, 12, "num")
+    end
+
     -- The order of the list, right where it is read. A click switches it.
     local sortBtn = CreateFrame("Button", nil, f.lootBlock)
     sortBtn:SetHeight(18)
@@ -1058,7 +1093,7 @@ local function ensureLootRows(f)
     end)
     sortBtn:SetScript("OnClick", function(self)
         ns.db.hud.lootSort = ns.db.hud.lootSort == "latest" and "value" or "latest"
-        lootOffset, lootAnchor = 0, nil
+        lootOffset, lootHeld = 0, false
         ns.Emit("HUD_CHANGED")
         sortTip(self)
     end)
@@ -1091,7 +1126,7 @@ local function ensureLootRows(f)
     end)
     expBtn:SetScript("OnClick", function()
         lootExpanded = not lootExpanded
-        if not lootExpanded then lootOffset, lootAnchor = 0, nil end
+        if not lootExpanded then lootOffset, lootHeld = 0, false end
         HUD.Refresh()
     end)
     f.lootExpandBtn = expBtn
@@ -1696,6 +1731,8 @@ local function applyFloatingLegibility(frameless)
             UI.SetFloatingLegibility(cf.lootRows[i].add, frameless, 12, "num")
         end
         if cf.lootSortBtn then
+            UI.SetFloatingLegibility(cf.lootRestLbl, frameless, 12, "body")
+            UI.SetFloatingLegibility(cf.lootRestVal, frameless, 12, "num")
             UI.SetFloatingLegibility(cf.lootSortBtn.lbl, frameless, 12, "body")
             local c = frameless and FRAMELESS_META_COL or C.text3
             cf.lootSortBtn.lbl:SetTextColor(c[1], c[2], c[3], 1)
@@ -2284,16 +2321,11 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
     local totalDrops = #items
     if totalDrops == 0 then
         lootExpanded = false
-        lootOffset, lootAnchor = 0, nil
-    elseif lootOffset > 0 and lootAnchor and items[lootOffset + 1] ~= lootAnchor then
-        -- A scrolled list stays on its top row when new drops move things around
-        for k = 1, totalDrops do
-            if items[k] == lootAnchor then
-                lootOffset = k - 1
-                break
-            end
-        end
+        lootOffset, lootHeld = 0, false
+    elseif lootOffset > 0 and lootHeld then
+        holdScroll(items, f.lootRows)
     end
+    lootSeen = ns.db.session and ns.db.session.dropSerial or 0
     local baseRows = math.max(1, math.min(cfg.lootLines or 3, 5))
     if totalDrops <= baseRows then lootExpanded = false end
     local maxRows = lootExpanded and LOOT_MAX_EXPANDED or baseRows
@@ -2303,7 +2335,7 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
         local maxOff = math.max(0, totalDrops - maxRows)
         if lootOffset > maxOff then lootOffset = maxOff end
         if lootOffset < 0 then lootOffset = 0 end
-        lootAnchor = lootOffset > 0 and items[lootOffset + 1] or nil
+        lootHeld = lootOffset > 0
         if f._yLoot ~= y then
             f._yLoot = y
             f.lootBlock:ClearAllPoints()
@@ -2326,7 +2358,8 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
             f._lootRest = nil
         end
         local tip, lootTip = _G.GameTooltip, ns.LootTip
-        local pinned = shown > 0 and totalDrops > shown and freshBelow(items, shown + 1, f.lootRows[shown], now) or nil
+        local pinned = shown > 0 and totalDrops > shown and lastRowItem(items, shown, f.lootRows[shown], now) or nil
+        f._lootPinned = pinned
         local shownValue = 0
         for i = 1, #f.lootRows do
             local r = f.lootRows[i]
@@ -2395,18 +2428,15 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
         f.lootFoot:SetShown(showFoot)
         if showFoot then
             local rest = totalDrops - shown
-            local restValue = 0
-            if not lootExpanded then
-                for i = 1, totalDrops do
-                    if not items[i].pendingQualityCheck then restValue = restValue + (items[i].totalValue or 0) end
-                end
-                restValue = restValue - shownValue
+            local restValue = -shownValue
+            for i = 1, totalDrops do
+                if not items[i].pendingQualityCheck then restValue = restValue + (items[i].totalValue or 0) end
             end
             if f._lootRest ~= rest or f._lootRestValue ~= restValue or f._lootWide ~= lootExpanded or f._lootSort ~= sortKey then
                 f._lootRest, f._lootRestValue, f._lootWide, f._lootSort = rest, restValue, lootExpanded, sortKey
                 local lbl = f.lootExpandBtn.lbl
                 local short = lootExpanded and L.LOOT_LESS or L.LOOT_MORE_N:format(rest)
-                lbl:SetText(restValue > 0 and (short .. " · " .. ns.FormatGold(restValue, true)) or short)
+                lbl:SetText(restValue > 0 and not lootExpanded and (short .. " · " .. ns.FormatGold(restValue, true)) or short)
                 local room = TILE_W - 20 - 2 - measureTextW(f.lootTitle, 30) - 6 - measureTextW(f.lootSortBtn.lbl, 50) - 10
                 if measureTextW(lbl, 40) + 17 > room then lbl:SetText(short) end
                 f.lootFoot:SetWidth(measureTextW(lbl, 40) + 17)
@@ -2417,6 +2447,16 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
         end
         local displayRows = lootExpanded and math.min(LOOT_MAX_EXPANDED, math.max(baseRows, totalDrops)) or baseRows
         local rowsAreaH = displayRows * 22
+        local restLine = lootExpanded and totalDrops > shown
+        f.lootRestLbl:SetShown(restLine)
+        f.lootRestVal:SetShown(restLine and f._lootRestValue > 0)
+        if restLine then
+            f.lootRestLbl:SetText(L.LOOT_MORE_N:format(f._lootRest))
+            f.lootRestLbl:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
+            f.lootRestVal:SetText(ns.FormatGold(f._lootRestValue, true))
+            local rc = UI.MoneyColorNum(f._lootRestValue, false)
+            f.lootRestVal:SetTextColor(rc[1], rc[2], rc[3], 1)
+        end
         f.lootEmpty:SetShown(totalDrops == 0)
         if totalDrops == 0 then
             f.lootEmpty:SetText(L.HUD_LOOT_EMPTY or "No drops yet")
@@ -2429,7 +2469,7 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
             local ec = fl and C.text2 or C.text3
             f.lootEmpty:SetTextColor(ec[1], ec[2], ec[3], 1)
         end
-        local lootH = 26 + rowsAreaH + 4
+        local lootH = 26 + rowsAreaH + 4 + (restLine and 18 or 0)
         if f._lootH ~= lootH then
             f._lootH = lootH
             f.lootBlock:SetHeight(lootH)
