@@ -27,12 +27,7 @@
     "lua"
   ],
   "campaign": "1.5.0",
-  "pending": [
-    "gallery-farms-en.png",
-    "gallery-loot-en.png",
-    "gallery-timer-en.png",
-    "gallery-hud-en.png"
-  ],
+  "pending": [],
   "banner": {
     "file": "hive-combat-banner-en.png",
     "url": "https://media.forgecdn.net/attachments/description/1863739/description_cadc7165-04f9-4366-8601-4e5ffa67aff4.png"
