@@ -818,18 +818,16 @@ function ItemRules.BuildManager(parent, width, onBack)
         r.val:SetWidth(90)
         r.val:SetJustifyH("RIGHT")
 
-        r.chip = CreateFrame("Frame", nil, r)
-        r.chip:SetSize(74, 18)
-        r.chip:SetPoint("RIGHT", r.val, "LEFT", -10, 0)
-        r.chipBg = r.chip:CreateTexture(nil, "BACKGROUND")
-        r.chipBg:SetAllPoints(r.chip)
-        r.chipBorder = UI.Border(r.chip, C.edge, 0)
-        r.chipTxt = UI.Text(r.chip, 12, C.text2, "caps")
-        r.chipTxt:SetPoint("CENTER", 0, 0)
+        r.chipBg = r:CreateTexture(nil, "BACKGROUND", nil, 2)
+        r.chipBg:SetSize(74, 18)
+        r.chipBg:SetPoint("RIGHT", r.val, "LEFT", -10, 0)
+        r.chipBorder = UI.RectBorder(r, r.chipBg, C.edge, 0)
+        r.chipTxt = UI.Text(r, 12, C.text2, "caps")
+        r.chipTxt:SetPoint("CENTER", r.chipBg, "CENTER", 0, 0)
 
         r.name = UI.Text(r, 13, C.text, "strong")
         r.name:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
-        r.name:SetPoint("RIGHT", r.chip, "LEFT", -10, 0)
+        r.name:SetPoint("RIGHT", r.chipBg, "LEFT", -10, 0)
         r.name:SetJustifyH("LEFT")
         r.name:SetWordWrap(false)
 
@@ -906,40 +904,54 @@ function ItemRules.BuildManager(parent, width, onBack)
             local rec = listCache[offset + i]
             r._rule = rec
             if rec then
-                r:Show()
-                ns.Media.SetTex(r.icon, rec.icon or 134400)
-                if (rec.quality or 1) >= 2 then
-                    local rr, rg, rb = UI.QualityColor(rec.quality)
-                    r.icon.keyline:SetColorTexture(rr, rg, rb, 0.65)
-                else
-                    r.icon.keyline:SetColorTexture(0, 0, 0, 0.90)
-                end
-                r.name:SetText(rec.name or "Item")
-                local qr, qg, qb = UI.QualityTextColor(rec.quality or 1)
-                r.name:SetTextColor(qr, qg, qb, 1)
+                local mktVal = (rec.mode ~= "custom" and rec.mode ~= "vendor")
+                    and ns.Prices.GetMarketPreview(rec.link, rec.id) or nil
+                local qual = rec.quality or 1
+                local ico = rec.icon or 134400
+                local nm = rec.name or "Item"
+                local cVal = rec.copper or 0
+                local sp = rec.sellPrice
+                local sellFlag = rec.sell and true or false
+                if not (r:IsShown() and r._cKey == rec.ruleKey and r._cMode == rec.mode and r._cSell == sellFlag
+                    and r._cCopper == cVal and r._cSellPrice == sp and r._cMkt == mktVal
+                    and r._cName == nm and r._cIcon == ico and r._cQual == qual) then
+                    r._cKey, r._cMode, r._cSell = rec.ruleKey, rec.mode, sellFlag
+                    r._cCopper, r._cSellPrice, r._cMkt = cVal, sp, mktVal
+                    r._cName, r._cIcon, r._cQual = nm, ico, qual
+                    r:Show()
+                    ns.Media.SetTex(r.icon, ico)
+                    if qual >= 2 then
+                        local rr, rg, rb = UI.QualityColor(qual)
+                        r.icon.keyline:SetColorTexture(rr, rg, rb, 0.65)
+                    else
+                        r.icon.keyline:SetColorTexture(0, 0, 0, 0.90)
+                    end
+                    r.name:SetText(nm)
+                    local qr, qg, qb = UI.QualityTextColor(qual)
+                    r.name:SetTextColor(qr, qg, qb, 1)
 
-                local chipTxt, _, chipCol, chipBg, chipBorder = formatChip(rec, L, C)
-                r.chipTxt:SetText(chipTxt or "")
-                r.chipTxt:SetTextColor(chipCol[1], chipCol[2], chipCol[3], 1)
-                UI.SetColor(r.chipBg, chipBg, 0.95)
-                r.chipBorder:SetColor(chipBorder or C.edge, chipBorder and 0.65 or 0)
+                    local chipTxt, _, chipCol, chipBg, chipBorder = formatChip(rec, L, C)
+                    r.chipTxt:SetText(chipTxt or "")
+                    r.chipTxt:SetTextColor(chipCol[1], chipCol[2], chipCol[3], 1)
+                    UI.SetColor(r.chipBg, chipBg, 0.95)
+                    r.chipBorder:SetColor(chipBorder or C.edge, chipBorder and 0.65 or 0)
 
-                local valTxt, valCol
-                if rec.mode == "custom" then
-                    local cVal = rec.copper or 0
-                    valTxt = cVal == 0 and "0g" or ns.FormatGold(cVal, true)
-                    valCol = cVal == 0 and C.textDim or UI.MoneyColor(cVal, false)
-                elseif rec.mode == "vendor" then
-                    valTxt = rec.sellPrice and ns.FormatGold(rec.sellPrice, true) or "–"
-                    valCol = rec.sellPrice and UI.MoneyColor(rec.sellPrice, false) or C.text3
-                else
-                    local mktVal = ns.Prices.GetMarketPreview(rec.link, rec.id)
-                    valTxt = mktVal and ns.FormatGold(mktVal, true) or "–"
-                    valCol = mktVal and UI.MoneyColor(mktVal, false) or C.text3
+                    local valTxt, valCol
+                    if rec.mode == "custom" then
+                        valTxt = cVal == 0 and "0g" or ns.FormatGold(cVal, true)
+                        valCol = cVal == 0 and C.textDim or UI.MoneyColor(cVal, false)
+                    elseif rec.mode == "vendor" then
+                        valTxt = sp and ns.FormatGold(sp, true) or "–"
+                        valCol = sp and UI.MoneyColor(sp, false) or C.text3
+                    else
+                        valTxt = mktVal and ns.FormatGold(mktVal, true) or "–"
+                        valCol = mktVal and UI.MoneyColor(mktVal, false) or C.text3
+                    end
+                    r.val:SetText(valTxt)
+                    r.val:SetTextColor(valCol[1], valCol[2], valCol[3], 1)
                 end
-                r.val:SetText(valTxt)
-                r.val:SetTextColor(valCol[1], valCol[2], valCol[3], 1)
             else
+                r._cKey = nil
                 r:Hide()
             end
         end

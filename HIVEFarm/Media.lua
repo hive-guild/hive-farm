@@ -29,6 +29,19 @@ Media.ICON_MERCHANT = "Interface\\Icons\\INV_Misc_Coin_01"
 Media.ICON_OPEN = "Interface\\Icons\\INV_Box_01"
 Media.ICON_JUNK = "Interface\\Icons\\INV_Misc_Bag_08"
 
+local TRILINEAR_OK = {
+    [Media.ICON] = true,
+    [Media.ICON_ROUND] = true,
+    [Media.ICON_FRAMELESS] = true,
+    [Media.SIGNET] = true,
+    [Media.CHAT_ICON] = true,
+    [Media.HEADER] = true,
+    [Media.WORDMARK] = true,
+    [Media.SHEEN] = true,
+    [Media.CIRCLE] = true,
+    [Media.RING] = true,
+}
+
 local iconCache = {}
 function Media.Icon(name)
     if not name then return nil end
@@ -36,6 +49,7 @@ function Media.Icon(name)
     if not path then
         path = BASE .. "Icons\\" .. name
         iconCache[name] = path
+        TRILINEAR_OK[path] = true
     end
     return path
 end
@@ -49,7 +63,8 @@ local ZONES_PREFIX = BASE .. "Zones\\"
 
 function Media.SetTex(tex, path)
     if not tex or not tex.SetTexture then return end
-    if type(path) == "string" and path:sub(1, #BASE) == BASE and path:sub(1, #ZONES_PREFIX) ~= ZONES_PREFIX then
+    if ns.PlainStr(path) and (TRILINEAR_OK[path]
+        or (path:find(BASE, 1, true) == 1 and path:find(ZONES_PREFIX, 1, true) ~= 1)) then
         local ok, applied = pcall(tex.SetTexture, tex, path, nil, nil, "TRILINEAR")
         if ok and applied ~= false then return applied end
     end
@@ -159,10 +174,23 @@ local ZONE_ICONS = {
     ["vorgebirge des hügellands"] = "INV_Misc_Herb_03",
 }
 
+for k, v in pairs(ZONE_ICONS) do
+    ZONE_ICONS[k] = ICON_PREFIX .. v
+end
+
+local zonePathCache = {}
 local function staticIcon(art, name)
-    if art then return art.icon or ZONES_PREFIX .. art.zone end
-    local tex = ZONE_ICONS[ns.Instances.NormalizedName(name)]
-    if tex then return ICON_PREFIX .. tex end
+    if art then
+        if art.icon then return art.icon end
+        local p = zonePathCache[art.zone]
+        if not p then
+            p = ZONES_PREFIX .. art.zone
+            zonePathCache[art.zone] = p
+        end
+        return p
+    end
+    local norm = ns.Instances.NormalizedName(name)
+    return norm and ZONE_ICONS[norm] or nil
 end
 
 -- Chat and tooltips require a file path/ID, not a live portrait.
@@ -183,7 +211,7 @@ end
 -- the caller's vector icon. These textures never receive a filter override.
 function Media.SetZone(tex, name, key)
     if tex._farmZone ~= nil and tex._farmZoneName == name and tex._farmZoneKey == key then
-        return true
+        return tex._farmZone ~= false
     end
     local art = ns.Instances.Find(name, key)
     local token = art or (ns.PlainStr(name) and name)
@@ -197,9 +225,18 @@ function Media.SetZone(tex, name, key)
         return true
     end
     local path = staticIcon(art, name)
-    if not path then return false end
+    if not path then
+        tex._farmZone, tex._farmZoneName, tex._farmZoneKey = false, name, key
+        return false
+    end
     if Media.SetTex(tex, path) == false then
-        if not art or not art.icon or not art.zone or Media.SetTex(tex, ZONES_PREFIX .. art.zone) == false then return false end
+        if not art or not art.icon or not art.zone then return false end
+        local zp = zonePathCache[art.zone]
+        if not zp then
+            zp = ZONES_PREFIX .. art.zone
+            zonePathCache[art.zone] = zp
+        end
+        if Media.SetTex(tex, zp) == false then return false end
     end
     tex._farmZone, tex._farmZoneName, tex._farmZoneKey = token, name, key
     return true
@@ -217,13 +254,18 @@ function Media.SetFont(fs, size, style, flags)
     elseif style == "section" then
         face = Media.FONT_SECTION
     end
-    local ok, applied = pcall(fs.SetFont, fs, face, sz, flags or "")
+    local fl = flags or ""
+    if fs._farmFace == face and fs._farmSz == sz and fs._farmFlags == fl then return end
+    local ok, applied = pcall(fs.SetFont, fs, face, sz, fl)
     if (not ok or applied == false) and (style == "title" or style == "section") then
         -- Right after an update the client knows the new files only once it was restarted.
-        ok, applied = pcall(fs.SetFont, fs, Media.FONT_STRONG, sz, flags or "")
+        ok, applied = pcall(fs.SetFont, fs, Media.FONT_STRONG, sz, fl)
     end
     if not ok or applied == false then
         local fallback = _G.GameFontNormal and _G.GameFontNormal:GetFont()
-        if fallback then pcall(fs.SetFont, fs, fallback, sz, flags or "") end
+        if fallback then pcall(fs.SetFont, fs, fallback, sz, fl) end
+        fs._farmFace, fs._farmSz, fs._farmFlags = nil, nil, nil
+        return
     end
+    fs._farmFace, fs._farmSz, fs._farmFlags = face, sz, fl
 end

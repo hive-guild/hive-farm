@@ -14,6 +14,7 @@ local frame, body, pages, tabButtons, winDeBtn, statusPill, shareBtn
 local activeTab = "session"
 local built = false
 local PLAY_HOVER_WIN = { 0.118, 0.302, 0.204 }
+local statsBuf = {}
 
 local function formatStatsMoney(copper, wholeStats)
     local c = copper or 0
@@ -147,6 +148,9 @@ local function buildSessionTab(parent)
         TSM = L.SRC_TSM, ATR = L.SRC_AUCTIONATOR, NF = L.SRC_NAOWH,
         GW = L.SRC_GOLDWRIGHT, AHDB = L.SRC_AHDB, AUC = L.SRC_AUCTIONEER, AUX = L.SRC_AUX, VND = L.SRC_CHIP_VND,
     }
+    local UPPER_KPI_NET = ns.Upper(L.KPI_NET)
+    local UPPER_KPI_SESSION = ns.Upper(L.KPI_SESSION)
+    local UPPER_LOCKOUTS = ns.Upper(L.LOCKOUTS_LABEL)
 
     pageTitle(p, L.TAB_SESSION)
     local strip = kpiPanel(p)
@@ -242,8 +246,9 @@ local function buildSessionTab(parent)
         tip:ClearLines()
         UI.TipHeader(tip, L.BTN_NEW_SESSION, C.gold)
         if st.hasData then
+            local star = (st.ahEstCopper or 0) > 0 and "*" or ""
             UI.TipRow(tip, L.TIP_NEW_CURRENT,
-                ("%s · %s"):format(ns.FormatGold(st.gross, true), ns.FormatDuration(st.elapsed, true)),
+                ("%s%s · %s"):format(ns.FormatGold(st.net, true), star, ns.FormatDuration(st.elapsed, true)),
                 C.text2, C.text)
             UI.TipSpacer(tip)
         end
@@ -340,24 +345,22 @@ local function buildSessionTab(parent)
         r.val:SetWidth(72)
         r.val:SetJustifyH("RIGHT")
 
-        r.srcBadge = CreateFrame("Frame", nil, r)
-        r.srcBadge:SetSize(64, 18)
-        r.srcBadge:SetPoint("RIGHT", r.val, "LEFT", -6, 0)
-        r.srcBg = r.srcBadge:CreateTexture(nil, "BACKGROUND")
-        r.srcBg:SetAllPoints(r.srcBadge)
+        r.srcBg = r:CreateTexture(nil, "BACKGROUND", nil, 2)
+        r.srcBg:SetSize(64, 18)
+        r.srcBg:SetPoint("RIGHT", r.val, "LEFT", -6, 0)
         UI.SetColor(r.srcBg, C.stone2, 0)
-        r.srcBorder = UI.Border(r.srcBadge, C.edge, 0)
-        r.src = UI.Text(r.srcBadge, 12, C.text3, "caps")
-        r.src:SetPoint("CENTER", 0, 0)
+        r.srcBorder = UI.RectBorder(r, r.srcBg, C.edge, 0)
+        r.src = UI.Text(r, 12, C.text3, "caps")
+        r.src:SetPoint("CENTER", r.srcBg, "CENTER", 0, 0)
 
         r.qty = UI.Text(r, 13, C.text3, "num")
-        r.qty:SetPoint("RIGHT", r.srcBadge, "LEFT", -6, 0)
+        r.qty:SetPoint("RIGHT", r.srcBg, "LEFT", -6, 0)
         r.qty:SetWidth(36)
         r.qty:SetJustifyH("RIGHT")
 
         r.name = UI.Text(r, 13, C.text, "body")
         r.name:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
-        r.name:SetPoint("RIGHT", r.srcBadge, "LEFT", -6, 0)
+        r.name:SetPoint("RIGHT", r.srcBg, "LEFT", -6, 0)
         r.name:SetJustifyH("LEFT")
         r.name:SetHeight(30)
         r.name:SetWordWrap(true)
@@ -711,6 +714,13 @@ local function buildSessionTab(parent)
     p.goalEta:SetPoint("LEFT", goalLbl, "RIGHT", 10, 0)
     local goalMinutes
     local function syncGoalEta(total, gph)
+        if (ns.db and ns.db.hud and ns.db.hud.goldGoal or 0) <= 0 then
+            if goalMinutes ~= nil then
+                goalMinutes = nil
+                p.goalEta:SetText("")
+            end
+            return
+        end
         local minutes = ns.GoalMinutes(total, gph)
         if minutes == goalMinutes then return end
         goalMinutes = minutes
@@ -790,7 +800,7 @@ local function buildSessionTab(parent)
     p.goalHint = ebHint
     p.syncGoalHint = syncHint
 
-    function p:Refresh(clockOnly, nowArg)
+    function p:Refresh(clockOnly, nowArg, knownInside)
         local now = nowArg or ns.Now()
         local fillMax = slotW
 
@@ -812,20 +822,24 @@ local function buildSessionTab(parent)
                 local shownGph = useNet and netGph or gph
                 if shownGph ~= sc.shownGph then
                     sc.shownGph = shownGph
-                    local gphStr = ns.FormatGPH(shownGph)
-                    if gphStr ~= sc.gphStr then
-                        sc.gphStr = gphStr
-                        p.kpis[1].val:SetText(gphStr)
-                    end
-                    local gphCol = (shownGph ~= 0) and UI.MoneyColor(shownGph, true) or C.textDim
-                    if gphCol ~= sc.gphCol then
-                        sc.gphCol = gphCol
-                        p.kpis[1].val:SetTextColor(gphCol[1], gphCol[2], gphCol[3], 1)
+                    local gphKey = UI.GphDisplayKey(shownGph)
+                    if gphKey ~= sc.gphKey then
+                        sc.gphKey = gphKey
+                        local gphStr = UI.TickGPH(shownGph, gphKey)
+                        if gphStr ~= sc.gphStr then
+                            sc.gphStr = gphStr
+                            p.kpis[1].val:SetText(gphStr)
+                        end
+                        local gphCol = (shownGph ~= 0) and UI.MoneyColorNum(shownGph, true) or C.textDim
+                        if gphCol ~= sc.gphCol then
+                            sc.gphCol = gphCol
+                            p.kpis[1].val:SetTextColor(gphCol[1], gphCol[2], gphCol[3], 1)
+                        end
                     end
                 end
                 if elapsed ~= sc.elapsed then
                     sc.elapsed = elapsed
-                    p.kpis[4].val:SetText(ns.FormatDuration(elapsed, true))
+                    p.kpis[4].val:SetText(UI.TickDuration(elapsed, true))
                     syncGoalEta(useNet and net or gross, shownGph)
                 end
                 if #slots > 0 then
@@ -860,7 +874,7 @@ local function buildSessionTab(parent)
                     sc.lockNextSec = nextSec
                     p.lockCount:SetText(ns.Lockouts.StartText(lockCount, nextIn))
                 end
-                local canR = ns.Lockouts.CanReset(false, lockCount, nextIn)
+                local canR = ns.Lockouts.CanReset(false, lockCount, nextIn, knownInside)
                 if canR ~= sc.canReset then
                     sc.canReset = canR
                     p.resetBtn:SetSoftDisabled(not canR)
@@ -870,17 +884,18 @@ local function buildSessionTab(parent)
             end
         end
 
-        local stats = ns.Tracker.GetStats(now)
+        local stats = ns.Tracker.FillStats and ns.Tracker.FillStats(statsBuf, now) or ns.Tracker.GetStats(now)
         local useNet = ns.db.prices.deductRepairs or ns.db.prices.deductConsumables
         local shownGph = useNet and stats.netGph or stats.gph
         local gg = (ns.db and ns.db.hud and ns.db.hud.goldGoal) or 0
 
         -- KPI 1: GPH + rate/goal subline (currency-graded color: gold >= 1g, silver < 1g, copper < 1s)
-        local gphStr = ns.FormatGPH(shownGph)
+        local gphKey = UI.GphDisplayKey(shownGph)
+        local gphStr = UI.TickGPH(shownGph, gphKey)
         p.kpis[1].val:SetText(gphStr)
         local star = stats.ahEstCopper > 0 and "*" or ""
         p.kpis[1].unit:SetText(L.GPH_SUFFIX .. star)
-        local gphCol = (shownGph ~= 0) and UI.MoneyColor(shownGph, true) or C.textDim
+        local gphCol = (shownGph ~= 0) and UI.MoneyColorNum(shownGph, true) or C.textDim
         p.kpis[1].val:SetTextColor(gphCol[1], gphCol[2], gphCol[3], 1)
         if gg > 0 then
             local goalCopper = gg * 10000
@@ -906,9 +921,9 @@ local function buildSessionTab(parent)
         syncGoalEta(useNet and stats.net or stats.gross, shownGph)
 
         local costs = stats.deductedCosts
-        p.kpis[2].lbl:SetText((ns.Upper(costs > 0 and L.KPI_NET or L.KPI_SESSION)))
+        p.kpis[2].lbl:SetText(costs > 0 and UPPER_KPI_NET or UPPER_KPI_SESSION)
         p.kpis[2].val:SetText(ns.FormatGold(stats.net, true) .. star)
-        local amountCol = stats.net ~= 0 and UI.MoneyColor(stats.net, false) or C.textDim
+        local amountCol = stats.net ~= 0 and UI.MoneyColorNum(stats.net, false) or C.textDim
         p.kpis[2].val:SetTextColor(amountCol[1], amountCol[2], amountCol[3], 1)
         if costs > 0 then
             p.kpis[2].sub:SetText(L.KPI_COSTS_SUB:format(ns.FormatGold(costs, true)))
@@ -926,7 +941,7 @@ local function buildSessionTab(parent)
         p.kpis[3].sub:SetTextColor(subCol[1], subCol[2], subCol[3], 1)
 
         -- KPI 4: Active time + status dot
-        p.kpis[4].val:SetText(ns.FormatDuration(stats.elapsed, true))
+        p.kpis[4].val:SetText(UI.TickDuration(stats.elapsed, true))
         local isPaused = (not stats.running) and (stats.hasData or stats.autoPauseReason ~= nil)
         if stats.running then
             UI.SetColor(p.kpis[4].dot, C.ok, 1)
@@ -945,7 +960,7 @@ local function buildSessionTab(parent)
         end
 
         local slots, lockCount, _, nextIn, denied = ns.Lockouts.GetSlots(now)
-        p.lockHead:SetText(("%s  %d/%d"):format((ns.Upper(L.LOCKOUTS_LABEL)), lockCount, CAP))
+        p.lockHead:SetText(("%s  %d/%d"):format(UPPER_LOCKOUTS, lockCount, CAP))
         p.lockCount:SetText(ns.Lockouts.StartText(lockCount, nextIn))
         local lc = (lockCount >= CAP and C.emberRim) or (lockCount >= CAP - 1 and C.amber) or C.text3
         p.lockHead:SetTextColor(lc[1], lc[2], lc[3], 1)
@@ -1000,7 +1015,7 @@ local function buildSessionTab(parent)
         sc.valid = true
         sc.running, sc.hasData, sc.autoPause = stats.running, stats.hasData, stats.autoPauseReason
         sc.elapsed, sc.gross, sc.net, sc.ahEst = stats.elapsed, stats.gross, stats.net, stats.ahEstCopper
-        sc.shownGph, sc.gphStr, sc.gphCol = shownGph, gphStr, gphCol
+        sc.shownGph, sc.gphKey, sc.gphStr, sc.gphCol = shownGph, gphKey, gphStr, gphCol
         sc.lockCount, sc.lockLen, sc.denied, sc.canReset = lockCount, #slots, denied, canR
         sc.lockNextSec = (lockCount >= CAP and ns.PlainNum(nextIn)) and math.floor(nextIn + 0.5) or nil
 
@@ -1065,233 +1080,283 @@ local function buildSessionTab(parent)
                 local r = p.lootRows[i]
                 local it = items[lootOffset + i]
                 local hover = _G.GameTooltip and _G.GameTooltip:IsOwned(r)
+                local prevEntry = r._entry
                 r._entry = it
                 if it then
-                    r:Show()
-                    ns.Media.SetTex(r.icon, it.icon or 134400)
-                    local q = it.quality or 1
-                    if q >= 2 then
-                        local rr, rg, rb = UI.QualityColor(q)
-                        r.icon.keyline:SetColorTexture(rr, rg, rb, 0.65)
-                    else
-                        r.icon.keyline:SetColorTexture(0, 0, 0, 0.90)
-                    end
-
-                    local hasQty = (it.count and it.count > 1)
-                    r.qty:SetText(hasQty and (it.count .. "×") or "")
-                    r.qty:SetShown(hasQty)
-                    r.name:ClearAllPoints()
-                    r.name:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
-                    r.name:SetPoint("RIGHT", hasQty and r.qty or r.srcBadge, "LEFT", -5, 0)
-                    local name = it.name or "?"
-                    if r._name ~= name or r._hasQty ~= hasQty then
-                        r._name, r._hasQty = name, hasQty
-                        r.name:SetText(name)
-                        ns.Media.SetFont(r.name, 13, "body")
-                        -- Two lines for long names, with room for quantity, source and value.
-                        local available = LEFT_W - 40 - 5 - 64 - 6 - 72 - 10 - (hasQty and 42 or 0)
-                        if r.name.GetUnboundedStringWidth and r.name:GetUnboundedStringWidth() > available then
-                            ns.Media.SetFont(r.name, 12, "body")
-                        end
-                    end
-                    local qr, qg, qb = UI.QualityTextColor(q)
-                    r.name:SetTextColor(qr, qg, qb, 1)
-
                     local entryRule = ns.Prices.GetEntryRule(it)
-                    local isPermVnd = entryRule ~= nil and entryRule.mode == "vendor" and entryRule.sell
+                    local ruleMode = entryRule and entryRule.mode or nil
+                    local ruleSell = entryRule and entryRule.sell and true or false
+                    local ruleCop = entryRule and entryRule.copper or nil
                     local rawSrc = it.source or "VND"
-                    local isDeSrc = (type(rawSrc) == "string" and rawSrc:find("%-DE$")) and true or false
-                    local ahChip = L.SRC_CHIP_AH or "AH"
-                    local deChip = L.SRC_CHIP_DE or "DE"
-                    local vndChip = L.SRC_CHIP_VND or "Vendor"
-                    -- Unified frameless flat-chip grammar for ALL sources (plain player-facing labels, full addon in tooltip)
-                    r.srcBorder:SetColor(C.edge, 0)
-                    r._isRuneProxy = false
-                    local isIgnored = entryRule and entryRule.mode == "custom" and (entryRule.copper or 0) == 0
-                    if it.pendingQualityCheck then
-                        r._badgeTxt, r._tipSrc, r._badgeCol = "…", L.PRICE_PENDING, C.amber
-                        UI.SetColor(r.srcBg, C.stone2, 0.45)
-                        r.src:SetTextColor(C.amber[1], C.amber[2], C.amber[3], 1)
-                    elseif it.soldCount == it.count and it.count > 0 then
-                        r._badgeTxt, r._tipSrc, r._badgeCol = L.SRC_CHIP_SOLD, vndChip, C.okText
-                        UI.SetColor(r.srcBg, C.okBg, 0.95)
-                        r.src:SetTextColor(C.okText[1], C.okText[2], C.okText[3], 1)
-                    elseif entryRule and entryRule.mode == "custom" then
-                        if isIgnored then
-                            r._badgeTxt, r._tipSrc, r._badgeCol = L.SRC_CHIP_IGNORED, L.RULE_MODE_IGNORE, C.textDim
-                            UI.SetColor(r.srcBg, C.stone2, 0.45)
-                            r.src:SetTextColor(C.textDim[1], C.textDim[2], C.textDim[3], 1)
+                    local totalV = it.totalValue or 0
+                    local cnt = it.count or 0
+                    local soldCnt = it.soldCount or 0
+                    local pend = it.pendingQualityCheck and true or false
+                    local stale = it.stale and true or false
+                    local forced = it.forcedVendor and true or false
+                    local q = it.quality or 1
+                    local ico = it.icon or 134400
+                    local name = it.name or "?"
+                    local unchanged = r:IsShown() and prevEntry == it and r._cCnt == cnt and r._cVal == totalV
+                        and r._cSrc == rawSrc and r._cStale == stale and r._cForced == forced
+                        and r._cSold == soldCnt and r._cPend == pend and r._cQual == q and r._cIcon == ico
+                        and r._cName == name and r._cRMode == ruleMode and r._cRSell == ruleSell and r._cRCop == ruleCop
+                    if not unchanged then
+                        r._cCnt, r._cVal, r._cSrc, r._cStale, r._cForced = cnt, totalV, rawSrc, stale, forced
+                        r._cSold, r._cPend, r._cQual, r._cIcon, r._cName = soldCnt, pend, q, ico, name
+                        r._cRMode, r._cRSell, r._cRCop = ruleMode, ruleSell, ruleCop
+                        r:Show()
+                        ns.Media.SetTex(r.icon, ico)
+                        if q >= 2 then
+                            local rr, rg, rb = UI.QualityColor(q)
+                            r.icon.keyline:SetColorTexture(rr, rg, rb, 0.65)
                         else
-                            r._badgeTxt, r._tipSrc, r._badgeCol = L.SRC_CHIP_CUSTOM, L.RULE_MODE_CUSTOM, C.sky
-                            UI.SetColor(r.srcBg, C.skyBg, 0.95)
-                            r.src:SetTextColor(C.sky[1], C.sky[2], C.sky[3], 1)
+                            r.icon.keyline:SetColorTexture(0, 0, 0, 0.90)
                         end
-                    elseif isPermVnd then
-                        r._badgeTxt, r._tipSrc, r._badgeCol = L.SRC_CHIP_RULE, L.LOOT_RULE_PRICE, C.amber
-                        UI.SetColor(r.srcBg, C.amberBg, 0.95)
-                        r.src:SetTextColor(C.amber[1], C.amber[2], C.amber[3], 1)
-                    elseif entryRule and entryRule.mode == "vendor" then
-                        r._badgeTxt, r._tipSrc, r._badgeCol = vndChip, L.RULE_MODE_VENDOR, C.gold
-                        UI.SetColor(r.srcBg, C.stone2, 0.92)
-                        r.srcBorder:SetColor(C.gold, 0.65)
-                        r.src:SetTextColor(C.gold[1], C.gold[2], C.gold[3], 1)
-                    elseif entryRule and entryRule.mode == "market" then
-                        if rawSrc == "VND" then
-                            r._badgeTxt, r._tipSrc, r._badgeCol = ahChip .. "?", L.RULE_MARKET_MISSING, C.amber
+
+                        local hasQty = (cnt > 1)
+                        r.qty:SetText(hasQty and (cnt .. "×") or "")
+                        r.qty:SetShown(hasQty)
+                        if r._anchorQty ~= hasQty then
+                            r._anchorQty = hasQty
+                            r.name:ClearAllPoints()
+                            r.name:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
+                            r.name:SetPoint("RIGHT", hasQty and r.qty or r.srcBg, "LEFT", -5, 0)
+                        end
+                        if r._name ~= name or r._hasQty ~= hasQty then
+                            r._name, r._hasQty = name, hasQty
+                            r.name:SetText(name)
+                            ns.Media.SetFont(r.name, 13, "body")
+                            -- Two lines for long names, with room for quantity, source and value.
+                            local available = LEFT_W - 40 - 5 - 64 - 6 - 72 - 10 - (hasQty and 42 or 0)
+                            if r.name.GetUnboundedStringWidth and r.name:GetUnboundedStringWidth() > available then
+                                ns.Media.SetFont(r.name, 12, "body")
+                            end
+                        end
+                        local qr, qg, qb = UI.QualityTextColor(q)
+                        r.name:SetTextColor(qr, qg, qb, 1)
+
+                        local isPermVnd = ruleMode == "vendor" and ruleSell
+                        local isDeSrc = (type(rawSrc) == "string" and rawSrc:find("%-DE$")) and true or false
+                        local ahChip = L.SRC_CHIP_AH or "AH"
+                        local deChip = L.SRC_CHIP_DE or "DE"
+                        local vndChip = L.SRC_CHIP_VND or "Vendor"
+                        -- Unified frameless flat-chip grammar for ALL sources (plain player-facing labels, full addon in tooltip)
+                        r.srcBorder:SetColor(C.edge, 0)
+                        r._isRuneProxy = false
+                        local isIgnored = ruleMode == "custom" and (ruleCop or 0) == 0
+                        if pend then
+                            r._badgeTxt, r._tipSrc, r._badgeCol = "…", L.PRICE_PENDING, C.amber
+                            UI.SetColor(r.srcBg, C.stone2, 0.45)
+                            r.src:SetTextColor(C.amber[1], C.amber[2], C.amber[3], 1)
+                        elseif soldCnt == cnt and cnt > 0 then
+                            r._badgeTxt, r._tipSrc, r._badgeCol = L.SRC_CHIP_SOLD, vndChip, C.okText
+                            UI.SetColor(r.srcBg, C.okBg, 0.95)
+                            r.src:SetTextColor(C.okText[1], C.okText[2], C.okText[3], 1)
+                        elseif ruleMode == "custom" then
+                            if isIgnored then
+                                r._badgeTxt, r._tipSrc, r._badgeCol = L.SRC_CHIP_IGNORED, L.RULE_MODE_IGNORE, C.textDim
+                                UI.SetColor(r.srcBg, C.stone2, 0.45)
+                                r.src:SetTextColor(C.textDim[1], C.textDim[2], C.textDim[3], 1)
+                            else
+                                r._badgeTxt, r._tipSrc, r._badgeCol = L.SRC_CHIP_CUSTOM, L.RULE_MODE_CUSTOM, C.sky
+                                UI.SetColor(r.srcBg, C.skyBg, 0.95)
+                                r.src:SetTextColor(C.sky[1], C.sky[2], C.sky[3], 1)
+                            end
+                        elseif isPermVnd then
+                            r._badgeTxt, r._tipSrc, r._badgeCol = L.SRC_CHIP_RULE, L.LOOT_RULE_PRICE, C.amber
                             UI.SetColor(r.srcBg, C.amberBg, 0.95)
                             r.src:SetTextColor(C.amber[1], C.amber[2], C.amber[3], 1)
+                        elseif ruleMode == "vendor" then
+                            r._badgeTxt, r._tipSrc, r._badgeCol = vndChip, L.RULE_MODE_VENDOR, C.gold
+                            UI.SetColor(r.srcBg, C.stone2, 0.92)
+                            r.srcBorder:SetColor(C.gold, 0.65)
+                            r.src:SetTextColor(C.gold[1], C.gold[2], C.gold[3], 1)
+                        elseif ruleMode == "market" then
+                            if rawSrc == "VND" then
+                                r._badgeTxt, r._tipSrc, r._badgeCol = ahChip .. "?", L.RULE_MARKET_MISSING, C.amber
+                                UI.SetColor(r.srcBg, C.amberBg, 0.95)
+                                r.src:SetTextColor(C.amber[1], C.amber[2], C.amber[3], 1)
+                            else
+                                local srcTip = L.RULE_MODE_MARKET .. " · " .. (fullSrcMap[rawSrc] or ahChip) .. (stale and "!" or "")
+                                r._badgeTxt, r._tipSrc, r._badgeCol = ahChip .. (stale and "!" or ""), srcTip, stale and C.amber or C.sky
+                                UI.SetColor(r.srcBg, stale and C.amberBg or C.skyBg, 0.95)
+                                r.src:SetTextColor(r._badgeCol[1], r._badgeCol[2], r._badgeCol[3], 1)
+                            end
+                        elseif isDeSrc then
+                            local deBase = isDeSrc and rawSrc:match("^(.-)%-DE$") or nil
+                            local deTip = (deBase and fullSrcMap[deBase]) and (L.DE_BTN_NAME .. " · " .. fullSrcMap[deBase]) or L.DE_BTN_NAME
+                            r._badgeTxt, r._tipSrc, r._badgeCol = deChip, deTip, C.arcane
+                            UI.SetColor(r.srcBg, C.arcaneBg, 0.95)
+                            r.src:SetTextColor(C.arcane[1], C.arcane[2], C.arcane[3], 1)
+                        elseif forced then
+                            r._badgeTxt, r._tipSrc, r._badgeCol = vndChip, L.TIP_VENDOR_FIXED, C.gold
+                            UI.SetColor(r.srcBg, C.stone2, 0.92)
+                            r.srcBorder:SetColor(C.gold, 0.65)
+                            r.src:SetTextColor(C.gold[1], C.gold[2], C.gold[3], 1)
+                        elseif stale then
+                            local isRuneProxy = it.id == ns.Prices.DEMONIC_RUNE_ID and rawSrc ~= "VND"
+                            r._isRuneProxy = isRuneProxy
+                            local srcTip = (fullSrcMap[rawSrc] or ahChip) .. "!"
+                            if isRuneProxy then srcTip = L.DARK_RUNE_NAME .. " · " .. srcTip end
+                            r._badgeTxt, r._tipSrc, r._badgeCol = ahChip .. "!", srcTip, C.amber
+                            UI.SetColor(r.srcBg, C.amberBg, 0.95)
+                            r.src:SetTextColor(C.amber[1], C.amber[2], C.amber[3], 1)
+                        elseif rawSrc == "VND" then
+                            r._badgeTxt, r._tipSrc, r._badgeCol = vndChip, vndChip, C.text3
+                            UI.SetColor(r.srcBg, C.stone2, 0.45)
+                            r.src:SetTextColor(C.text3[1], C.text3[2], C.text3[3], 1)
                         else
-                            local srcTip = L.RULE_MODE_MARKET .. " · " .. (fullSrcMap[rawSrc] or ahChip) .. (it.stale and "!" or "")
-                            r._badgeTxt, r._tipSrc, r._badgeCol = ahChip .. (it.stale and "!" or ""), srcTip, it.stale and C.amber or C.sky
-                            UI.SetColor(r.srcBg, it.stale and C.amberBg or C.skyBg, 0.95)
-                            r.src:SetTextColor(r._badgeCol[1], r._badgeCol[2], r._badgeCol[3], 1)
+                            local isRuneProxy = it.id == ns.Prices.DEMONIC_RUNE_ID
+                            r._isRuneProxy = isRuneProxy
+                            local srcTip = fullSrcMap[rawSrc] or ahChip
+                            if isRuneProxy then srcTip = L.DARK_RUNE_NAME .. " · " .. srcTip end
+                            r._badgeTxt, r._tipSrc, r._badgeCol = ahChip, srcTip, C.text2
+                            UI.SetColor(r.srcBg, C.stone2, 0.92)
+                            r.src:SetTextColor(C.text2[1], C.text2[2], C.text2[3], 1)
                         end
-                    elseif isDeSrc then
-                        local deBase = isDeSrc and rawSrc:match("^(.-)%-DE$") or nil
-                        local deTip = (deBase and fullSrcMap[deBase]) and (L.DE_BTN_NAME .. " · " .. fullSrcMap[deBase]) or L.DE_BTN_NAME
-                        r._badgeTxt, r._tipSrc, r._badgeCol = deChip, deTip, C.arcane
-                        UI.SetColor(r.srcBg, C.arcaneBg, 0.95)
-                        r.src:SetTextColor(C.arcane[1], C.arcane[2], C.arcane[3], 1)
-                    elseif it.forcedVendor then
-                        r._badgeTxt, r._tipSrc, r._badgeCol = vndChip, L.TIP_VENDOR_FIXED, C.gold
-                        UI.SetColor(r.srcBg, C.stone2, 0.92)
-                        r.srcBorder:SetColor(C.gold, 0.65)
-                        r.src:SetTextColor(C.gold[1], C.gold[2], C.gold[3], 1)
-                    elseif it.stale then
-                        local isRuneProxy = it.id == ns.Prices.DEMONIC_RUNE_ID and rawSrc ~= "VND"
-                        r._isRuneProxy = isRuneProxy
-                        local srcTip = (fullSrcMap[rawSrc] or ahChip) .. "!"
-                        if isRuneProxy then srcTip = L.DARK_RUNE_NAME .. " · " .. srcTip end
-                        r._badgeTxt, r._tipSrc, r._badgeCol = ahChip .. "!", srcTip, C.amber
-                        UI.SetColor(r.srcBg, C.amberBg, 0.95)
-                        r.src:SetTextColor(C.amber[1], C.amber[2], C.amber[3], 1)
-                    elseif rawSrc == "VND" then
-                        r._badgeTxt, r._tipSrc, r._badgeCol = vndChip, vndChip, C.text3
-                        UI.SetColor(r.srcBg, C.stone2, 0.45)
-                        r.src:SetTextColor(C.text3[1], C.text3[2], C.text3[3], 1)
-                    else
-                        local isRuneProxy = it.id == ns.Prices.DEMONIC_RUNE_ID
-                        r._isRuneProxy = isRuneProxy
-                        local srcTip = fullSrcMap[rawSrc] or ahChip
-                        if isRuneProxy then srcTip = L.DARK_RUNE_NAME .. " · " .. srcTip end
-                        r._badgeTxt, r._tipSrc, r._badgeCol = ahChip, srcTip, C.text2
-                        UI.SetColor(r.srcBg, C.stone2, 0.92)
-                        r.src:SetTextColor(C.text2[1], C.text2[2], C.text2[3], 1)
-                    end
-                    r.src:SetText(r._badgeTxt)
+                        r.src:SetText(r._badgeTxt)
 
-                    local totalV = it.totalValue or 0
-                    local vc = isIgnored and C.textDim or UI.MoneyColor(totalV, false)
-                    r.val:SetText(it.pendingQualityCheck and "–" or ns.FormatGold(totalV, true))
-                    r.val:SetTextColor(vc[1], vc[2], vc[3], 1)
-                    if hover then r:ShowLootTip() end
+                        local vc = isIgnored and C.textDim or UI.MoneyColorNum(totalV, false)
+                        r.val:SetText(pend and "–" or ns.FormatGold(totalV, true))
+                        r.val:SetTextColor(vc[1], vc[2], vc[3], 1)
+                        if hover then r:ShowLootTip() end
+                    end
                 else
+                    r._cCnt = nil
                     if hover then hideTip() end
-                    r:Hide()
+                    if r:IsShown() then r:Hide() end
                 end
             end
         end
 
         if runsMode == "recent" then
             local hist = ns.Tracker.GetRunHistory()
-            sc.runsCount = #hist
-            local maxOff = math.max(0, #hist - #p.pbRows)
+            local nHist = #hist
+            sc.runsCount = nHist
+            local maxOff = math.max(0, nHist - #p.pbRows)
             if recentOffset > maxOff then recentOffset = maxOff end
             if recentOffset < 0 then recentOffset = 0 end
-            p.pbEmpty:SetText(L.NO_RECENT_RUNS)
-            p.pbEmpty:SetShown(#hist == 0)
-            for i = 1, #p.pbRows do
-                local r = p.pbRows[i]
-                local rec = hist[recentOffset + i]
-                r._key = nil
-                r._best = nil
-                r._recent = rec
-                if rec then
-                    r:Show()
-                    if ns.Media.SetZone(r.bossIco, rec.name, rec.key) then
-                        r.bossKey:Show()
-                        r.bossIco:Show()
-                        r.vecIco:Hide()
-                    else
-                        r.bossKey:Hide()
-                        r.bossIco:Hide()
-                        r.vecIco:Show()
-                    end
-                    r.del:Hide()
-                    UI.SetColor(r.hl, C.stone2, 0)
-                    r.gold:Show()
-                    local title = shortRunNames[rec.name] or rec.name or "Instance"
-                    if r._title ~= title then
-                        r._title = title
-                        r.name:SetText(title)
-                        ns.Media.SetFont(r.name, 13, "body")
-                        if r.name.GetUnboundedStringWidth and r.name:GetUnboundedStringWidth() > 127 then
-                            ns.Media.SetFont(r.name, 12, "body")
+            local r1, r2, r3 = hist[recentOffset + 1], hist[recentOffset + 2], hist[recentOffset + 3]
+            local c1, c2, c3 = r1 and r1.copper, r2 and r2.copper, r3 and r3.copper
+            local f1, f2, f3 = r1 and r1.confirmed, r2 and r2.confirmed, r3 and r3.confirmed
+            local p1, p2, p3 = r1 and r1.pendingCount, r2 and r2.pendingCount, r3 and r3.pendingCount
+            if sc.pbMode ~= "recent" or sc.pbCount ~= nHist or sc.pbOff ~= recentOffset
+                or sc.pbR1 ~= r1 or sc.pbR2 ~= r2 or sc.pbR3 ~= r3
+                or sc.pbC1 ~= c1 or sc.pbC2 ~= c2 or sc.pbC3 ~= c3
+                or sc.pbF1 ~= f1 or sc.pbF2 ~= f2 or sc.pbF3 ~= f3
+                or sc.pbP1 ~= p1 or sc.pbP2 ~= p2 or sc.pbP3 ~= p3 then
+                sc.pbMode, sc.pbCount, sc.pbOff = "recent", nHist, recentOffset
+                sc.pbR1, sc.pbR2, sc.pbR3 = r1, r2, r3
+                sc.pbC1, sc.pbC2, sc.pbC3 = c1, c2, c3
+                sc.pbF1, sc.pbF2, sc.pbF3 = f1, f2, f3
+                sc.pbP1, sc.pbP2, sc.pbP3 = p1, p2, p3
+                p.pbEmpty:SetText(L.NO_RECENT_RUNS)
+                p.pbEmpty:SetShown(nHist == 0)
+                for i = 1, #p.pbRows do
+                    local r = p.pbRows[i]
+                    local rec = hist[recentOffset + i]
+                    r._key = nil
+                    r._best = nil
+                    r._recent = rec
+                    if rec then
+                        r:Show()
+                        if ns.Media.SetZone(r.bossIco, rec.name, rec.key) then
+                            r.bossKey:Show()
+                            r.bossIco:Show()
+                            r.vecIco:Hide()
+                        else
+                            r.bossKey:Hide()
+                            r.bossIco:Hide()
+                            r.vecIco:Show()
                         end
-                    end
-                    r.best:ClearAllPoints()
-                    r.best:SetPoint("RIGHT", r.gold, "LEFT", -6, 0)
-                    r.best:SetText(ns.FormatDuration(rec.duration))
-                    local tc = rec.isNewPB and C.okText or C.text
-                    r.best:SetTextColor(tc[1], tc[2], tc[3], 1)
-                    local cop = rec.copper or 0
-                    if cop > 0 or rec.measured then
-                        local gc = UI.MoneyColor(cop, false)
-                        r.gold:SetText(ns.RunReview.Amount(rec))
-                        r.gold:SetTextColor(gc[1], gc[2], gc[3], 1)
-                    elseif rec.isNewPB then
-                        r.gold:SetText(L.SHARE_PB_TAG or "PB")
-                        r.gold:SetTextColor(C.okText[1], C.okText[2], C.okText[3], 1)
-                    elseif ns.PlainNum(rec.delta) and rec.delta ~= 0 then
-                        local dc = rec.delta < 0 and C.okText or C.amber
-                        r.gold:SetText(ns.FormatDelta(rec.delta))
-                        r.gold:SetTextColor(dc[1], dc[2], dc[3], 1)
+                        r.del:Hide()
+                        UI.SetColor(r.hl, C.stone2, 0)
+                        r.gold:Show()
+                        local title = shortRunNames[rec.name] or rec.name or "Instance"
+                        if r._title ~= title then
+                            r._title = title
+                            r.name:SetText(title)
+                            ns.Media.SetFont(r.name, 13, "body")
+                            if r.name.GetUnboundedStringWidth and r.name:GetUnboundedStringWidth() > 127 then
+                                ns.Media.SetFont(r.name, 12, "body")
+                            end
+                        end
+                        r.best:ClearAllPoints()
+                        r.best:SetPoint("RIGHT", r.gold, "LEFT", -6, 0)
+                        r.best:SetText(ns.FormatDuration(rec.duration))
+                        local tc = rec.isNewPB and C.okText or C.text
+                        r.best:SetTextColor(tc[1], tc[2], tc[3], 1)
+                        local cop = rec.copper or 0
+                        if cop > 0 or rec.measured then
+                            local gc = UI.MoneyColorNum(cop, false)
+                            r.gold:SetText(ns.RunReview.Amount(rec))
+                            r.gold:SetTextColor(gc[1], gc[2], gc[3], 1)
+                        elseif rec.isNewPB then
+                            r.gold:SetText(L.SHARE_PB_TAG or "PB")
+                            r.gold:SetTextColor(C.okText[1], C.okText[2], C.okText[3], 1)
+                        elseif ns.PlainNum(rec.delta) and rec.delta ~= 0 then
+                            local dc = rec.delta < 0 and C.okText or C.amber
+                            r.gold:SetText(ns.FormatDelta(rec.delta))
+                            r.gold:SetTextColor(dc[1], dc[2], dc[3], 1)
+                        else
+                            r.gold:SetText("--")
+                            r.gold:SetTextColor(C.textDim[1], C.textDim[2], C.textDim[3], 1)
+                        end
                     else
-                        r.gold:SetText("--")
-                        r.gold:SetTextColor(C.textDim[1], C.textDim[2], C.textDim[3], 1)
+                        r:Hide()
                     end
-                else
-                    r:Hide()
                 end
             end
         else
             local runs = ns.Tracker.GetBestRuns()
-            sc.runsCount = #runs
-            recentOffset = math.min(recentOffset, math.max(0, #runs - #p.pbRows))
-            p.pbEmpty:SetText(L.NO_RUNS_YET)
-            p.pbEmpty:SetShown(#runs == 0)
-            for i = 1, #p.pbRows do
-                local r = p.pbRows[i]
-                local rec = runs[recentOffset + i]
-                r._key = rec and rec.key or nil
-                r._best = rec
-                r._recent = nil
-                if rec then
-                    r:Show()
-                    if ns.Media.SetZone(r.bossIco, rec.name, rec.key) then
-                        r.bossKey:Show()
-                        r.bossIco:Show()
-                        r.vecIco:Hide()
+            local nRuns = #runs
+            sc.runsCount = nRuns
+            recentOffset = math.min(recentOffset, math.max(0, nRuns - #p.pbRows))
+            local armedRec = (confirmBest and now < confirmBestUntil) and confirmBest or nil
+            local r1, r2, r3 = runs[recentOffset + 1], runs[recentOffset + 2], runs[recentOffset + 3]
+            local b1, b2, b3 = r1 and r1.bestSec, r2 and r2.bestSec, r3 and r3.bestSec
+            if sc.pbMode ~= "best" or sc.pbCount ~= nRuns or sc.pbOff ~= recentOffset or sc.pbArmed ~= armedRec
+                or sc.pbR1 ~= r1 or sc.pbR2 ~= r2 or sc.pbR3 ~= r3
+                or sc.pbC1 ~= b1 or sc.pbC2 ~= b2 or sc.pbC3 ~= b3 then
+                sc.pbMode, sc.pbCount, sc.pbOff, sc.pbArmed = "best", nRuns, recentOffset, armedRec
+                sc.pbR1, sc.pbR2, sc.pbR3 = r1, r2, r3
+                sc.pbC1, sc.pbC2, sc.pbC3 = b1, b2, b3
+                p.pbEmpty:SetText(L.NO_RUNS_YET)
+                p.pbEmpty:SetShown(nRuns == 0)
+                for i = 1, #p.pbRows do
+                    local r = p.pbRows[i]
+                    local rec = runs[recentOffset + i]
+                    r._key = rec and rec.key or nil
+                    r._best = rec
+                    r._recent = nil
+                    if rec then
+                        r:Show()
+                        if ns.Media.SetZone(r.bossIco, rec.name, rec.key) then
+                            r.bossKey:Show()
+                            r.bossIco:Show()
+                            r.vecIco:Hide()
+                        else
+                            r.bossKey:Hide()
+                            r.bossIco:Hide()
+                            r.vecIco:Show()
+                        end
+                        r.gold:Hide()
+                        r.del:Show()
+                        local armed = armedRec == rec
+                        UI.SetColor(r.hl, C.emberBg, armed and 0.65 or 0)
+                        r.del:SetPalette(C.stone2, 0, C.edge, C.emberRim, armed and C.emberRim or C.edge2, C.emberRim, 0)
+                        if r._title then ns.Media.SetFont(r.name, 13, "body") end
+                        r._title = nil
+                        r.name:SetText(rec.name or "Instance")
+                        r.best:ClearAllPoints()
+                        r.best:SetPoint("RIGHT", -24, 0)
+                        r.best:SetText(armed and L.BTN_CONFIRM or ns.FormatDuration(rec.bestSec))
+                        local col = armed and C.emberRim or C.gold
+                        r.best:SetTextColor(col[1], col[2], col[3], 1)
                     else
-                        r.bossKey:Hide()
-                        r.bossIco:Hide()
-                        r.vecIco:Show()
+                        r:Hide()
                     end
-                    r.gold:Hide()
-                    r.del:Show()
-                    local armed = confirmBest == rec and now < confirmBestUntil
-                    UI.SetColor(r.hl, C.emberBg, armed and 0.65 or 0)
-                    r.del:SetPalette(C.stone2, 0, C.edge, C.emberRim, armed and C.emberRim or C.edge2, C.emberRim, 0)
-                    if r._title then ns.Media.SetFont(r.name, 13, "body") end
-                    r._title = nil
-                    r.name:SetText(rec.name or "Instance")
-                    r.best:ClearAllPoints()
-                    r.best:SetPoint("RIGHT", -24, 0)
-                    r.best:SetText(armed and L.BTN_CONFIRM or ns.FormatDuration(rec.bestSec))
-                    local col = armed and C.emberRim or C.gold
-                    r.best:SetTextColor(col[1], col[2], col[3], 1)
-                else
-                    r:Hide()
                 end
             end
         end
@@ -1313,6 +1378,10 @@ local function buildStatsTab(parent)
     local confirmSpotKey = nil
     local confirmSpotUntil = 0
     local statsOffset = 0
+    local UPPER_KPI_NET = ns.Upper(L.KPI_NET)
+    local UPPER_STATS_TOTAL = ns.Upper(L.STATS_TOTAL)
+    local UPPER_SESSIONS_HEAD = ns.Upper(L.SESSIONS_HEAD)
+    local UPPER_STATS_BY_ZONE = ns.Upper(L.STATS_BY_ZONE)
     local stc = {}
     p:SetScript("OnHide", function() confirmSpotKey, confirmClearUntil, confirmSpotUntil = nil, 0, 0 end)
 
@@ -1442,35 +1511,33 @@ local function buildStatsTab(parent)
         r.hl:SetAllPoints(r)
         UI.SetColor(r.hl, C.stone3, 0)
 
-        -- 24x24 boss / open-world icon badge (separate non-TRILINEAR vs vector textures)
-        r.badge = CreateFrame("Frame", nil, r)
-        r.badge:SetSize(26, 26)
-        r.badge:SetPoint("LEFT", 9, 0)
-        r.badgeBg = r.badge:CreateTexture(nil, "BACKGROUND")
-        r.badgeBg:SetAllPoints(r.badge)
+        -- 24x24 boss / open-world icon badge (separate non-TRILINEAR vs vector textures, no wrapper frame)
+        r.badgeBg = r:CreateTexture(nil, "BACKGROUND", nil, 2)
+        r.badgeBg:SetSize(26, 26)
+        r.badgeBg:SetPoint("LEFT", 9, 0)
         UI.SetColor(r.badgeBg, C.void, 0.95)
-        r.badgeBorder = UI.Border(r.badge, C.edge2, 0.90)
+        r.badgeBorder = UI.RectBorder(r, r.badgeBg, C.edge2, 0.90)
 
-        r.zoneIco = UI.Unsnap(r.badge:CreateTexture(nil, "ARTWORK"))
+        r.zoneIco = UI.Unsnap(r:CreateTexture(nil, "ARTWORK"))
         r.zoneIco:SetSize(24, 24)
         r.zoneIco:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        r.zoneIco:SetPoint("CENTER", 0, 0)
+        r.zoneIco:SetPoint("CENTER", r.badgeBg, "CENTER", 0, 0)
         r.zoneIco:Hide()
 
-        r.vecIco = UI.Unsnap(r.badge:CreateTexture(nil, "ARTWORK"))
+        r.vecIco = UI.Unsnap(r:CreateTexture(nil, "ARTWORK"))
         r.vecIco:SetSize(14, 14)
-        r.vecIco:SetPoint("CENTER", 0, 0)
+        r.vecIco:SetPoint("CENTER", r.badgeBg, "CENTER", 0, 0)
         r.ico = r.vecIco
 
         r.name = UI.Text(r, 13, C.text, "strong")
-        r.name:SetPoint("LEFT", r.badge, "RIGHT", 9, 0)
+        r.name:SetPoint("LEFT", r.badgeBg, "RIGHT", 9, 0)
         r.name:SetWidth(180)
         r.name:SetJustifyH("LEFT")
         r.name:SetWordWrap(true)
         if r.name.SetMaxLines then r.name:SetMaxLines(2) end
 
         r.when = UI.Text(r, 12, C.text3, "body")
-        r.when:SetPoint("BOTTOMLEFT", r.badge, "BOTTOMRIGHT", 9, -2)
+        r.when:SetPoint("BOTTOMLEFT", r.badgeBg, "BOTTOMRIGHT", 9, -2)
         r.when:SetWidth(180)
         r.when:SetJustifyH("LEFT")
         r.when:SetWordWrap(false)
@@ -1480,18 +1547,16 @@ local function buildStatsTab(parent)
         r.meta:SetWidth(40)
         r.meta:SetJustifyH("CENTER")
 
-        -- Borderless two-tone stacked bar: Emerald (Safe) + Gold (AH/DE*)
-        r.bar = CreateFrame("Frame", nil, r)
-        r.bar:SetSize(BAR_W, 6)
-        r.bar:SetPoint("LEFT", r, "LEFT", 270, 0)
-        local barBg = r.bar:CreateTexture(nil, "BACKGROUND")
-        barBg:SetAllPoints(r.bar)
-        UI.SetColor(barBg, C.void, 0.78)
-        r.fillSafe = r.bar:CreateTexture(nil, "ARTWORK")
-        r.fillSafe:SetPoint("TOPLEFT", 0, 0)
+        -- Borderless two-tone stacked bar: Emerald (Safe) + Gold (AH/DE*), no wrapper frame
+        r.barBg = r:CreateTexture(nil, "BACKGROUND", nil, 2)
+        r.barBg:SetSize(BAR_W, 6)
+        r.barBg:SetPoint("LEFT", r, "LEFT", 270, 0)
+        UI.SetColor(r.barBg, C.void, 0.78)
+        r.fillSafe = r:CreateTexture(nil, "ARTWORK")
+        r.fillSafe:SetPoint("TOPLEFT", r.barBg, "TOPLEFT", 0, 0)
         r.fillSafe:SetHeight(6)
         UI.SetColor(r.fillSafe, C.ok, 0.95)
-        r.fillAH = r.bar:CreateTexture(nil, "ARTWORK")
+        r.fillAH = r:CreateTexture(nil, "ARTWORK")
         r.fillAH:SetHeight(6)
         UI.SetColor(r.fillAH, C.gold, 0.95)
 
@@ -1726,7 +1791,7 @@ local function buildStatsTab(parent)
             if ahW > 0 then
                 r.fillAH:Show()
                 r.fillAH:ClearAllPoints()
-                r.fillAH:SetPoint("TOPLEFT", r.bar, "TOPLEFT", safeW, 0)
+                r.fillAH:SetPoint("TOPLEFT", r.barBg, "TOPLEFT", safeW, 0)
                 r.fillAH:SetWidth(ahW)
             else
                 r.fillAH:Hide()
@@ -1757,19 +1822,23 @@ local function buildStatsTab(parent)
         if stc.lastElapsed == 0 then return false end -- The reset button becomes available.
         stc.lastElapsed = elapsed
 
-        p.kpis[4].val:SetText(ns.FormatDuration(elapsed, true))
+        p.kpis[4].val:SetText(UI.TickDuration(elapsed, true))
         local avgGph = (elapsed >= 1) and math.floor((st.total or 0) * 3600 / math.max(60, elapsed) + 0.5) or 0
         if avgGph ~= stc.lastAvgGph then
             stc.lastAvgGph = avgGph
-            local avgStr = avgGph ~= 0 and L.STATS_AVG_GPH:format(ns.FormatGPH(avgGph)) or ""
-            if avgStr ~= stc.lastAvgGphStr then
-                stc.lastAvgGphStr = avgStr
-                p.kpis[4].sub:SetText(avgStr)
-            end
-            local avgCol = (avgGph ~= 0) and UI.MoneyColor(avgGph, false) or C.text3
-            if avgCol ~= stc.lastAvgCol then
-                stc.lastAvgCol = avgCol
-                p.kpis[4].sub:SetTextColor(avgCol[1], avgCol[2], avgCol[3], 1)
+            local avgKey = UI.GphDisplayKey(avgGph)
+            if avgKey ~= stc.lastAvgKey then
+                stc.lastAvgKey = avgKey
+                local avgStr = avgGph ~= 0 and L.STATS_AVG_GPH:format(UI.TickGPH(avgGph, avgKey)) or ""
+                if avgStr ~= stc.lastAvgGphStr then
+                    stc.lastAvgGphStr = avgStr
+                    p.kpis[4].sub:SetText(avgStr)
+                end
+                local avgCol = (avgGph ~= 0) and UI.MoneyColorNum(avgGph, false) or C.text3
+                if avgCol ~= stc.lastAvgCol then
+                    stc.lastAvgCol = avgCol
+                    p.kpis[4].sub:SetTextColor(avgCol[1], avgCol[2], avgCol[3], 1)
+                end
             end
         end
 
@@ -1790,16 +1859,20 @@ local function buildStatsTab(parent)
                 local shownGph = (sortBy == "safeGph") and (az.safeGph or 0) or (az.gph or 0)
                 if firstSecond or shownGph ~= r._lastShownGph then
                     r._lastShownGph = shownGph
-                    local gStr = zEl > 0 and (ns.FormatGPH(shownGph) .. L.GPH_UNIT_SHORT) or "--"
-                    if gStr ~= r._lastGphStr then
-                        r._lastGphStr = gStr
-                        r.gph:SetText(gStr)
-                    end
-                    local gCol = (sortBy == "safeGph") and C.okText
-                        or (shownGph > 0 and UI.MoneyColor(shownGph, sortBy == "gph") or C.text3)
-                    if gCol ~= r._lastGphCol then
-                        r._lastGphCol = gCol
-                        r.gph:SetTextColor(gCol[1], gCol[2], gCol[3], 1)
+                    local gKey = UI.GphDisplayKey(shownGph)
+                    if firstSecond or gKey ~= r._lastGphKey then
+                        r._lastGphKey = gKey
+                        local gStr = zEl > 0 and (UI.TickGPH(shownGph, gKey) .. L.GPH_UNIT_SHORT) or "--"
+                        if gStr ~= r._lastGphStr then
+                            r._lastGphStr = gStr
+                            r.gph:SetText(gStr)
+                        end
+                        local gCol = (sortBy == "safeGph") and C.okText
+                            or (shownGph > 0 and UI.MoneyColorNum(shownGph, sortBy == "gph") or C.text3)
+                        if gCol ~= r._lastGphCol then
+                            r._lastGphCol = gCol
+                            r.gph:SetTextColor(gCol[1], gCol[2], gCol[3], 1)
+                        end
                     end
                 end
             end
@@ -1862,8 +1935,8 @@ local function buildStatsTab(parent)
         end
 
         p.kpis[1].val:SetText(formatStatsMoney(dispTotal, wholeStats))
-        p.kpis[1].lbl:SetText((ns.Upper(st.costs > 0 and L.KPI_NET or L.STATS_TOTAL)))
-        local totCol = (st.total ~= 0) and UI.MoneyColor(st.total, true) or C.textDim
+        p.kpis[1].lbl:SetText(st.costs > 0 and UPPER_KPI_NET or UPPER_STATS_TOTAL)
+        local totCol = (st.total ~= 0) and UI.MoneyColorNum(st.total, true) or C.textDim
         p.kpis[1].val:SetTextColor(totCol[1], totCol[2], totCol[3], 1)
         local spotSub = (spotCount == 0 and "") or (spotCount == 1 and L.STATS_SPOT_ONE or L.STATS_SPOTS_FMT:format(spotCount))
         if (st.costs or 0) > 0 then
@@ -1877,21 +1950,22 @@ local function buildStatsTab(parent)
         p.kpis[2].sub:SetText(st.gross > 0 and L.STATS_SHARE_SUB:format(safePct) or "")
 
         p.kpis[3].val:SetText(formatStatsMoney(dispAH, wholeStats))
-        local ahCol = (st.ahEstCopper > 0) and UI.MoneyColor(st.ahEstCopper, false) or C.textDim
+        local ahCol = (st.ahEstCopper > 0) and UI.MoneyColorNum(st.ahEstCopper, false) or C.textDim
         p.kpis[3].val:SetTextColor(ahCol[1], ahCol[2], ahCol[3], 1)
         local ahPct = 100 - safePct
         p.kpis[3].sub:SetText(st.gross > 0 and L.STATS_SHARE_SUB:format(ahPct) or "")
 
-        p.kpis[4].val:SetText(ns.FormatDuration(st.elapsed, true))
-        local avgStr = st.avgGph ~= 0 and L.STATS_AVG_GPH:format(ns.FormatGPH(st.avgGph)) or ""
+        p.kpis[4].val:SetText(UI.TickDuration(st.elapsed, true))
+        local avgKey = UI.GphDisplayKey(st.avgGph)
+        local avgStr = st.avgGph ~= 0 and L.STATS_AVG_GPH:format(UI.TickGPH(st.avgGph, avgKey)) or ""
         p.kpis[4].sub:SetText(avgStr)
-        local avgCol = (st.avgGph ~= 0) and UI.MoneyColor(st.avgGph, false) or C.text3
+        local avgCol = (st.avgGph ~= 0) and UI.MoneyColorNum(st.avgGph, false) or C.text3
         p.kpis[4].sub:SetTextColor(avgCol[1], avgCol[2], avgCol[3], 1)
 
         p.empty:SetShown(#zones == 0)
         p.empty:SetText(isLog and L.SESSIONS_EMPTY or L.STATS_EMPTY)
         for i = 1, #p.colHeads do p.colHeads[i]:SetShown(#zones > 0) end
-        zBox.head:SetText((ns.Upper(isLog and L.SESSIONS_HEAD or L.STATS_BY_ZONE)))
+        zBox.head:SetText(isLog and UPPER_SESSIONS_HEAD or UPPER_STATS_BY_ZONE)
         p.colHeads[1]:SetText(isLog and L.SESSION_LABEL or L.STATS_COL_SPOT)
         p.colHeads[4]:SetText(isLog and L.GOLD_RECEIVED or L.STATS_COL_TYPICAL)
         p.sortSeg:SetShown(not isLog)
@@ -1962,15 +2036,20 @@ local function buildStatsTab(parent)
                     r.ico = r.vecIco
                     r.badgeBorder:SetColor(C.edge2, 0.90)
                 end
-                r.name:ClearAllPoints()
-                if isLog then
-                    r.name:SetPoint("TOPLEFT", r.badge, "TOPRIGHT", 9, 2)
-                    r.when:SetText(ns.RunReview.When(z.log.at) .. " · " .. ns.FormatMinutes(math.floor(z.elapsed / 60 + 0.5)))
-                else
-                    r.name:SetPoint("LEFT", r.badge, "RIGHT", 9, 0)
+                if r._isLogAnchor ~= isLog then
+                    r._isLogAnchor = isLog
+                    r.name:ClearAllPoints()
+                    if isLog then
+                        r.name:SetPoint("TOPLEFT", r.badgeBg, "TOPRIGHT", 9, 2)
+                    else
+                        r.name:SetPoint("LEFT", r.badgeBg, "RIGHT", 9, 0)
+                    end
+                    r.when:SetShown(isLog)
+                    r.name:SetWordWrap(not isLog)
                 end
-                r.when:SetShown(isLog)
-                r.name:SetWordWrap(not isLog)
+                if isLog then
+                    r.when:SetText(ns.RunReview.When(z.log.at) .. " · " .. ns.FormatMinutes(math.floor(z.elapsed / 60 + 0.5)))
+                end
                 r.name:SetText(z.name or "?")
                 if (z.runs or 0) > 0 then
                     r.meta:SetText(tostring(z.runs))
@@ -2000,13 +2079,14 @@ local function buildStatsTab(parent)
                 local share = (sumZone > 0) and math.floor(total * 100 / sumZone + 0.5) or 0
                 r._sharePct = share
                 local shownGph = (sortBy == "safeGph") and (z.safeGph or 0) or (z.gph or 0)
-                local gStr = z.elapsed > 0 and (ns.FormatGPH(shownGph) .. L.GPH_UNIT_SHORT) or "--"
+                local gKey = UI.GphDisplayKey(shownGph)
+                local gStr = z.elapsed > 0 and (UI.TickGPH(shownGph, gKey) .. L.GPH_UNIT_SHORT) or "--"
                 r.gph:SetText(gStr)
                 local gCol = (sortBy == "safeGph") and C.okText
-                    or (shownGph > 0 and UI.MoneyColor(shownGph, sortBy == "gph") or C.text3)
+                    or (shownGph > 0 and UI.MoneyColorNum(shownGph, sortBy == "gph") or C.text3)
                 r.gph:SetTextColor(gCol[1], gCol[2], gCol[3], 1)
-                r._lastShownGph, r._lastGphStr, r._lastGphCol = shownGph, gStr, gCol
-                local vCol = safeOnly and C.okText or (total > 0 and UI.MoneyColor(total, sortBy == "total") or C.text3)
+                r._lastShownGph, r._lastGphKey, r._lastGphStr, r._lastGphCol = shownGph, gKey, gStr, gCol
+                local vCol = safeOnly and C.okText or (total > 0 and UI.MoneyColorNum(total, sortBy == "total") or C.text3)
                 r.val:SetTextColor(vCol[1], vCol[2], vCol[3], 1)
                 r.val:SetText(ns.FormatGold(total, true))
                 local isSpotConf = (confirmSpotKey == (z.log or z.key)) and (now < confirmSpotUntil)
@@ -2014,7 +2094,7 @@ local function buildStatsTab(parent)
                 UI.SetColor(r.hl, isSpotConf and C.emberBg or C.stone3, isSpotConf and 0.65 or 0)
                 r.del:SetPalette(C.stone2, 0, C.edge, C.emberRim, isSpotConf and C.emberRim or C.edge2, C.emberRim, 0)
             else
-                r._lastShownGph, r._lastGphStr, r._lastGphCol = nil, nil, nil
+                r._lastShownGph, r._lastGphKey, r._lastGphStr, r._lastGphCol = nil, nil, nil, nil
                 r:Hide()
             end
         end
@@ -2024,6 +2104,7 @@ local function buildStatsTab(parent)
         stc.baseElapsed = st.elapsed
         stc.lastElapsed = st.elapsed
         stc.lastAvgGph = st.avgGph
+        stc.lastAvgKey = avgKey
         stc.lastAvgGphStr = avgStr
         stc.lastAvgCol = avgCol
         stc.running = running
@@ -2419,15 +2500,22 @@ local function buildPricesTab(parent)
     end)
     p.qSeg:SetPoint("TOPLEFT", RX, belowValue - 86)
 
+    local missing = {}
+    local lastSrcCount, lastMissStr, lastTsmActive = nil, nil, nil
+
     function p:Refresh()
         if viewMode == "rules" and p.rulesView then
             p.rulesView:Refresh()
             return
         end
         local ruleCount = ns.Prices.CountItemRules()
-        p.rulesBtn.label:SetText(ruleCount > 0 and L.RULES_BTN_FMT:format(ruleCount) or L.RULES_BTN)
+        if p._ruleCount ~= ruleCount then
+            p._ruleCount = ruleCount
+            p.rulesBtn.label:SetText(ruleCount > 0 and L.RULES_BTN_FMT:format(ruleCount) or L.RULES_BTN)
+        end
 
-        local prio, missing = ns.db.prices.priority, {}
+        local prio = ns.db.prices.priority
+        for i = #missing, 1, -1 do missing[i] = nil end
         srcCount = 0
         for i = 1, #prio do
             local key = prio[i]
@@ -2456,32 +2544,36 @@ local function buildPricesTab(parent)
             p.srcRows[i].upBtn:SetSoftDisabled(i == 1)
             p.srcRows[i].downBtn:SetSoftDisabled(i == srcCount)
         end
-        srcBox:SetHeight(srcCount * ROW_H)
-        p.missing:SetShown(#missing > 0)
-        p.missing:SetText(#missing > 0 and L.PRICE_MISSING:format(table.concat(missing, ", ")) or "")
-
+        local missStr = #missing > 0 and L.PRICE_MISSING:format(table.concat(missing, ", ")) or ""
         local tsmActive = ns.Prices.IsAvailable("tsm") and (ns.db.prices.enabled.tsm ~= false)
-        p.tsmLbl:SetShown(tsmActive)
-        p.tsmSeg:SetShown(tsmActive)
         p.tsmHint:SetShown(tsmActive and not ns.Prices.IsTSMSourceValid(ns.db.prices.tsmSource))
         p.tsmSeg:Sync()
 
-        -- Below the sources everything moves up with them
-        local y = -PAGE_Y - 20 - srcCount * ROW_H
-        if #missing > 0 then
-            -- The client may not have measured a fresh text yet: never less than its width asks for.
-            local h = p.missing.GetStringHeight and p.missing:GetStringHeight() or 0
-            local w = p.missing.GetUnboundedStringWidth and p.missing:GetUnboundedStringWidth() or 0
-            local lines = ns.PlainNum(w) and math.ceil(w * 1.05 / LW) or 1
-            y = y - 8 - math.max(15 * math.max(1, lines), ns.PlainNum(h) and math.ceil(h) or 0)
+        if srcCount ~= lastSrcCount or missStr ~= lastMissStr or tsmActive ~= lastTsmActive then
+            lastSrcCount, lastMissStr, lastTsmActive = srcCount, missStr, tsmActive
+            srcBox:SetHeight(srcCount * ROW_H)
+            p.missing:SetShown(missStr ~= "")
+            p.missing:SetText(missStr)
+            p.tsmLbl:SetShown(tsmActive)
+            p.tsmSeg:SetShown(tsmActive)
+
+            -- Below the sources everything moves up with them
+            local y = -PAGE_Y - 20 - srcCount * ROW_H
+            if missStr ~= "" then
+                -- The client may not have measured a fresh text yet: never less than its width asks for.
+                local h = p.missing.GetStringHeight and p.missing:GetStringHeight() or 0
+                local w = p.missing.GetUnboundedStringWidth and p.missing:GetUnboundedStringWidth() or 0
+                local lines = ns.PlainNum(w) and math.ceil(w * 1.05 / LW) or 1
+                y = y - 8 - math.max(15 * math.max(1, lines), ns.PlainNum(h) and math.ceil(h) or 0)
+            end
+            if tsmActive then
+                tsmLbl:ClearAllPoints()
+                tsmLbl:SetPoint("TOPLEFT", LX, y - 18)
+                y = y - 18 - 20 - 28
+            end
+            p.rulesHead:ClearAllPoints()
+            p.rulesHead:SetPoint("TOPLEFT", LX, y - 18)
         end
-        if tsmActive then
-            tsmLbl:ClearAllPoints()
-            tsmLbl:SetPoint("TOPLEFT", LX, y - 18)
-            y = y - 18 - 20 - 28
-        end
-        p.rulesHead:ClearAllPoints()
-        p.rulesHead:SetPoint("TOPLEFT", LX, y - 18)
 
         p.tAH:Sync()
         p.tRep:Sync()
@@ -2662,28 +2754,32 @@ local function refreshStatusPill(clockOnly, now)
     if state == "run" then
         local pillGph = useNet and netGph or gph
         local hasAH = ahEst > 0
+        local pillKey = UI.GphDisplayKey(pillGph)
         if clockOnly and not tabChanged and statusPill._state == "run"
-            and statusPill._gph == pillGph and statusPill._hasAH == hasAH then
+            and statusPill._gphKey == pillKey and statusPill._hasAH == hasAH then
+            statusPill._gph = pillGph
             return
         end
-        local rateStr = ns.FormatGPH(pillGph) .. L.GPH_UNIT_SHORT .. (hasAH and "*" or "")
+        local rateStr = UI.TickGPH(pillGph, pillKey) .. L.GPH_UNIT_SHORT .. (hasAH and "*" or "")
         if clockOnly and not tabChanged and statusPill._state == "run" and statusPill._rateStr == rateStr then
-            statusPill._gph = pillGph
+            statusPill._gph, statusPill._gphKey = pillGph, pillKey
             return
         end
         if statusPill._state ~= "run" then
             UI.SetColor(statusPill.dot, C.ok, 1)
         end
-        statusPill._state, statusPill._gph, statusPill._hasAH, statusPill._rateStr = "run", pillGph, hasAH, rateStr
+        statusPill._state, statusPill._gph, statusPill._gphKey, statusPill._hasAH, statusPill._rateStr =
+            "run", pillGph, pillKey, hasAH, rateStr
         statusPill.fs:SetText((L.STATUS_LIVE_PILL or "Live · %s"):format(rateStr))
-        local pc = (pillGph ~= 0) and UI.MoneyColor(pillGph, true) or C.text2
+        local pc = (pillGph ~= 0) and UI.MoneyColorNum(pillGph, true) or C.text2
         if statusPill._col ~= pc then
             statusPill._col = pc
             statusPill.fs:SetTextColor(pc[1], pc[2], pc[3], 1)
         end
     else
         if clockOnly and not tabChanged and statusPill._state == state then return end
-        statusPill._state, statusPill._gph, statusPill._hasAH, statusPill._rateStr = state, nil, nil, nil
+        statusPill._state, statusPill._gph, statusPill._gphKey, statusPill._hasAH, statusPill._rateStr =
+            state, nil, nil, nil, nil
         if state == "pause" then
             UI.SetColor(statusPill.dot, C.amber, 1)
             statusPill.fs:SetText(L.PAUSED)
@@ -2700,7 +2796,11 @@ local function refreshStatusPill(clockOnly, now)
     if not ns.PlainNum(tw) or tw <= 0 then
         tw = #(statusPill.fs:GetText() or "") * 6.5
     end
-    statusPill:SetWidth(math.max(66, math.min(132, math.ceil(tw) + 26)))
+    local pillW = math.max(66, math.min(132, math.ceil(tw) + 26))
+    if statusPill._w ~= pillW then
+        statusPill._w = pillW
+        statusPill:SetWidth(pillW)
+    end
 end
 
 local pageBuilders = { session = buildSessionTab, stats = buildStatsTab, prices = buildPricesTab, hud = buildHudTab }
@@ -3045,21 +3145,37 @@ function Window.SetRunsView(mode)
     pages.session.SetRunsView(mode)
 end
 
-function Window.Refresh(clockOnly, now)
+function Window.Refresh(clockOnly, now, knownInside)
     if not built or not frame or not frame:IsShown() then return end
     local t = now or ns.Now()
     refreshStatusPill(clockOnly, t)
     if clockOnly and activeTab ~= "session" and activeTab ~= "stats" then return end
-    if pages[activeTab] then pages[activeTab]:Refresh(clockOnly, t) end
+    if pages[activeTab] then pages[activeTab]:Refresh(clockOnly, t, knownInside) end
+end
+
+local function refreshIfTabs(t1, t2, pillOnlyOther)
+    if not built or not frame or not frame:IsShown() then return end
+    if activeTab == t1 or (t2 and activeTab == t2) then
+        Window.Refresh()
+    elseif pillOnlyOther then
+        refreshStatusPill(false, ns.Now())
+    end
 end
 
 ns.On("LOGIN_UI", function()
-    ns.RegisterEvent("PLAYER_REGEN_DISABLED", function() Window.Refresh() end)
-    ns.RegisterEvent("PLAYER_REGEN_ENABLED", function() Window.Refresh() end)
+    ns.RegisterEvent("PLAYER_REGEN_DISABLED", function() refreshIfTabs("session") end)
+    ns.RegisterEvent("PLAYER_REGEN_ENABLED", function() refreshIfTabs("session") end)
 end)
 
-ns.On("TRACKER_UPDATED", function() Window.Refresh() end)
-ns.On("LOCKOUTS_CHANGED", function() Window.Refresh() end)
-ns.On("DISENCHANT_UPDATED", function() Window.Refresh() end)
-ns.On("PRICES_UPDATED", function() Window.Refresh() end)
-ns.On("HUD_CHANGED", function() Window.Refresh() end)
+ns.On("TRACKER_UPDATED", function() refreshIfTabs("session", "stats", true) end)
+ns.On("LOCKOUTS_CHANGED", function() refreshIfTabs("session") end)
+ns.On("DISENCHANT_UPDATED", function() refreshIfTabs("session") end)
+ns.On("PRICES_UPDATED", function()
+    if not built or not frame or not frame:IsShown() then return end
+    if activeTab == "hud" then
+        refreshStatusPill(false, ns.Now())
+    else
+        Window.Refresh()
+    end
+end)
+ns.On("HUD_CHANGED", function() refreshIfTabs("hud", "session", true) end)

@@ -13,11 +13,31 @@ local incompleteAt, retryBatch, stableBags
 local snapshotDepth, snapshotSeq, snapshotFresh, snapshotComplete = 0, 0, false, false
 local review = {}
 local location
-local known, fresh, receipts, bags = {}, {}, {}, {}
+local function wipeTable(t)
+    for k in pairs(t) do t[k] = nil end
+    return t
+end
+local cache = {
+    bagsA = {}, bagsB = {},
+    gapsA = {}, gapsB = {},
+    decreased = {},
+    approvedByID = {}, approvedByIDDirty = true, approvedVer = 0,
+    dirtyBags = {}, sawBagUpdate = false, allDirty = true, hasBaseline = false,
+    bagRows = {}, bagRowCount = {}, bagSlots = {}, bagFree = {}, bagType = {},
+    bagLocked = {}, bagHasLoot = {}, bagHasGray = {},
+    scanSlots = {}, scanFree = {}, scanType = {}, scanClean = {},
+    hasBagLoot = false, hasBagGray = false,
+    regFree = nil, regTotal = nil,
+}
+local function markApprovedDirty(idsDirty)
+    cache.approvedVer = cache.approvedVer + 1
+    if idsDirty then cache.approvedByIDDirty = true end
+end
+local known, fresh, receipts, bags = {}, {}, {}, cache.bagsA
 local contexts = {}
 -- Never let a slot with an unreadable identity turn an old copy into fresh loot.
 -- Hold back its entire item type through the first complete snapshot.
-local uncertain, wornGaps, deferred, returning = {}, {}, {}, {}
+local uncertain, wornGaps, deferred, returning = cache.gapsA, {}, {}, {}
 local MATCH_SECONDS = 2
 
 local function readGUID(bag, slot)
@@ -152,11 +172,42 @@ end
 
 function ID.HasApprovedID(id)
     if not ID.HasApproved() or not ns.PlainNum(id) then return false end
-    for guid in pairs(approved) do
-        local row = bags[guid]
-        if row and row.id == id then return true end
+    if cache.approvedByIDDirty then
+        local map = wipeTable(cache.approvedByID)
+        for guid in pairs(approved) do
+            local row = bags[guid]
+            if row and row.id then map[row.id] = true end
+        end
+        cache.approvedByIDDirty = false
     end
-    return false
+    return cache.approvedByID[id] == true
+end
+
+function ID.SnapshotSeq()
+    return snapshotSeq
+end
+
+function ID.ApprovedVersion()
+    return cache.approvedVer
+end
+
+function ID.HasBagLoot()
+    if not ID.IsSnapshotFresh() then return true end
+    return cache.hasBagLoot
+end
+
+function ID.HasBagGray()
+    if not ID.IsSnapshotFresh() then return true end
+    return cache.hasBagGray
+end
+
+function ID.RegularFreeSlots()
+    if not ID.IsSnapshotFresh() or cache.regFree == nil then return nil end
+    return cache.regFree, cache.regTotal
+end
+
+function ID.BagList(bag)
+    return cache.bagRows[bag], cache.bagRowCount[bag] or 0
 end
 
 function ID.BagRows()
@@ -182,7 +233,10 @@ function ID.Filter(s, key)
             if record.key == key then record.filtered, record.parts = record.count, nil end
         end
     end
-    if s == session and receipts[key] then receipts[key].filtered = true end
+    if s == session then
+        if receipts[key] then receipts[key].filtered = true end
+        markApprovedDirty(false)
+    end
 end
 
 -- Capture before consumption. The bag event can remove the GUID before the
@@ -245,7 +299,10 @@ end
 
 -- A merchant buyback can reuse a GUID. It is the player's gear again.
 function ID.Sold(guid)
-    if approved then approved[guid] = nil end
+    if approved and approved[guid] ~= nil then
+        approved[guid] = nil
+        markApprovedDirty(true)
+    end
     review[guid], returning[guid], known[guid] = nil, nil, true
     local pending = ns.db.pendingVendor[ns.CharKey()]
     if pending then pending[guid] = nil end
@@ -295,6 +352,7 @@ function ID.Revoke(s, key)
         end
     end
     if s ~= session then return end
+    markApprovedDirty(true)
     receipts[key] = nil
     for _, entries in pairs(s.lootReview or {}) do
         for guid, candidate in pairs(entries) do
@@ -441,6 +499,7 @@ local function reconcile(key, now)
                     parts = mergedParts(entry.previous, receipt, entry.count),
                     hadQuote = receipt.hadQuote or entry.hadQuote, hadDE = receipt.hadDE or entry.hadDE,
                 }
+                markApprovedDirty(true)
             end
             fresh[guid] = nil
         end
@@ -470,59 +529,141 @@ end
 
 -- Read the whole snapshot before admitting anything. In particular a duplicate
 -- or unreadable copy can occur *after* a perfectly readable one in another bag.
-local function snapshot(current, gaps, seq)
+local function snapshot(current, gaps, seq, useIncremental)
     local growing
-    for bag = 0, ID.LastBag do
+    local getInfo = C_Container.GetContainerItemInfo
+    local getFree = C_Container.GetContainerNumFreeSlots
+    local getItemID = C_Container.GetContainerItemID
+    local getGUID = C_Item.GetItemGUID
+    if not location then location = ItemLocation:CreateEmpty() end
+    local loc = location
+    local lastBag = ID.LastBag
+    local maxRegBag = tonumber(NUM_BAG_SLOTS) or 4
+    local scanSlots, scanFree, scanType, scanClean = cache.scanSlots, cache.scanFree, cache.scanType, cache.scanClean
+    local dirtyBags = cache.dirtyBags
+
+    for bag = 0, lastBag do
         local slots = ID.BagSize(bag)
         if not slots then return slots end
-        local empty = 0
-        for slot = 1, slots do
-            local ok, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
-            if not ok or ns.IsSecret(info) or info then
-                local readable = ok and not ns.IsSecret(info) and type(info) == "table"
-                local id = readable and info.itemID
-                if not ns.PlainNum(id) or id <= 0 then
-                    id = C_Container.GetContainerItemID(bag, slot)
-                    if not ns.PlainNum(id) or id <= 0 then
-                        if readable and not ns.IsSecret(id) and not ns.IsSecret(info.itemID) then return nil end
-                        return false
-                    end
-                end
-                local guid = ID.GUID(bag, slot)
-                if not guid or current[guid] or not readable or not ns.PlainNum(info.stackCount)
-                    or info.stackCount <= 0 or not ns.PlainStr(info.hyperlink) then
-                    gaps[id] = true
-                    if guid then
-                        if current[guid] then gaps[current[guid].id] = true end
-                    end
-                else
-                    local row = bags[guid] or {}
-                    local link = info.hyperlink
-                    local nextKey = (row.link == link and row.id == id and row.key)
-                        or ns.Tracker.LootKey(link, id)
-                    if row.count and info.stackCount > row.count and approved[guid] and not receipts[nextKey] then
-                        growing = growing or {}
-                        growing[nextKey] = guid
-                    end
-                    row.guid, row.id = guid, id
-                    row.nextKey, row.nextCount = nextKey, info.stackCount
-                    row.nextBag, row.nextSlot, row.nextLink = bag, slot, link
-                    row.nextInfo, row.nextSeq = info, seq
-                    if legacyOwner then row.bound = not ns.IsSecret(info.isBound) and info.isBound == true end
-                    current[guid] = row
-                end
-            else
-                empty = empty + 1
+        local free, bType = 0, 0
+        if slots > 0 then
+            free, bType = getFree(bag)
+            if not ns.PlainNum(free) then return false end
+            bType = ns.PlainNum(bType) and bType or 0
+        end
+        local clean = useIncremental and not dirtyBags[bag] and not cache.bagLocked[bag]
+            and cache.bagSlots[bag] == slots and cache.bagFree[bag] == free and cache.bagType[bag] == bType
+        scanSlots[bag], scanFree[bag], scanType[bag], scanClean[bag] = slots, free, bType, clean
+        if clean then
+            local rows, n = cache.bagRows[bag], cache.bagRowCount[bag] or 0
+            for i = 1, n do
+                local row = rows[i]
+                row.nextKey, row.nextCount = row.key, row.count
+                row.nextBag, row.nextSlot, row.nextLink = row.bag, row.slot, row.link
+                row.nextInfo, row.nextSeq = row.info, seq
+                row.nextReadable, row.nextLocked, row.nextBound = row.readable, row.locked, row.bound
+                row.nextHasLoot, row.nextQuality = row.hasLoot, row.quality
+                current[row.guid] = row
             end
         end
-        -- During loading a bag can report occupied slots before it can return
-        -- their contents. An incomplete read must never retire persisted GUIDs.
-        if slots > 0 then
-            local free = C_Container.GetContainerNumFreeSlots(bag)
-            if not ns.PlainNum(free) then return false end
-            if free ~= empty then return nil end
+    end
+
+    for bag = 0, lastBag do
+        if not scanClean[bag] then
+            local slots = scanSlots[bag]
+            local rows = cache.bagRows[bag]
+            if not rows then rows = {}; cache.bagRows[bag] = rows end
+            local rowCount, empty = 0, 0
+            local hasLocked, hasLoot, hasGray = false, false, false
+            for slot = 1, slots do
+                local ok, info = pcall(getInfo, bag, slot)
+                if not ok or info ~= nil then
+                    local infoSecret = ok and ns.IsSecret(info)
+                    local readable = ok and not infoSecret and type(info) == "table"
+                    local id = readable and info.itemID
+                    if not ns.PlainNum(id) or id <= 0 then
+                        id = getItemID(bag, slot)
+                        if not ns.PlainNum(id) or id <= 0 then
+                            if readable and not ns.IsSecret(id) and not ns.IsSecret(info.itemID) then return nil end
+                            return false
+                        end
+                    end
+                    loc:SetBagAndSlot(bag, slot)
+                    local okG, rawGuid = pcall(getGUID, loc)
+                    local guid = (okG and ns.PlainStr(rawGuid) and rawGuid ~= "") and rawGuid or nil
+                    if not guid or current[guid] or not readable or not ns.PlainNum(info.stackCount)
+                        or info.stackCount <= 0 or not ns.PlainStr(info.hyperlink) then
+                        gaps[id] = true
+                        if guid and current[guid] then gaps[current[guid].id] = true end
+                    else
+                        local row = bags[guid] or {}
+                        local link = info.hyperlink
+                        local nextKey = (row.link == link and row.id == id and row.key)
+                            or ns.Tracker.LootKey(link, id)
+                        if row.count and info.stackCount > row.count and approved[guid] and not receipts[nextKey] then
+                            growing = growing or {}
+                            growing[nextKey] = guid
+                        end
+                        local secLock = ns.IsSecret(info.isLocked)
+                        local secBound = ns.IsSecret(info.isBound)
+                        local secLoot = ns.IsSecret(info.hasLoot)
+                        local secNoVal = ns.IsSecret(info.hasNoValue)
+                        local fullReadable = ns.PlainNum(info.itemID) and not secLock and not secBound and not secLoot and not secNoVal
+                        local locked = (not secLock and info.isLocked == true) or false
+                        local bound = (not secBound and info.isBound == true) or false
+                        local lootable = (not secLoot and info.hasLoot == true) or false
+                        local qual = ns.PlainNum(info.quality) and info.quality or nil
+                        row.guid, row.id = guid, id
+                        row.nextKey, row.nextCount = nextKey, info.stackCount
+                        row.nextBag, row.nextSlot, row.nextLink = bag, slot, link
+                        row.nextInfo, row.nextSeq = info, seq
+                        row.nextReadable, row.nextLocked, row.nextBound = fullReadable, locked, bound
+                        row.nextHasLoot, row.nextQuality = lootable, qual
+                        if legacyOwner then row.bound = bound end
+                        current[guid] = row
+                        rowCount = rowCount + 1
+                        rows[rowCount] = row
+                        if locked then hasLocked = true end
+                        if lootable or not fullReadable then hasLoot = true end
+                        if bag <= maxRegBag and (qual == 0 or qual == nil) then hasGray = true end
+                    end
+                else
+                    empty = empty + 1
+                end
+            end
+            -- During loading a bag can report occupied slots before it can return
+            -- their contents. An incomplete read must never retire persisted GUIDs.
+            if slots > 0 and scanFree[bag] ~= empty then return nil end
+            local prevCount = cache.bagRowCount[bag] or 0
+            for i = rowCount + 1, prevCount do rows[i] = nil end
+            cache.bagRowCount[bag] = rowCount
+            cache.bagSlots[bag] = slots
+            cache.bagFree[bag] = scanFree[bag]
+            cache.bagType[bag] = scanType[bag]
+            cache.bagLocked[bag] = hasLocked
+            cache.bagHasLoot[bag] = hasLoot
+            cache.bagHasGray[bag] = hasGray
         end
     end
+
+    local anyLoot, anyGray = false, false
+    local regFree, regTotal, sawReg = 0, 0, false
+    for bag = 0, lastBag do
+        if cache.bagHasLoot[bag] then anyLoot = true end
+        if bag <= maxRegBag then
+            if cache.bagHasGray[bag] then anyGray = true end
+            local s = scanSlots[bag]
+            if s > 0 and scanType[bag] == 0 then
+                sawReg = true
+                regFree = regFree + scanFree[bag]
+                regTotal = regTotal + s
+            end
+        end
+    end
+    cache.hasBagLoot = anyLoot
+    cache.hasBagGray = anyGray
+    cache.regFree = sawReg and regFree or nil
+    cache.regTotal = sawReg and regTotal or nil
     return true, growing
 end
 
@@ -566,6 +707,7 @@ local function combineStacks(current, key, target)
                 record.count = record.count + moved
                 record.hadQuote = record.hadQuote or donor.hadQuote
                 record.hadDE = record.hadDE or donor.hadDE
+                markApprovedDirty(false)
             end
         end
     end
@@ -606,6 +748,7 @@ local function recoverLedger(current, gaps)
             if record and row.bound and record.key == row.nextKey and row.nextCount == 1
                 and record.count == 1 and session.items[record.key] then
                 approved[guid], source[guid] = record, nil
+                markApprovedDirty(true)
                 identified = true
             end
         end
@@ -645,14 +788,22 @@ local function canResumeSnapshot(now)
         and not ID.Blocked() and not ID.CursorBusy()
 end
 
-local function observe()
+local function observe(fromBagEvent)
     local wasStable = stableBags
     stableBags = nil
-    local current, decreased, gaps = {}, {}, {}
+    local current = wipeTable(bags == cache.bagsA and cache.bagsB or cache.bagsA)
+    local gaps = wipeTable(uncertain == cache.gapsA and cache.gapsB or cache.gapsA)
+    local decreased = wipeTable(cache.decreased)
     for id in pairs(wornGaps) do gaps[id] = true end
+    local useIncremental = fromBagEvent == true and cache.sawBagUpdate and not cache.allDirty
+        and cache.hasBaseline and ready and equipmentReady and not restoring and not settling
+        and not legacyOwner and not incompleteAt and not next(gaps) and not next(uncertain) and not next(deferred)
     snapshotSeq = snapshotSeq + 1
-    local complete, growing = snapshot(current, gaps, snapshotSeq)
-    if not complete then return complete end
+    local complete, growing = snapshot(current, gaps, snapshotSeq, useIncremental)
+    if not complete then
+        cache.allDirty = true
+        return complete
+    end
     local now = GetTime()
     local rollOnly = settling or contexts.MERCHANT_SHOW
     local restricted = rollOnly or not session.running
@@ -688,6 +839,8 @@ local function observe()
                 row.nextKey, row.nextCount = row.key, row.count
                 row.nextBag, row.nextSlot, row.nextLink = row.bag, row.slot, row.link
                 row.nextInfo, row.nextSeq = row.info, row.seq
+                row.nextReadable, row.nextLocked, row.nextBound = row.readable, row.locked, row.bound
+                row.nextHasLoot, row.nextQuality = row.hasLoot, row.quality
                 current[guid] = row
             end
         end
@@ -696,6 +849,7 @@ local function observe()
     if upgrade then recoverLedger(current, gaps) end
     local combineMap = session.combineEquipped and session.combineEquipped[ns.CharKey()]
     local restoredCounts = restoring and {} or nil
+    local approvedChanged, approvedIdsDirty = false, false
     for guid, row in pairs(current) do
         local count, key = row.nextCount, row.nextKey
         if restoredCounts then restoredCounts[key] = (restoredCounts[key] or 0) + count end
@@ -709,6 +863,7 @@ local function observe()
                     and not ID.GearProtected(row.nextBag, row.nextSlot, row.nextLink) then
                     approved[guid] = saved
                     record = saved
+                    approvedIdsDirty = true
                 end
             end
         end
@@ -722,17 +877,19 @@ local function observe()
             -- login. Only an exact, previously proven stack can survive that
             -- gap. A quantity change must never rehabilitate a mixed stack.
             if not (record and record.count == count and record.key == key) then
-                approved[guid] = nil
+                if approved[guid] ~= nil then approved[guid] = nil; approvedIdsDirty = true end
             end
             fresh[guid] = nil
         elseif record then
             review[guid] = nil
             if record.key ~= key or (ID.Loading(guid) and record.count ~= count) then
                 approved[guid] = nil
+                approvedIdsDirty = true
             elseif count > record.count then
                 -- Suspend the entire stack until a receipt proves every
                 -- additional unit. An old stack can never be the base.
                 approved[guid] = nil
+                approvedIdsDirty = true
                 if admit and (not restricted or awaited(key, rollOnly)) then
                     fresh[guid] = {
                         key = key, base = record.count, count = count - record.count, at = now,
@@ -749,6 +906,7 @@ local function observe()
                         remaining = remaining - used
                     end
                 end
+                if record.count ~= count then approvedChanged = true end
                 record.count = count
                 if record.filtered then record.filtered = math.min(count, record.filtered) end
             end
@@ -768,11 +926,18 @@ local function observe()
         elseif restoring and not upgrade and not review[guid] and not known[guid] and count == 1 and session.items[key] then
             review[guid] = key
         end
+        if approved[guid] and (row.key ~= key or row.count ~= count or row.bag ~= row.nextBag or row.slot ~= row.nextSlot
+            or row.link ~= row.nextLink or row.locked ~= row.nextLocked or row.bound ~= row.nextBound
+            or row.hasLoot ~= row.nextHasLoot or row.readable ~= row.nextReadable) then
+            approvedChanged = true
+        end
         known[guid] = true
         if not settling and not gaps[row.id] and not deferred[row.id] then returning[guid] = nil end
         row.key, row.count = key, count
         row.bag, row.slot, row.link = row.nextBag, row.nextSlot, row.nextLink
         row.info, row.seq = row.nextInfo, row.nextSeq
+        row.readable, row.locked, row.bound = row.nextReadable, row.nextLocked, row.nextBound
+        row.hasLoot, row.quality = row.nextHasLoot, row.nextQuality
     end
     if next(gaps) or next(uncertain) then
         for key in pairs(receipts) do
@@ -810,19 +975,24 @@ local function observe()
         receipts = {}
     end
     if not busy then
-        local char = ns.CharKey()
-        for guid, record in pairs(approved) do
-            local id = itemType(record.key)
-            local keep = gaps[id] and (record.count == 1 or ID.Loading(guid))
-            if not current[guid] and not keep and not ID.SameStack(guid, record.count) then
-                if ns.Tracker and ns.Tracker.IsCombineUseItem and ns.Tracker.IsCombineUseItem(id) then
-                    local eqSlot = equippedSlotOf(guid)
-                    if eqSlot then
-                        rememberEquippedCombine(char, guid, record, eqSlot)
-                        combineMap = session.combineEquipped and session.combineEquipped[char]
+        if next(approved) then
+            local char = ns.CharKey()
+            for guid, record in pairs(approved) do
+                if not current[guid] then
+                    local id = itemType(record.key)
+                    local keep = gaps[id] and (record.count == 1 or ID.Loading(guid))
+                    if not keep and not ID.SameStack(guid, record.count) then
+                        if ns.Tracker and ns.Tracker.IsCombineUseItem and ns.Tracker.IsCombineUseItem(id) then
+                            local eqSlot = equippedSlotOf(guid)
+                            if eqSlot then
+                                rememberEquippedCombine(char, guid, record, eqSlot)
+                                combineMap = session.combineEquipped and session.combineEquipped[char]
+                            end
+                        end
+                        approved[guid] = nil
+                        approvedIdsDirty = true
                     end
                 end
-                approved[guid] = nil
             end
         end
         if not settling then
@@ -842,6 +1012,20 @@ local function observe()
                 end
             end
         end
+    end
+    if approvedIdsDirty then
+        markApprovedDirty(true)
+    elseif approvedChanged then
+        markApprovedDirty(false)
+    end
+    if snapshotComplete and not restoring and not settling and not legacyOwner then
+        wipeTable(cache.dirtyBags)
+        cache.sawBagUpdate = false
+        cache.allDirty = false
+        cache.hasBaseline = true
+    else
+        cache.allDirty = true
+        cache.hasBaseline = false
     end
     stableBags = clear
     return true, matched
@@ -864,7 +1048,7 @@ local function protectEquipped()
             if not ok or not ns.PlainNum(id) or id <= 0 then return false end
             wornGaps[id], uncertain[id] = true, true
             for key, record in pairs(approved or {}) do
-                if itemType(record.key) == id then approved[key] = nil end
+                if itemType(record.key) == id then approved[key] = nil; markApprovedDirty(true) end
             end
             for key, record in pairs(pending or {}) do
                 if record.id == id then pending[key] = nil end
@@ -885,7 +1069,7 @@ local function protectEquipped()
             end
             known[guid], fresh[guid] = true, nil
             review[guid] = nil
-            if approved then approved[guid] = nil end
+            if approved and approved[guid] ~= nil then approved[guid] = nil; markApprovedDirty(true) end
             if legacyOwner then session.lootGuids[legacyOwner][guid] = nil end
             if pending then pending[guid] = nil end
         end
@@ -893,26 +1077,35 @@ local function protectEquipped()
     return true
 end
 
-function ID.Refresh()
+function ID.Refresh(fromBagEvent)
     snapshotFresh, snapshotComplete = false, false
+    if not fromBagEvent then cache.allDirty = true end
     if leavingWorld then return end
+    local prevReady, prevEquip = ready, equipmentReady
     if not equipmentReady or next(wornGaps) then equipmentReady = protectEquipped() end
-    if not session or session ~= ns.db.session or not approved then return end
-    local ok, complete, matched = pcall(observe)
+    if not session or session ~= ns.db.session or not approved then
+        if prevEquip ~= equipmentReady then markApprovedDirty(false) end
+        return
+    end
+    local ok, complete, matched = pcall(observe, fromBagEvent)
     if ok and complete == nil and equipmentReady and not leavingWorld and not settling and not restoring
         and not next(uncertain) and not next(wornGaps) and session.running and not ID.Blocked() and not ID.CursorBusy()
         and (ready or canResumeSnapshot(GetTime())) then
         -- Keep the last complete baseline briefly, without authorizing a
         -- single action on the partial snapshot. A retry cannot extend it.
         incompleteAt, ready = incompleteAt or GetTime(), false
+        cache.allDirty = true
+        if prevReady ~= ready or prevEquip ~= equipmentReady then markApprovedDirty(false) end
         return
     end
     incompleteAt = nil
     ready = equipmentReady and ok and complete
+    if prevReady ~= ready or prevEquip ~= equipmentReady then markApprovedDirty(false) end
     if ready then
         snapshotFresh = snapshotDepth > 0
         return matched
     end
+    cache.allDirty = true
     if transferReady and equipmentReady and ok then keepRollMatches()
     else fresh, receipts, transferReady = {}, {}, nil end
 end
@@ -922,6 +1115,7 @@ local function finishSettling()
     for guid, row in pairs(bags) do
         if ready and not uncertain[row.id] then returning[guid] = nil end
     end
+    markApprovedDirty(false)
     ns.Emit("SESSION_ITEMS_CHANGED")
 end
 
@@ -946,8 +1140,19 @@ function ID.Start(s, fromWorld)
     matchQueued, transferReady, legacyOwner, stableBags = nil, nil, nil, nil
     incompleteAt, retryBatch, snapshotFresh, snapshotComplete = nil, nil, false, false
     session, approved, ready, restoring, settling = s, nil, false, nil, nil
-    known, fresh, receipts, bags = {}, {}, {}, {}
-    uncertain, wornGaps, review, deferred, returning = {}, {}, {}, {}, {}
+    bags = wipeTable(cache.bagsA)
+    wipeTable(cache.bagsB)
+    uncertain = wipeTable(cache.gapsA)
+    wipeTable(cache.gapsB)
+    wipeTable(cache.dirtyBags)
+    wipeTable(cache.bagRowCount)
+    wipeTable(cache.bagSlots)
+    cache.sawBagUpdate, cache.allDirty, cache.hasBaseline = false, true, false
+    cache.hasBagLoot, cache.hasBagGray = false, false
+    cache.regFree, cache.regTotal = nil, nil
+    markApprovedDirty(true)
+    known, fresh, receipts = {}, {}, {}
+    wornGaps, review, deferred, returning = {}, {}, {}, {}
     local char = ns.CharKey()
     if s and (s.running or s.startedAt) then
         if type(s.lootGuids) ~= "table" then s.lootGuids = {} end
@@ -1012,7 +1217,8 @@ end
 
 function ID.OnLoot(s, key, qty, zone, run, filtered, followup)
     local roll = followup and followup.roll
-    if session ~= s or restoring or ID.Blocked(roll) or ID.CursorBusy() or uncertain[itemType(key)] then return end
+    if session ~= s or restoring or ID.Blocked(roll) or ID.CursorBusy()
+        or (next(uncertain) and uncertain[itemType(key)]) then return end
     if (leavingWorld or settling or (not ready and not canResumeSnapshot(GetTime())))
         and not (roll and transferReady) then return end
     if not s.running and s.autoPauseReason ~= "resting" and not (followup and (followup.disenchant or followup.combine)) then return end
@@ -1053,6 +1259,7 @@ function ID.OnLoot(s, key, qty, zone, run, filtered, followup)
 end
 
 local function context(open, active)
+    cache.allDirty = true
     if active and open == "MERCHANT_SHOW" then
         -- The last bag notification can trail the conversation with the vendor.
         ID.Refresh()
@@ -1066,6 +1273,7 @@ local function context(open, active)
         pcall(ID.Refresh)
         contexts[open] = nil
     end
+    markApprovedDirty(false)
     ns.Emit("BAG_CONTEXT_CHANGED")
 end
 
@@ -1085,6 +1293,7 @@ ns.On("LOGIN_DATA", function()
         if next(receipts) then ID.Refresh() end
         transferReady = ready and equipmentReady and not restoring
         leavingWorld = true
+        cache.allDirty = true
         contexts = {}
         incompleteAt, retryBatch = nil, nil
         if transferReady then keepRollMatches() else fresh, receipts = {}, {} end
@@ -1092,6 +1301,7 @@ ns.On("LOGIN_DATA", function()
     ns.RegisterEvent("PLAYER_ENTERING_WORLD", function()
         local loading = leavingWorld
         leavingWorld = nil
+        cache.allDirty = true
         if session ~= ns.db.session then
             ID.Start(ns.db.session, true)
         else
@@ -1109,16 +1319,45 @@ ns.On("LOGIN_DATA", function()
         end
     end)
     ns.RegisterEvent("LOADING_SCREEN_DISABLED", function()
+        cache.allDirty = true
         if (settling or not ready) and approved then
             ID.Refresh()
             ns.Emit("SESSION_ITEMS_CHANGED")
         end
     end)
-    ns.RegisterEvent("BAG_UPDATE_DELAYED", ID.Refresh)
+    ns.RegisterEvent("BAG_UPDATE", function(_, bagID)
+        if ns.PlainNum(bagID) then
+            cache.sawBagUpdate = true
+            if bagID >= 0 and bagID <= ID.LastBag then
+                cache.dirtyBags[bagID] = true
+            end
+        else
+            cache.allDirty = true
+        end
+    end)
+    local function markBagLockDirty(_, bag, slot)
+        if slot == nil and ns.PlainNum(bag) then return end
+        if ns.PlainNum(bag) and bag >= 0 and bag <= ID.LastBag then
+            cache.dirtyBags[bag] = true
+        else
+            cache.allDirty = true
+        end
+    end
+    ns.RegisterEvent("ITEM_LOCKED", markBagLockDirty)
+    ns.RegisterEvent("ITEM_UNLOCKED", markBagLockDirty)
+    ns.RegisterEvent("ITEM_LOCK_CHANGED", markBagLockDirty)
+    local function markAllDirty() cache.allDirty = true end
+    ns.RegisterEvent("BAG_CONTAINER_UPDATE", markAllDirty)
+    ns.RegisterEvent("BAG_CLOSED", markAllDirty)
+    ns.RegisterEvent("EQUIPMENT_SETS_CHANGED", markAllDirty)
+    ns.RegisterEvent("PLAYER_REGEN_ENABLED", markAllDirty)
+    ns.RegisterEvent("BAG_UPDATE_DELAYED", function() ID.Refresh(true) end)
     ns.RegisterEvent("PLAYER_EQUIPMENT_CHANGED", function()
+        cache.allDirty = true
         if incompleteAt then incompleteAt, retryBatch, fresh, receipts = nil, nil, {}, {} end
         equipmentReady = protectEquipped()
         if not equipmentReady then ready = false end
+        markApprovedDirty(false)
     end)
     for open, close in pairs({
         MERCHANT_SHOW = "MERCHANT_CLOSED", TRADE_SHOW = "TRADE_CLOSED", MAIL_SHOW = "MAIL_CLOSED",

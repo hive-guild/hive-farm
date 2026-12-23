@@ -5,18 +5,40 @@ local _, ns = ...
 local Instances = {}
 ns.Instances = Instances
 
-local byID, byName = {}, {}
+local byID, byKey, byName, byRawName = {}, {}, {}, {}
+local normCache, normCacheN = {}, 0
+local tonumber, tostring, select = tonumber, tostring, select
 
 local function normalize(name)
     if not ns.PlainStr(name) or name == "" then return end
-    return (name:match("^%s*(.-)%s*$"):gsub("’", "'"):gsub("Ä", "ä"):gsub("Ö", "ö"):gsub("Ü", "ü"):lower())
+    local hit = normCache[name]
+    if hit ~= nil then return hit or nil end
+    local trimmed = name:match("^%s*(.-)%s*$")
+    local out
+    if trimmed == "" then
+        out = ""
+    elseif trimmed:find("[\128-\255]") then
+        out = trimmed:gsub("’", "'"):gsub("Ä", "ä"):gsub("Ö", "ö"):gsub("Ü", "ü"):lower()
+    else
+        out = trimmed:lower()
+    end
+    if #name <= 64 then
+        if normCacheN >= 128 then normCache, normCacheN = {}, 0 end
+        normCache[name] = out
+        normCacheN = normCacheN + 1
+    end
+    return out
 end
 
 local function add(id, art, ...)
     art.id = id
     byID[id] = art
+    byKey["inst:" .. id] = art
+    byKey[tostring(id)] = art
     for i = 1, select("#", ...) do
-        byName[normalize(select(i, ...))] = art
+        local raw = select(i, ...)
+        byRawName[raw] = art
+        byName[normalize(raw)] = art
     end
 end
 
@@ -68,18 +90,34 @@ add(2981, { zone = "hyjal-summit" }, "Hyjal Summit", "Mount Hyjal", "Hyjalgipfel
 add(3052, { zone = "barrow-deeps" }, "The Barrow Deeps", "Barrow Deeps", "Die Barrow Deeps")
 
 function Instances.Find(name, key)
-    local id
     if ns.PlainNum(key) then
-        id = key
+        local hit = byID[key]
+        if hit then return hit end
     elseif ns.PlainStr(key) then
-        if key:sub(1, 6) == "world:" then return end
-        id = tonumber(key) or tonumber((key:match("^inst:(%d+)$")))
+        local hit = byKey[key]
+        if hit then return hit end
+        if key:byte(1) == 119 and key:sub(1, 6) == "world:" then return end
+        local id = tonumber(key) or tonumber((key:match("^inst:(%d+)$")))
+        if id then
+            hit = byID[id]
+            if hit then return hit end
+        end
     end
-    return byID[id] or byName[normalize(name)]
+    if ns.PlainStr(name) then
+        local raw = byRawName[name]
+        if raw then return raw end
+        local norm = normalize(name)
+        return norm and byName[norm] or nil
+    end
 end
 
 function Instances.ID(name)
-    local art = byName[normalize(name)]
+    if not ns.PlainStr(name) then return 0 end
+    local art = byRawName[name]
+    if not art then
+        local norm = normalize(name)
+        art = norm and byName[norm] or nil
+    end
     return art and art.id or 0
 end
 

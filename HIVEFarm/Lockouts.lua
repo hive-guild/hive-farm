@@ -10,6 +10,14 @@ local WINDOW = ns.LOCKOUT_WINDOW or 3600
 local ADDON_PREFIX = "HIVEFarm"
 local RESET_MSG = "RESET"
 
+local max, floor, huge = math.max, math.floor, math.huge
+local type, tonumber, pairs, ipairs = type, tonumber, pairs, ipairs
+local tsort, tremove = table.sort, table.remove
+
+local COUNT_STR = {}
+for i = 0, CAP do COUNT_STR[i] = i .. "/" .. CAP end
+local textCache = {}
+
 local slotTimerGen = 0
 local scheduledForTime = nil
 local reconcileGen = 0
@@ -25,13 +33,15 @@ local function escapeGlobalPattern(globalStr)
 end
 
 -- Nothing readable during a transfer is not evidence of an exit.
+-- Second return value is the raw IsInInstance() boolean (true even in BGs/arenas, nil if unreadable).
 local function isFarmInstance()
-    if type(IsInInstance) ~= "function" then return end
-    local ok, inInst, instType = pcall(IsInInstance)
-    if not ok or not ns.Plain(inInst) or type(inInst) ~= "boolean" then return end
-    if not inInst then return false end
-    if not ns.PlainStr(instType) or instType == "" then return end
-    return instType == "party" or instType == "raid"
+    local fn = IsInInstance
+    if type(fn) ~= "function" then return end
+    local ok, inInst, instType = pcall(fn)
+    if not ok or type(inInst) ~= "boolean" or ns.IsSecret(inInst) then return end
+    if not inInst then return false, false end
+    if not ns.PlainStr(instType) or instType == "" then return nil, true end
+    return instType == "party" or instType == "raid", true
 end
 Lockouts.InFarmInstance = isFarmInstance
 
@@ -100,31 +110,44 @@ local function pruneList(t)
     if n == 0 then return list end
     -- The running row is last. Advancing its existing timestamp does not
     -- allocate or require sorting on the normal HUD path.
-    if currentVisit then currentVisit.lastAt = math.max(currentVisit.time, t) end
+    if currentVisit then currentVisit.lastAt = max(currentVisit.time, t) end
     -- Fast zero-allocation path when list is already sorted and valid
     local needsWork = false
-    local prevTime = -math.huge
+    local prevTime = -huge
+    local plainNum = ns.PlainNum
+    local futureLimit = t + 60
     for i = 1, n do
         local entry = list[i]
-        if type(entry) ~= "table" or not ns.PlainNum(entry.time)
-            or not ns.PlainNum(stamp(entry)) or (t - stamp(entry)) >= WINDOW
-            or stamp(entry) > t + 60 or stamp(entry) < prevTime then
+        if type(entry) ~= "table" then
             needsWork = true
             break
         end
-        prevTime = stamp(entry)
+        local et = entry.time
+        local la = entry.lastAt
+        local st = la or et
+        if not plainNum(et) or (la ~= nil and not plainNum(la))
+            or (t - st) >= WINDOW or st > futureLimit or st < prevTime then
+            needsWork = true
+            break
+        end
+        prevTime = st
     end
     if not needsWork then return list end
 
     local out = {}
     for i = 1, n do
         local entry = list[i]
-        if type(entry) == "table" and ns.PlainNum(entry.time) and ns.PlainNum(stamp(entry))
-            and (t - stamp(entry)) < WINDOW and stamp(entry) <= t + 60 then
-            out[#out + 1] = entry
+        if type(entry) == "table" then
+            local et = entry.time
+            local la = entry.lastAt
+            local st = la or et
+            if plainNum(et) and (la == nil or plainNum(la))
+                and (t - st) < WINDOW and st <= futureLimit then
+                out[#out + 1] = entry
+            end
         end
     end
-    table.sort(out, earlier)
+    tsort(out, earlier)
     ns.db.lockouts = out
     return out
 end
@@ -207,11 +230,17 @@ function Lockouts.StartText(count, nextIn, short)
     local L = ns.L
     -- The hour belongs to observed visits. Only WoW can confirm admission.
     if count >= CAP and not nextIn then return short and L.DENIED_BRIEF or L.START_DENIED end
-    if short then return ("%d/%d"):format(count, CAP) end
+    if short then return COUNT_STR[count] or ("%d/%d"):format(count, CAP) end
     if count >= CAP then
-        local secs = ns.PlainNum(nextIn) and math.floor(nextIn + 0.5) or 0
-        if secs > 0 and L.LOCKOUTS_FULL_IN then
-            return L.LOCKOUTS_FULL_IN:format(ns.FormatDuration(secs))
+        local secs = ns.PlainNum(nextIn) and floor(nextIn + 0.5) or 0
+        local fmt = L.LOCKOUTS_FULL_IN
+        if secs > 0 and fmt then
+            if textCache.fullSec == secs and textCache.fullFmt == fmt then
+                return textCache.fullStr
+            end
+            local out = fmt:format(ns.FormatDuration(secs))
+            textCache.fullSec, textCache.fullFmt, textCache.fullStr = secs, fmt, out
+            return out
         end
         return L.LOCKOUTS_FULL
     end
@@ -220,8 +249,16 @@ end
 
 -- "4/5", at the limit "5/5 · free in 07:30".
 function Lockouts.CountText(count, nextIn)
+    local base = COUNT_STR[count] or ("%d/%d"):format(count, CAP)
+    if count < CAP then return base end
     local note = Lockouts.StartText(count, nextIn)
-    return ("%d/%d"):format(count, CAP) .. (note ~= "" and " · " .. note or "")
+    if note == "" then return base end
+    if textCache.cntBase == base and textCache.cntNote == note then
+        return textCache.cntStr
+    end
+    local out = base .. " · " .. note
+    textCache.cntBase, textCache.cntNote, textCache.cntStr = base, note, out
+    return out
 end
 
 function Lockouts.RecordSlot(name, instanceID, enteredAt, current)
@@ -258,14 +295,19 @@ local function markCurrentDirty()
     latestTransfer = nil
     -- A loading screen alone is not proof of admission. Only activity in
     -- a new copy, never a return to a previous run, retires the refusal.
+    local confirmed = false
     if cur.awaitActivity then
         if cur.awaitActivity == ns.db.entryDeniedUntil then ns.db.entryDeniedUntil = nil end
         cur.awaitActivity = nil
+        confirmed = true
     end
     cur.dirty = true
     if not cur.counted then
         cur.counted = true
         Lockouts.RecordSlot(cur.name, cur.instanceID, cur.enteredAt, true)
+    end
+    if confirmed and ns.Tracker and ns.Tracker.OnInstanceConfirmed then
+        ns.Tracker.OnInstanceConfirmed(cur.instanceID, cur.enteredAt)
     end
 end
 
@@ -453,13 +495,18 @@ end
 
 function Lockouts.OnZoneCheck()
     local now = ns.Now()
+    local beforeLen = ns.db and type(ns.db.lockouts) == "table" and #ns.db.lockouts or 0
+    local beforeDenied = ns.db and ns.db.entryDeniedUntil or nil
     Lockouts.Prune(now)
+    local changed = (ns.db and ((type(ns.db.lockouts) == "table" and #ns.db.lockouts or 0) ~= beforeLen
+        or ns.db.entryDeniedUntil ~= beforeDenied)) or false
     local inFarm = isFarmInstance()
     if inFarm == nil then return waitForZone() end
     local pending = ns.Tracker.PendingMapStart()
     local started = inFarm and pending or now
     local wasWaiting = ns.Tracker.waitingForMap
     if wasWaiting then
+        changed = true
         ns.Tracker.ReconcileLoginRun(started, loadingVisit)
         if ns.Tracker.waitingForMap then return waitForZone() end
         loadingVisit = nil
@@ -470,6 +517,7 @@ function Lockouts.OnZoneCheck()
         local instID, name = getInstanceMeta()
         if not instID or instID <= 0 then return waitForZone() end
         awaitingZone = nil
+        changed = true
         if not cur or cur.instanceID ~= instID then
             if cur and cur.inside then closeActiveVisit(cur, now) end
             local prior = previousEntry(instID)
@@ -513,13 +561,14 @@ function Lockouts.OnZoneCheck()
                 ns.Tracker.ResumeSpot(instID, name, now)
             end
         else
+            local await = ns.db.entryDeniedUntil
             setActive({
                 instanceID = instID,
                 name = name,
                 enteredAt = started,
                 dirty = false,
-                counted = not ns.db.entryDeniedUntil,
-                awaitActivity = ns.db.entryDeniedUntil,
+                counted = not await,
+                awaitActivity = await,
                 inside = true,
                 exitedAt = nil,
                 loggedOutAt = nil,
@@ -530,20 +579,25 @@ function Lockouts.OnZoneCheck()
             -- Count normal starts immediately, even without a pull.
             latestTransfer = nil
             closeVisit(now)
-            if not ns.db.entryDeniedUntil then
+            if not await then
                 local row = Lockouts.RecordSlot(name, instID, started, true)
                 latestTransfer = { current = getActive(), row = row }
             end
-            ns.Emit("INSTANCE_ENTERED", instID, name, started)
+            ns.Emit("INSTANCE_ENTERED", instID, name, started, await ~= nil)
         end
         if pending then
             markCurrentDirty()
             ns.Tracker.ResolveMap(instID, name)
         end
     else
+        if awaitingZone then changed = true end
         awaitingZone = nil
-        if pending then ns.Tracker.ResolveMap() end
+        if pending then
+            changed = true
+            ns.Tracker.ResolveMap()
+        end
         if cur and cur.inside then
+            changed = true
             closeActiveVisit(cur, now)
             cur.inside = false
             local dead = isDeadOrGhost()
@@ -558,7 +612,7 @@ function Lockouts.OnZoneCheck()
         ns.Tracker.CheckIdleAutoPause()
         warnBeforeReset()
     end
-    ns.Emit("LOCKOUTS_CHANGED")
+    if changed then ns.Emit("LOCKOUTS_CHANGED") end
     return true
 end
 
@@ -707,10 +761,13 @@ local function handleDenial(msg)
     -- Some builds send the transfer refusal only as a localized system line.
     -- No substitutions are needed in this error. Keep unrelated dungeons'
     -- difficulty/level/raid lock messages out of the hourly counter.
-    local lower = msg:lower()
-    if msg ~= ERR_TOO_MANY_INSTANCES and msg ~= _G.TRANSFER_ABORT_TOO_MANY_INSTANCES
-        and not lower:find("too many instances", 1, true)
-        and not lower:find("zu viele instanzen", 1, true) then return false end
+    if msg ~= ERR_TOO_MANY_INSTANCES and msg ~= _G.TRANSFER_ABORT_TOO_MANY_INSTANCES then
+        if #msg < 18 then return false end
+        if not msg:find("nstan", 1, true) and not msg:find("NSTAN", 1, true) then return false end
+        local lower = msg:lower()
+        if not lower:find("too many instances", 1, true)
+            and not lower:find("zu viele instanzen", 1, true) then return false end
+    end
     local now = ns.Now()
     if lastDenial == now then return true end -- chat and UI error can report the same refusal
     lastDenial = now
@@ -719,6 +776,7 @@ local function handleDenial(msg)
     -- new hour-long penalty. The server provides no exact release time.
     ns.db.entryDeniedUntil = now + WINDOW
     local cur = getActive()
+    local refusedInst, refusedAt
     -- The refusal can arrive on either side of the return loading screen.
     -- Undo only this exact, still unconfirmed transfer. Neither a re-entry
     -- nor a previous visit to the same map owns this row.
@@ -726,18 +784,23 @@ local function handleDenial(msg)
         and now >= cur.enteredAt and now - cur.enteredAt <= 10 then
         for i = #ns.db.lockouts, 1, -1 do
             if ns.db.lockouts[i] == latestTransfer.row then
-                table.remove(ns.db.lockouts, i)
+                tremove(ns.db.lockouts, i)
                 break
             end
         end
         if currentVisit == latestTransfer.row then currentVisit = nil end
         cur.counted, cur.refused = false, true
+        refusedInst, refusedAt = cur.instanceID, cur.enteredAt
         if not cur.inside then setActive(nil) end
     elseif cur and cur.inside and cur.awaitActivity then
         cur.refused = true
+        refusedInst, refusedAt = cur.instanceID, cur.enteredAt
     end
     latestTransfer = nil
     Lockouts.Prune(now)
+    if refusedInst and ns.Tracker and ns.Tracker.OnEntryDenied then
+        ns.Tracker.OnEntryDenied(refusedInst, refusedAt, now)
+    end
     ns.Print(ns.L.TIP_LOCKOUT_SERVER)
     ns.Emit("LOCKOUTS_CHANGED")
     return true
@@ -757,7 +820,6 @@ end
 
 function Lockouts.OnSystemMessage(msg)
     if not ns.PlainStr(msg) or handleDenial(msg) then return end
-    local now = ns.Now()
 
     -- Failed resets leave activeInstance intact (e.g. party member still inside)
     local p1 = cachedGlobalPattern(INSTANCE_RESET_FAILED)
@@ -773,6 +835,7 @@ function Lockouts.OnSystemMessage(msg)
     if patOk then
         local resetName = msg:match(patOk)
         if resetName then
+            local now = ns.Now()
             local cur = getActive()
             local resetID = resolveInstanceID(resetName, cur)
             markReset(resetID)
@@ -790,13 +853,21 @@ function Lockouts.OnSystemMessage(msg)
 end
 
 -- Shift can override a local warning, never combat, leadership or location.
-function Lockouts.CanReset(allowCapOverride, knownCount, knownNextIn)
+function Lockouts.CanReset(allowCapOverride, knownCount, knownNextIn, knownInside)
     if type(InCombatLockdown) == "function" and InCombatLockdown() then
         return false, "combat", nil
     end
-    local known, inside = pcall(IsInInstance)
-    if not known or ns.IsSecret(inside) or inside ~= false
-        or (ns.Tracker.waitingForMap and Lockouts.GetCurrentInstance()) then return false, "inside", nil end
+    local inside
+    if knownInside ~= nil then
+        inside = knownInside
+    else
+        local known
+        known, inside = pcall(IsInInstance)
+        if not known or ns.IsSecret(inside) then return false, "inside", nil end
+    end
+    if inside ~= false or (ns.Tracker.waitingForMap and Lockouts.GetCurrentInstance()) then
+        return false, "inside", nil
+    end
     if type(IsInGroup) == "function" and IsInGroup() then
         if type(UnitIsGroupLeader) ~= "function" or not UnitIsGroupLeader("player") then
             return false, "leader", nil

@@ -4,15 +4,26 @@ local _, ns = ...
 local Review = {}
 ns.RunReview = Review
 
+local floor, max = math.floor, math.max
+local tinsert, tremove, tsort, tconcat = table.insert, table.remove, table.sort, table.concat
+
 local recent, recentSession
 local cache = setmetatable({}, { __mode = "k" })
 local SAMPLE = 5
+local EMPTY_SPOT = {}
+local rowCache = {}
+local whenNow, whenToday, whenYest, whenLocale
+
+local function sortSpots(a, b)
+    if a.sec ~= b.sec then return a.sec > b.sec end
+    return a.key < b.key
+end
 
 local function median(values)
-    table.sort(values)
-    local mid = math.floor((#values + 1) / 2)
+    tsort(values)
+    local mid = floor((#values + 1) / 2)
     if #values % 2 == 1 then return values[mid] end
-    return math.floor((values[mid] + values[mid + 1]) / 2 + 0.5)
+    return floor((values[mid] + values[mid + 1]) / 2 + 0.5)
 end
 
 -- Store only the time and two amounts for each of the last five measured
@@ -24,7 +35,7 @@ function Review.Record(zone, at, copper, confirmed)
     local pos = 1
     while list[pos] and list[pos].at > at do pos = pos + 1 end
     if pos > SAMPLE then return end
-    table.insert(list, pos, { at = at, copper = copper, confirmed = confirmed })
+    tinsert(list, pos, { at = at, copper = copper, confirmed = confirmed })
     if #list > SAMPLE then list[#list] = nil end
     cache[list] = nil
 end
@@ -32,10 +43,13 @@ end
 -- A roll can finish after the portal. Amend its original sample in place
 -- without adding another run or moving it ahead of a more recent trip.
 function Review.Amend(zone, run)
-    for _, row in ipairs(zone.samples or {}) do
+    local list = zone.samples
+    if not list then return end
+    for i = 1, #list do
+        local row = list[i]
         if row.at == run.at then
             row.copper, row.confirmed = run.copper, run.confirmed
-            cache[zone.samples] = nil
+            cache[list] = nil
             return
         end
     end
@@ -92,7 +106,7 @@ function Review.AddTypical(tip, key, showValues)
             -- sorts a copy, so these still follow the original finish times.
             local list, values = samplesFor(key), {}
             for i = 1, row.n do values[i] = measuredAmount(list[i]) end
-            tip:AddLine(L.RUN_NEWEST_FIRST .. "  " .. table.concat(values, " · "), C.text2[1], C.text2[2], C.text2[3], true)
+            tip:AddLine(L.RUN_NEWEST_FIRST .. "  " .. tconcat(values, " · "), C.text2[1], C.text2[2], C.text2[3], true)
         end
     else
         UI.TipRow(tip, L.RUN_TYPICAL, L.RUN_SAMPLE:format(row.n), C.text2, C.text3)
@@ -116,21 +130,31 @@ end
 -- Where a session was spent, longest stay first. The live spot has not been
 -- added to the finished intervals yet.
 function Review.Spots(s, now)
-    local times, spots = {}, {}
-    for key, sec in pairs(s.zoneElapsed or {}) do times[key] = sec end
-    if s.running and s.activeZoneKey and ns.PlainNum(s.activeZoneSince) then
-        times[s.activeZoneKey] = (times[s.activeZoneKey] or 0) + math.max(0, now - s.activeZoneSince)
-    end
-    for key, sec in pairs(times) do
-        local meta = s.zoneNames and s.zoneNames[key]
-        if meta and ns.PlainNum(sec) and sec > 0 then
-            spots[#spots + 1] = { key = key, name = meta.name, isInstance = meta.isInstance, sec = sec }
+    local spots = {}
+    local names = s.zoneNames
+    local activeKey = (s.running and s.activeZoneKey and ns.PlainNum(s.activeZoneSince)) and s.activeZoneKey or nil
+    local activeDt = activeKey and max(0, now - s.activeZoneSince) or 0
+    local seenActive = false
+    local ze = s.zoneElapsed
+    if ze then
+        for key, sec in pairs(ze) do
+            if key == activeKey then
+                seenActive = true
+                sec = ns.PlainNum(sec) and (sec + activeDt) or activeDt
+            end
+            local meta = names and names[key]
+            if meta and ns.PlainNum(sec) and sec > 0 then
+                spots[#spots + 1] = { key = key, name = meta.name, isInstance = meta.isInstance, sec = sec }
+            end
         end
     end
-    table.sort(spots, function(a, b)
-        if a.sec ~= b.sec then return a.sec > b.sec end
-        return a.key < b.key
-    end)
+    if activeKey and not seenActive and activeDt > 0 then
+        local meta = names and names[activeKey]
+        if meta then
+            spots[#spots + 1] = { key = activeKey, name = meta.name, isInstance = meta.isInstance, sec = activeDt }
+        end
+    end
+    tsort(spots, sortSpots)
     return spots
 end
 
@@ -143,40 +167,57 @@ function Review.LogSession(s, stats, now)
     for i = #spots, LOG_SPOTS + 1, -1 do spots[i] = nil end
     local _, char = ns.CharKey()
     local log = ns.db.sessionLog
-    table.insert(log, 1, {
+    tinsert(log, 1, {
         at = now, elapsed = stats.elapsed, copper = stats.gross, confirmed = stats.confirmed,
         received = stats.receivedCopper, repair = stats.repairCopper, consumables = stats.consumableCopper,
         pending = stats.pendingCount, runs = stats.runsCompleted, char = char, spots = spots,
     })
     log[LOG_MAX + 1] = nil
+    rowCache.valid = false
 end
 
 -- The same columns as a farming spot, so both lists share their rows. Costs
 -- follow the current settings, like every other total in the window.
 function Review.SessionRow(rec)
-    local prices, spot = ns.db.prices, rec.spots and rec.spots[1] or {}
+    local prices, spot = ns.db.prices, (rec.spots and rec.spots[1]) or EMPTY_SPOT
     local costs = (prices.deductRepairs and rec.repair or 0) + (prices.deductConsumables and rec.consumables or 0)
-    local seconds = math.max(60, rec.elapsed)
+    local seconds = max(60, rec.elapsed)
     local total = rec.copper - costs
     return {
         log = rec, key = spot.key or "", name = spot.name or ns.L.SESSION_LABEL, isInstance = spot.isInstance,
         runs = rec.runs or 0, elapsed = rec.elapsed, costs = costs, total = total,
-        confirmed = rec.confirmed, ahEstCopper = math.max(0, rec.copper - rec.confirmed),
-        gph = math.floor(total * 3600 / seconds + 0.5),
-        safeGph = math.floor(rec.confirmed * 3600 / seconds + 0.5),
+        confirmed = rec.confirmed, ahEstCopper = max(0, rec.copper - rec.confirmed),
+        gph = floor(total * 3600 / seconds + 0.5),
+        safeGph = floor(rec.confirmed * 3600 / seconds + 0.5),
     }
 end
 
 function Review.SessionRows()
+    local log = ns.db.sessionLog
+    local prices = ns.db.prices
+    local n = #log
+    local first, last = log[1], log[n]
+    local rep = prices.deductRepairs == true
+    local cons = prices.deductConsumables == true
+    if rowCache.valid and rowCache.log == log and rowCache.n == n
+        and rowCache.first == first and rowCache.last == last
+        and rowCache.rep == rep and rowCache.cons == cons and rowCache.L == ns.L then
+        return rowCache.rows
+    end
     local rows = {}
-    for i, rec in ipairs(ns.db.sessionLog) do rows[i] = Review.SessionRow(rec) end
+    for i = 1, n do rows[i] = Review.SessionRow(log[i]) end
+    rowCache.valid = true
+    rowCache.log, rowCache.n, rowCache.first, rowCache.last = log, n, first, last
+    rowCache.rep, rowCache.cons, rowCache.L, rowCache.rows = rep, cons, ns.L, rows
     return rows
 end
 
 function Review.RemoveSession(rec)
-    for i, row in ipairs(ns.db.sessionLog) do
-        if row == rec then
-            table.remove(ns.db.sessionLog, i)
+    local log = ns.db.sessionLog
+    for i = 1, #log do
+        if log[i] == rec then
+            tremove(log, i)
+            rowCache.valid = false
             ns.Emit("TRACKER_UPDATED")
             return
         end
@@ -185,15 +226,21 @@ end
 
 function Review.ClearSessions()
     ns.db.sessionLog = {}
+    rowCache.valid = false
     ns.Emit("TRACKER_UPDATED")
 end
 
 function Review.When(at)
     local L = ns.L
     if type(date) ~= "function" then return "" end
-    local function day(t) return date("%Y%m%d", t) end
     local now = ns.Now()
-    local label = day(at) == day(now) and L.DAY_TODAY or day(at) == day(now - 86400) and L.DAY_YESTERDAY
+    if now ~= whenNow or L ~= whenLocale then
+        whenNow, whenLocale = now, L
+        whenToday = date("%Y%m%d", now)
+        whenYest = date("%Y%m%d", now - 86400)
+    end
+    local atDay = date("%Y%m%d", at)
+    local label = (atDay == whenToday and L.DAY_TODAY) or (atDay == whenYest and L.DAY_YESTERDAY)
         or date(L.DAY_FMT, at)
     return label .. " " .. date("%H:%M", at)
 end

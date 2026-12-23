@@ -4,50 +4,55 @@ local ADDON_NAME, ns = ...
 
 ns.NAME = ADDON_NAME or "HIVEFarm"
 ns.TITLE = "HIVE Farm"
-ns.VERSION = "1.4.0"
+ns.VERSION = "1.4.1"
 ns.FOREVER_CAP = 5
 ns.LOCKOUT_WINDOW = 3600
 ns.DEFAULT_MIN_PROFIT_PCT = 5
 
-local floor, abs, max = math.floor, math.abs, math.max
+local floor, abs, max, ceil, huge = math.floor, math.abs, math.max, math.ceil, math.huge
+local type, tostring, tonumber, pairs, ipairs = type, tostring, tonumber, pairs, ipairs
+local issecret = type(issecretvalue) == "function" and issecretvalue or nil
 
 -- ---------------------------------------------------------------------------
 -- Safe Forever-16001 helpers (never crash on secret values or missing APIs)
 -- ---------------------------------------------------------------------------
 ---@secret-guard v is-secret
 function ns.IsSecret(v)
-    if type(issecretvalue) == "function" then
-        local ok, res = pcall(issecretvalue, v)
-        if ok and res == true then return true end
-    end
-    return false
+    return issecret ~= nil and issecret(v) == true
 end
 
 ---@secret-guard v accessible
 function ns.Plain(v)
-    return not ns.IsSecret(v) and v ~= nil
+    return v ~= nil and (not issecret or issecret(v) ~= true)
 end
 
 ---@secret-guard v accessible
 ---@type-narrows v number
 function ns.PlainNum(v)
-    return type(v) == "number" and not ns.IsSecret(v) and v == v and v > -math.huge and v < math.huge
+    if type(v) ~= "number" or (issecret and issecret(v) == true) then return false end
+    return v == v and v > -huge and v < huge
 end
 
 ---@secret-guard v accessible
 ---@type-narrows v string
 function ns.PlainStr(v)
-    return type(v) == "string" and not ns.IsSecret(v)
+    return type(v) == "string" and (not issecret or issecret(v) ~= true)
 end
 
 function ns.Now()
-    if type(GetServerTime) == "function" then
-        local ok, t = pcall(GetServerTime)
-        if ok and ns.PlainNum(t) and t > 0 then return t end
+    local fn = GetServerTime
+    if type(fn) == "function" then
+        local t = fn()
+        if type(t) == "number" and (not issecret or issecret(t) ~= true) and t > 0 and t == t and t < huge then
+            return t
+        end
     end
-    if type(time) == "function" then
-        local ok, t = pcall(time)
-        if ok and ns.PlainNum(t) and t > 0 then return t end
+    local tf = time
+    if type(tf) == "function" then
+        local t = tf()
+        if type(t) == "number" and (not issecret or issecret(t) ~= true) and t > 0 and t == t and t < huge then
+            return t
+        end
     end
     return 0
 end
@@ -100,18 +105,39 @@ local function bindCharacter()
     for _, row in ipairs(db.runHistory) do reassign(row) end
 end
 
+local playerClass
+
 ---@return string
 function ns.PlayerClass()
+    if playerClass then return playerClass end
     if type(UnitClass) == "function" then
         local ok, _, cls = pcall(UnitClass, "player")
-        if ok and ns.PlainStr(cls) then return cls end
+        if ok and ns.PlainStr(cls) then
+            if ns.loggedIn then playerClass = cls end
+            return cls
+        end
     end
     return "WARRIOR"
 end
 
+local upperCache, upperCacheN = {}, 0
 function ns.Upper(s)
-    if not ns.PlainStr(s) then return "" end
-    return s:upper():gsub("ä", "Ä"):gsub("ö", "Ö"):gsub("ü", "Ü")
+    if not ns.PlainStr(s) or s == "" then return "" end
+    local len = #s
+    if len <= 64 then
+        local hit = upperCache[s]
+        if hit then return hit end
+    end
+    local out = s:upper()
+    if out:find("\195", 1, true) then
+        out = out:gsub("ä", "Ä"):gsub("ö", "Ö"):gsub("ü", "Ü")
+    end
+    if len <= 64 then
+        if upperCacheN >= 256 then upperCache, upperCacheN = {}, 0 end
+        upperCache[s] = out
+        upperCacheN = upperCacheN + 1
+    end
+    return out
 end
 
 local CHAT_PREFIX = "|TInterface\\AddOns\\HIVEFarm\\Media\\Brand\\icon-64:0:0:0:-1|t |cfff02d4bHIVE|r |cffeef0f3Farm|r |cff6e7888·|r "
@@ -132,6 +158,11 @@ end
 -- ---------------------------------------------------------------------------
 -- Formatting (tabular-friendly gold & durations)
 -- ---------------------------------------------------------------------------
+local TWO_DIGITS = {}
+for i = 0, 99 do
+    TWO_DIGITS[i] = i < 10 and ("0" .. i) or tostring(i)
+end
+
 local cachedThousandsSep
 local function thousandsSep()
     if not cachedThousandsSep then
@@ -143,10 +174,13 @@ end
 
 local function formatGroupedInt(n)
     local v = floor(abs(n))
-    if v < 1000 then return ("%d"):format(v) end
+    if v < 1000 then return tostring(v) end
     local sep = thousandsSep()
     if v < 1000000 then
         return ("%d%s%03d"):format(floor(v / 1000), sep, v % 1000)
+    end
+    if v < 1000000000 then
+        return ("%d%s%03d%s%03d"):format(floor(v / 1000000), sep, floor(v / 1000) % 1000, sep, v % 1000)
     end
     local out = ("%d"):format(v)
     while true do
@@ -157,81 +191,151 @@ local function formatGroupedInt(n)
     return out
 end
 
+local goldCompactCache, goldCompactN = {}, 0
+local goldFullCache, goldFullN = {}, 0
+local gphCache, gphCacheN = {}, 0
+local durCache, durCacheN = {}, 0
+local durHoursCache, durHoursN = {}, 0
+local durShortCache, durShortN = {}, 0
+local minCache, minCacheN = {}, 0
+
 function ns.FormatGold(copper, compact)
     if not ns.PlainNum(copper) then return "0g" end
-    local sign = copper < 0 and "-" or ""
+    local neg = copper < 0
     local c = floor(abs(copper) + 0.5)
+    if c == 0 then
+        if compact then return "0g" end
+        return neg and "-0c" or "0c"
+    end
+    local key = neg and -c or c
+    if compact then
+        local hit = goldCompactCache[key]
+        if hit then return hit end
+    else
+        local hit = goldFullCache[key]
+        if hit then return hit end
+    end
+    local sign = neg and "-" or ""
     local g = floor(c / 10000)
     local s = floor((c % 10000) / 100)
     local k = c % 100
+    local out
     if g >= 1000 then
-        return ("%s%sg"):format(sign, formatGroupedInt(g))
+        out = sign .. formatGroupedInt(g) .. "g"
     elseif g >= 100 and compact then
-        return ("%s%dg"):format(sign, g)
+        out = sign .. g .. "g"
     elseif g > 0 then
-        return ("%s%dg %02ds"):format(sign, g, s)
+        out = sign .. g .. "g " .. TWO_DIGITS[s] .. "s"
     elseif s > 0 then
-        if compact then return ("%s%ds"):format(sign, s) end
-        return ("%s%ds %02dc"):format(sign, s, k)
+        if compact then
+            out = sign .. s .. "s"
+        else
+            out = sign .. s .. "s " .. TWO_DIGITS[k] .. "c"
+        end
+    else
+        out = sign .. k .. "c"
     end
-    if compact and k == 0 then return "0g" end
-    return ("%s%dc"):format(sign, k)
+    if compact then
+        if goldCompactN >= 256 then goldCompactCache, goldCompactN = {}, 0 end
+        goldCompactCache[key] = out
+        goldCompactN = goldCompactN + 1
+    else
+        if goldFullN >= 256 then goldFullCache, goldFullN = {}, 0 end
+        goldFullCache[key] = out
+        goldFullN = goldFullN + 1
+    end
+    return out
 end
 
 -- A merchant receipt should match the coin change down to the last copper.
 function ns.FormatCoins(copper)
     if not ns.PlainNum(copper) or copper <= 0 then return "0g" end
     if copper < 10000 then return ns.FormatGold(copper) end
-    return ("%sg %02ds %02dc"):format(formatGroupedInt(floor(copper / 10000)), floor(copper / 100) % 100, copper % 100)
+    local s = floor(copper / 100) % 100
+    local k = floor(copper) % 100
+    return formatGroupedInt(floor(copper / 10000)) .. "g " .. TWO_DIGITS[s] .. "s " .. TWO_DIGITS[k] .. "c"
 end
 
 -- Calm rate readout for HUD/KPIs: whole gold from 10g/h up (no jittering silver digits), else compact.
 function ns.FormatGPH(copper)
     if not ns.PlainNum(copper) then return "0g" end
-    if abs(copper) >= 100000 then
-        local g = floor(abs(copper) / 10000 + 0.5)
-        local sign = copper < 0 and "-" or ""
-        if g >= 1000 then
-            return ("%s%sg"):format(sign, formatGroupedInt(g))
-        end
-        return ("%s%dg"):format(sign, g)
+    local a = abs(copper)
+    if a >= 100000 then
+        local g = floor(a / 10000 + 0.5)
+        local neg = copper < 0
+        local key = neg and -g or g
+        local hit = gphCache[key]
+        if hit then return hit end
+        local sign = neg and "-" or ""
+        local out = g >= 1000 and (sign .. formatGroupedInt(g) .. "g") or (sign .. g .. "g")
+        if gphCacheN >= 256 then gphCache, gphCacheN = {}, 0 end
+        gphCache[key] = out
+        gphCacheN = gphCacheN + 1
+        return out
     end
     return ns.FormatGold(copper, true)
 end
 
 -- A goal in whole gold, with the grouping every other amount has.
 function ns.FormatGoal(gold)
-    return gold >= 1000 and ns.FormatGPH(gold * 10000) or ("%dg"):format(gold)
+    return gold >= 1000 and ns.FormatGPH(gold * 10000) or (gold .. "g")
 end
 
 function ns.FormatDuration(seconds, showHours)
     if not ns.PlainNum(seconds) or seconds < 0 then seconds = 0 end
     local s = floor(seconds + 0.5)
+    if showHours then
+        local hit = durHoursCache[s]
+        if hit then return hit end
+    else
+        local hit = durCache[s]
+        if hit then return hit end
+    end
     local h = floor(s / 3600)
     local m = floor((s % 3600) / 60)
     local sec = s % 60
+    local out
     if h > 0 or showHours then
-        return ("%02d:%02d:%02d"):format(h, m, sec)
+        out = (h < 100 and TWO_DIGITS[h] or tostring(h)) .. ":" .. TWO_DIGITS[m] .. ":" .. TWO_DIGITS[sec]
+    else
+        out = TWO_DIGITS[m] .. ":" .. TWO_DIGITS[sec]
     end
-    return ("%02d:%02d"):format(m, sec)
+    if showHours then
+        if durHoursN >= 256 then durHoursCache, durHoursN = {}, 0 end
+        durHoursCache[s] = out
+        durHoursN = durHoursN + 1
+    else
+        if durCacheN >= 256 then durCache, durCacheN = {}, 0 end
+        durCache[s] = out
+        durCacheN = durCacheN + 1
+    end
+    return out
 end
 
 function ns.FormatDurationShort(seconds)
     if not ns.PlainNum(seconds) or seconds < 0 then seconds = 0 end
     local a = floor(seconds + 0.5)
+    local hit = durShortCache[a]
+    if hit then return hit end
     local h = floor(a / 3600)
     local m = floor((a % 3600) / 60)
     local sec = a % 60
-    if h > 0 then
-        return ("%d:%02d:%02d"):format(h, m, sec)
-    end
-    return ("%d:%02d"):format(m, sec)
+    local out = h > 0 and (h .. ":" .. TWO_DIGITS[m] .. ":" .. TWO_DIGITS[sec]) or (m .. ":" .. TWO_DIGITS[sec])
+    if durShortN >= 256 then durShortCache, durShortN = {}, 0 end
+    durShortCache[a] = out
+    durShortN = durShortN + 1
+    return out
 end
 
 -- Whole minutes for a glance: "48m", "1h 05m".
 function ns.FormatMinutes(minutes)
-    if minutes < 60 then return ("%dm"):format(minutes) end
-    return ("%dh %02dm"):format(floor(minutes / 60), minutes % 60)
+    local hit = minCache[minutes]
+    if hit then return hit end
+    local out = minutes < 60 and ("%dm"):format(minutes) or (floor(minutes / 60) .. "h " .. TWO_DIGITS[floor(minutes) % 60] .. "m")
+    if minCacheN >= 256 then minCache, minCacheN = {}, 0 end
+    minCache[minutes] = out
+    minCacheN = minCacheN + 1
+    return out
 end
 
 -- Minutes until the gold goal at the current rate. No answer without a goal,
@@ -239,7 +343,7 @@ end
 function ns.GoalMinutes(total, gph)
     local goal = (tonumber(ns.db.hud.goldGoal) or 0) * 10000
     if goal <= total or gph <= 0 then return end
-    local minutes = math.ceil((goal - total) * 60 / gph)
+    local minutes = ceil((goal - total) * 60 / gph)
     return minutes < 6000 and minutes or nil
 end
 
@@ -530,6 +634,21 @@ function ns.RegisterEvent(event, fn)
     eventHandlers[event][#eventHandlers[event] + 1] = fn
 end
 
+local SNAPSHOT_SCOPED_EVENTS = {
+    BAG_UPDATE_DELAYED = true,
+    PLAYER_ENTERING_WORLD = true,
+    MERCHANT_SHOW = true,
+}
+
+local PRICE_SCOPED_EVENTS = {
+    BAG_UPDATE_DELAYED = true,
+    PLAYER_ENTERING_WORLD = true,
+    MERCHANT_SHOW = true,
+    CHAT_MSG_LOOT = true,
+    ITEM_DATA_LOAD_RESULT = true,
+    GET_ITEM_INFO_RECEIVED = true,
+}
+
 local function onEvent(_, event, ...)
     if event == "ADDON_LOADED" then
         local loaded = ...
@@ -557,14 +676,17 @@ local function onEvent(_, event, ...)
     end
     local list = eventHandlers[event]
     if list then
-        local id = ns.LootIdentity
-        local scoped = id and id.BeginSnapshotScope
-            and (event == "BAG_UPDATE_DELAYED" or event == "PLAYER_ENTERING_WORLD" or event == "MERCHANT_SHOW")
-        if scoped then id.BeginSnapshotScope() end
+        local id = SNAPSHOT_SCOPED_EVENTS[event] and ns.LootIdentity
+        local pr = PRICE_SCOPED_EVENTS[event] and ns.Prices
+        local idScoped = id and id.BeginSnapshotScope ~= nil
+        local prScoped = pr and pr.BeginEventScope ~= nil
+        if idScoped then id.BeginSnapshotScope() end
+        if prScoped then pr.BeginEventScope() end
         for i = 1, #list do
             pcall(list[i], event, ...)
         end
-        if scoped then id.EndSnapshotScope() end
+        if prScoped then pr.EndEventScope() end
+        if idScoped then id.EndSnapshotScope() end
     end
 end
 
@@ -725,10 +847,11 @@ function ns.HandleSlash(raw)
             local useNet = ns.db and ns.db.prices and (ns.db.prices.deductRepairs or ns.db.prices.deductConsumables)
             local shownGph = useNet and (st.netGph or st.gph or 0) or (st.gph or 0)
             local shownTot = useNet and (st.net or st.gross or 0) or (st.gross or 0)
-            ns.Print(("%s · |cffffcf54%s%s|r · %s (%s) · %s"):format(
+            local estStar = st.ahEstCopper > 0 and "*" or ""
+            ns.Print(("%s · |cffffcf54%s%s|r · %s%s (%s) · %s"):format(
                 stateTxt,
-                ns.FormatGPH(shownGph), L.GPH_SUFFIX .. (st.ahEstCopper > 0 and "*" or ""),
-                ns.FormatGold(shownTot, true),
+                ns.FormatGPH(shownGph), L.GPH_SUFFIX .. estStar,
+                ns.FormatGold(shownTot, true), estStar,
                 ns.FormatDuration(st.elapsed or 0, true),
                 lockStr
             ))

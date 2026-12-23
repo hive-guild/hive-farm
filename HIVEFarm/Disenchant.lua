@@ -17,7 +17,6 @@ local queue = {}
 local pausedQueue = {}
 local byKey = {}
 local totalGain = 0
-local lastSig = ""
 local cachedEnchanter = nil
 local cachedSpellName = nil
 local cachedSpellIcon = nil
@@ -27,6 +26,29 @@ local pendingCast, completedCast
 local suppressScan = false
 local FRAMELESS_SKIP_COL = { 0.86, 0.90, 0.96 }
 local FRAMELESS_COUNT_COL = { 0.82, 0.86, 0.92 }
+local opt = {
+    equipCache = {},
+    equipCacheFn = nil,
+    cands = {},
+    used = {},
+    quotes = {},
+    pricesVer = 0,
+    skipVer = 0,
+    lastAppVer = -1,
+    lastPricesVer = -1,
+    lastSkipVer = -1,
+    lastSession = nil,
+    lastEnch = nil,
+    qCount = 0,
+    qGain = 0,
+    qGuid = nil,
+    qBag = nil,
+    qSlot = nil,
+}
+local function wipeTable(t)
+    for k in pairs(t) do t[k] = nil end
+    return t
+end
 
 local function byBagSlot(a, b)
     if a.bag ~= b.bag then return a.bag < b.bag end
@@ -49,9 +71,12 @@ function DE.RefreshSpellCache()
     end
     local prev = cachedEnchanter
     cachedEnchanter = known
-    if prev ~= nil and prev ~= known and ns.Prices and ns.Prices.InvalidateCache then
-        ns.Prices.InvalidateCache()
-        ns.Emit("PRICES_UPDATED")
+    if prev ~= nil and prev ~= known then
+        opt.pricesVer = opt.pricesVer + 1
+        if ns.Prices and ns.Prices.InvalidateCache then
+            ns.Prices.InvalidateCache()
+            ns.Emit("PRICES_UPDATED")
+        end
     end
 
     local name
@@ -96,9 +121,20 @@ end
 local function isEquippableGear(itemLink, itemID)
     local fn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
     if type(fn) ~= "function" then return false end
+    if fn ~= opt.equipCacheFn then
+        wipeTable(opt.equipCache)
+        opt.equipCacheFn = fn
+    end
+    local validID = ns.PlainNum(itemID)
+    if validID then
+        local cached = opt.equipCache[itemID]
+        if cached ~= nil then return cached end
+    end
     local ok, _, _, _, _, _, classID = pcall(fn, itemLink or itemID)
     if not ok or not ns.PlainNum(classID) then return false end
-    return classID == 2 or classID == 4 -- Weapon (2) or Armor (4)
+    local res = (classID == 2 or classID == 4) -- Weapon (2) or Armor (4)
+    if validID then opt.equipCache[itemID] = res end
+    return res
 end
 
 local function getSkipMap()
@@ -111,17 +147,12 @@ end
 
 local itemKey = ns.Tracker.LootKey
 
-local function queueSignature(q, gain)
-    if #q == 0 then return "" end
-    local head = q[1]
-    return ("%d:%d:%s:%d:%d"):format(#q, gain, head.guid, head.bag, head.slot)
-end
-
 function DE.SkipItem(key)
     if not key then return end
     local skips = getSkipMap()
     if skips then
         skips[key] = true
+        opt.skipVer = opt.skipVer + 1
         DE.Scan()
     end
 end
@@ -166,14 +197,24 @@ function DE.Scan(refresh)
         or not ID.HasApproved()
         or not C_Container
         or type(C_Container.GetContainerNumSlots) ~= "function" then
+        opt.lastAppVer = -1
         if #queue > 0 or next(byKey) or totalGain ~= 0 then
             queue, byKey, totalGain = {}, {}, 0
         end
-        if lastSig ~= "" then
-            lastSig = ""
+        if opt.qCount ~= 0 then
+            opt.qCount, opt.qGain, opt.qGuid, opt.qBag, opt.qSlot = 0, 0, nil, nil, nil
             ns.Emit("DISENCHANT_UPDATED")
         end
         return queue, 0
+    end
+
+    local freshSnap = ID.IsSnapshotFresh()
+    local appVer = ID.ApprovedVersion and ID.ApprovedVersion() or -1
+    local hasRecipes = ns.Tracker and ns.Tracker.GetSessionCombineRecipes and ns.Tracker.GetSessionCombineRecipes()
+    if refresh == false and freshSnap and not hasRecipes
+        and session == opt.lastSession and opt.lastEnch == true
+        and appVer == opt.lastAppVer and opt.pricesVer == opt.lastPricesVer and opt.skipVer == opt.lastSkipVer then
+        return DE.GetQueue()
     end
 
     queue = {}
@@ -183,65 +224,84 @@ function DE.Scan(refresh)
     local skips = getSkipMap() or {}
     local maxBag = tonumber(NUM_BAG_SLOTS) or 4
     local approvedMap, bagRows = ID.ApprovedRows()
-    local candidates = {}
+    local candidates = wipeTable(opt.cands)
+    local candCount = 0
+    local isCombineInput = hasRecipes and ns.Tracker.IsCombineInput or nil
+    local hasCombineInput = false
     for guid, record in pairs(approvedMap) do
         local row = bagRows[guid]
         if row and row.bag and row.bag <= maxBag and row.count == 1 and record.count == 1 then
-            local key = row.key
-            local sessEntry = key and sessionItems[key]
-            if sessEntry and not skips[key] and ID.Record(guid, key, 1)
-                and not isSkippedByPriceRule(row.id, key)
-                and isEquippableGear(row.link, row.id) then
-                candidates[#candidates + 1] = row
+            local rowFresh = ID.IsRowFresh(row)
+            if not rowFresh or (row.readable and not row.locked and not row.hasLoot) then
+                local key = row.key
+                local sessEntry = key and sessionItems[key]
+                if sessEntry and not skips[key] and ID.Record(guid, key, 1)
+                    and not isSkippedByPriceRule(row.id, key)
+                    and isEquippableGear(row.link, row.id) then
+                    candCount = candCount + 1
+                    candidates[candCount] = row
+                    if not hasCombineInput and isCombineInput and isCombineInput(row.id) then
+                        hasCombineInput = true
+                    end
+                end
             end
         end
     end
 
-    if #candidates > 1 then
+    if candCount > 1 then
         table.sort(candidates, byBagSlot)
     end
 
-    if #candidates > 0 then
-        local usedPerKey = {}
+    if candCount > 0 then
+        local usedPerKey = wipeTable(opt.used)
         local combineHold, combineWaiting
-        if ns.BagActions and ns.BagActions.GetCombineHold then
+        if hasCombineInput and ns.BagActions and ns.BagActions.GetCombineHold then
             combineHold, combineWaiting = ns.BagActions.GetCombineHold(true, refresh)
         end
-        local scan = #candidates > 1 and {} or nil
-        for i = 1, #candidates do
+        local scan = candCount > 1 and wipeTable(opt.quotes) or nil
+        local getInfo = C_Container.GetContainerItemInfo
+        for i = 1, candCount do
             local row = candidates[i]
             local bag, slot, guid = row.bag, row.slot, row.guid
-            local info
+            local info, readable, locked, hasLoot, isBound, link, itemID, key, sameAsRow
             if ID.IsRowFresh(row) then
                 info = row.info
+                readable, locked, hasLoot, isBound = row.readable, row.locked, row.hasLoot, row.bound
+                link, itemID, key, sameAsRow = row.link, row.id, row.key, true
             else
-                local okI, liveInfo = pcall(C_Container.GetContainerItemInfo, bag, slot)
+                local okI, liveInfo = pcall(getInfo, bag, slot)
                 if okI and ID.GUID(bag, slot) == guid then
                     info = liveInfo
+                    readable = ID.Readable(info)
+                    if readable then
+                        locked, hasLoot, isBound = info.isLocked, info.hasLoot, info.isBound
+                        link = ns.PlainStr(info.hyperlink) and info.hyperlink or nil
+                        itemID = info.itemID
+                        sameAsRow = (link == row.link and itemID == row.id)
+                        key = sameAsRow and row.key or itemKey(link, itemID)
+                    end
                 end
             end
-            if info and ID.Readable(info) and not info.isLocked and info.stackCount == 1 then
-                local link = ns.PlainStr(info.hyperlink) and info.hyperlink or nil
-                local key = (link == row.link and info.itemID == row.id) and row.key or itemKey(link, info.itemID)
+            if info and readable and not locked and info.stackCount == 1 then
                 local sessEntry = key and sessionItems[key] or nil
                 local allowed = ID.LootedCount(sessEntry)
                 local used = usedPerKey[key] or 0
-                local record = sessEntry and ID.Record(guid, key, 1)
+                local record = sameAsRow and approvedMap[guid] or (sessEntry and ID.Record(guid, key, 1))
                 local heldCombine = false
-                if combineWaiting and combineWaiting[info.itemID] and combineWaiting[info.itemID] > 0 then
-                    combineWaiting[info.itemID] = combineWaiting[info.itemID] - 1
+                if combineWaiting and combineWaiting[itemID] and combineWaiting[itemID] > 0 then
+                    combineWaiting[itemID] = combineWaiting[itemID] - 1
                     heldCombine = true
-                elseif combineHold and combineHold[info.itemID] and combineHold[info.itemID] > 0 then
-                    combineHold[info.itemID] = combineHold[info.itemID] - 1
+                elseif combineHold and combineHold[itemID] and combineHold[itemID] > 0 then
+                    combineHold[itemID] = combineHold[itemID] - 1
                     heldCombine = true
                 end
-                if not heldCombine and record and allowed > used and not skips[key]
-                    and not isSkippedByPriceRule(info.itemID, key) and isEquippableGear(link, info.itemID)
-                    and not info.hasLoot and not ID.QuestProtected(bag, slot) and not ID.GearProtected(bag, slot, link) then
-                    local qKey = link or info.itemID
+                if not heldCombine and record and allowed > used and not hasLoot
+                    and (sameAsRow or (not skips[key] and not isSkippedByPriceRule(itemID, key) and isEquippableGear(link, itemID)))
+                    and not ID.QuestProtected(bag, slot) and not ID.GearProtected(bag, slot, link) then
+                    local qKey = link or itemID
                     local doRefresh = refresh and not (scan and scan[qKey])
                     if doRefresh and scan then scan[qKey] = true end
-                    local meta, deVal, altVal = quote(link, info.itemID, info.isBound, record, doRefresh, scan)
+                    local meta, deVal, altVal = quote(link, itemID, isBound, record, doRefresh, scan)
                     if meta then
                         local gain = deVal - altVal
                         local gainPct = (altVal > 0) and math.floor((gain * 100) / altVal + 0.5) or nil
@@ -251,7 +311,7 @@ function DE.Scan(refresh)
                             slot = slot,
                             key = key,
                             link = link,
-                            id = info.itemID,
+                            id = itemID,
                             name = meta.name,
                             icon = meta.icon or 134400,
                             quality = meta.quality,
@@ -270,15 +330,29 @@ function DE.Scan(refresh)
                 end
             end
         end
+        wipeTable(candidates)
+        wipeTable(usedPerKey)
+        if scan then wipeTable(scan) end
     end
 
     if #queue > 1 then
         table.sort(queue, byGain)
     end
 
-    local sig = queueSignature(queue, totalGain)
-    if sig ~= lastSig then
-        lastSig = sig
+    opt.lastSession = session
+    opt.lastEnch = true
+    opt.lastAppVer = freshSnap and appVer or -1
+    opt.lastPricesVer = opt.pricesVer
+    opt.lastSkipVer = opt.skipVer
+
+    local qCount = #queue
+    local head = queue[1]
+    local hGuid = head and head.guid or nil
+    local hBag = head and head.bag or nil
+    local hSlot = head and head.slot or nil
+    if qCount ~= opt.qCount or totalGain ~= opt.qGain or hGuid ~= opt.qGuid
+        or hBag ~= opt.qBag or hSlot ~= opt.qSlot then
+        opt.qCount, opt.qGain, opt.qGuid, opt.qBag, opt.qSlot = qCount, totalGain, hGuid, hBag, hSlot
         ns.Emit("DISENCHANT_UPDATED")
     end
     return DE.GetQueue()
@@ -524,24 +598,45 @@ function DE.SyncSecureMacro(btn, slot, visible, strata, spec, retried)
         local specSkip = spec.onSkip ~= nil
         local specTheme = spec.theme or DE_THEME
         local specMode = spec.mode or "disenchant"
-        if not btn._specReady
-            or btn._specMode ~= specMode or btn._specTheme ~= specTheme
-            or btn._specFrameless ~= specFl or btn._specIcon ~= spec.icon
-            or btn._specLabel ~= spec.label or btn._specVal ~= spec.valText
-            or btn._specValCol ~= spec.valCol or btn._specCount ~= spec.countText
-            or btn._specSkip ~= specSkip or btn._specW ~= w or btn._specH ~= h then
+        if btn._specReady
+            and btn._specMode == specMode and btn._specTheme == specTheme
+            and btn._specFrameless == specFl and btn._specIcon == spec.icon
+            and btn._specLabel == spec.label and btn._specValCol == spec.valCol
+            and btn._specSkip == specSkip and btn._specW == w and btn._specH == h then
+            local valChanged = btn._specVal ~= spec.valText
+            local cntChanged = btn._specCount ~= spec.countText
+            if not valChanged and not cntChanged then
+                btn._onLeftClick = spec.onLeftClick
+                btn._onRightClick = spec.onRightClick
+                btn._onTooltip = spec.onTooltip
+                btn._onSkip = spec.onSkip
+                btn._onSkipTooltip = spec.onSkipTooltip
+            else
+                local hadVal = btn._specVal ~= nil and btn._specVal ~= ""
+                local hasVal = spec.valText ~= nil and spec.valText ~= ""
+                local hadCnt = btn._specCount ~= nil and btn._specCount ~= ""
+                local hasCnt = spec.countText ~= nil and spec.countText ~= ""
+                if hadVal == hasVal and hadCnt == hasCnt then
+                    if valChanged and hasVal then btn.valFs:SetText(spec.valText) end
+                    if cntChanged and hasCnt then btn.countFs:SetText(spec.countText) end
+                    btn._specVal, btn._specCount = spec.valText, spec.countText
+                    btn._onLeftClick = spec.onLeftClick
+                    btn._onRightClick = spec.onRightClick
+                    btn._onTooltip = spec.onTooltip
+                    btn._onSkip = spec.onSkip
+                    btn._onSkipTooltip = spec.onSkipTooltip
+                else
+                    btn:ApplySpec(spec)
+                    btn._specVal, btn._specCount = spec.valText, spec.countText
+                end
+            end
+        else
             btn:ApplySpec(spec)
             btn._specReady = true
             btn._specMode, btn._specTheme, btn._specFrameless = specMode, specTheme, specFl
             btn._specIcon, btn._specLabel = spec.icon, spec.label
             btn._specVal, btn._specValCol, btn._specCount = spec.valText, spec.valCol, spec.countText
             btn._specSkip, btn._specW, btn._specH = specSkip, w, h
-        else
-            btn._onLeftClick = spec.onLeftClick
-            btn._onRightClick = spec.onRightClick
-            btn._onTooltip = spec.onTooltip
-            btn._onSkip = spec.onSkip
-            btn._onSkipTooltip = spec.onSkipTooltip
         end
     end
 
@@ -1145,9 +1240,16 @@ local function finishCast()
     end
 end
 
-ns.On("BAG_CONTEXT_CHANGED", function() ns.Emit("DISENCHANT_UPDATED") end)
-ns.On("PRICES_UPDATED", function() DE.Scan() end)
+ns.On("BAG_CONTEXT_CHANGED", function()
+    opt.skipVer = opt.skipVer + 1
+    ns.Emit("DISENCHANT_UPDATED")
+end)
+ns.On("PRICES_UPDATED", function()
+    opt.pricesVer = opt.pricesVer + 1
+    DE.Scan()
+end)
 ns.On("SESSION_ITEMS_CHANGED", function()
+    opt.skipVer = opt.skipVer + 1
     if pendingCast and pendingCast.session ~= ns.db.session then pendingCast = nil end
     if completedCast and completedCast.session ~= ns.db.session then completedCast = nil end
     if not suppressScan then DE.Scan() end
@@ -1218,6 +1320,6 @@ ns.On("LOGIN_DATA", function()
                 DE.HideSecureOverlay(btn)
             end
         end
-        DE.Scan(true)
+        if not ns.BagActions then DE.Scan(true) end
     end)
 end)

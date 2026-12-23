@@ -78,10 +78,39 @@ local combineCand = nil
 local combinePaused = false
 local waitingCombineItems = {}
 local combineSwap = { slots = { 16, 17 }, last = {}, pending = nil, lastTryAt = nil }
-local lastHudSig = ""
 local pendingOpen, pendingDrop
 local opened = {}
 local scanTooltip = nil
+local opt = {
+    combineSeq = nil,
+    combineRefresh = false,
+    combineBest = nil,
+    combineHold = nil,
+    combineWait = nil,
+    lastMerchantSeq = nil,
+    openCands = {},
+    openUsed = {},
+    cdSig = {},
+    cdVal = {},
+    sigInit = false,
+    lowBags = false,
+    jBag = -1, jSlot = -1, jVal = -1, jGuid = "",
+    cRes = -1, cStage = "", cRem = -1, cGuid = "", cBag = -1, cSlot = -1, cGain = 0,
+    oCount = 0, oGuid = "", oBag = -1, oSlot = -1, oIcon = "",
+}
+local function wipeTable(t)
+    for k in pairs(t) do t[k] = nil end
+    return t
+end
+local function copyCounts(src)
+    if not src then return nil end
+    local dst = {}
+    for k, v in pairs(src) do dst[k] = v end
+    return dst
+end
+local function invalidateCombineCache()
+    opt.combineSeq = nil
+end
 
 local function inCombat()
     return type(InCombatLockdown) == "function" and InCombatLockdown()
@@ -254,6 +283,12 @@ function BA.PrunePendingVendor()
 end
 
 local function isRuleProtected(id, key)
+    local p = ns.db and ns.db.prices
+    if not p then return false end
+    local ov, rl = p.vendorOverrides, p.itemRules
+    if (type(ov) ~= "table" or not next(ov)) and (type(rl) ~= "table" or not next(rl)) then
+        return false
+    end
     local r = ns.Prices and ns.Prices.GetItemRule and ns.Prices.GetItemRule(id, key)
     if not r then return false end
     return r.mode == "market" or r.mode == "custom" or (r.mode == "vendor" and not r.sell)
@@ -345,15 +380,15 @@ local function reviewable(info, meta, entry, key, guid)
     return candidate and (recoveredRun or matchesRun(entry, key))
 end
 
-local function checkSlot(bag, slot, info, session, saved, used, copies, refreshedQuotes, combineHold, combineWaiting, pairHold)
+local function checkSlot(bag, slot, info, session, saved, used, copies, refreshedQuotes, combineHold, combineWaiting, pairHold, knownGuid, knownKey)
     local link, id = info.hyperlink, info.itemID
-    local key = itemKey(link, id)
+    local key = knownKey or itemKey(link, id)
     local entry = session.items and session.items[key]
     if entry then copies[key] = (copies[key] or 0) + info.stackCount end
     -- Only grey items are relevant if this character has no matching receipt.
     local nonGray = ns.PlainNum(info.quality) and info.quality > 0
     if not entry and not saved and nonGray then return end
-    local guid = ID.GUID(bag, slot)
+    local guid = knownGuid or ID.GUID(bag, slot)
     local pending = guid and saved and saved[guid]
     if not entry and not pending and nonGray then return end
     local meta = ns.Prices.GetItemMeta(link, id)
@@ -445,13 +480,14 @@ function BA.ScanMerchant(ignoreCombineHold)
             pairHold = saved and BA.GetSavedPairHold(saved)
         end
         local refreshedQuotes = {}
-        for bag = 0, ID.LastBag do
-            local ok, slots = pcall(C_Container.GetContainerNumSlots, bag)
-            if ok and ns.PlainNum(slots) then
-                for slot = 1, slots do
-                    local got, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
-                    if got and ID.Readable(info) then
-                        local candidate, reason = checkSlot(bag, slot, info, session, saved, used, copies, refreshedQuotes, combineHold, combineWaiting, pairHold)
+        if ID.IsSnapshotFresh() and ID.BagList then
+            for bag = 0, ID.LastBag do
+                local rows, n = ID.BagList(bag)
+                for i = 1, n do
+                    local row = rows[i]
+                    if ID.IsRowFresh(row) and row.readable then
+                        local candidate, reason = checkSlot(row.bag, row.slot, row.info, session, saved, used,
+                            copies, refreshedQuotes, combineHold, combineWaiting, pairHold, row.guid, row.key)
                         if candidate and candidate.manualReview then
                             possible[#possible + 1] = candidate
                         elseif candidate then
@@ -460,12 +496,36 @@ function BA.ScanMerchant(ignoreCombineHold)
                         elseif reason then
                             held[reason] = (held[reason] or 0) + 1
                         end
-                    elseif not got or ns.IsSecret(info) or info then
+                    else
                         held.waiting = (held.waiting or 0) + 1
                     end
                 end
-            else
-                held.waiting = (held.waiting or 0) + 1
+            end
+        else
+            local getSlots = C_Container.GetContainerNumSlots
+            local getInfo = C_Container.GetContainerItemInfo
+            for bag = 0, ID.LastBag do
+                local ok, slots = pcall(getSlots, bag)
+                if ok and ns.PlainNum(slots) then
+                    for slot = 1, slots do
+                        local got, info = pcall(getInfo, bag, slot)
+                        if got and ID.Readable(info) then
+                            local candidate, reason = checkSlot(bag, slot, info, session, saved, used, copies, refreshedQuotes, combineHold, combineWaiting, pairHold)
+                            if candidate and candidate.manualReview then
+                                possible[#possible + 1] = candidate
+                            elseif candidate then
+                                cands[#cands + 1] = candidate
+                                totalVal = totalVal + candidate.totalValue
+                            elseif reason then
+                                held[reason] = (held[reason] or 0) + 1
+                            end
+                        elseif not got or ns.IsSecret(info) or info then
+                            held.waiting = (held.waiting or 0) + 1
+                        end
+                    end
+                else
+                    held.waiting = (held.waiting or 0) + 1
+                end
             end
         end
     end
@@ -547,24 +607,26 @@ end
 function BA.PersistSessionVendorLoot()
     persistOfflineOffers(ns.db.session)
     -- Reset may precede the delayed bag event for the final drop.
-    ID.WithBagScan(ns.Disenchant.Scan)
-    local cands = BA.ScanMerchant(true)
     local added = 0
-    for i = 1, #cands do
-        local c = cands[i]
-        if c.fromSession and not c.isGray and not c.manualReview then
-            local pv = getPendingVendor(true)
-            local record = ID.Origin(c)
-            pv[c.guid] = {
-                guid = c.guid, key = ns.Tracker.ItemKey(c.link, c.id), id = c.id, stackCount = c.stackCount,
-                manual = ns.Prices.IsVendorOverride(c.id, c.key),
-                hadQuote = record and record.hadQuote,
-                hadDE = record and record.hadDE,
-            }
-            added = added + c.stackCount
+    ID.WithBagScan(function()
+        ns.Disenchant.Scan()
+        local cands = BA.ScanMerchant(true)
+        for i = 1, #cands do
+            local c = cands[i]
+            if c.fromSession and not c.isGray and not c.manualReview then
+                local pv = getPendingVendor(true)
+                local record = ID.Origin(c)
+                pv[c.guid] = {
+                    guid = c.guid, key = ns.Tracker.ItemKey(c.link, c.id), id = c.id, stackCount = c.stackCount,
+                    manual = ns.Prices.IsVendorOverride(c.id, c.key),
+                    hadQuote = record and record.hadQuote,
+                    hadDE = record and record.hadDE,
+                }
+                added = added + c.stackCount
+            end
         end
-    end
-    BA.PrunePendingVendor()
+        BA.PrunePendingVendor()
+    end)
     return added
 end
 
@@ -1139,11 +1201,13 @@ end
 function BA.RefreshMerchantButton()
     if not merchantOpen then
         lastMerchantSessionCtx = nil
+        opt.lastMerchantSeq = nil
         if merchantBtn then merchantBtn:Hide() end
         return false
     end
     settleSales(false)
     local _, _, batchCount, batchVal = BA.ScanMerchant()
+    opt.lastMerchantSeq = (ID.IsSnapshotFresh() and ID.SnapshotSeq and not awaitingSale) and ID.SnapshotSeq() or nil
     local btn = ensureMerchantButton()
     if not btn then return false end
     local L = ns.L
@@ -1254,42 +1318,7 @@ end
 -- ---------------------------------------------------------------------------
 -- #6 Context Bag Actions (Prio 1: Drop Junk > Prio 2: Disenchant > Prio 3: Open)
 -- ---------------------------------------------------------------------------
-local function considerJunkSlot(best, bag, slot, info, knownGuid, knownKey)
-    if not info or not ID.Readable(info) or info.isLocked or info.hasLoot then return best end
-    if ns.PlainNum(info.quality) and info.quality ~= 0 then return best end
-    local link = ns.PlainStr(info.hyperlink) and info.hyperlink or nil
-    local meta = ns.Prices and ns.Prices.GetItemMeta and ns.Prices.GetItemMeta(link, info.itemID)
-    if not isSafeGray(meta, bag, slot, link) then return best end
-    if isRuleProtected(info.itemID, knownKey or itemKey(link, info.itemID)) then
-        junkRuleSkipped = true
-        return best
-    end
-    local guid = not ID.QuestProtected(bag, slot) and (knownGuid or ID.GUID(bag, slot))
-    if not guid then return best end
-    local count = stackOf(info)
-    local unitPrice = meta.sellPrice or 0
-    local totalVal = unitPrice * count
-    if not best or totalVal < best.totalValue
-        or (totalVal == best.totalValue and (bag < best.bag or (bag == best.bag and slot < best.slot))) then
-        return {
-            guid = guid, key = knownKey or itemKey(link, info.itemID),
-            bag = bag,
-            slot = slot,
-            id = info.itemID,
-            link = link,
-            name = meta.name or ("Item #" .. tostring(info.itemID)),
-            quality = 0,
-            icon = resolveItemIcon(info, meta, nil, (ns.Media and ns.Media.ICON_JUNK) or JUNK_ICON_FALLBACK),
-            stackCount = count,
-            unitPrice = unitPrice,
-            totalValue = totalVal,
-        }
-    end
-    return best
-end
-
 function BA.ScanJunk()
-    local best = nil
     junkRuleSkipped = false
     if not C_Container or type(C_Container.GetContainerNumSlots) ~= "function"
         or type(C_Container.GetContainerItemInfo) ~= "function" then
@@ -1297,29 +1326,105 @@ function BA.ScanJunk()
         return nil
     end
 
+    local freshSnap = ID.IsSnapshotFresh()
+    if freshSnap and ID.HasBagGray and not ID.HasBagGray() then
+        cheapestJunk = nil
+        return nil
+    end
+
+    local bestBag, bestSlot, bestVal, bestUnit, bestCount
+    local bestGuid, bestKey, bestId, bestLink, bestInfo, bestMeta
+    local getMeta = ns.Prices and ns.Prices.GetItemMeta
+    local pCfg = ns.db and ns.db.prices
+    local hasRules = pCfg ~= nil and (
+        (type(pCfg.vendorOverrides) == "table" and next(pCfg.vendorOverrides) ~= nil)
+        or (type(pCfg.itemRules) == "table" and next(pCfg.itemRules) ~= nil)
+    )
+
+    local function consider(bag, slot, info, knownGuid, knownKey, rowReadable, rowLocked, rowHasLoot, rowQual)
+        if not info then return end
+        if rowReadable ~= nil then
+            if not rowReadable or rowLocked or rowHasLoot then return end
+            if rowQual ~= nil and rowQual ~= 0 then return end
+        else
+            if not ID.Readable(info) or info.isLocked or info.hasLoot then return end
+            if ns.PlainNum(info.quality) and info.quality ~= 0 then return end
+        end
+        local link = ns.PlainStr(info.hyperlink) and info.hyperlink or nil
+        local meta = getMeta and getMeta(link, info.itemID)
+        if not meta or not meta.saleDataReady or meta.quality ~= 0 or meta.bindType == 4 or meta.classID == 12 then
+            return
+        end
+        local key = knownKey
+        if hasRules then
+            key = key or itemKey(link, info.itemID)
+            if isRuleProtected(info.itemID, key) then
+                junkRuleSkipped = true
+                return
+            end
+        end
+        local count = stackOf(info)
+        local unitPrice = meta.sellPrice or 0
+        local totalVal = unitPrice * count
+        if bestBag and (totalVal > bestVal or (totalVal == bestVal and (bag > bestBag or (bag == bestBag and slot >= bestSlot)))) then
+            return
+        end
+        if (meta.classID == 2 or meta.classID == 4) and ID.GearProtected(bag, slot, link, true) then
+            return
+        end
+        if ID.QuestProtected(bag, slot) then return end
+        local guid = knownGuid or ID.GUID(bag, slot)
+        if not guid then return end
+        bestBag, bestSlot, bestVal, bestUnit, bestCount = bag, slot, totalVal, unitPrice, count
+        bestGuid, bestKey, bestId, bestLink, bestInfo, bestMeta = guid, key, info.itemID, link, info, meta
+    end
+
     local maxBag = tonumber(NUM_BAG_SLOTS) or 4
-    if ID.IsSnapshotFresh() and (ID.LastBag or 4) >= maxBag then
-        for guid, row in pairs(ID.BagRows()) do
-            if ID.IsRowFresh(row) and row.bag and row.bag <= maxBag then
-                best = considerJunkSlot(best, row.bag, row.slot, row.info, guid, row.key)
+    if freshSnap and (ID.LastBag or 4) >= maxBag and ID.BagList then
+        for bag = 0, maxBag do
+            local rows, n = ID.BagList(bag)
+            for i = 1, n do
+                local row = rows[i]
+                if ID.IsRowFresh(row) then
+                    consider(row.bag, row.slot, row.info, row.guid, row.key, row.readable, row.locked, row.hasLoot, row.quality)
+                end
             end
         end
     else
+        local getSlots = C_Container.GetContainerNumSlots
+        local getInfo = C_Container.GetContainerItemInfo
         for bag = 0, maxBag do
-            local okN, numSlots = pcall(C_Container.GetContainerNumSlots, bag)
+            local okN, numSlots = pcall(getSlots, bag)
             if okN and ns.PlainNum(numSlots) and numSlots > 0 then
                 for slot = 1, numSlots do
-                    local okI, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
+                    local okI, info = pcall(getInfo, bag, slot)
                     if okI and info then
-                        best = considerJunkSlot(best, bag, slot, info)
+                        consider(bag, slot, info)
                     end
                 end
             end
         end
     end
 
-    cheapestJunk = best
-    return best
+    if bestBag then
+        cheapestJunk = {
+            guid = bestGuid,
+            key = bestKey or itemKey(bestLink, bestId),
+            bag = bestBag,
+            slot = bestSlot,
+            id = bestId,
+            link = bestLink,
+            name = bestMeta.name or ("Item #" .. tostring(bestId)),
+            quality = 0,
+            icon = resolveItemIcon(bestInfo, bestMeta, nil, (ns.Media and ns.Media.ICON_JUNK) or JUNK_ICON_FALLBACK),
+            stackCount = bestCount,
+            unitPrice = bestUnit,
+            totalValue = bestVal,
+        }
+    else
+        cheapestJunk = nil
+    end
+    return cheapestJunk
 end
 
 local function finishConsumption(pending, amount)
@@ -1437,7 +1542,8 @@ function BA.ScanOpenables()
         or not ID.HasApproved()
         or not C_Container
         or type(C_Container.GetContainerNumSlots) ~= "function"
-        or type(C_Container.GetContainerItemInfo) ~= "function" then
+        or type(C_Container.GetContainerItemInfo) ~= "function"
+        or (ID.IsSnapshotFresh() and ID.HasBagLoot and not ID.HasBagLoot()) then
         if #openQueue > 0 or openCount ~= 0 then
             openQueue, openCount = {}, 0
         end
@@ -1446,47 +1552,57 @@ function BA.ScanOpenables()
 
     local skips = getSkipOpenMap() or {}
     local approvedMap, bagRows = ID.ApprovedRows()
-    local candidates = {}
+    local candidates = wipeTable(opt.openCands)
+    local candCount = 0
     for guid in pairs(approvedMap) do
         local row = bagRows[guid]
-        local info = row and row.info
-        if row and row.bag and info and not ns.IsSecret(info.hasLoot) and info.hasLoot == true then
-            local key = row.key
-            local sessEntry = key and sessionItems[key]
-            -- A visible clam can return before the bags can match its contents.
-            if sessEntry and not skips[key] and not ID.Loading(guid) and ID.Owns(guid, key, row.count) then
-                candidates[#candidates + 1] = row
+        if row and row.bag then
+            local rowFresh = ID.IsRowFresh(row)
+            local maybeLoot = rowFresh and (row.readable and row.hasLoot and not row.locked)
+                or (not rowFresh and row.info and not ns.IsSecret(row.info.hasLoot) and row.info.hasLoot == true)
+            if maybeLoot then
+                local key = row.key
+                local sessEntry = key and sessionItems[key]
+                -- A visible clam can return before the bags can match its contents.
+                if sessEntry and not skips[key] and not ID.Loading(guid) and ID.Owns(guid, key, row.count) then
+                    candCount = candCount + 1
+                    candidates[candCount] = row
+                end
             end
         end
     end
 
-    if #candidates == 0 then
+    if candCount == 0 then
         if #openQueue > 0 or openCount ~= 0 then
             openQueue, openCount = {}, 0
         end
         return openQueue, 0
     end
 
-    if #candidates > 1 then
+    if candCount > 1 then
         table.sort(candidates, byBagSlot)
     end
 
     local q = {}
     local total = 0
-    local usedPerKey = {}
-    for i = 1, #candidates do
+    local usedPerKey = wipeTable(opt.openUsed)
+    local getInfo = C_Container.GetContainerItemInfo
+    for i = 1, candCount do
         local row = candidates[i]
         local bag, slot, guid = row.bag, row.slot, row.guid
-        local info
+        local info, readable, locked, hasLoot
         if ID.IsRowFresh(row) then
             info = row.info
+            readable, locked, hasLoot = row.readable, row.locked, row.hasLoot
         else
-            local okI, liveInfo = pcall(C_Container.GetContainerItemInfo, bag, slot)
+            local okI, liveInfo = pcall(getInfo, bag, slot)
             if okI and ID.GUID(bag, slot) == guid then
                 info = liveInfo
+                readable = ID.Readable(info)
+                if readable then locked, hasLoot = info.isLocked, info.hasLoot == true end
             end
         end
-        if info and ID.Readable(info) and not info.isLocked and info.hasLoot == true then
+        if info and readable and not locked and hasLoot then
             local link = ns.PlainStr(info.hyperlink) and info.hyperlink or nil
             local key = (link == row.link and info.itemID == row.id) and row.key or itemKey(link, info.itemID)
             local sessEntry = key and sessionItems[key] or nil
@@ -1513,6 +1629,8 @@ function BA.ScanOpenables()
             end
         end
     end
+    wipeTable(candidates)
+    wipeTable(usedPerKey)
 
     openQueue = q
     openCount = total
@@ -1681,40 +1799,70 @@ local function verifiedInput(recipe, matches)
 
     -- One live pass suffices for both swords, all spares and the result.
     -- Keep zero counts in the map so an unapproved spare still vetoes use.
-    for bag = 0, ID.LastBag do
-        local slots = ID.BagSize(bag)
-        if not ns.PlainNum(slots) then return nil, true end
-        local empty = 0
-        for slot = 1, slots do
-            local ok, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
-            if not ok or ns.IsSecret(info) then return nil, true end
-            if not info then
-                empty = empty + 1
-            elseif not ID.Readable(info) then
-                local read, id = pcall(C_Container.GetContainerItemID, bag, slot)
-                if not read or not ns.PlainNum(id) or needed[id] or id == recipe.resultID then return nil, true end
-            elseif recipe.uniqueResult and info.itemID == recipe.resultID then
-                return
-            elseif needed[info.itemID] then
-                local id, link = info.itemID, info.hyperlink
-                local guid = ID.GUID(bag, slot)
-                if not guid or info.isLocked or ID.Loading(guid) or not ns.Tracker.HasGearVariant(link) then
+    if ID.IsSnapshotFresh() and ID.BagList then
+        for bag = 0, ID.LastBag do
+            local rows, n = ID.BagList(bag)
+            for i = 1, n do
+                local row = rows[i]
+                if not ID.IsRowFresh(row) or not row.readable then
                     return nil, true
-                end
-                local key = itemKey(link, id)
-                if ID.IsCombineEquipped(guid, key) then return nil, true end
-                if info.stackCount ~= 1 or info.hasLoot or not ID.Owns(guid, key, 1)
-                    or ID.QuestProtected(bag, slot) or ID.GearProtected(bag, slot, link, true) then return end
-                needed[id] = needed[id] - 1
-                if id == recipe.useItemID and not weapon then
-                    weapon = { id = id, guid = guid, key = key, link = link, bag = bag, slot = slot, stackCount = 1 }
+                elseif recipe.uniqueResult and row.id == recipe.resultID then
+                    return
+                elseif needed[row.id] then
+                    local id, link, guid, b, s = row.id, row.link, row.guid, row.bag, row.slot
+                    if not guid or row.locked or ID.Loading(guid) or not ns.Tracker.HasGearVariant(link) then
+                        return nil, true
+                    end
+                    local key = row.key
+                    if ID.IsCombineEquipped(guid, key) then return nil, true end
+                    if row.count ~= 1 or row.hasLoot or not ID.Owns(guid, key, 1)
+                        or ID.QuestProtected(b, s) or ID.GearProtected(b, s, link, true) then return end
+                    needed[id] = needed[id] - 1
+                    if id == recipe.useItemID and not weapon then
+                        weapon = { id = id, guid = guid, key = key, link = link, bag = b, slot = s, stackCount = 1 }
+                    end
                 end
             end
         end
-        -- A slot may appear empty for a frame during a swap.
-        if slots > 0 then
-            local ok, free = pcall(C_Container.GetContainerNumFreeSlots, bag)
-            if not ok or not ns.PlainNum(free) or free ~= empty then return nil, true end
+    else
+        local getInfo = C_Container.GetContainerItemInfo
+        local getItemID = C_Container.GetContainerItemID
+        local getFree = C_Container.GetContainerNumFreeSlots
+        for bag = 0, ID.LastBag do
+            local slots = ID.BagSize(bag)
+            if not ns.PlainNum(slots) then return nil, true end
+            local empty = 0
+            for slot = 1, slots do
+                local ok, info = pcall(getInfo, bag, slot)
+                if not ok or ns.IsSecret(info) then return nil, true end
+                if not info then
+                    empty = empty + 1
+                elseif not ID.Readable(info) then
+                    local read, id = pcall(getItemID, bag, slot)
+                    if not read or not ns.PlainNum(id) or needed[id] or id == recipe.resultID then return nil, true end
+                elseif recipe.uniqueResult and info.itemID == recipe.resultID then
+                    return
+                elseif needed[info.itemID] then
+                    local id, link = info.itemID, info.hyperlink
+                    local guid = ID.GUID(bag, slot)
+                    if not guid or info.isLocked or ID.Loading(guid) or not ns.Tracker.HasGearVariant(link) then
+                        return nil, true
+                    end
+                    local key = itemKey(link, id)
+                    if ID.IsCombineEquipped(guid, key) then return nil, true end
+                    if info.stackCount ~= 1 or info.hasLoot or not ID.Owns(guid, key, 1)
+                        or ID.QuestProtected(bag, slot) or ID.GearProtected(bag, slot, link, true) then return end
+                    needed[id] = needed[id] - 1
+                    if id == recipe.useItemID and not weapon then
+                        weapon = { id = id, guid = guid, key = key, link = link, bag = bag, slot = slot, stackCount = 1 }
+                    end
+                end
+            end
+            -- A slot may appear empty for a frame during a swap.
+            if slots > 0 then
+                local ok, free = pcall(getFree, bag)
+                if not ok or not ns.PlainNum(free) or free ~= empty then return nil, true end
+            end
         end
     end
     for id, count in pairs(needed) do
@@ -1778,11 +1926,19 @@ local function evaluateCombine(allowPaused, refresh)
     local session = ns.db and ns.db.session
     local recipes = ns.Tracker.GetSessionCombineRecipes()
     if not recipes or not session or not session.items then return end
+    local canProcess = ns.Tracker.CanProcessLoot()
     if allowPaused then
         if not hasSessionContext() then return end
-    elseif not ns.Tracker.CanProcessLoot() then
+    elseif not canProcess then
         return
-    else
+    end
+
+    local freshSnap = ID.IsSnapshotFresh()
+    local seq = freshSnap and ID.SnapshotSeq and ID.SnapshotSeq() or nil
+    if seq and opt.combineSeq == seq and (not refresh or opt.combineRefresh) then
+        return opt.combineBest, copyCounts(opt.combineHold), copyCounts(opt.combineWait)
+    end
+    if not allowPaused or seq then
         waitingCombineItems = {}
     end
 
@@ -1802,6 +1958,14 @@ local function evaluateCombine(allowPaused, refresh)
                 end
             end
         end
+    end
+    if seq then
+        opt.combineSeq = seq
+        opt.combineRefresh = refresh and true or false
+        opt.combineBest = best
+        opt.combineHold = reservations
+        opt.combineWait = waiting
+        return best, copyCounts(reservations), copyCounts(waiting)
     end
     return best, reservations, waiting
 end
@@ -2186,6 +2350,7 @@ end
 function BA.SkipCombine(resultID)
     local id = resultID or (combineCand and combineCand.resultID)
     if not id then return end
+    invalidateCombineCache()
     local restore = getCombineRestore()
     if restore and restore.resultID == id and not restore.armed then
         clearCombineRestore()
@@ -2206,8 +2371,20 @@ end
 
 function BA.GetCombineTickSig()
     if not combineCand then return "" end
+    if not combineCand.equipSlot then
+        combineCand.stage, combineCand.cooldownRem = "equip", 0
+        return "equip:0"
+    end
     refreshCombineStage(combineCand)
-    return combineCand.stage .. ":" .. tostring(combineCand.cooldownRem or "")
+    if combineCand.stage == "ready" then return "ready:0" end
+    local rem = combineCand.cooldownRem
+    if not rem then return "cooldown:" end
+    local s = opt.cdSig[rem]
+    if not s then
+        s = "cooldown:" .. rem
+        opt.cdSig[rem] = s
+    end
+    return s
 end
 
 function BA.ShowCombineTooltip(owner)
@@ -2280,18 +2457,48 @@ function BA.ShowCombineSkipTooltip(owner)
     tip:Show()
 end
 
-local function hudSignature(lowBags)
+local function hudSigChanged(lowBags)
     local j = lowBags and cheapestJunk or nil
     local c = combineCand
     local o = openQueue[1]
-    if not j and not c and not o then return "" end
-    return ("%s|%d:%d:%d:%s|%d:%s:%d:%s:%d:%d:%d|%d:%s:%d:%d:%s"):format(
-        lowBags and "1" or "0",
-        j and j.bag or -1, j and j.slot or -1, j and j.totalValue or -1, tostring(j and j.guid or ""),
-        c and c.resultID or -1, c and c.stage or "", c and c.cooldownRem or -1,
-        tostring(c and c.guid or ""), c and c.bag or -1, c and c.slot or -1, c and c.gain or 0,
-        openCount, o and o.guid or "", o and o.bag or -1, o and o.slot or -1, tostring(o and o.icon or "")
-    )
+    local lb = lowBags and true or false
+    local jBag = j and j.bag or -1
+    local jSlot = j and j.slot or -1
+    local jVal = j and j.totalValue or -1
+    local jGuid = j and j.guid or ""
+    local cRes = c and c.resultID or -1
+    local cStage = c and c.stage or ""
+    local cRem = c and c.cooldownRem or -1
+    local cGuid = c and c.guid or ""
+    local cBag = c and c.bag or -1
+    local cSlot = c and c.slot or -1
+    local cGain = c and c.gain or 0
+    local oCount = openCount
+    local oGuid = o and o.guid or ""
+    local oBag = o and o.bag or -1
+    local oSlot = o and o.slot or -1
+    local oIcon = o and o.icon or ""
+    local empty = not j and not c and not o
+    if empty then
+        if not opt.sigInit then return false end
+        opt.sigInit = false
+        return true
+    end
+    if opt.sigInit and opt.lowBags == lb
+        and opt.jBag == jBag and opt.jSlot == jSlot and opt.jVal == jVal and opt.jGuid == jGuid
+        and opt.cRes == cRes and opt.cStage == cStage and opt.cRem == cRem and opt.cGuid == cGuid
+        and opt.cBag == cBag and opt.cSlot == cSlot and opt.cGain == cGain
+        and opt.oCount == oCount and opt.oGuid == oGuid and opt.oBag == oBag and opt.oSlot == oSlot
+        and opt.oIcon == oIcon then
+        return false
+    end
+    opt.sigInit = true
+    opt.lowBags = lb
+    opt.jBag, opt.jSlot, opt.jVal, opt.jGuid = jBag, jSlot, jVal, jGuid
+    opt.cRes, opt.cStage, opt.cRem, opt.cGuid = cRes, cStage, cRem, cGuid
+    opt.cBag, opt.cSlot, opt.cGain = cBag, cSlot, cGain
+    opt.oCount, opt.oGuid, opt.oBag, opt.oSlot, opt.oIcon = oCount, oGuid, oBag, oSlot, oIcon
+    return true
 end
 
 function BA.ScanHudActions(openablesOnly, forceRefresh)
@@ -2312,9 +2519,7 @@ function BA.ScanHudActions(openablesOnly, forceRefresh)
     BA.ScanCombine()
     BA.ScanOpenables()
 
-    local sig = hudSignature(lowBags)
-    if forceRefresh or sig ~= lastHudSig then
-        lastHudSig = sig
+    if hudSigChanged(lowBags) or forceRefresh then
         ns.Emit("BAG_ACTIONS_UPDATED")
     end
 end
@@ -2394,7 +2599,14 @@ local function buildCombineAction(hudCfg)
     elseif cand.stage == "cooldown" then
         combineSpec.theme = COMBINE_THEMES.cooldown
         combineSpec.label = L.HUD_COMBINE_NAME or "Combine"
-        combineSpec.valText = cand.cooldownRem and ("%ds"):format(cand.cooldownRem) or "…"
+        local rem = cand.cooldownRem
+        if rem then
+            local vt = opt.cdVal[rem]
+            if not vt then vt = rem .. "s"; opt.cdVal[rem] = vt end
+            combineSpec.valText = vt
+        else
+            combineSpec.valText = "…"
+        end
         combineSpec.valCol = C and C.amber or nil
         combineSpec.macro = nil
         combineSpec.disabled = true
@@ -2481,6 +2693,8 @@ function BA.GetHudAction()
 end
 
 local function onDataChanged()
+    invalidateCombineCache()
+    opt.lastMerchantSeq = nil
     if pendingOpen and pendingOpen.session ~= ns.db.session then pendingOpen = nil end
     for guid, receipt in pairs(opened) do
         if receipt.session ~= ns.db.session then opened[guid] = nil end
@@ -2497,6 +2711,8 @@ end
 
 ns.On("SESSION_ITEMS_CHANGED", onDataChanged)
 ns.On("PRICES_UPDATED", function()
+    invalidateCombineCache()
+    opt.lastMerchantSeq = nil
     if (cheapestJunk and isRuleProtected(cheapestJunk.id, cheapestJunk.key))
         or (junkRuleSkipped and scannedLowBags) then
         BA.ScanJunk()
@@ -2532,12 +2748,18 @@ ns.On("TRACKER_UPDATED", function()
 end)
 
 ns.On("COMBINE_COMPLETED", function(resultID, recipe)
+    invalidateCombineCache()
     armCombineRestore(resultID, recipe and recipe.spellID)
 end)
-ns.On("BAG_CONTEXT_CHANGED", reconcileCombineRestore)
+ns.On("BAG_CONTEXT_CHANGED", function()
+    invalidateCombineCache()
+    reconcileCombineRestore()
+end)
 
 ns.On("LOGIN_DATA", function()
     ns.RegisterEvent("PLAYER_ENTERING_WORLD", function()
+        invalidateCombineCache()
+        opt.lastMerchantSeq = nil
         snapshotEquippedWeapons()
         reconcileCombineRestore()
         BA.PrunePendingVendor()
@@ -2554,7 +2776,11 @@ ns.On("LOGIN_DATA", function()
         end
     end)
     ns.RegisterEvent("BAG_UPDATE_DELAYED", function()
-        if awaitingSale then settleSales(false) end
+        local settled = false
+        if awaitingSale then
+            local s = settleSales(false)
+            settled = s > 0
+        end
         for guid, receipt in pairs(opened) do
             opened[guid] = finishConsumption(receipt, 1)
         end
@@ -2563,7 +2789,10 @@ ns.On("LOGIN_DATA", function()
         BA.ScanHudActions()
         reconcileCombineRestore()
         if merchantOpen then
-            BA.RefreshMerchantButton()
+            local curSeq = ID.IsSnapshotFresh() and ID.SnapshotSeq and ID.SnapshotSeq() or nil
+            if settled or awaitingSale or not curSeq or opt.lastMerchantSeq ~= curSeq then
+                BA.RefreshMerchantButton()
+            end
         end
     end)
     -- Lock and item-cache events can settle *after* the last delayed bag
@@ -2572,19 +2801,30 @@ ns.On("LOGIN_DATA", function()
         ns.Disenchant.Scan()
         BA.ScanHudActions()
     end
-    local function onBagReady()
+    local function refreshActionsLive()
+        ns.Disenchant.Scan(true)
+        BA.ScanHudActions()
+    end
+    local function refreshMerchantActions()
+        refreshActions()
+        BA.RefreshMerchantButton()
+    end
+    local function refreshMerchantActionsLive()
+        refreshActionsLive()
+        BA.RefreshMerchantButton()
+    end
+    local function onBagReady(refreshDE)
+        invalidateCombineCache()
+        opt.lastMerchantSeq = nil
         if merchantOpen then
             if hasSessionContext() then
-                ID.WithBagScan(function()
-                    refreshActions()
-                    BA.RefreshMerchantButton()
-                end)
+                ID.WithBagScan(refreshDE and refreshMerchantActionsLive or refreshMerchantActions)
             else
                 ID.Refresh()
                 BA.RefreshMerchantButton()
             end
         elseif hasSessionContext() then
-            ID.WithBagScan(refreshActions)
+            ID.WithBagScan(refreshDE and refreshActionsLive or refreshActions)
         end
         reconcileCombineRestore()
     end
@@ -2594,7 +2834,7 @@ ns.On("LOGIN_DATA", function()
         C_Timer.After(0, function()
             unlockQueued = false
             if awaitingSale then settleSales(false) end
-            onBagReady()
+            onBagReady(false)
         end)
     end
     ns.RegisterEvent("ITEM_LOCKED", function(_, bag, slot)
@@ -2604,6 +2844,8 @@ ns.On("LOGIN_DATA", function()
     end)
     ns.RegisterEvent("ITEM_UNLOCKED", queueRefresh)
     ns.RegisterEvent("PLAYER_EQUIPMENT_CHANGED", function()
+        invalidateCombineCache()
+        opt.lastMerchantSeq = nil
         reconcileCombineRestore()
         if hasSessionContext() then
             -- Reconcile the equipped GUID before rebuilding the merchant list.
@@ -2644,6 +2886,8 @@ ns.On("LOGIN_DATA", function()
     ns.RegisterEvent("ITEM_DATA_LOAD_RESULT", itemData)
     ns.RegisterEvent("GET_ITEM_INFO_RECEIVED", itemData)
     ns.RegisterEvent("MERCHANT_SHOW", function()
+        invalidateCombineCache()
+        opt.lastMerchantSeq = nil
         ns.Disenchant.Scan()
         merchantOpen = true
         selected = {}
@@ -2652,6 +2896,8 @@ ns.On("LOGIN_DATA", function()
         BA.RefreshMerchantButton()
     end)
     ns.RegisterEvent("MERCHANT_CLOSED", function()
+        invalidateCombineCache()
+        opt.lastMerchantSeq = nil
         closeMerchant()
         reconcileCombineRestore()
     end)
@@ -2681,5 +2927,5 @@ ns.On("LOGIN_DATA", function()
     ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
         if merchantOpen then BA.RefreshMerchantButton() end
     end)
-    ns.RegisterEvent("PLAYER_REGEN_ENABLED", onBagReady)
+    ns.RegisterEvent("PLAYER_REGEN_ENABLED", function() onBagReady(true) end)
 end)

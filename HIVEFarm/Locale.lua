@@ -486,6 +486,11 @@ local EN = {
     MERCHANT_NEXT = "Sell next batch",
 }
 
+if (type(GetLocale) == "function" and GetLocale() or "enUS") ~= "deDE" then
+    ns.L = EN
+    return
+end
+
 local DE = {
     ADDON_SUB = "FARM",
     TAB_SESSION = "Session",
@@ -965,7 +970,7 @@ local DE = {
     MERCHANT_NEXT = "Mehr verkaufen",
 }
 
-local locale = type(GetLocale) == "function" and GetLocale() or "enUS"
-local active = (locale == "deDE") and DE or EN
-
-ns.L = active == EN and EN or setmetatable(active, { __index = EN })
+for k, v in pairs(EN) do
+    if DE[k] == nil then DE[k] = v end
+end
+ns.L = DE

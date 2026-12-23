@@ -8,6 +8,8 @@ ns.VendorReceipts = Receipts
 
 local open, before, pending
 local CAP = 12
+local min = math.min
+local usedScratch = {}
 Receipts.WINDOW = 1.5
 
 -- Compare balances before repair costs. The two observers may see the same
@@ -79,40 +81,66 @@ end
 
 -- Reuse the existing bag scan. A mixed or divided stack has no proof for
 -- the whole quantity. Never infer ownership from a name or price alone.
-local function snapshot()
+local function snapshot(old)
     if not ID.IsSnapshotFresh() or ID.Blocked(true) or ID.CursorBusy() then return end
     local s, items, counts, eligible = ns.db.session, {}, {}
     local previousSession = ns.db.pendingVendor[ns.CharKey()]
+    local prevItems = (old and old.session == s) and old.items or nil
     for guid, row in pairs(ID.BagRows()) do
-        counts[row.key] = (counts[row.key] or 0) + row.count
+        local key, count = row.key, row.count
+        counts[key] = (counts[key] or 0) + count
         -- Old stacks can change both the buyback list and the wallet
         -- before the next sale. Keep them for matching, never for income.
-        local item = { guid = guid, key = row.key, bag = row.bag, slot = row.slot, stackCount = row.count }
-        items[guid] = item
-        local origin = ID.Record(guid, row.key, row.count)
+        local matchedOrigin, entry, unitPrice
+        local origin = ID.Record(guid, key, count)
         if origin and not ID.Loading(guid) and not (previousSession and previousSession[guid]) then
-            local entry = s.items[row.key]
-            if entry.vendorPrice and entry.vendorPrice > 0 and not entry.pendingQualityCheck then
-                item.id, item.unitPrice, item.origin, item.entry = row.id, entry.vendorPrice, origin, entry
+            local e = s.items[key]
+            if e and e.vendorPrice and e.vendorPrice > 0 and not e.pendingQualityCheck then
+                matchedOrigin, entry, unitPrice = origin, e, e.vendorPrice
                 eligible = true
             end
+        end
+        local item = prevItems and prevItems[guid]
+        if item and item.key == key and item.bag == row.bag and item.slot == row.slot
+            and item.stackCount == count and item.origin == matchedOrigin
+            and item.entry == entry and item.unitPrice == unitPrice then
+            items[guid] = item
+        else
+            item = { guid = guid, key = key, bag = row.bag, slot = row.slot, stackCount = count }
+            if entry then
+                item.id, item.unitPrice, item.origin, item.entry = row.id, unitPrice, matchedOrigin, entry
+            end
+            items[guid] = item
         end
     end
     return { session = s, items = items, counts = counts, eligible = eligible }
 end
 
 local function departed(old, current)
-    local sales, amounts = {}, {}
+    local sales, amounts
     local rows = ID.BagRows()
     for guid, item in pairs(old.items) do
         if not rows[guid] and ID.Consumed(item, item.stackCount) then
-            sales[#sales + 1] = item
-            amounts[item.key] = (amounts[item.key] or 0) + item.stackCount
+            if not sales then
+                sales = { item }
+            else
+                if not amounts then
+                    local first = sales[1]
+                    amounts = { [first.key] = first.stackCount }
+                end
+                sales[#sales + 1] = item
+                amounts[item.key] = (amounts[item.key] or 0) + item.stackCount
+            end
         end
     end
-    if #sales == 0 or #sales > CAP then return end
-    for key, qty in pairs(amounts) do
-        if old.counts[key] - (current.counts[key] or 0) ~= qty then return end
+    if not sales or #sales > CAP then return end
+    if not amounts then
+        local first = sales[1]
+        if old.counts[first.key] - (current.counts[first.key] or 0) ~= first.stackCount then return end
+    else
+        for key, qty in pairs(amounts) do
+            if old.counts[key] - (current.counts[key] or 0) ~= qty then return end
+        end
     end
     return sales
 end
@@ -122,33 +150,43 @@ local function same(a, b)
 end
 
 local function matchedPrice(prev, now, sales)
+    local nPrev, nNow, nSales = #prev, #now, #sales
     -- New sales append to the right, displacing the oldest rows at 12.
-    if #now ~= math.min(CAP, #prev + #sales) then return false end
-    if #prev == CAP then
+    if nNow ~= min(CAP, nPrev + nSales) then return false end
+    if nPrev == CAP then
         local changed
         for i = 1, CAP do
             if not same(prev[i], now[i]) then changed = true; break end
         end
         if not changed then return false end
     end
-    local kept = #now - #sales
+    local kept = nNow - nSales
     for i = 1, kept do
-        local a, b = prev[#prev - kept + i], now[i]
+        local a, b = prev[nPrev - kept + i], now[i]
         if not same(a, b) then return false end
     end
-    local used, paid = {}, 0
-    for _, item in ipairs(sales) do
-        local match
-        for i = kept + 1, #now do
+    if nSales == 1 then
+        local item, row = sales[1], now[kept + 1]
+        if row and row.key == item.key and row.qty == item.stackCount
+            and (not item.unitPrice or row.price == item.unitPrice * item.stackCount) then
+            return row.price
+        end
+        return false
+    end
+    local paid = 0
+    for i = kept + 1, nNow do usedScratch[i] = nil end
+    for sIdx = 1, nSales do
+        local item, match = sales[sIdx], nil
+        for i = kept + 1, nNow do
             local row = now[i]
-            if not used[i] and row.key == item.key and row.qty == item.stackCount
+            if not usedScratch[i] and row.key == item.key and row.qty == item.stackCount
                 and (not item.unitPrice or row.price == item.unitPrice * item.stackCount) then
                 match = i
                 break
             end
         end
         if not match then return false end
-        used[match], paid = true, paid + now[match].price
+        usedScratch[match], paid = true, paid + now[match].price
     end
     return paid
 end
@@ -157,20 +195,25 @@ local function expire()
     if pending and (pending.session ~= ns.db.session or GetTime() - pending.at > Receipts.WINDOW) then pending = nil end
 end
 
-local function settle(now)
-    if not open and pending.price and (not now or #now == 0) then
-        -- Some merchants clear the buyback list on close. Only reuse a match
-        -- already witnessed for these exact departures during this visit.
-        now = Receipts.Balance()
-    elseif now then
-        pending.price = matchedPrice(pending.history, now, pending.sales)
+local function settle(now, alreadyMatched)
+    if not alreadyMatched then
+        if not open and pending.price and (not now or #now == 0) then
+            -- Some merchants clear the buyback list on close. Only reuse a match
+            -- already witnessed for these exact departures during this visit.
+            now = Receipts.Balance()
+        elseif now then
+            local price = matchedPrice(pending.history, now, pending.sales)
+            pending.price = price
+            pending.matchedHistory = price and now or nil
+        end
     end
     if not pending.price or not Receipts.Paid(pending.history, now, pending.price, open) then return end
     local sales = pending.sales
     pending = nil
     if before then before.history = now end
     local changed
-    for _, item in ipairs(sales) do
+    for i = 1, #sales do
+        local item = sales[i]
         if item.origin and not item.origin.saleRecorded and ID.Consumed(item, item.stackCount) then
             ID.Sold(item.guid)
             changed = Tracker.ConfirmSale(item) or changed
@@ -179,11 +222,31 @@ local function settle(now)
     if changed then Tracker.RefreshSales() end
 end
 
-local function accountChanged()
+local function accountChanged(event)
     if not (before or pending) then return end
     if InCombatLockdown() or ID.Blocked(true) then before, pending = nil, nil; return end
     expire()
     if pending then
+        if event ~= "MERCHANT_UPDATE" and pending.price and pending.matchedHistory then
+            if not open then
+                settle(Receipts.Balance(), true)
+                return
+            end
+            local got, count = pcall(GetNumBuybackItems)
+            if got and count == #pending.matchedHistory then
+                local bal = Receipts.Balance()
+                if bal then
+                    local hist = pending.matchedHistory
+                    local pm, pr, ps, pd = hist.money, hist.repairs, hist.session, hist.debit
+                    hist.money, hist.repairs, hist.session, hist.debit = bal.money, bal.repairs, bal.session, bal.debit
+                    settle(hist, true)
+                    if pending then
+                        hist.money, hist.repairs, hist.session, hist.debit = pm, pr, ps, pd
+                    end
+                end
+                return
+            end
+        end
         settle(account())
     elseif before then
         -- Repairs don't necessarily trigger another bag notification.
@@ -205,7 +268,7 @@ local function observe()
     local old = pending or before
     pending, before = nil, nil
     if InCombatLockdown() or (not old and not ID.HasApproved()) then return end
-    local current = snapshot()
+    local current = snapshot(old)
     if not current then return end
     if current.eligible then
         current.history = account()
@@ -214,7 +277,7 @@ local function observe()
     if not old or old.session ~= current.session then return end
     old.sales = departed(old, current)
     if not old.sales then return end
-    old.price = nil
+    old.price, old.matchedHistory = nil, nil
     -- Bags can arrive before either vendor update. Wait for those events,
     -- never poll or resubmit the click.
     old.at = old.at or GetTime()
@@ -229,7 +292,7 @@ end
 local function finishVisit()
     open, before = nil, nil
     if not pending then return end
-    accountChanged()
+    accountChanged("MERCHANT_CLOSED")
     if not pending then return end
     local receipt = pending
     C_Timer.After(Receipts.WINDOW, function()
