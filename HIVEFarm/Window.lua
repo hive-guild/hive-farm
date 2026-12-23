@@ -248,7 +248,7 @@ local function buildSessionTab(parent)
         end
         confirmSession = nil
         confirmNewUntil = 0
-        ns.Tracker.ResetSession(false)
+        ns.Tracker.NewSession()
         if _G.GameTooltip and _G.GameTooltip.IsOwned and _G.GameTooltip:IsOwned(self) then
             showWinNewTip(self)
         end

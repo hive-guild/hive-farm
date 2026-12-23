@@ -400,7 +400,7 @@ local function handleNewSessionClick(btn)
         return
     end
     confirmResetUntil = 0
-    ns.Tracker.ResetSession(false)
+    ns.Tracker.NewSession()
     if btn and _G.GameTooltip and _G.GameTooltip.IsOwned and _G.GameTooltip:IsOwned(btn) then
         showNewSessionTooltip(btn)
     end

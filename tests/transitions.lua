@@ -404,6 +404,67 @@ return function(test, eq, boot)
         end
     end)
 
+    test("New inside a dungeon keeps a running farm going, through every button and state", function()
+        local function press(e, n, where)
+            local btn
+            if where == "hud" then
+                for _, f in ipairs(e.state.frames) do if f.newBtn and f.ctrlBlock then btn = f.newBtn end end
+            else
+                n.Window.Show("session")
+                for _, f in ipairs(e.state.frames) do if f.newBtn and f.lootBox then btn = f.newBtn end end
+            end
+            btn:Click()
+            btn:Click()
+        end
+        for _, where in ipairs({ "hud", "window" }) do
+            for _, kind in ipairs({ "running", "afk", "ghost", "manual", "manual-auto", "world" }) do
+                local label = where .. " " .. kind
+                local e, n = setup()
+                n.db.hud.autoPauseIdle = true
+                n.HUD.SetShown(true)
+                n.HUD.SetMode("compact")
+                if kind ~= "world" then zone(e, 209) end
+                e.FireEvent("PLAYER_REGEN_DISABLED")
+                e.state.now = e.state.now + 120
+                if kind == "afk" then afk(e, n) end
+                if kind == "ghost" then
+                    e.state.deadOrGhost = true
+                    zone(e)
+                    eq(n.db.run.corpsePaused, true, label)
+                end
+                if kind == "manual" or kind == "manual-auto" then n.Tracker.PauseSession() end
+                if kind == "manual-auto" then n.db.hud.autoStart = true end
+                local old, clock = n.db.session, n.Tracker.GetRunState().elapsed
+                press(e, n, where)
+                assert(n.db.session ~= old, label .. ": a new session")
+                local goesOn = kind ~= "manual" and kind ~= "world"
+                eq(n.db.session.running, goesOn, label)
+                eq(n.db.session.inDungeon, goesOn or nil, label)
+                eq(n.Tracker.GetStats().elapsed, 0, label)
+                if goesOn then
+                    if kind == "ghost" then
+                        n.Tracker.CheckIdleAutoPause()
+                        eq(n.db.session.running, true, label .. ": the corpse run counts")
+                        e.state.deadOrGhost = false
+                        zone(e, 209)
+                    else
+                        eq(n.Tracker.GetRunState().elapsed, clock, label .. ": the run keeps its clock")
+                    end
+                    e.state.afk = false
+                    e.state.now = e.state.now + 30
+                    e.FireEvent("CHAT_MSG_MONEY", "You loot 2 Gold")
+                    eq(n.Tracker.GetStats().elapsed, 30, label)
+                    eq(n.Tracker.GetStats().rawCopper, 20000, label .. ": loot counts without Start")
+                    zone(e)
+                    eq(n.db.session.autoPauseReason, "outside", label)
+                    eq(n.db.session.runsCompleted, 0, label .. ": the run began in the last session")
+                    zone(e, 349)
+                    eq(n.db.session.running, true, label .. ": and on in the next dungeon")
+                end
+            end
+        end
+    end)
+
     test("Resuming or starting over inside an old copy keeps the partial run label", function()
         for _, reset in ipairs({ false, true }) do
             local e, n = setup()

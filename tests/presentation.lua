@@ -414,15 +414,15 @@ return function(test, eq, boot)
         visit(e)
         visit(e, 349, "Maraudon")
         eq(n.db.session.running, false, "paused by hand")
-        n.Tracker.StartSession()
-        n.Tracker.ResetSession(false)
-        eq(n.db.session.running, false, "New inside a dungeon waits for Start")
+        n.Tracker.NewSession()
+        eq(n.db.session.running, true, "New inside a dungeon starts right away with the switch on")
         visit(e)
+        n.Tracker.NewSession()
         eq(n.db.session.running, false, "nothing starts in the open world")
         visit(e, 209, "Zul'Farrak")
         eq(n.db.session.running, true)
 
-        -- New inside, then death: the way back in is an entrance too, the run keeps its clock.
+        -- Ready inside, then death: the way back in is an entrance too, the run keeps its clock.
         n.Tracker.ResetSession(false)
         eq(n.db.session.running, false)
         e.state.now = e.state.now + 60

@@ -1490,6 +1490,21 @@ function Tracker.ResetSession(startImmediately)
     emitTrackerUpdated()
 end
 
+-- The New button. In the middle of a dungeon the farm goes on, so the fresh session takes over the running clock.
+-- One paused by hand waits for Start, unless sessions start by themselves in instances.
+function Tracker.NewSession()
+    local s = ensureSession()
+    local inside = isInFarmInstance()
+    if inside == nil then inside = ns.Lockouts.GetCurrentInstance() ~= nil end
+    if not inside then
+        -- A corpse run belongs to the dungeon.
+        inside = ns.db.run ~= nil and ns.db.run.corpsePaused == true and isPlayerDeadOrGhost()
+    end
+    local goesOn = inside and (s.running or s.autoPauseReason ~= nil or ns.db.hud.autoStart == true)
+    Tracker.ResetSession(goesOn)
+    if goesOn then ns.db.session.inDungeon = true end
+end
+
 local function sortZonesTotal(a, b)
     if a.total ~= b.total then return a.total > b.total end
     if (a.runs or 0) ~= (b.runs or 0) then return (a.runs or 0) > (b.runs or 0) end

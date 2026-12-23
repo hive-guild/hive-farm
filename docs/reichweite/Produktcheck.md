@@ -17,6 +17,12 @@
 2. Fahr drüber: Der Tooltip öffnet sich an der Leiste. Linksklick zeigt oder versteckt das HUD, Rechtsklick öffnet das Fenster. Die Zahl läuft auch mit verstecktem HUD weiter.
 3. Verkauf beim Händler. Passiert nach einem Klick nichts, steht der Grund im Chat.
 
+## Neu in 1.5.5
+
+1. Starte eine Session, geh in einen Dungeon und klick dort auf **Neu** und **Sicher?**. Die Uhr beginnt bei null und läuft, der nächste Drop steht in der Liste. Die Dungeon-Uhr läuft ohne Sprung weiter.
+2. Pausiere im Dungeon von Hand und klick auf **Neu**. Jetzt steht dort **Bereit** mit dem Hinweis auf **Start**, in einer Zeile. Mit **HUD → In Instanzen automatisch starten** läuft die Session auch hier sofort los.
+3. Klick draußen auf **Neu**. Die Session bleibt auf **Bereit**.
+
 ## Schrift im HUD vergleichen
 
 Lass deine aktuelle Session weiterlaufen. Die Hinweise im Menü und in der Kurztour kannst du jederzeit mit `/hf` ansehen. Für die Startzeile warte bis zur nächsten frischen Session.
