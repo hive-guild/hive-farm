@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.5.1
+
+### English
+
+Three small fixes for the new loot list.
+
+- **New drops:** If your mouse rests on the last row, a drop from further down now waits and lights up once you move away.
+- **Scrolling:** The list stays put when you change the price of the item at the top. In German, the value of the hidden items no longer disappears while you scroll.
+
+### Deutsch
+
+Drei kleine Korrekturen für die neue Lootliste.
+
+- **Neue Drops:** Liegt deine Maus auf der letzten Zeile, wartet ein Drop von weiter unten jetzt und leuchtet auf, sobald du die Maus wegziehst.
+- **Scrollen:** Die Liste bleibt stehen, wenn du den Preis des obersten Items änderst. Und der Wert der übrigen Items verschwindet beim Scrollen nicht mehr.
+
 ## 1.5.0
 
 ### English

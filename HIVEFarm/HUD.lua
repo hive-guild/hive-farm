@@ -22,6 +22,7 @@ local lastEffScale = nil
 local lootExpanded = false
 local lootOffset = 0
 local lootHeld, lootSeen = false, 0 -- keep a scrolled list in place, and the last drop it has drawn
+local lootLastRow = nil -- the last visible row, which a drop from further down can borrow
 local lootWheel = false -- drawing for the mouse wheel: rows move under the mouse on purpose
 local LOOT_MAX_EXPANDED = 8
 local NO_ITEMS = {}
@@ -430,9 +431,30 @@ local function lootListShown()
     return built and cfg and cfg.shown and cfg.mode ~= "micro" and cfg.showLootTicker and true or false
 end
 
+local function rowHovered(row)
+    return row ~= nil and row:IsShown() and row:IsMouseEnabled() and row:IsMouseOver()
+end
+
+-- While the mouse holds the last row, a fresh drop further down can't light up there. It waits until the mouse leaves.
+local function keepWaitingDrops(now)
+    local f, n = compactBox, 0
+    if lootOffset > 0 or ns.db.hud.lootSort == "latest" or not lootListShown() then return end
+    while f.lootRows[n + 1] and f.lootRows[n + 1]:IsShown() do n = n + 1 end
+    if n == 0 then return end
+    local listed = ns.db.session and ns.db.session.items or NO_ITEMS
+    for entry, d in pairs(freshDrops) do
+        local waits = listed[entry.key] == entry and (entry.count or 0) > 0
+        for i = 1, n do
+            if f.lootRows[i]._item == entry then waits = false end
+        end
+        if waits then d.untilAt = now + FRESH_SECONDS end
+    end
+end
+
 local function pruneFresh()
     freshTimer = false
     local now, nextAt = ns.Now(), nil
+    if lootLastRow and rowHovered(lootLastRow) then keepWaitingDrops(now) end
     for entry, d in pairs(freshDrops) do
         if d.untilAt <= now then
             freshDrops[entry] = nil
@@ -472,7 +494,7 @@ end
 -- Under the mouse the last row keeps what it shows, until the wheel moves the list.
 local function lastRowItem(items, last, row, now)
     if lootOffset > 0 or lootWheel then return nil end
-    if row:IsShown() and row:IsMouseEnabled() and row:IsMouseOver() then
+    if rowHovered(row) then
         for i = last + 1, #items do
             if items[i] == row._item then return items[i] end
         end
@@ -488,13 +510,13 @@ local function lastRowItem(items, last, row, now)
     return best and best > last and items[best] or nil
 end
 
--- A scrolled list stays where it is while drops move things around. What just dropped moves itself, so the first
--- visible row that didn't is the one to hold on to.
+-- A scrolled list stays where it is while things move around. What just dropped or got a new price moves itself,
+-- so the first visible row that didn't is the one to hold on to.
 local function holdScroll(items, rows)
     for j = 1, #rows do
         local it = rows[j]._item
         if not it then return end
-        if (it.lastSerial or 0) <= lootSeen then
+        if (it.lastSerial or 0) <= lootSeen and (it.totalValue or 0) == rows[j]._cVal then
             for k = 1, #items do
                 if items[k] == it then
                     lootOffset = k - j
@@ -990,7 +1012,10 @@ local function ensureLootRows(f)
         r:SetScript("OnLeave", function(self)
             UI.SetColor(self.hl, C.stone3, 0)
             ns.LootTip.Hide(self)
-            if self._item and self._item == f._lootPinned then HUD.Refresh() end
+            if self == lootLastRow and (f._lootPinned or next(freshDrops)) then
+                keepWaitingDrops(ns.Now())
+                HUD.Refresh()
+            end
         end)
         r:SetScript("OnHide", function(self) ns.LootTip.Hide(self) end)
         r:SetScript("OnMouseDown", function(self, btn)
@@ -2367,6 +2392,7 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
         local tip, lootTip = _G.GameTooltip, ns.LootTip
         local pinned = shown > 0 and totalDrops > shown and lastRowItem(items, shown, f.lootRows[shown], now) or nil
         f._lootPinned = pinned
+        lootLastRow = f.lootRows[shown]
         local shownValue = 0
         for i = 1, #f.lootRows do
             local r = f.lootRows[i]
@@ -2435,17 +2461,14 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
         f.lootFoot:SetShown(showFoot)
         if showFoot then
             local rest = totalDrops - shown
-            -- Scrolled, the rest is above and below, so "more" would point the wrong way
-            local restText = lootOffset > 0 and L.LOOT_HIDDEN_N or L.LOOT_MORE_N
             local restValue = -shownValue
             for i = 1, totalDrops do
                 if not items[i].pendingQualityCheck then restValue = restValue + (items[i].totalValue or 0) end
             end
-            if f._lootRestText ~= restText or f._lootRest ~= rest or f._lootRestValue ~= restValue or f._lootWide ~= lootExpanded or f._lootSort ~= sortKey then
+            if f._lootRest ~= rest or f._lootRestValue ~= restValue or f._lootWide ~= lootExpanded or f._lootSort ~= sortKey then
                 f._lootRest, f._lootRestValue, f._lootWide, f._lootSort = rest, restValue, lootExpanded, sortKey
-                f._lootRestText = restText
                 local lbl = f.lootExpandBtn.lbl
-                local short = lootExpanded and L.LOOT_LESS or restText:format(rest)
+                local short = lootExpanded and L.LOOT_LESS or L.LOOT_MORE_N:format(rest)
                 lbl:SetText(restValue > 0 and not lootExpanded and (short .. " · " .. ns.FormatGold(restValue, true)) or short)
                 local room = TILE_W - 20 - 2 - measureTextW(f.lootTitle, 30) - 6 - measureTextW(f.lootSortBtn.lbl, 50) - 10
                 if measureTextW(lbl, 40) + 17 > room then lbl:SetText(short) end
@@ -2461,7 +2484,8 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
         f.lootRestLbl:SetShown(restLine)
         f.lootRestVal:SetShown(restLine and f._lootRestValue > 0)
         if restLine then
-            f.lootRestLbl:SetText(f._lootRestText:format(f._lootRest))
+            -- Scrolled, the rest is above and below. Under the last row "more" would point the wrong way.
+            f.lootRestLbl:SetText((lootOffset > 0 and L.LOOT_HIDDEN_N or L.LOOT_MORE_N):format(f._lootRest))
             f.lootRestLbl:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
             f.lootRestVal:SetText(ns.FormatGold(f._lootRestValue, true))
             local rc = UI.MoneyColorNum(f._lootRestValue, false)

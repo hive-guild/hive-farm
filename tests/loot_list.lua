@@ -141,6 +141,8 @@ return function(test, eq, boot)
         eq(last.add:IsShown(), false)
         last._mouseOver = false
         last._scripts.OnLeave(last)
+        eq(names(), "Large Brilliant Shard, Huge Emerald, Broken Fang", "the drop that had to wait gets its moment")
+        settle()
         eq(names(), quiet)
         -- Click-through in combat: the mouse no longer counts
         last._mouseOver = true
@@ -235,6 +237,50 @@ return function(test, eq, boot)
         end
     end)
 
+    test("A drop from further down waits for the mouse to leave the last row, then lights up in full", function()
+        local e, n, tile, loot, names, settle = setup()
+        loot(14344, 2); loot(12364); loot(14047, 9); loot(4338, 2)
+        settle()
+        local quiet, last = names(), tile.lootRows[3]
+        last._mouseOver = true
+        last._scripts.OnEnter(last)
+        loot(4338)
+        settle()
+        loot(4338)
+        settle(); settle()
+        eq(names(), quiet, "the row under the mouse stays")
+        last._mouseOver = false
+        last._scripts.OnLeave(last)
+        eq(names(), "Large Brilliant Shard, Huge Emerald, Mageweave Cloth")
+        eq(last.add:GetText(), "+2", "both drops from the meantime")
+        e.state.now = e.state.now + 4
+        n.HUD.Refresh()
+        eq(last.add:IsShown(), true, "a full moment, not the leftovers")
+        settle()
+        eq(names(), quiet)
+        -- Taken off the list in the meantime: nothing is left to wait for
+        last._mouseOver = true
+        last._scripts.OnEnter(last)
+        loot(4338)
+        n.Tracker.RemoveItem("item:4338:0")
+        settle()
+        local timers = #e.state.timers
+        settle()
+        eq(#e.state.timers, timers, "no timer keeps running")
+    end)
+
+    test("A new price for the top item doesn't carry a scrolled loot list along", function()
+        local e, n, tile, loot, names, settle = setup()
+        many(e, loot, 10)
+        settle()
+        for _ = 1, 2 do tile.lootBlock._scripts.OnMouseWheel(tile.lootBlock, -1) end
+        eq(names(), "Item3, Item4, Item5")
+        assert(n.Tracker.SetItemRule("item:6203:0", 6203, "custom", 0, false, e.state.items[6203].link))
+        eq(names(), "Item2, Item4, Item5", "ignored, it leaves for the end alone")
+        assert(n.Tracker.SetItemRule("item:6203:0", 6203, "custom", 999999, false, e.state.items[6203].link))
+        eq(names(), "Item2, Item4, Item5", "and for the top alone")
+    end)
+
     test("With the newest first nothing is borrowed, and a new order starts at its top from the settings too", function()
         local e, n, tile, loot, names, settle = setup()
         many(e, loot, 10)
@@ -249,7 +295,8 @@ return function(test, eq, boot)
         seg.buttons[1]:Click()
         eq(names(), "Item1, Item2, Item3")
         tile.lootBlock._scripts.OnMouseWheel(tile.lootBlock, -1)
-        eq(tile.lootExpandBtn.lbl:GetText():find(n.L.LOOT_HIDDEN_N:format(7), 1, true), 1, "above and below, not just more")
+        eq(tile.lootExpandBtn.lbl:GetText(), n.L.LOOT_MORE_N:format(7) .. " · " .. n.FormatGold(55000 - 9000 - 8000 - 7000, true),
+            "the value stays while scrolling")
         seg.buttons[2]:Click()
         eq(names(), "Item10, Item9, Item8")
         eq(tile.lootExpandBtn.lbl:GetText():find(n.L.LOOT_MORE_N:format(7), 1, true), 1)

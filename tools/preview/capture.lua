@@ -871,6 +871,10 @@ local function lootSet(locale)
     n.db.hud.frameless = false
     tile.lootSortBtn:Click()
     snapshot(e, "loot-latest-" .. locale, HUD_FOCUS)
+    tile.lootBlock._scripts.OnMouseWheel(tile.lootBlock, -1)
+    assert(tile.lootExpandBtn.lbl:GetText():find("·", 1, true), "The value of the hidden loot has no room")
+    snapshot(e, "loot-scrolled-" .. locale, HUD_FOCUS)
+    tile.lootBlock._scripts.OnMouseWheel(tile.lootBlock, 1)
     hover(1, "latest")
 
     e, n = instanceEnv(locale)

@@ -357,7 +357,6 @@ local EN = {
     DE_SKIP_TIP_TITLE = "Skip disenchant",
     DE_SKIP_TIP_BODY = "Keeps this item for the rest of the session.",
     DE_TIP_COMBAT = "Wait until combat ends to disenchant.",
-    DE_TIP_ROW = "The materials are worth about %s more (%s instead of %s).",
 
     -- Merchant sell & context bag actions
     MERCHANT_SELL_BTN = "Sell loot",
@@ -863,7 +862,6 @@ local DE = {
     DE_SKIP_TIP_TITLE = "Entzaubern überspringen",
     DE_SKIP_TIP_BODY = "Lässt das Teil für den Rest der Session in der Tasche.",
     DE_TIP_COMBAT = "Warte mit dem Entzaubern bis nach dem Kampf.",
-    DE_TIP_ROW = "Das Material ist etwa %s mehr wert (%s statt %s).",
 
     -- Händler-Verkauf & Kontext-Taschen-Aktionen
     MERCHANT_SELL_BTN = "Beute verkaufen",
