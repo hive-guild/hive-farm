@@ -27,5 +27,6 @@ Not covered by this licence:
 - The HIVE name, signet and wordmark (Media/Brand). They stay with the HIVE
   guild and may not be used for other projects.
 - The font Inter (Media/Fonts/Inter-Regular.ttf,
-  Media/Fonts/Inter-SemiBold.ttf), which is under the SIL Open Font License
+  Media/Fonts/Inter-SemiBold.ttf, Media/Fonts/Inter-SemiBold-Large.ttf),
+  the first two fitted to small text, which is under the SIL Open Font License
   1.1: see Media/Fonts/OFL.txt.

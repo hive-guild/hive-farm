@@ -85,12 +85,12 @@ def check_addon(root):
             fail("the TOC lists a file that is not there: " + name)
 
     fonts_dir = os.path.join(addon_dir, "Media", "Fonts")
-    for req in ("Inter-Regular.ttf", "Inter-SemiBold.ttf", "BigShouldersDisplay-Black.ttf",
+    for req in ("Inter-Regular.ttf", "Inter-SemiBold.ttf", "Inter-SemiBold-Large.ttf", "BigShouldersDisplay-Black.ttf",
                 "BarlowCondensed-BoldCaps.ttf", "OFL.txt"):
         if not os.path.isfile(os.path.join(fonts_dir, req)):
             fail("required font/licence file missing: Media/Fonts/" + req)
 
-    known_fonts = {"inter-regular.ttf", "inter-semibold.ttf",
+    known_fonts = {"inter-regular.ttf", "inter-semibold.ttf", "inter-semibold-large.ttf",
                    "bigshouldersdisplay-black.ttf", "barlowcondensed-boldcaps.ttf"}
     toc_set = {name.replace("\\", "/") for name in listed}
     doc_allow = {
@@ -99,6 +99,7 @@ def check_addon(root):
         "Media/Fonts/OFL.txt",
         "Media/Fonts/Inter-Regular.ttf",
         "Media/Fonts/Inter-SemiBold.ttf",
+        "Media/Fonts/Inter-SemiBold-Large.ttf",
         "Media/Fonts/BigShouldersDisplay-Black.ttf",
         "Media/Fonts/BarlowCondensed-BoldCaps.ttf",
     }

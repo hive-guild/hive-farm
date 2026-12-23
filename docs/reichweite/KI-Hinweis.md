@@ -12,7 +12,7 @@ Passt schon heute:
 >
 > **DE** Der Code entsteht größtenteils mit KI-Tools. Was reinkommt und was nicht, entscheide ich. Wenn etwas nicht stimmt, schreib mir auf GitHub.
 
-Erst verwenden, wenn du die aktuelle Version wirklich im Spiel getestet hast. 1.4.0 bis 1.5.2 liefen laut Status noch nie im echten Client:
+Erst verwenden, wenn du die aktuelle Version wirklich im Spiel getestet hast. 1.4.0 bis 1.5.3 liefen laut Status noch nie im echten Client:
 
 > **EN** Most of the code is written with AI tools. I decide what goes in, and I farm with every release myself before it goes up.
 >

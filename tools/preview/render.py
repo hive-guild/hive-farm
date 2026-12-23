@@ -22,6 +22,7 @@ FONT_DIR = os.path.join(REPO, "HIVEFarm", "Media", "Fonts")
 FONT_FILES = {
     "body": os.path.join(FONT_DIR, "Inter-Regular.ttf"),
     "strong": os.path.join(FONT_DIR, "Inter-SemiBold.ttf"),
+    "large": os.path.join(FONT_DIR, "Inter-SemiBold-Large.ttf"),
     "title": os.path.join(FONT_DIR, "BigShouldersDisplay-Black.ttf"),
     "section": os.path.join(FONT_DIR, "BarlowCondensed-BoldCaps.ttf"),
 }
@@ -45,6 +46,8 @@ def font_style(face):
         return "title"
     if "Barlow" in face:
         return "section"
+    if "Large" in face:
+        return "large"
     return "strong" if "SemiBold" in face else "body"
 
 

@@ -35,7 +35,7 @@ SIZE = (2560, 1440)
 LEFT, RIGHT = 96, 2464
 INK, TEXT, BODY, GOLD, EMBER = "#0b0d11", "#f4f6fa", "#c5ceda", "#ffcf54", "#ff174d"
 WHITE = TEXT
-FACES = {"title": "BigShouldersDisplay-Black.ttf", "body": "Inter-SemiBold.ttf"}
+FACES = {"title": "BigShouldersDisplay-Black.ttf", "body": "Inter-SemiBold-Large.ttf"}
 DETAIL = 4
 
 

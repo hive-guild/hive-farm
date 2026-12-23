@@ -57,7 +57,7 @@ local function measure(fs)
     local font = fs._font or {}
     local face = tostring(font[1] or "")
     local size = tonumber(font[2]) or 12
-    local style = face:find("SemiBold", 1, true) and "strong" or face:find("BigShoulders", 1, true) and "title"
+    local style = face:find("Large", 1, true) and "large" or face:find("SemiBold", 1, true) and "strong" or face:find("BigShoulders", 1, true) and "title"
         or face:find("Barlow", 1, true) and "section" or "body"
     if not metrics then return #text * size * 0.55 end
     local tbl = metrics[style] and metrics[style][math.floor(size + 0.5)]

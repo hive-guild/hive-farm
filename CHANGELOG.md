@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.5.3
+
+### English
+
+A small one for your eyes.
+
+- **Sharper text:** WoW moves small letters to whole pixels, which left little gaps inside words. The font is now made for that, so words hold together and the letters are a touch stronger.
+- **Restart WoW once** to see it, a `/reload` isn't enough for a font.
+
+### Deutsch
+
+Ein kleines Update für deine Augen.
+
+- **Schärfere Schrift:** WoW schiebt kleine Buchstaben auf ganze Pixel, dadurch entstanden kleine Lücken mitten im Wort. Die Schrift ist jetzt genau dafür gebaut: Wörter halten zusammen, und die Buchstaben sind etwas kräftiger.
+- **Starte WoW einmal neu**, dann siehst du sie. Für eine Schrift reicht ein `/reload` nicht.
+
 ## 1.5.2
 
 ### English

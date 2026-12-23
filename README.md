@@ -114,7 +114,7 @@ python3 -I tools/sync_client.py --check
 python3 -I tools/release.py X.Y.Z --dry-run
 ```
 
-To rebuild the bundled Inter fonts, place the [Inter 4.1 archive](https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip) outside this repository and run `python3 -I tools/build_fonts.py /path/to/Inter-4.1.zip` with `fontTools 4.69.1` (the script verifies the archive's SHA-256 checksum). The packaged addon requires neither Python nor any other addon.
+The bundled Inter fonts are fitted to the way WoW draws small text: it rounds every letter's width up to whole pixels and ignores hinting, which left gaps inside words. `python3 -I tools/build_fonts.py` rebuilds them from `tools/fonts/inter` with `fontTools 4.69.1`, `--check` compares the shipped files. The packaged addon requires neither Python nor any other addon.
 
 ## How it's made
 

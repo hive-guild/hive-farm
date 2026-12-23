@@ -8,6 +8,9 @@ ns.Media = Media
 local BASE = "Interface\\AddOns\\HIVEFarm\\Media\\"
 Media.FONT_BODY   = BASE .. "Fonts\\Inter-Regular.ttf"
 Media.FONT_STRONG = BASE .. "Fonts\\Inter-SemiBold.ttf"
+-- The two above are fitted to small text (tools/build_fonts.py); from this size on Inter stands as it was drawn.
+Media.FONT_LARGE  = BASE .. "Fonts\\Inter-SemiBold-Large.ttf"
+Media.LARGE_FROM  = 16
 -- Titles and small caps of the window, as in HIVE Guild Tools and HIVE Combat. Only for HIVE's own
 -- words: item, zone and player names stay on Inter.
 Media.FONT_TITLE  = BASE .. "Fonts\\BigShouldersDisplay-Black.ttf"
@@ -248,7 +251,7 @@ function Media.SetFont(fs, size, style, flags)
     local sz = math.max(12, size or 13)
     local face = Media.FONT_BODY
     if style == true or style == "num" or style == "strong" or style == "caps" then
-        face = Media.FONT_STRONG
+        face = sz >= Media.LARGE_FROM and Media.FONT_LARGE or Media.FONT_STRONG
     elseif style == "title" then
         face = Media.FONT_TITLE
     elseif style == "section" then
@@ -257,7 +260,7 @@ function Media.SetFont(fs, size, style, flags)
     local fl = flags or ""
     if fs._farmFace == face and fs._farmSz == sz and fs._farmFlags == fl then return end
     local ok, applied = pcall(fs.SetFont, fs, face, sz, fl)
-    if (not ok or applied == false) and (style == "title" or style == "section") then
+    if (not ok or applied == false) and face ~= Media.FONT_BODY and face ~= Media.FONT_STRONG then
         -- Right after an update the client knows the new files only once it was restarted.
         ok, applied = pcall(fs.SetFont, fs, Media.FONT_STRONG, sz, fl)
     end

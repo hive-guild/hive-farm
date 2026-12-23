@@ -1724,6 +1724,25 @@ return function(test, eq, boot)
         eq(select(2, n.Lockouts.GetSlots()), 1, "the current copy survives a corpse run")
     end)
 
+    test("Large figures stand in Inter as drawn, small text in the fitted face, and an unknown new file falls back", function()
+        local e, n = boot()
+        local fs = e.UIParent:CreateFontString()
+        for _, case in ipairs({ { 13, "num", "FONT_STRONG" }, { 15, "strong", "FONT_STRONG" }, { 16, "num", "FONT_LARGE" },
+            { 24, "strong", "FONT_LARGE" }, { 24, "body", "FONT_BODY" }, { 28, "title", "FONT_TITLE" } }) do
+            n.Media.SetFont(fs, case[1], case[2])
+            eq(fs._font[1], n.Media[case[3]], case[1] .. " " .. case[2])
+        end
+        -- Updated with a /reload only: the client does not know the new file before its next start.
+        local set = fs.SetFont
+        fs.SetFont = function(self, file, ...)
+            if file == n.Media.FONT_LARGE then return false end
+            return set(self, file, ...)
+        end
+        n.Media.SetFont(fs, 26, "num")
+        eq(fs._font[1], n.Media.FONT_STRONG)
+        eq(fs._font[2], 26)
+    end)
+
     test("Headers select the matching pixel grid and keep Inter legible when swapping styles", function()
         local e, n = boot()
         e.UIParent:SetScale(768 / 1080)
