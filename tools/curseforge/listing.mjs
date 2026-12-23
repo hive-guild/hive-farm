@@ -36,10 +36,13 @@ export function readDraft() {
       new Set(input.map(e => e.file)).size !== input.length) throw Error("Reihenfolge oder Titelbild prüfen.");
   const entries = input.map(e => asset(e, readFileSync(join(BASE, "art", e.file))));
   const sources = [...body.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/g)].map(m => m[1]);
-  if (!sources.length || sources.some(s => !entries.slice(1).some(e => "art/" + e.file === s))) {
+  // The strip of the sibling addon at the foot. It is no gallery picture: HIVE Combat's tools/curseforge/
+  // description_image.mjs uploads it and prints the address that belongs into project.json.
+  const { banner } = JSON.parse(readFileSync(join(BASE, "project.json"), "utf8"));
+  if (!sources.length || sources.some(s => s !== "art/" + banner.file && !entries.slice(1).some(e => "art/" + e.file === s))) {
     throw Error("Nur Galeriebilder nach dem ersten Bild im Text verwenden.");
   }
-  return { entries, body };
+  return { entries, body, banner };
 }
 
 export function fileInput(entry) {
@@ -94,8 +97,11 @@ export async function verifyGallery(entries, attachments, request = fetch) {
   return found;
 }
 
-export function publicDescription(body, verified) {
-  const byFile = new Map(verified.map(e => [e.file, e.url]));
+export function publicDescription(body, verified, banner) {
+  if (banner?.url && !new RegExp("^https://media\\.forgecdn\\.net/attachments/description/" + PROJECT + "/[\\w-]+\\.png$").test(banner.url)) {
+    throw Error("Banneradresse in project.json prüfen.");
+  }
+  const byFile = new Map([...verified, ...(banner?.url ? [banner] : [])].map(e => [e.file, e.url]));
   const result = body.replace(/src="art\/([^"]+)"/g, (_, file) => {
     const url = byFile.get(file);
     if (!url) throw Error("Keine bestätigte Bildadresse für " + file);

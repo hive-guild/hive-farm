@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>HIVE Farm 1.3.0 · Lokaler Entwurf</title>
+<title>HIVE Farm 1.4.0 · Lokaler Entwurf</title>
 <style>
 :root{color-scheme:light dark}
 *{box-sizing:border-box}
@@ -94,7 +94,7 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 </head>
 <body>
 <main id="draft">
-<div class="top"><span>Seitenentwurf · Addon 1.3.0</span><button id="theme" aria-pressed="false">Helle Ansicht</button></div>
+<div class="top"><span>Seitenentwurf · Addon 1.4.0</span><button id="theme" aria-pressed="false">Helle Ansicht</button></div>
 <nav aria-label="Vorschau">
 <button data-view="project" aria-pressed="true">CurseForge</button>
 <button data-view="search" aria-pressed="false">Suchtreffer</button>
@@ -111,28 +111,28 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 </header>
 <div class="tabs" aria-label="Project">
 <button data-tab="description" aria-pressed="true">Description</button>
-<button data-tab="gallery" aria-pressed="false">Gallery (10)</button>
+<button data-tab="gallery" aria-pressed="false">Gallery (9)</button>
 <button data-tab="files" aria-pressed="false">Files</button>
 </div>
 <div class="flex" id="description">
 <div class="desc">
 <div class="carousel" aria-label="Gallery">
-<button id="enlarge" aria-label="Open in gallery"><img id="featured" src="art/gallery-farms-en.png" alt="Gold per hour at a glance. The compact HUD shows gold per hour, session value and gold received. An asterisk marks an estimate. The screenshots use sample data."></button>
+<button id="enlarge" aria-label="Open in gallery"><img id="featured" src="art/gallery-farms-en.png" alt="Know what your farming pays. Gold per hour, session value and the last run in the compact HUD. An asterisk marks an estimate. All pictures use sample data."></button>
 <div class="dots" id="dots"></div>
 </div>
 <p style="font-size:18px;line-height:1.5"><strong>What did your last hour of farming really pay?</strong> HIVE Farm shows gold per hour, loot value and run time while you farm gold in WoW Forever. Afterwards you can see which dungeon or open-world spot paid best, and sell or disenchant the loot with one click.</p>
 
-<p>Type <strong>/hf start</strong> before your first pull. That's all the setup you need. Vendor prices work right away, and auction prices join in if you use a price addon.</p>
+<p>Type <strong>/hf start</strong> before your first pull. That's all the setup you need. HIVE Farm can also start by itself when you enter a dungeon, if you turn that on. Vendor prices work right away, and auction prices join in if you use a price addon.</p>
 
 <h2>Find the farm that pays best</h2>
 
 <p>Every dungeon and open-world zone gets its own line with gold per hour. Dungeons also show a typical run once you have three full ones. It's the median of your last three to five full runs, so one lucky drop doesn't fool you.</p>
 
-<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/showcase-overview-en.png" alt="HIVE Farm compares Zul'Farrak, Maraudon, Blackmaw Hold, Blackrock Depths and two open-world zones by gold per hour. Sample data." style="width:100%;display:block;border-radius:8px"/></a></p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/showcase-overview-en.png" alt="Which farm pays best? Zul'Farrak, Maraudon, Blackmaw Hold, Blackrock Depths and two open-world zones by gold per hour. Sample data." style="width:100%;display:block;border-radius:4px"/></a></p>
 
 <p>Finished for today? Your last 30 sessions stay in the list with time, rate and the gold you actually received.</p>
 
-<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-sessions-en.png" alt="Past sessions in HIVE Farm with main spot, date, duration, gold received and gold per hour. Sample data." style="width:100%;display:block;border-radius:8px"/></a></p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-sessions-en.png" alt="Past sessions in HIVE Farm with main spot, date, duration, gold received and gold per hour. Sample data." style="width:100%;display:block;border-radius:4px"/></a></p>
 
 <h2>Less bag work between pulls</h2>
 
@@ -143,13 +143,13 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 <li><strong>Combine</strong> Jang'thraze and Sang'thraze from Zul'Farrak into Sul'thraze the Lasher. Your old weapon goes back on by itself.</li>
 </ul>
 
-<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-session-en.png" alt="HIVE Farm sells 14 items in two clicks and keeps the Mageweave Cloth, which is worth more at auction. Sample data." style="width:100%;display:block;border-radius:8px"/></a></p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-session-en.png" alt="HIVE Farm sells 14 items in two clicks and keeps the Mageweave Cloth, which is worth more at auction. Sample data." style="width:100%;display:block;border-radius:4px"/></a></p>
 
 <h2>Know when the instance limit is close</h2>
 
 <p>HIVE Farm counts your visits toward the limit of five instances per hour and shows when the next one drops off. Each run is timed against your personal best. If a group reset on an alt could send your farmer back to the inn, you get a warning before you click.</p>
 
-<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-timer-en.png" alt="The HIVE Farm micro bar in Zul'Farrak with a run time of 10:15 and four of five instances used. Sample data." style="width:100%;display:block;border-radius:8px"/></a></p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-timer-en.png" alt="The HIVE Farm HUD in Zul'Farrak: a run at 10:15 against a best time of 12:07, and the countdown at five of five instances. Sample data." style="width:100%;display:block;border-radius:4px"/></a></p>
 
 <h2>Numbers you can trust</h2>
 
@@ -157,7 +157,7 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 
 <p>Prices come from <strong>TradeSkillMaster</strong>, <strong>Auctionator</strong>, <strong>NaowhForever</strong>, <strong>Goldwright</strong>, <strong>AuctionDB (AHDB)</strong>, <strong>Auctioneer</strong>, <strong>auxForever</strong> or the vendor, in the order you choose. Right-click any drop to give it your own price, or 0g for clams you open anyway.</p>
 
-<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-item-rules-en.png" alt="Right-click a drop in HIVE Farm to use its market value, vendor price or a custom price. Sample data." style="width:100%;display:block;border-radius:8px"/></a></p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-item-rules-en.png" alt="Right-click a drop in HIVE Farm to use its market value, vendor price or a custom price. Sample data." style="width:100%;display:block;border-radius:4px"/></a></p>
 
 <h2>Good to know</h2>
 
@@ -169,11 +169,15 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 <li>Made for WoW Forever 1.60.1, in English and German.</li>
 </ul>
 
-<p style="font-size:14px;line-height:1.55">Found a bug or missing something? Tell us on <a href="https://github.com/hive-guild/hive-farm/issues" target="_blank">GitHub</a>. For class resources and procs, see <a href="https://www.curseforge.com/wow/addons/hive-combat" target="_blank">HIVE Combat</a>. Screenshots use sample data.</p>
+<p style="font-size:14px;line-height:1.55">Found a bug or missing something? Tell us on <a href="https://github.com/hive-guild/hive-farm/issues" target="_blank">GitHub</a>. Screenshots use sample data.</p>
+
+<p><a href="https://www.curseforge.com/wow/addons/hive-combat" target="_blank"><img src="art/hive-combat-banner-en.png" alt="HIVE Combat: see what your procs hit" style="width:100%;display:block;border-radius:4px"/></a></p>
+
+<p>My other addon: <a href="https://www.curseforge.com/wow/addons/hive-combat" target="_blank">HIVE Combat</a> shows proc damage at your target and timers for your talents.</p>
 </div>
 <aside>
 <h3>About Project</h3>
-<dl><dt>Project ID</dt><dd>1863739</dd><dt>Game Version</dt><dd>1.60.1</dd><dt>Release</dt><dd>1.3.0</dd><dt>License</dt><dd>MIT</dd></dl>
+<dl><dt>Project ID</dt><dd>1863739</dd><dt>Game Version</dt><dd>1.60.1</dd><dt>Release</dt><dd>1.4.0</dd><dt>License</dt><dd>MIT</dd></dl>
 <h3>Categories</h3>
 <div class="tags"><span>Auction &amp; Economy</span><span>Bags &amp; Inventory</span><span>Enchanting</span></div>
 <a href="https://github.com/hive-guild/hive-farm" target="_blank" rel="noopener">Source</a>
@@ -182,22 +186,23 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 <div id="gallery" class="gallery" hidden>
 <div class="bar"><h2 id="caption"></h2><div class="pager"><button id="prev" aria-label="Previous image">‹</button><span id="position"></span><button id="next" aria-label="Next image">›</button></div></div>
 <figure aria-live="polite"><img id="big" alt=""><figcaption id="detail"></figcaption></figure>
-<div class="thumbs"><button><img src="art/gallery-farms-en.png" alt="Gold per hour at a glance" data-detail="The compact HUD shows gold per hour, session value and gold received. An asterisk marks an estimate. The screenshots use sample data."></button>
-<button><img src="art/showcase-overview-en.png" alt="Which farm pays best?" data-detail="Compare dungeons and open-world zones by gold per hour. For dungeons, the typical run is the median of your last three to five full runs. Sample data."></button>
-<button><img src="art/gallery-sessions-en.png" alt="Every session at a glance" data-detail="Your last 30 sessions with main spot, time, gold received and gold per hour. Shift-click a session to share it. Sample data."></button>
-<button><img src="art/gallery-session-en.png" alt="Keep the cloth. Sell the rest." data-detail="The merchant takes 14 items in two clicks. The stack of Mageweave Cloth stays in your bags because it’s worth more at auction."></button>
-<button><img src="art/gallery-item-rules-en.png" alt="Right-click any item to set its price" data-detail="Right-click a drop to pick Market value, Vendor price or a Custom price like 0g for Big-mouth Clams you open instead of selling. Vendor auto-sell stays off until you opt in."></button>
-<button><img src="art/gallery-sulthraze-en.png" alt="Combine the Zul’Farrak swords" data-detail="If combining pays more, equip Jang’thraze from the HUD. After 30 seconds, click Combine to turn it and Sang’thraze into Sul’thraze the Lasher. Your old weapon goes back on by itself."></button>
-<button><img src="art/gallery-timer-en.png" alt="Run timer and instance count" data-detail="The micro bar keeps your run time, session value and hourly instance count in view without covering the next pull."></button>
-<button><img src="art/gallery-received-en.png" alt="Gold received before and after a sale" data-detail="Received counts coins and confirmed vendor sales of this session’s drops before expenses. The vendor paid 17g 76s for loot already valued at vendor prices in this example."></button>
-<button><img src="art/gallery-hud-en.png" alt="Switch layouts in one click" data-detail="The same run in both layouts, at the same scale. Click the arrows next to the gear to switch between the compact tile and the micro bar."></button>
-<button><img src="art/gallery-prices-hud-en.png" alt="Eight price sources and custom item rules" data-detail="Drag TradeSkillMaster, Auctionator, NaowhForever, Goldwright, AuctionDB (AHDB), Auctioneer, auxForever and Vendor into your order, set fees and minimum profit, and manage saved item rules."></button></div>
+<div class="thumbs"><button><img src="art/gallery-farms-en.png" alt="Know what your farming pays" data-detail="Gold per hour, session value and the last run in the compact HUD. An asterisk marks an estimate. All pictures use sample data."></button>
+<button><img src="art/showcase-overview-en.png" alt="Which farm pays best?" data-detail="Dungeons and open-world zones by gold per hour. The typical run is the median of your last three to five full runs. Sample data."></button>
+<button><img src="art/gallery-sessions-en.png" alt="Your last 30 sessions" data-detail="Main spot, time, gold received and gold per hour of every session you finished. Shift-click one to share it. Sample data."></button>
+<button><img src="art/gallery-session-en.png" alt="Sell the loot, keep the cloth" data-detail="The vendor takes 14 items in two clicks. The Mageweave Cloth stays in your bags because it&#x27;s worth more at auction. Sample data."></button>
+<button><img src="art/gallery-item-rules-en.png" alt="Your own price for any item" data-detail="Right-click a drop and pick Market value, Vendor price or a Custom price, like 0g for Big-mouth Clams you open anyway. Sample data."></button>
+<button><img src="art/gallery-sulthraze-en.png" alt="Combine the Zul&#x27;Farrak swords" data-detail="If it pays more, equip Jang&#x27;thraze from the HUD, wait 30 seconds and combine it with Sang&#x27;thraze into Sul&#x27;thraze the Lasher. Your old weapon goes back on by itself."></button>
+<button><img src="art/gallery-timer-en.png" alt="Run timer and instance limit" data-detail="Your run against your personal best, and the count toward five instances per hour. Sample data."></button>
+<button><img src="art/gallery-hud-en.png" alt="Tile, bar or no frame at all" data-detail="The same HUD as a compact tile, as a slim micro bar and without a background. Sample data."></button>
+<button><img src="art/gallery-prices-hud-en.png" alt="Prices from your auction addon" data-detail="TradeSkillMaster, Auctionator, NaowhForever, Goldwright, AuctionDB (AHDB), Auctioneer, auxForever or the vendor, in the order you like."></button></div>
 </div>
 <div id="files" class="file" hidden>
-<div class="bar"><h2>HIVE Farm 1.3.0</h2><span class="version">WoW Forever 1.60.1</span></div>
+<div class="bar"><h2>HIVE Farm 1.4.0</h2><span class="version">WoW Forever 1.60.1</span></div>
 <div class="selectors"><button data-lang="en" aria-pressed="true">English</button> <button data-lang="de" aria-pressed="false">Deutsch</button></div>
-<div id="lang-en" lang="en"><ul><li><strong>Past sessions.</strong> Press <strong>New</strong> and the finished session joins a list in <strong>Stats → Sessions</strong> with its main spot, time, gold received and gold per hour. The last 30 stay there, and the best rate is named at the bottom. Shift-click a session to share it. The list starts filling with this version.</li><li><strong>Time left to your gold goal.</strong> The compact HUD and the Session tab now show how long your goal will take at the current rate.</li><li><strong>Disenchanting from your spellbook counts once.</strong> Before, the item and its materials were both added to your session. Materials from your own older gear no longer count as loot.</li><li><strong>Zul&#x27;Farrak swords stay safe after New.</strong> If combining them pays more, the vendor button no longer sells Jang&#x27;thraze and Sang&#x27;thraze one by one.</li><li><strong>What you put on stays on.</strong> If you equip Sul&#x27;thraze or a new shield around combining, your old weapon no longer pushes it out.</li><li><strong>Tidier window.</strong> Prices drops the repeated source order, delete crosses in Stats appear under the mouse, and the Session tab points to the right-click price menu.</li><li>Shared sessions now name the farming spot. In combat, bag changes no longer ask your auction addon for fresh prices.</li></ul></div>
-<div id="lang-de" lang="de" hidden><ul><li><strong>Letzte Sessions.</strong> Nach einem Klick auf <strong>Neu</strong> steht die fertige Session unter <strong>Statistik → Sessions</strong>, mit Farmspot, Zeit, erhaltenem Gold und Gold pro Stunde. Die letzten 30 bleiben dort, die beste Rate steht unten. Mit Shift-Klick teilst du eine Session. Die Liste füllt sich ab dieser Version.</li><li><strong>Restzeit bis zum Goldziel.</strong> Die Kachel und der Session-Reiter zeigen jetzt, wie lange du bei deinem Tempo noch brauchst.</li><li><strong>Entzaubern aus dem Zauberbuch zählt nur einmal.</strong> Bisher landeten das Teil und seine Materialien in der Session. Materialien aus deiner eigenen alten Ausrüstung zählen nicht mehr als Beute.</li><li><strong>Die Schwerter aus Zul&#x27;Farrak sind auch nach Neu sicher.</strong> Lohnt sich das Kombinieren, verkauft der Händlerknopf Jang&#x27;thraze und Sang&#x27;thraze nicht mehr einzeln.</li><li><strong>Was du anlegst, bleibt an.</strong> Legst du rund ums Kombinieren Sul&#x27;thraze oder einen neuen Schild an, verdrängt ihn deine alte Waffe nicht mehr.</li><li><strong>Aufgeräumtes Fenster.</strong> Unter Preise steht die Reihenfolge nur noch einmal, die Kreuze zum Löschen erscheinen in der Statistik erst unter der Maus, und der Session-Reiter nennt das Preismenü per Rechtsklick.</li><li>Geteilte Sessions nennen jetzt den Farmspot. Im Kampf fragt das Addon bei Taschenänderungen keine neuen Preise mehr ab.</li></ul></div>
+<div id="lang-en" lang="en"><p>HIVE Farm explained itself too much. Window, HUD and tooltips got a good clear-out, and there&#x27;s a new logo: the HIVE horse now carries a money sack.</p>
+<ul><li><strong>New look:</strong> The window now matches HIVE Guild Tools and HIVE Combat, with clear headings and red switches. Everything is still in the same four tabs.</li><li><strong>Way fewer words:</strong> Short names, short tooltips, and no more lines that repeat the label.</li><li><strong>Calmer HUD:</strong> You see your gold per hour and what the session is worth. The split into safe and estimated gold, and what you&#x27;ve received, is still in the tooltip. Want it back in the HUD? Turn on <strong>HUD → Earnings split</strong>.</li><li><strong>Start by itself:</strong> Turn on <strong>HUD → Start in instances</strong> and a new session begins when you enter an instance. It&#x27;s off unless you want it, and it never undoes a pause you made yourself.</li><li><strong>Stats:</strong> One switch takes you from your spots to your past sessions.</li><li><strong>Prices:</strong> Only the price addons you have are in the list. The rest share one line below it. The switch for Demonic Runes is now under <strong>Prices → Item rules</strong>.</li><li><strong>No more &quot;Near the limit&quot;:</strong> The count and the bar already say it. At five instances you still see when the next one is free.</li><li><strong>Shorter tour:</strong> Pick tile or bar, press Start, done.</li><li><strong>Please restart WoW once</strong> after this update. A <code>/reload</code> isn&#x27;t enough, because there are new fonts and a new logo.</li></ul></div>
+<div id="lang-de" lang="de" hidden><p>HIVE Farm hat zu viel erklärt. Fenster, HUD und Tooltips sind jetzt ordentlich entrümpelt, und es gibt ein neues Logo: Das HIVE-Pferd trägt jetzt einen Geldsack.</p>
+<ul><li><strong>Neuer Look:</strong> Das Fenster passt jetzt zu HIVE Guild Tools und HIVE Combat, mit klaren Überschriften und roten Schaltern. Alles liegt weiter in denselben vier Reitern.</li><li><strong>Viel weniger Text:</strong> Kurze Namen, kurze Tooltips und keine Zeilen mehr, die nur den Namen wiederholen.</li><li><strong>Ruhigeres HUD:</strong> Du siehst dein Gold pro Stunde und den Wert der Session. Was davon sicher, geschätzt und schon erhalten ist, steht weiter im Tooltip. Willst du es wieder im HUD, schalte <strong>HUD → Aufschlüsselung</strong> ein.</li><li><strong>Startet auch von selbst:</strong> Mit <strong>HUD → In Instanzen automatisch starten</strong> beginnt eine neue Session, sobald du eine Instanz betrittst. Das ist aus, bis du es einschaltest, und deine eigene Pause bleibt immer bestehen.</li><li><strong>Statistik:</strong> Ein Schalter wechselt zwischen deinen Spots und den letzten Sessions.</li><li><strong>Preise:</strong> In der Liste stehen nur noch die Preis-Addons, die du hast. Der Rest teilt sich eine Zeile darunter. Den Schalter für Dämonische Runen findest du jetzt unter <strong>Preise → Item-Regeln</strong>.</li><li><strong>Kein „Fast am Limit“ mehr:</strong> Zahl und Balken sagen das schon. Bei fünf Instanzen siehst du weiter, wann die nächste frei wird.</li><li><strong>Kürzere Tour:</strong> Kachel oder Leiste wählen, Start drücken, fertig.</li><li><strong>Bitte starte WoW nach dem Update einmal neu.</strong> Ein <code>/reload</code> reicht nicht, weil neue Schriften und ein neues Logo dabei sind.</li></ul></div>
 </div>
 </section>
 <section id="search" hidden>
@@ -209,19 +214,19 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 <section id="wowup" class="wow" lang="en" hidden>
 <header class="project">
 <img class="logo" alt="" src="art/avatar.png">
-<div><h2>HIVE Farm – Gold per Hour, Loot Tracker, Dungeon Timer &amp; Instance Lockouts</h2><div class="by">By flyleaf_ · 1.3.0 · WoW Forever 1.60.1</div></div>
+<div><h2>HIVE Farm – Gold per Hour, Loot Tracker, Dungeon Timer &amp; Instance Lockouts</h2><div class="by">By flyleaf_ · 1.4.0 · WoW Forever 1.60.1</div></div>
 </header>
 <div class="tabs"><button data-wow="wowdesc" aria-pressed="true">Description</button><button data-wow="wowlog" aria-pressed="false">Changelog</button></div>
 <div id="wowdesc" class="desc">
 <p><strong>What did your last hour of farming really pay?</strong> HIVE Farm shows gold per hour, loot value and run time while you farm gold in WoW Forever. Afterwards you can see which dungeon or open-world spot paid best, and sell or disenchant the loot with one click.</p>
 
-<p>Type <strong>/hf start</strong> before your first pull. That's all the setup you need. Vendor prices work right away, and auction prices join in if you use a price addon.</p>
+<p>Type <strong>/hf start</strong> before your first pull. That's all the setup you need. HIVE Farm can also start by itself when you enter a dungeon, if you turn that on. Vendor prices work right away, and auction prices join in if you use a price addon.</p>
 
 <h2>Find the farm that pays best</h2>
 
 <p>Every dungeon and open-world zone gets its own line with gold per hour. Dungeons also show a typical run once you have three full ones. It's the median of your last three to five full runs, so one lucky drop doesn't fool you.</p>
 
-<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/showcase-overview-en.png" alt="HIVE Farm compares Zul'Farrak, Maraudon, Blackmaw Hold, Blackrock Depths and two open-world zones by gold per hour. Sample data."/></a></p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/showcase-overview-en.png" alt="Which farm pays best? Zul'Farrak, Maraudon, Blackmaw Hold, Blackrock Depths and two open-world zones by gold per hour. Sample data."/></a></p>
 
 <p>Finished for today? Your last 30 sessions stay in the list with time, rate and the gold you actually received.</p>
 
@@ -242,7 +247,7 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 
 <p>HIVE Farm counts your visits toward the limit of five instances per hour and shows when the next one drops off. Each run is timed against your personal best. If a group reset on an alt could send your farmer back to the inn, you get a warning before you click.</p>
 
-<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-timer-en.png" alt="The HIVE Farm micro bar in Zul'Farrak with a run time of 10:15 and four of five instances used. Sample data."/></a></p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-timer-en.png" alt="The HIVE Farm HUD in Zul'Farrak: a run at 10:15 against a best time of 12:07, and the countdown at five of five instances. Sample data."/></a></p>
 
 <h2>Numbers you can trust</h2>
 
@@ -262,10 +267,16 @@ figcaption{margin:10px 0 13px;font-size:15px;line-height:1.4}
 <li>Made for WoW Forever 1.60.1, in English and German.</li>
 </ul>
 
-<p>Found a bug or missing something? Tell us on <a href="https://github.com/hive-guild/hive-farm/issues" target="_blank">GitHub</a>. For class resources and procs, see <a href="https://www.curseforge.com/wow/addons/hive-combat" target="_blank">HIVE Combat</a>. Screenshots use sample data.</p>
+<p>Found a bug or missing something? Tell us on <a href="https://github.com/hive-guild/hive-farm/issues" target="_blank">GitHub</a>. Screenshots use sample data.</p>
+
+<p><a href="https://www.curseforge.com/wow/addons/hive-combat" target="_blank"><img src="art/hive-combat-banner-en.png" alt="HIVE Combat: see what your procs hit"/></a></p>
+
+<p>My other addon: <a href="https://www.curseforge.com/wow/addons/hive-combat" target="_blank">HIVE Combat</a> shows proc damage at your target and timers for your talents.</p>
 </div>
-<div id="wowlog" class="file" hidden><h3>English</h3><div lang="en"><ul><li><strong>Past sessions.</strong> Press <strong>New</strong> and the finished session joins a list in <strong>Stats → Sessions</strong> with its main spot, time, gold received and gold per hour. The last 30 stay there, and the best rate is named at the bottom. Shift-click a session to share it. The list starts filling with this version.</li><li><strong>Time left to your gold goal.</strong> The compact HUD and the Session tab now show how long your goal will take at the current rate.</li><li><strong>Disenchanting from your spellbook counts once.</strong> Before, the item and its materials were both added to your session. Materials from your own older gear no longer count as loot.</li><li><strong>Zul&#x27;Farrak swords stay safe after New.</strong> If combining them pays more, the vendor button no longer sells Jang&#x27;thraze and Sang&#x27;thraze one by one.</li><li><strong>What you put on stays on.</strong> If you equip Sul&#x27;thraze or a new shield around combining, your old weapon no longer pushes it out.</li><li><strong>Tidier window.</strong> Prices drops the repeated source order, delete crosses in Stats appear under the mouse, and the Session tab points to the right-click price menu.</li><li>Shared sessions now name the farming spot. In combat, bag changes no longer ask your auction addon for fresh prices.</li></ul></div>
-<h3>Deutsch</h3><div lang="de"><ul><li><strong>Letzte Sessions.</strong> Nach einem Klick auf <strong>Neu</strong> steht die fertige Session unter <strong>Statistik → Sessions</strong>, mit Farmspot, Zeit, erhaltenem Gold und Gold pro Stunde. Die letzten 30 bleiben dort, die beste Rate steht unten. Mit Shift-Klick teilst du eine Session. Die Liste füllt sich ab dieser Version.</li><li><strong>Restzeit bis zum Goldziel.</strong> Die Kachel und der Session-Reiter zeigen jetzt, wie lange du bei deinem Tempo noch brauchst.</li><li><strong>Entzaubern aus dem Zauberbuch zählt nur einmal.</strong> Bisher landeten das Teil und seine Materialien in der Session. Materialien aus deiner eigenen alten Ausrüstung zählen nicht mehr als Beute.</li><li><strong>Die Schwerter aus Zul&#x27;Farrak sind auch nach Neu sicher.</strong> Lohnt sich das Kombinieren, verkauft der Händlerknopf Jang&#x27;thraze und Sang&#x27;thraze nicht mehr einzeln.</li><li><strong>Was du anlegst, bleibt an.</strong> Legst du rund ums Kombinieren Sul&#x27;thraze oder einen neuen Schild an, verdrängt ihn deine alte Waffe nicht mehr.</li><li><strong>Aufgeräumtes Fenster.</strong> Unter Preise steht die Reihenfolge nur noch einmal, die Kreuze zum Löschen erscheinen in der Statistik erst unter der Maus, und der Session-Reiter nennt das Preismenü per Rechtsklick.</li><li>Geteilte Sessions nennen jetzt den Farmspot. Im Kampf fragt das Addon bei Taschenänderungen keine neuen Preise mehr ab.</li></ul></div></div>
+<div id="wowlog" class="file" hidden><h3>English</h3><div lang="en"><p>HIVE Farm explained itself too much. Window, HUD and tooltips got a good clear-out, and there&#x27;s a new logo: the HIVE horse now carries a money sack.</p>
+<ul><li><strong>New look:</strong> The window now matches HIVE Guild Tools and HIVE Combat, with clear headings and red switches. Everything is still in the same four tabs.</li><li><strong>Way fewer words:</strong> Short names, short tooltips, and no more lines that repeat the label.</li><li><strong>Calmer HUD:</strong> You see your gold per hour and what the session is worth. The split into safe and estimated gold, and what you&#x27;ve received, is still in the tooltip. Want it back in the HUD? Turn on <strong>HUD → Earnings split</strong>.</li><li><strong>Start by itself:</strong> Turn on <strong>HUD → Start in instances</strong> and a new session begins when you enter an instance. It&#x27;s off unless you want it, and it never undoes a pause you made yourself.</li><li><strong>Stats:</strong> One switch takes you from your spots to your past sessions.</li><li><strong>Prices:</strong> Only the price addons you have are in the list. The rest share one line below it. The switch for Demonic Runes is now under <strong>Prices → Item rules</strong>.</li><li><strong>No more &quot;Near the limit&quot;:</strong> The count and the bar already say it. At five instances you still see when the next one is free.</li><li><strong>Shorter tour:</strong> Pick tile or bar, press Start, done.</li><li><strong>Please restart WoW once</strong> after this update. A <code>/reload</code> isn&#x27;t enough, because there are new fonts and a new logo.</li></ul></div>
+<h3>Deutsch</h3><div lang="de"><p>HIVE Farm hat zu viel erklärt. Fenster, HUD und Tooltips sind jetzt ordentlich entrümpelt, und es gibt ein neues Logo: Das HIVE-Pferd trägt jetzt einen Geldsack.</p>
+<ul><li><strong>Neuer Look:</strong> Das Fenster passt jetzt zu HIVE Guild Tools und HIVE Combat, mit klaren Überschriften und roten Schaltern. Alles liegt weiter in denselben vier Reitern.</li><li><strong>Viel weniger Text:</strong> Kurze Namen, kurze Tooltips und keine Zeilen mehr, die nur den Namen wiederholen.</li><li><strong>Ruhigeres HUD:</strong> Du siehst dein Gold pro Stunde und den Wert der Session. Was davon sicher, geschätzt und schon erhalten ist, steht weiter im Tooltip. Willst du es wieder im HUD, schalte <strong>HUD → Aufschlüsselung</strong> ein.</li><li><strong>Startet auch von selbst:</strong> Mit <strong>HUD → In Instanzen automatisch starten</strong> beginnt eine neue Session, sobald du eine Instanz betrittst. Das ist aus, bis du es einschaltest, und deine eigene Pause bleibt immer bestehen.</li><li><strong>Statistik:</strong> Ein Schalter wechselt zwischen deinen Spots und den letzten Sessions.</li><li><strong>Preise:</strong> In der Liste stehen nur noch die Preis-Addons, die du hast. Der Rest teilt sich eine Zeile darunter. Den Schalter für Dämonische Runen findest du jetzt unter <strong>Preise → Item-Regeln</strong>.</li><li><strong>Kein „Fast am Limit“ mehr:</strong> Zahl und Balken sagen das schon. Bei fünf Instanzen siehst du weiter, wann die nächste frei wird.</li><li><strong>Kürzere Tour:</strong> Kachel oder Leiste wählen, Start drücken, fertig.</li><li><strong>Bitte starte WoW nach dem Update einmal neu.</strong> Ein <code>/reload</code> reicht nicht, weil neue Schriften und ein neues Logo dabei sind.</li></ul></div></div>
 </section>
 <section id="post" class="post" hidden>
 <div class="bar"><div class="selectors"><button data-post="de" aria-pressed="true">Deutsch</button> <button data-post="en" aria-pressed="false">English</button></div><small>Entwürfe für die Community</small></div>

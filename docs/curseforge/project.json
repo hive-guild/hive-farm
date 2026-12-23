@@ -26,6 +26,20 @@
     "wow-enchanting",
     "lua"
   ],
-  "campaign": "1.3.0",
-  "pending": []
+  "campaign": "1.4.0",
+  "pending": [
+    "gallery-farms-en.png",
+    "showcase-overview-en.png",
+    "gallery-sessions-en.png",
+    "gallery-session-en.png",
+    "gallery-item-rules-en.png",
+    "gallery-sulthraze-en.png",
+    "gallery-timer-en.png",
+    "gallery-hud-en.png",
+    "gallery-prices-hud-en.png"
+  ],
+  "banner": {
+    "file": "hive-combat-banner-en.png",
+    "url": null
+  }
 }

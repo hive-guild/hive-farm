@@ -7,10 +7,10 @@
    HIVEFarm/Media/Brand/: icon.tga (128), icon-64.tga (chat), icon-round.tga (minimap), icon-frameless.tga
    (no plate), signet.tga (the horse alone, beside the written name) and header.tga (native-size marks and
    wordmarks for the window, HUD and tour, see Media.SetHeader). wordmark.tga is static.
-2. Renders 21 64x64 white-on-transparent vector UI icons from one 24-unit grid (uniform 2.25 stroke,
+2. Renders 20 64x64 white-on-transparent vector UI icons from one 24-unit grid (uniform 2.25 stroke,
    round caps, tinted in WoW via SetVertexColor, mipmapped down to 12-16 px) into
    HIVEFarm/Media/Icons/*.tga: play, pause, reset, clear, plus, collapse, expand, gear, close, disenchant,
-   dungeon, world, bag, chevron-up, chevron-down, coins, open, target, trophy, lock, chart
+   dungeon, world, bag, chevron-up, chevron-down, coins, open, target, trophy, lock
 3. Generates HIVEFarm/Media/Shapes/ assets: 64x32 obsidian top-sheen gradient (sheen.tga) and
    128x128 minimap button shapes (circle.tga, ring.tga)
 4. Crops and resizes the dungeon/raid zone portraits from docs/art/zones/*.png -> 64x64
@@ -98,8 +98,8 @@ ICONS = {
         '<path d="M9 6.75 V4.5 H15 V6.75"/>'
         '<path d="M6.75 6.75 V18 A2.25 2.25 0 0 0 9 20.25 H15 A2.25 2.25 0 0 0 17.25 18 V6.75"/>'
     ),
-    # Two chevrons pressing onto a centre line: "squeeze into the one-line bar".
     "plus": _stroke('<path d="M12 5.25 V18.75 M5.25 12 H18.75"/>', 2.5),
+    # Two chevrons pressing onto a centre line: "squeeze into the one-line bar".
     "collapse": _stroke(
         '<path d="M7.5 3 L12 7.5 L16.5 3"/>'
         '<path d="M7.5 21 L12 16.5 L16.5 21"/>'
@@ -177,13 +177,6 @@ ICONS = {
         '<rect x="5.25" y="10.5" width="13.5" height="9.75" rx="1.5"/>'
         '<path d="M8.25 10.5 V7.5 A3.75 3.75 0 0 1 15.75 7.5 V10.5"/>'
     ) + f'<circle cx="12" cy="15.25" r="1.4" fill="{W}"/>',
-    # Three ascending comparison bars for Spot Comparison header.
-    "chart": _stroke(
-        '<path d="M4.5 19.5 V13.5"/>'
-        '<path d="M12 19.5 V6"/>'
-        '<path d="M19.5 19.5 V10.5"/>',
-        2.6,
-    ),
 }
 
 

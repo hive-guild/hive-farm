@@ -1,20 +1,21 @@
 # HIVE Farm im Spiel prüfen
 
-**HIVE Farm 1.3.0 für WoW Forever 1.60.1.** Beim Update von 1.1.4 oder älter starte WoW einmal neu. Mit `/hf status` prüfst du die geladene Version.
+**HIVE Farm 1.4.0 für WoW Forever 1.60.1.** Starte WoW nach dem Update einmal neu, es sind neue Schriften und ein neues Logo dabei. Mit `/hf status` prüfst du die geladene Version.
 
-## Neu in 1.3.0
+## Neu in 1.4.0
 
-1. Farm ein paar Minuten und klick auf **Neu**, dann auf **Sicher?**. Unter **Statistik → Sessions** soll die Session oben stehen, mit dem richtigen Spot und der richtigen Zeit.
-2. Setz mit `/hf goal 50` ein Ziel. In der Kachel steht neben den Prozent die Restzeit. Sie wird länger, wenn gerade nichts droppt.
-3. Entzaubere ein erbeutetes Teil direkt aus dem Zauberbuch. In der Beuteliste sollen nur die Materialien stehen. Danach dasselbe mit einem alten Teil aus deiner Tasche. Hier darf nichts dazukommen.
-4. Liegen beide Schwerter aus Zul’Farrak in der Tasche, klick auf **Neu** und geh zum Händler. Der Verkaufsknopf soll beide auslassen, solange Sul’thraze mehr wert ist.
-5. Nimm nach dem Anlegen von Jang’thraze einen Schild oder eine Nebenhand dazu und kombiniere dann. Deine neue Ausrüstung soll dranbleiben.
+1. Öffne `/hf` und klick alle vier Reiter durch. Überschriften und `FARM` erscheinen in der breiten, hohen Schrift. Steht dort die normale Spielschrift, fehlt der Neustart.
+2. Schau dir das Logo in Fenster, Kachel, Leiste, Minimap und AddOn-Liste an. Überall dasselbe Pferd, in den kleinen Bildern mit Geldsack.
+3. Die Kachel zeigt oben nur Rate und Sessionwert. Die Aufschlüsselung kommt mit **HUD → Aufschlüsselung** zurück und steht sonst im Tooltip.
+4. Schalte **HUD → In Instanzen automatisch starten** ein, drück **Neu** und geh in einen Dungeon. Die Session läuft los. Drück drinnen **Pause**, geh raus und wieder rein: Sie bleibt pausiert.
+5. Unter **Preise** stehen nur deine installierten Preis-Addons in der Liste, die übrigen in einer Zeile darunter. Der Schalter für Dämonische Runen liegt unter **Item-Regeln**.
+6. Unter **Statistik** wechselt ein Schalter zwischen **Spots** und **Sessions**.
 
 ## Schrift im HUD vergleichen
 
 Lass deine aktuelle Session weiterlaufen. Die Hinweise im Menü und in der Kurztour kannst du jederzeit mit `/hf` ansehen. Für die Startzeile warte bis zur nächsten frischen Session.
 
-1. Wähle im Reiter **HUD** die **Kompakt-Kachel**. Schalte **Gold aufschlüsseln** und **Kurze Drop-Liste** ein. Vergleiche bei deiner üblichen Skalierung den Start-Hinweis mit „Noch keine Drops“.
+1. Wähle im Reiter **HUD** die **Kompakt-Kachel**. Schalte **Aufschlüsselung** und **Letzte Drops** ein. Vergleiche bei deiner üblichen Skalierung den Start-Hinweis mit „Noch keine Drops“.
 2. Schau dir die Kachel mit und ohne Rahmen an. Nur ohne Rahmen haben die beiden Zeilen einen Schatten. Im Dungeon soll der Hinweis auf die laufende Uhr in eine Zeile passen.
 3. Klick auf **Start**. Die Beträge sollen den Hinweis ersetzen, ohne dass die Kachel springt. Stell danach deine gewohnte Ansicht wieder ein.
 

@@ -6,6 +6,8 @@ import { asset, fileInput, matchGallery, path, publicDescription, readDraft, rea
 import { fingerprint, mode as descriptionMode, syncDescription } from "../tools/curseforge/description.mjs";
 
 const draft = readDraft();
+const banner = { ...draft.banner, url: "https://media.forgecdn.net/attachments/description/1863739/description_strip.png" };
+draft.banner = banner;
 const { entries } = draft;
 const upload = entries.map((entry, index) => {
   const id = 1900000 + index;
@@ -240,7 +242,7 @@ test("the page opens with the question every farmer has and shows each claim in 
   assert.match(project.summary, /gold farming.*WoW Forever.*gold per hour \(GPH\).*dungeon timer.*instance lockouts/i);
   // CurseForge only finds the straight apostrophe people type.
   assert.match(project.summary, /Zul'Farrak \(ZF\)/);
-  assert.equal(entries.length, 10);
+  assert.equal(entries.length, 9);
   assert.deepEqual(entries.slice(0, 4).map(e => e.file), [
     "gallery-farms-en.png", "showcase-overview-en.png", "gallery-sessions-en.png", "gallery-session-en.png",
   ]);
@@ -248,12 +250,11 @@ test("the page opens with the question every farmer has and shows each claim in 
   assert.ok(!draft.body.includes(entries[0].file));
   const described = Object.fromEntries(entries.map(e => [e.file, e.description]));
   assert.match(described["gallery-item-rules-en.png"], /Market value.*Vendor price.*Custom price.*0g.*Big-mouth Clams/i);
-  assert.match(described["gallery-sulthraze-en.png"], /Jang.thraze.*30 seconds.*Sang.thraze.*Sul.thraze.*goes back on/);
-  assert.match(described["gallery-received-en.png"], /confirmed vendor sales.*session.*before expenses/);
+  assert.match(described["gallery-sulthraze-en.png"], /Jang'thraze.*30 seconds.*Sang'thraze.*Sul'thraze.*goes back on/);
   const source = readFileSync(new URL("../docs/curseforge/vorschau.html", import.meta.url), "utf8");
   const html = source.split('id="description"')[1].split("<aside>")[0];
   assert.equal(html.split(entries[0].file).length, 2);
-  assert.equal(html.match(/<img\b/g).length, 6);
+  assert.equal(html.match(/<img\b/g).length, 7);
   const text = draft.body.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
   for (const claim of [
     /What did your last hour of farming really pay\?.*gold per hour.*WoW Forever/, /\/hf start before your first pull/,
@@ -318,6 +319,12 @@ test("missing, ambiguous and over-limit media fail closed", async () => {
   await assert.rejects(verifyGallery(entries, [previous], cdn), /Noch nicht/);
   await assert.rejects(verifyGallery(entries, upload, async () => new Response("wrong bytes")), /nicht bestätigt/);
   assert.throws(() => publicDescription(draft.body, []));
+  const all = upload.map((a, i) => ({ ...entries[i], url: a.url }));
+  assert.ok(publicDescription(draft.body, all, banner).includes(banner.url));
+  assert.throws(() => publicDescription(draft.body, all, { ...banner, url: null }), /hive-combat-banner/);
+  for (const url of [banner.url.replace("1863739", "1796230"), banner.url + "?v=1", banner.url.replace("media.", "fake.")]) {
+    assert.throws(() => publicDescription(draft.body, all, { ...banner, url }), /Banneradresse/);
+  }
 });
 
 test("reject non-CDN URLs, wrong IDs, ambiguous alternate origins and redirects", async () => {
@@ -330,7 +337,7 @@ test("reject non-CDN URLs, wrong IDs, ambiguous alternate origins and redirects"
 
 test("verified picture URLs are inserted only into the outgoing copy", async () => {
   const verified = await verifyGallery(entries, [previous, ...upload], cdn);
-  const html = publicDescription(draft.body, verified);
+  const html = publicDescription(draft.body, verified, banner);
   assert.match(html, /src="https:\/\/media\.forgecdn\.net\/attachments\/1900\/1\/showcase-overview-en-/);
   assert.match(html, /src="https:\/\/media\.forgecdn\.net\/attachments\/1900\/2\/gallery-sessions-en-/);
   assert.ok(!html.includes("art/"));

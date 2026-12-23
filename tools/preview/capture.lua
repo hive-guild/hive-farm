@@ -655,7 +655,7 @@ local function instanceEnv(locale, freeSlots)
     earlierBatch(14, function(i)
         enterInstance(env, 349, MARA)
         env.state.now = env.state.now + 735 + i % 5 * 12
-        money(env, 3, 22 + i * 5, 0)
+        money(env, 2, 92 + i * 5, 0)
         loot(env, 8845, 4 + i % 3)
         loot(env, 8839, 3 + i % 4)
         if i % 3 == 0 then loot(env, 17710) else loot(env, 15215) end
@@ -889,12 +889,19 @@ local function recapSet(locale)
     assert(n.FormatGold(n.RunReview.Typical(run.key).typical, true) == "12g 57s")
     for i, id in ipairs({ 209, 349, 2974, 230 }) do
         assert(spots[i].key == "inst:" .. id)
-        assert(n.FormatGPH(spots[i].gph) == ({ "64g", "61g", "50g", "42g" })[i])
+        assert(n.FormatGPH(spots[i].gph) == ({ "64g", "60g", "50g", "42g" })[i])
     end
     for _, mode in ipairs({ "compact", "micro" }) do
         n.HUD.SetMode(mode)
         snapshot(e, "hud-" .. mode .. "-recap-" .. locale, HUD_FOCUS)
     end
+    n.HUD.SetMode("compact")
+    n.db.hud.showSplit = true
+    n.Emit("HUD_CHANGED")
+    snapshot(e, "hud-compact-split-" .. locale, HUD_FOCUS)
+    n.db.hud.showSplit = false
+    n.Emit("HUD_CHANGED")
+    n.HUD.SetMode("micro")
     for _, tab in ipairs({ "session", "stats" }) do
         n.Window.Show(tab)
         if tab == "stats" then
@@ -1038,6 +1045,13 @@ local function deniedSet(locale)
     n.Window.Show("session")
     snapshot(e, "window-session-denied-" .. locale, WIN_FOCUS)
     e.HIVEFarmWindow:Hide()
+    n.Lockouts.ClearAll()
+    for _, age in ipairs({ 2839, 1932, 1121, 730, 60 }) do -- the first one is free again in 12:41
+        n.Lockouts.RecordSlot("Zul'Farrak", 209, e.state.now - age)
+    end
+    n.HUD.SetMode("compact")
+    refreshAll(n)
+    snapshot(e, "hud-compact-limit-" .. locale, HUD_FOCUS)
     n.Lockouts.ClearAll()
     for _, age in ipairs({ 3598, 2622, 1832, 730, 60 }) do
         n.Lockouts.RecordSlot("Zul'Farrak", 209, e.state.now - age)

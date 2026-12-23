@@ -38,7 +38,7 @@ export async function syncDescription(page, draft, apply = false, force = false)
   const field = Object.keys(current.body).find(k => k.toLowerCase() === "description");
   if (typeof current.body[field] !== "string") throw Error("Unbekanntes Beschreibungsformat.");
   const verified = await verifyGallery(draft.entries, await readGallery(page, draft.entries));
-  const html = publicDescription(draft.body, verified);
+  const html = publicDescription(draft.body, verified, draft.banner);
   const expected = fingerprint(html);
   let same = fingerprint(current.body[field]) === expected;
   for (let i = 0; !apply && !same && i < 3; i++) {

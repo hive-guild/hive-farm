@@ -274,7 +274,7 @@ def render():
         raise SystemExit("Check the gallery link in the description.")
     sources = re.findall(r'<img\b[^>]*\bsrc="([^"]+)"', body)
     paths = [image_path(g["file"]) for g in gallery]
-    if not sources or len(set(sources)) != len(sources) or not set(sources) <= set(paths[1:]):
+    if not sources or len(set(sources)) != len(sources) or not set(sources) <= {*paths[1:], image_path(project["banner"]["file"])}:
         raise SystemExit("Use local gallery pictures only. CurseForge shows the featured image above the description.")
     if len(re.sub(r"<[^>]*>", "", body.split("<img", 1)[0]).split()) < 25:
         raise SystemExit("Leave room for the introduction between the gallery and the first inline picture.")

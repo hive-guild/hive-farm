@@ -1,62 +1,56 @@
 [
   {
     "file": "gallery-farms-en.png",
-    "title": "Gold per hour at a glance",
-    "description": "The compact HUD shows gold per hour, session value and gold received. An asterisk marks an estimate. The screenshots use sample data.",
+    "title": "Know what your farming pays",
+    "description": "Gold per hour, session value and the last run in the compact HUD. An asterisk marks an estimate. All pictures use sample data.",
     "featured": true
   },
   {
     "file": "showcase-overview-en.png",
     "title": "Which farm pays best?",
-    "description": "Compare dungeons and open-world zones by gold per hour. For dungeons, the typical run is the median of your last three to five full runs. Sample data.",
+    "description": "Dungeons and open-world zones by gold per hour. The typical run is the median of your last three to five full runs. Sample data.",
     "featured": false
   },
   {
     "file": "gallery-sessions-en.png",
-    "title": "Every session at a glance",
-    "description": "Your last 30 sessions with main spot, time, gold received and gold per hour. Shift-click a session to share it. Sample data.",
+    "title": "Your last 30 sessions",
+    "description": "Main spot, time, gold received and gold per hour of every session you finished. Shift-click one to share it. Sample data.",
     "featured": false
   },
   {
     "file": "gallery-session-en.png",
-    "title": "Keep the cloth. Sell the rest.",
-    "description": "The merchant takes 14 items in two clicks. The stack of Mageweave Cloth stays in your bags because it’s worth more at auction.",
+    "title": "Sell the loot, keep the cloth",
+    "description": "The vendor takes 14 items in two clicks. The Mageweave Cloth stays in your bags because it's worth more at auction. Sample data.",
     "featured": false
   },
   {
     "file": "gallery-item-rules-en.png",
-    "title": "Right-click any item to set its price",
-    "description": "Right-click a drop to pick Market value, Vendor price or a Custom price like 0g for Big-mouth Clams you open instead of selling. Vendor auto-sell stays off until you opt in.",
+    "title": "Your own price for any item",
+    "description": "Right-click a drop and pick Market value, Vendor price or a Custom price, like 0g for Big-mouth Clams you open anyway. Sample data.",
     "featured": false
   },
   {
     "file": "gallery-sulthraze-en.png",
-    "title": "Combine the Zul’Farrak swords",
-    "description": "If combining pays more, equip Jang’thraze from the HUD. After 30 seconds, click Combine to turn it and Sang’thraze into Sul’thraze the Lasher. Your old weapon goes back on by itself.",
+    "title": "Combine the Zul'Farrak swords",
+    "description": "If it pays more, equip Jang'thraze from the HUD, wait 30 seconds and combine it with Sang'thraze into Sul'thraze the Lasher. Your old weapon goes back on by itself.",
     "featured": false
   },
   {
     "file": "gallery-timer-en.png",
-    "title": "Run timer and instance count",
-    "description": "The micro bar keeps your run time, session value and hourly instance count in view without covering the next pull.",
-    "featured": false
-  },
-  {
-    "file": "gallery-received-en.png",
-    "title": "Gold received before and after a sale",
-    "description": "Received counts coins and confirmed vendor sales of this session’s drops before expenses. The vendor paid 17g 76s for loot already valued at vendor prices in this example.",
+    "title": "Run timer and instance limit",
+    "description": "Your run against your personal best, and the count toward five instances per hour. Sample data.",
     "featured": false
   },
   {
     "file": "gallery-hud-en.png",
-    "title": "Switch layouts in one click",
-    "description": "The same run in both layouts, at the same scale. Click the arrows next to the gear to switch between the compact tile and the micro bar.",
+    "title": "Tile, bar or no frame at all",
+    "description": "The same HUD as a compact tile, as a slim micro bar and without a background. Sample data.",
     "featured": false
   },
   {
     "file": "gallery-prices-hud-en.png",
-    "title": "Eight price sources and custom item rules",
-    "description": "Drag TradeSkillMaster, Auctionator, NaowhForever, Goldwright, AuctionDB (AHDB), Auctioneer, auxForever and Vendor into your order, set fees and minimum profit, and manage saved item rules.",
+    "title": "Prices from your auction addon",
+    "description": "TradeSkillMaster, Auctionator, NaowhForever, Goldwright, AuctionDB (AHDB), Auctioneer, auxForever or the vendor, in the order you like.",
     "featured": false
   }
 ]

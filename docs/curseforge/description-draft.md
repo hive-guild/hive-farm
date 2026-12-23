@@ -1,16 +1,16 @@
 <p style="font-size:18px;line-height:1.5"><strong>What did your last hour of farming really pay?</strong> HIVE Farm shows gold per hour, loot value and run time while you farm gold in WoW Forever. Afterwards you can see which dungeon or open-world spot paid best, and sell or disenchant the loot with one click.</p>
 
-<p>Type <strong>/hf start</strong> before your first pull. That's all the setup you need. Vendor prices work right away, and auction prices join in if you use a price addon.</p>
+<p>Type <strong>/hf start</strong> before your first pull. That's all the setup you need. HIVE Farm can also start by itself when you enter a dungeon, if you turn that on. Vendor prices work right away, and auction prices join in if you use a price addon.</p>
 
 <h2>Find the farm that pays best</h2>
 
 <p>Every dungeon and open-world zone gets its own line with gold per hour. Dungeons also show a typical run once you have three full ones. It's the median of your last three to five full runs, so one lucky drop doesn't fool you.</p>
 
-<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/showcase-overview-en.png" alt="HIVE Farm compares Zul'Farrak, Maraudon, Blackmaw Hold, Blackrock Depths and two open-world zones by gold per hour. Sample data." style="width:100%;display:block;border-radius:8px"/></a></p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/showcase-overview-en.png" alt="Which farm pays best? Zul'Farrak, Maraudon, Blackmaw Hold, Blackrock Depths and two open-world zones by gold per hour. Sample data." style="width:100%;display:block;border-radius:4px"/></a></p>
 
 <p>Finished for today? Your last 30 sessions stay in the list with time, rate and the gold you actually received.</p>
 
-<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-sessions-en.png" alt="Past sessions in HIVE Farm with main spot, date, duration, gold received and gold per hour. Sample data." style="width:100%;display:block;border-radius:8px"/></a></p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-sessions-en.png" alt="Past sessions in HIVE Farm with main spot, date, duration, gold received and gold per hour. Sample data." style="width:100%;display:block;border-radius:4px"/></a></p>
 
 <h2>Less bag work between pulls</h2>
 
@@ -21,13 +21,13 @@
 <li><strong>Combine</strong> Jang'thraze and Sang'thraze from Zul'Farrak into Sul'thraze the Lasher. Your old weapon goes back on by itself.</li>
 </ul>
 
-<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-session-en.png" alt="HIVE Farm sells 14 items in two clicks and keeps the Mageweave Cloth, which is worth more at auction. Sample data." style="width:100%;display:block;border-radius:8px"/></a></p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-session-en.png" alt="HIVE Farm sells 14 items in two clicks and keeps the Mageweave Cloth, which is worth more at auction. Sample data." style="width:100%;display:block;border-radius:4px"/></a></p>
 
 <h2>Know when the instance limit is close</h2>
 
 <p>HIVE Farm counts your visits toward the limit of five instances per hour and shows when the next one drops off. Each run is timed against your personal best. If a group reset on an alt could send your farmer back to the inn, you get a warning before you click.</p>
 
-<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-timer-en.png" alt="The HIVE Farm micro bar in Zul'Farrak with a run time of 10:15 and four of five instances used. Sample data." style="width:100%;display:block;border-radius:8px"/></a></p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-timer-en.png" alt="The HIVE Farm HUD in Zul'Farrak: a run at 10:15 against a best time of 12:07, and the countdown at five of five instances. Sample data." style="width:100%;display:block;border-radius:4px"/></a></p>
 
 <h2>Numbers you can trust</h2>
 
@@ -35,7 +35,7 @@
 
 <p>Prices come from <strong>TradeSkillMaster</strong>, <strong>Auctionator</strong>, <strong>NaowhForever</strong>, <strong>Goldwright</strong>, <strong>AuctionDB (AHDB)</strong>, <strong>Auctioneer</strong>, <strong>auxForever</strong> or the vendor, in the order you choose. Right-click any drop to give it your own price, or 0g for clams you open anyway.</p>
 
-<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-item-rules-en.png" alt="Right-click a drop in HIVE Farm to use its market value, vendor price or a custom price. Sample data." style="width:100%;display:block;border-radius:8px"/></a></p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-item-rules-en.png" alt="Right-click a drop in HIVE Farm to use its market value, vendor price or a custom price. Sample data." style="width:100%;display:block;border-radius:4px"/></a></p>
 
 <h2>Good to know</h2>
 
@@ -47,4 +47,8 @@
 <li>Made for WoW Forever 1.60.1, in English and German.</li>
 </ul>
 
-<p style="font-size:14px;line-height:1.55">Found a bug or missing something? Tell us on <a href="https://github.com/hive-guild/hive-farm/issues" target="_blank">GitHub</a>. For class resources and procs, see <a href="https://www.curseforge.com/wow/addons/hive-combat" target="_blank">HIVE Combat</a>. Screenshots use sample data.</p>
+<p style="font-size:14px;line-height:1.55">Found a bug or missing something? Tell us on <a href="https://github.com/hive-guild/hive-farm/issues" target="_blank">GitHub</a>. Screenshots use sample data.</p>
+
+<p><a href="https://www.curseforge.com/wow/addons/hive-combat" target="_blank"><img src="art/hive-combat-banner-en.png" alt="HIVE Combat: see what your procs hit" style="width:100%;display:block;border-radius:4px"/></a></p>
+
+<p>My other addon: <a href="https://www.curseforge.com/wow/addons/hive-combat" target="_blank">HIVE Combat</a> shows proc damage at your target and timers for your talents.</p>

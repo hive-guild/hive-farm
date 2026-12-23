@@ -78,10 +78,8 @@ def social():
     # The source texture has limited resolution. Scale the original mark once.
     horse = ImageOps.contain(horse, (285, 285), ANTIALIAS)
     im.alpha_composite(horse, ((1280 - horse.width) // 2, 67))
-    word = Image.open(BRAND / "wordmark.tga").convert("RGBA")
-    word = word.crop(word.getbbox()).resize((252, 59), ANTIALIAS)
-    im.alpha_composite(word, (409, 410))
-    put(im, 689, 468, "FARM", 68)
+    word = show.logo(462, name_only=True)
+    im.alpha_composite(word, (409, 394))
     put(im, 640, 546, "WoW Forever", 42, GOLD, anchor="ms")
     return im
 
@@ -211,21 +209,24 @@ def video(stills, dest):
     ], check=True)
 
 
-def build(preview, out):
+def build(preview, out, only=None):
     if not os.getenv("HIVEFARM_ICON_CACHE") or os.getenv("HIVEFARM_STRICT_ICONS") != "1":
         raise RuntimeError("Use the local Forever icon cache with HIVEFARM_STRICT_ICONS=1.")
     out.mkdir(parents=True, exist_ok=True)
     save(social(), out / "github-1280x640.png")
     for lang, locale in LANGS.items():
+        if only and lang != only:
+            continue
         de = lang == "de"
         names = {key: prefix + "-" + locale for key, prefix in {
-            "compact": "hud-compact-recap", "pace": "hud-micro-pace", "recap": "hud-micro-recap",
+            "compact": "hud-compact-recap", "split": "hud-compact-split", "pace": "hud-micro-pace", "recap": "hud-micro-recap",
             "ready": "hud-compact-a-ready", "stats": "window-stats-recap",
             "clam": "hud-micro-f-open", "combine": "hud-micro-combine",
         }.items()}
-        show.require_labels(preview, names["compact"], "16g 66s*", "11:50", "31g 67s", "21g 07s", "52g 74s")
+        show.require_labels(preview, names["compact"], "16g 66s*", "11:50", "52g 74s")
+        show.require_labels(preview, names["split"], "31g 67s", "21g 07s", "52g 74s")
         show.require_labels(preview, names["stats"], "Zul'Farrak", "12g 57s*")
-        show.require_labels(preview, names["compact"], "Erhalten 13g 38s" if de else "Received 13g 38s")
+        show.require_labels(preview, names["split"], "Erhalten 13g 38s" if de else "Received 13g 38s")
         show.require_labels(preview, names["pace"], "4/5", "10:15", "Entzaubern" if de else "Disenchant")
         show.require_labels(preview, names["clam"], "Öffnen" if de else "Open", "3×")
         show.require_labels(preview, names["combine"], "Kombinieren" if de else "Combine", "+93s", "10:02")
@@ -234,7 +235,7 @@ def build(preview, out):
         for key in ("compact", "pace", "clam", "combine", "stats"):
             save(panels[key], out / f"ui-{key}-{lang}.png")
         save(comparison(panels["compact"], de), out / f"zf-{lang}.png")
-        save(breakdown(panels["compact"], de), out / f"wert-{lang}.png")
+        save(breakdown(panels["split"], de), out / f"wert-{lang}.png")
         save(visits(panels["pace"], de), out / f"limit-{lang}.png")
         save(story(panels, de, 0, standalone=True), out / f"story-{lang}.png")
         (out / f"zf-{lang}.srt").write_text(captions(de), encoding="utf-8")
@@ -247,6 +248,6 @@ def build(preview, out):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
-        raise SystemExit("art.py PREVIEW_DIR OUTPUT_DIR")
-    build(Path(sys.argv[1]), Path(sys.argv[2]))
+    if len(sys.argv) not in (3, 4):
+        raise SystemExit("art.py PREVIEW_DIR OUTPUT_DIR [de|en]")
+    build(Path(sys.argv[1]), Path(sys.argv[2]), *sys.argv[3:])

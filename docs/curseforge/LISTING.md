@@ -2,7 +2,7 @@
 
 [Lokale Vorschau](vorschau.html) · [Plan und Texte](../reichweite/README.md) · [CurseForge-Dateien](https://www.curseforge.com/wow/addons/hive-farm/files/all) · [Changelog](../../CHANGELOG.md)
 
-Die [Datei für 1.3.0](https://www.curseforge.com/wow/addons/hive-farm/files/10518993) gehört zu WoW Forever 1.60.1. Die Vorschau zeigt Beispielwerte und simuliert das Layout von CurseForge und WowUp.
+Die [Dateien](https://www.curseforge.com/wow/addons/hive-farm/files/all) gehören zu WoW Forever 1.60.1. Die Vorschau zeigt Beispielwerte und simuliert das Layout von CurseForge und WowUp.
 
 ## Projektfelder
 
@@ -22,32 +22,33 @@ Der neue Titel nennt „Loot Tracker“ und „Dungeon Timer“ wörtlich, weil 
 
 ## Galerie in dieser Reihenfolge
 
-Das Titelbild steht über dem Einstieg, fünf weitere Bilder stehen in der Beschreibung. Die [Vorlage](description-draft.md) nutzt relative Bildpfade. Seit dem 22.12.2026 liegen genau diese zehn Bilder auf CurseForge. Neue Bilder, die noch hochgeladen werden müssen, stehen unter `pending` in den [Projektfeldern](project.json).
+Seit 1.4.0 im selben Rahmen wie HIVE Combat: 2560 x 1440, großer Titel links oben, Logo rechts oben, die Ansicht als Hauptsache und je Punkt ein kurzer Satz. Das Titelbild steht über dem Einstieg, fünf weitere Bilder stehen in der Beschreibung. Die [Vorlage](description-draft.md) nutzt relative Bildpfade. Bilder, die noch hochgeladen werden müssen, stehen unter `pending` in den [Projektfeldern](project.json).
 
-1. [Gold pro Stunde](art/gallery-farms-en.png) zeigt die Kompakt-Kachel mit Beutewert, erhaltenem Gold und der Dauer des letzten Runs.
+1. [Gold pro Stunde](art/gallery-farms-en.png) zeigt die Kompakt-Kachel mit Rate, Sessionwert und dem letzten Run.
 2. [Farmspots](art/showcase-overview-en.png) vergleicht Dungeons und offene Gebiete nach Gold pro Stunde.
 3. [Letzte Sessions](art/gallery-sessions-en.png) zeigt den Verlauf mit Farmspot, Dauer, erhaltenem Gold und der besten Rate.
 4. [Verkauf](art/gallery-session-en.png) zeigt die Beuteliste und drei Zustände am Händler. Zwei Klicks verkaufen 14 Stücke, die 20 Magiestoff bleiben.
 5. [Preisregeln pro Item](art/gallery-item-rules-en.png) zeigt das Preismenü per Rechtsklick auf Big-mouth Clam.
 6. [Sul’thraze](art/gallery-sulthraze-en.png) zeigt Anlegen, Countdown und den grünen Knopf zum Kombinieren.
-7. [Run-Timer](art/gallery-timer-en.png) zeigt die Micro-Leiste bei 10:15 und vier gezählten Besuchen.
-8. [Erhalten](art/gallery-received-en.png) zeigt dieselbe Session vor und nach dem Verkauf. Die Einnahmen vor Abzug der Kosten steigen von 12g 90s auf 30g 66s.
-9. [Ansicht wechseln](art/gallery-hud-en.png) zeigt Kachel und Micro-Leiste mit derselben Beute im gleichen Maßstab.
-10. [Preise](art/gallery-prices-hud-en.png) zeigt alle acht Preisquellen, die Auktionsgebühr und den Mindestgewinn.
+7. [Run-Timer und Limit](art/gallery-timer-en.png) zeigt einen Run gegen die eigene Bestzeit und den Countdown bei fünf von fünf Instanzen.
+8. [Ansichten](art/gallery-hud-en.png) zeigt Kachel, Micro-Leiste und die Kachel ohne Hintergrund im gleichen Maßstab.
+9. [Preise](art/gallery-prices-hud-en.png) zeigt alle acht Preisquellen, die Auktionsgebühr und den Mindestgewinn.
 
-Die Ansichten stammen aus dem Addon mit simulierten Beutedaten. Das Timerbild nutzt einen anonymisierten Spielausschnitt. Die übrigen Hintergründe kommen aus dem Instanzjournal. Die großen Zahlen müssen jeweils auch in der gezeigten Ansicht stehen. Das prüft der Bildbau anhand der eingeblendeten Beschriftungen. Alle Erträge sind Beispiele. Für die Auswahl der Routen siehe [Solo-Farmen](../FARM-1.0.md#solo-farmen-im-vergleich).
+Die Ansichten stammen aus dem Addon mit simulierten Beutedaten, der Hintergrund ist die Zul’Farrak-Zeichnung aus dem Instanzjournal. Zahlen aus den Bildtexten müssen auch in der gezeigten Ansicht stehen, das prüft der Bildbau anhand der eingeblendeten Beschriftungen. Alle Erträge sind Beispiele. Für die Auswahl der Routen siehe [Solo-Farmen](../FARM-1.0.md#solo-farmen-im-vergleich).
+
+**Banner am Ende der Beschreibung.** HIVE Combat und HIVE Farm verlinken sich gegenseitig. [Dieser Streifen](art/hive-combat-banner-en.png) entsteht im Combat-Repo mit `tools/curseforge/sibling_banner.py`. Hochgeladen wird er dort mit `node tools/curseforge/description_image.mjs <datei> 1863739`, ohne einen Galerieplatz zu belegen. Die ausgegebene Adresse kommt nach `banner.url` in den [Projektfeldern](project.json).
 
 ## Aufmerksamkeit für HIVE Farm
 
-Beginne mit dauerhaften Fundstellen. Prüfe vorab, ob die [Projektseite](https://www.curseforge.com/wow/addons/hive-farm) und der [Download](https://www.curseforge.com/wow/addons/hive-farm/files/all) für Forever 1.60.1 funktionieren. Die folgenden Texte beschreiben 1.3.0. Für die Community liegt ein deutscher und ein englischer Text samt Bild bei.
+Beginne mit dauerhaften Fundstellen. Prüfe vorab, ob die [Projektseite](https://www.curseforge.com/wow/addons/hive-farm) und der [Download](https://www.curseforge.com/wow/addons/hive-farm/files/all) für Forever 1.60.1 funktionieren. Die folgenden Texte beschreiben 1.4.0. Für die Community liegt ein deutscher und ein englischer Text samt Bild bei.
 
 ### WoW Forever Addons
 
 Am 20.12.2026 fehlte der Eintrag in [Suche](https://wowforeveraddons.com/search-index.json) und [Sitemap](https://wowforeveraddons.com/sitemap.xml). Suche zuerst im [Board](https://wowforeveraddons.com/forum/board?b=compatibility) nach HIVE Farm. Falls es schon eine Meldung gibt, ergänze dort nur fehlende Informationen. Sonst öffne [Compatibility reports](https://wowforeveraddons.com/forum/new?b=compatibility). Titel und reiner Text genügen.
 
-> HIVE Farm 1.3.0 is missing from Auction house & gold
+> HIVE Farm 1.4.0 is missing from Auction house & gold
 >
-> Could you add HIVE Farm to the WoW Forever directory under Auction house & gold? Version 1.3.0 is built for Forever 1.60.1 (Interface 16001).
+> Could you add HIVE Farm to the WoW Forever directory under Auction house & gold? Version 1.4.0 is built for Forever 1.60.1 (Interface 16001).
 >
 > It tracks loot value, gold per hour and dungeon runs, compares dungeons with open-world spots and keeps the last 30 sessions. Vendor prices work without an auction addon.
 >
@@ -55,7 +56,7 @@ Am 20.12.2026 fehlte der Eintrag in [Suche](https://wowforeveraddons.com/search-
 > https://www.curseforge.com/wow/addons/hive-farm
 >
 > Source and interface version
-> https://github.com/hive-guild/hive-farm/blob/v1.3.0/HIVEFarm/HIVEFarm.toc
+> https://github.com/hive-guild/hive-farm/blob/v1.4.0/HIVEFarm/HIVEFarm.toc
 
 ### Weitere Fundstellen
 
@@ -82,11 +83,11 @@ node --test --test-concurrency=1 tests/listing.test.mjs tests/marketing.test.mjs
 python3 -I tests/test_release.py
 ```
 
-Der erste Befehl erzeugt die Vorschau und synchronisiert die ersten vier Bilder für WowUp. Das Entwurfspaket bezieht sich auf die Kampagnenversion. Vor einem neuen Release prüft `python3 -I tools/release.py X.Y.Z --dry-run` den lokalen Kandidaten und probt das Packen ohne Upload. Setze für `X.Y.Z` die nächste Version ein. Für bereits veröffentlichte Tags wie `v1.1.3` lehnt das Werkzeug den Probelauf ab.
+Die Bilder baut `python3 -I tools/curseforge/build_showcase.py <vorschau>` aus den Szenen von `tools/preview/run.sh` und den Original-Icons, siehe [Vorschau](../../tools/preview/README.md). Der erste Befehl erzeugt die Vorschau und synchronisiert die ersten vier Bilder für WowUp. Das Entwurfspaket bezieht sich auf die Kampagnenversion. Vor einem neuen Release prüft `python3 -I tools/release.py X.Y.Z --dry-run` den lokalen Kandidaten und probt das Packen ohne Upload. Setze für `X.Y.Z` die nächste Version ein. Für bereits veröffentlichte Tags wie `v1.1.3` lehnt das Werkzeug den Probelauf ab.
 
 `python3 -I tools/curseforge/visibility.py --live` liest auf Wunsch die öffentlichen Verzeichnisse und schreibt einen datierten Bericht unter `dist/curseforge/1863739/`. Ein unbekannter Stand bedeutet, dass die Quelle keine verwertbare Antwort geliefert hat.
 
-Die [acht bestätigten CDN-Dateien](verified-cdn.json) vom 20.12.2026 sind von ForgeCDN auf eine Farbpalette umgerechnet. Größe, Motiv und Text wurden mit den Originalen verglichen. Die größte mittlere absolute Abweichung pro Farbkanal lag bei 1,32 von 255. Die Prüfung akzeptiert die Originaldatei oder die ausdrücklich geprüfte Kombination aus Datei, Original-Hash, öffentlicher Adresse und CDN-Hash. Bei einem neuen Bild oder einer anderen Umrechnung ist ein erneuter Vergleich nötig. Die Reihenfolge im Autorenportal lässt sich zusätzlich mit `node tools/curseforge/gallery.mjs --check` prüfen.
+ForgeCDN rechnet Bilder auf eine Farbpalette um. [verified-cdn.json](verified-cdn.json) bindet jede geprüfte Umrechnung an Datei, Original-Hash, öffentliche Adresse und CDN-Hash. Bei einem neuen Bild oder einer anderen Umrechnung ist ein erneuter Vergleich nötig. Die Reihenfolge im Autorenportal lässt sich zusätzlich mit `node tools/curseforge/gallery.mjs --check` prüfen.
 
 Für neue Motive die [Offline-Vorschau](../../tools/preview/README.md) mit Originalsymbolen erzeugen. `tools/curseforge/build_showcase.py` baut die gesamte Galerie neu. Für reine Textänderungen genügen die Befehle oben.
 
