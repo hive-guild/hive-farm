@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.5.2
+
+### English
+
+The clock now knows when you're farming, and the loot list got calmer.
+
+- **Restart WoW once:** This update adds new files, so a `/reload` isn't enough.
+- **Out means pause:** When you leave an instance, the session pauses and goes on by itself in the next one. A corpse run still counts. If you'd rather count the time between runs too, turn off **HUD → Pause by itself**.
+- **No more starts in the middle of nowhere:** Riding out of town or coming back from AFK no longer starts a dungeon session out in the world. If you farm in the open world, your session goes on with the first drop after a rest. A click on **Resume** counts out there too.
+- **Sorting:** A small icon next to **Loot** shows the order of the list. Click it to switch between value and newest.
+- **New drops:** Instead of bright green, a soft shimmer fades out after a few seconds.
+- **Late rolls:** An item you win during the loading screen no longer gets lost for the merchant button when you land in town.
+
+### Deutsch
+
+Die Uhr weiß jetzt, wann du farmst, und die Lootliste ist ruhiger geworden.
+
+- **WoW einmal neu starten:** Mit dem Update kommen neue Dateien dazu, ein `/reload` reicht deshalb nicht.
+- **Draußen ist Pause:** Verlässt du eine Instanz, pausiert die Session und läuft in der nächsten von selbst weiter. Der Weg zurück zur Leiche zählt weiter mit. Soll auch die Zeit zwischen den Runs zählen, schalte **HUD → Automatisch pausieren** aus.
+- **Kein Start mehr mitten in der Welt:** Reitest du aus der Stadt oder kommst aus dem AFK zurück, läuft eine Instanz-Session draußen nicht mehr einfach los. Farmst du in der offenen Welt, geht es nach einer Ruhepause mit dem ersten Drop weiter. Ein Klick auf **Weiter** gilt auch draußen.
+- **Sortierung:** Ein kleines Icon neben **Beute** zeigt die Reihenfolge der Liste. Ein Klick wechselt zwischen Wert und Neueste.
+- **Neue Drops:** Statt knallgrün gibt es einen sanften Schimmer, der nach ein paar Sekunden ausblendet.
+- **Späte Würfelgewinne:** Gewinnst du ein Item im Ladebildschirm und landest in der Stadt, fehlt es nicht mehr beim Händler-Knopf.
+
 ## 1.5.1
 
 ### English

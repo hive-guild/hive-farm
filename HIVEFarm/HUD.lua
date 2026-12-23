@@ -264,9 +264,7 @@ local function showGphTooltip(owner)
         stateTag = ns.FormatDuration(stats.elapsed, true)
         stateCol = C.okText
     elseif stats.hasData or stats.autoPauseReason then
-        stateTag = (stats.autoPauseReason == "afk" and L.PAUSED_AFK)
-            or (stats.autoPauseReason == "resting" and L.PAUSED_CITY)
-            or L.PAUSED
+        stateTag = UI.PauseLabel(stats.autoPauseReason)
         stateCol = C.amber
     else
         stateTag = L.READY
@@ -489,6 +487,18 @@ local function freshQty(entry, now)
     return d and d.untilAt > now and d.qty or nil
 end
 
+-- A warm shimmer that fades out over what is left of the moment, also when the item changes its row.
+local function shimmer(row, entry, now)
+    local d = freshDrops[entry]
+    if not row.fade or (row._glowItem == entry and row._glowUntil == d.untilAt) then return end
+    row._glowItem, row._glowUntil = entry, d.untilAt
+    local left = math.min(FRESH_SECONDS, d.untilAt - now)
+    row.fade:Stop()
+    row.fade.step:SetFromAlpha(left / FRESH_SECONDS)
+    row.fade.step:SetDuration(left)
+    row.fade:Play()
+end
+
 -- Sorted by value, a drop further down would go unnoticed. The best one takes the last row for a moment, unless
 -- that row's own item just dropped and is worth more. With the newest first, fresh drops are on top anyway.
 -- Under the mouse the last row keeps what it shows, until the wheel moves the list.
@@ -557,7 +567,10 @@ end
 local function showPlayTip(btn)
     local state, L = ns.Tracker.GetSessionDotState(), ns.L
     if state == "running" then showTip(btn, L.BTN_PAUSE, L.TIP_PAUSE)
-    elseif state == "paused" then showTip(btn, L.BTN_RESUME, L.TIP_RESUME)
+    elseif state == "paused" then
+        local reason = ns.db.session.autoPauseReason
+        showTip(btn, L.BTN_RESUME, reason == "outside" and L.TIP_RESUME_OUTSIDE
+            or reason == "loot" and L.TIP_RESUME_LOOT or L.TIP_RESUME)
     else showTip(btn, L.BTN_START, L.TIP_START) end
 end
 
@@ -972,7 +985,7 @@ local function buildCompact(parent)
     UI.SetColor(f.lootLine, C.edge, 0.50)
 
     f.lootTitle = UI.Text(f.lootBlock, 12, C.text2, "strong")
-    f.lootTitle:SetPoint("TOPLEFT", 2, -8)
+    f.lootTitle:SetPoint("LEFT", f.lootBlock, "TOPLEFT", 2, -15) -- the middle of the header line, as for the sum on the right
     f.lootTitle:SetText(L.SEC_LOOT)
 
     f.lootEmpty = UI.Hint(f.lootBlock)
@@ -1000,8 +1013,14 @@ local function ensureLootRows(f)
         r:SetScript("OnDragStop", stopRootDrag)
         r.glow = r:CreateTexture(nil, "BACKGROUND", nil, -1)
         r.glow:SetAllPoints(r)
-        UI.SetColor(r.glow, C.okBg, 0.75)
+        UI.SetColor(r.glow, C.gold, 0.08)
         r.glow:Hide()
+        if r.glow.CreateAnimationGroup then
+            r.fade = r.glow:CreateAnimationGroup()
+            r.fade:SetToFinalAlpha(true)
+            r.fade.step = r.fade:CreateAnimation("Alpha")
+            r.fade.step:SetToAlpha(0)
+        end
         r.hl = r:CreateTexture(nil, "BACKGROUND")
         r.hl:SetAllPoints(r)
         UI.SetColor(r.hl, C.stone3, 0)
@@ -1062,7 +1081,7 @@ local function ensureLootRows(f)
         -- The count belongs to the item, as in WoW's own loot messages. The value on the right is for all of them.
         r.qty:SetPoint("LEFT", r.name, "RIGHT", 5, 0)
         r.qty:Hide()
-        r.add = UI.Text(r, 12, C.ok, "num")
+        r.add = UI.Text(r, 12, C.text, "num")
         r.add:Hide()
         if lastFrameless then
             UI.SetFloatingLegibility(r.add, true, 12, "num")
@@ -1092,31 +1111,25 @@ local function ensureLootRows(f)
 
     -- The order of the list, right where it is read. A click switches it.
     local sortBtn = CreateFrame("Button", nil, f.lootBlock)
-    sortBtn:SetHeight(18)
-    sortBtn:SetPoint("LEFT", f.lootTitle, "RIGHT", 6, 0)
+    sortBtn:SetSize(24, 18)
+    sortBtn:SetPoint("LEFT", f.lootTitle, "RIGHT", 1, 0)
     sortBtn:EnableMouse(mouseOn)
-    sortBtn.lbl = UI.Text(sortBtn, 12, C.text3, "body")
-    sortBtn.lbl:SetPoint("LEFT", 0, 0)
-    sortBtn.line = sortBtn:CreateTexture(nil, "ARTWORK")
-    sortBtn.line:SetHeight(1)
-    sortBtn.line:SetPoint("BOTTOMLEFT", 0, 0)
-    sortBtn.line:SetPoint("BOTTOMRIGHT", 0, 0)
-    UI.SetColor(sortBtn.line, C.text3, 0.45)
-    if lastFrameless then
-        UI.SetFloatingLegibility(sortBtn.lbl, true, 12, "body")
-    end
+    sortBtn.ico = UI.Unsnap(sortBtn:CreateTexture(nil, "ARTWORK"))
+    sortBtn.ico:SetSize(14, 14)
+    sortBtn.ico:SetPoint("CENTER", 0, 0)
+    sortBtn.tint = lastFrameless and FRAMELESS_META_COL or C.text3
+    sortBtn.ico:SetVertexColor(sortBtn.tint[1], sortBtn.tint[2], sortBtn.tint[3], 1)
     local function sortTip(self)
         local latest = ns.db.hud.lootSort == "latest"
         showTip(self, latest and L.LOOT_BY_LATEST or L.LOOT_BY_VALUE,
             latest and L.LOOT_SORT_TO_VALUE or L.LOOT_SORT_TO_LATEST, C.gold)
     end
     sortBtn:SetScript("OnEnter", function(self)
-        self.lbl:SetTextColor(C.white[1], C.white[2], C.white[3], 1)
+        self.ico:SetVertexColor(C.white[1], C.white[2], C.white[3], 1)
         sortTip(self)
     end)
     sortBtn:SetScript("OnLeave", function(self)
-        local c = lastFrameless and FRAMELESS_META_COL or C.text3
-        self.lbl:SetTextColor(c[1], c[2], c[3], 1)
+        self.ico:SetVertexColor(self.tint[1], self.tint[2], self.tint[3], 1)
         hideTip()
     end)
     sortBtn:SetScript("OnClick", function(self)
@@ -1760,9 +1773,9 @@ local function applyFloatingLegibility(frameless)
         if cf.lootSortBtn then
             UI.SetFloatingLegibility(cf.lootRestLbl, frameless, 12, "body")
             UI.SetFloatingLegibility(cf.lootRestVal, frameless, 12, "num")
-            UI.SetFloatingLegibility(cf.lootSortBtn.lbl, frameless, 12, "body")
             local c = frameless and FRAMELESS_META_COL or C.text3
-            cf.lootSortBtn.lbl:SetTextColor(c[1], c[2], c[3], 1)
+            cf.lootSortBtn.tint = c
+            cf.lootSortBtn.ico:SetVertexColor(c[1], c[2], c[3], 1)
         end
         if cf.lootExpandBtn and cf.lootExpandBtn.lbl then
             UI.SetFloatingLegibility(cf.lootExpandBtn.lbl, frameless, 12, "strong")
@@ -2010,13 +2023,7 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
             UI.SetColor(f.dot, C.amber, 1)
             f.clock:SetTextColor(C.amber[1], C.amber[2], C.amber[3], 1)
         end
-        local pauseLbl = L.PAUSED
-        if stats.autoPauseReason == "afk" then
-            pauseLbl = L.PAUSED_AFK
-        elseif stats.autoPauseReason == "resting" then
-            pauseLbl = L.PAUSED_CITY
-        end
-        local cStr = UI.TickDuration(stats.elapsed, true) .. " · " .. pauseLbl
+        local cStr = UI.TickDuration(stats.elapsed, true) .. " · " .. UI.PauseLabel(stats.autoPauseReason)
         if f._clockStr ~= cStr then
             f._clockStr = cStr
             f.clock:SetText(cStr)
@@ -2383,12 +2390,7 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
         end
         local shown = (totalDrops > 0) and math.min(maxRows, totalDrops - lootOffset) or 0
         f.lootSortBtn:SetShown(totalDrops > 1)
-        if f._lootSortLbl ~= sortKey or f._lootSortFl ~= fl then
-            f._lootSortLbl, f._lootSortFl = sortKey, fl
-            f.lootSortBtn.lbl:SetText(sortKey == "latest" and L.LOOT_BY_LATEST or L.LOOT_BY_VALUE)
-            f.lootSortBtn:SetWidth(measureTextW(f.lootSortBtn.lbl, 50))
-            f._lootRest = nil
-        end
+        ns.Media.SetIcon(f.lootSortBtn.ico, sortKey == "latest" and "sort-latest" or "sort-value")
         local tip, lootTip = _G.GameTooltip, ns.LootTip
         local pinned = shown > 0 and totalDrops > shown and lastRowItem(items, shown, f.lootRows[shown], now) or nil
         f._lootPinned = pinned
@@ -2439,6 +2441,7 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
                     local vw = measureTextW(r.val, 36)
                     local qw = hasQty and (measureTextW(r.qty, 18) + 5) or 0
                     r.glow:SetShown(add ~= nil and not fl)
+                    if add and not fl then shimmer(r, it, now) else r._glowItem = nil end
                     r.add:SetShown(add ~= nil)
                     local aw = 0
                     if add then
@@ -2470,7 +2473,7 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
                 local lbl = f.lootExpandBtn.lbl
                 local short = lootExpanded and L.LOOT_LESS or L.LOOT_MORE_N:format(rest)
                 lbl:SetText(restValue > 0 and not lootExpanded and (short .. " · " .. ns.FormatGold(restValue, true)) or short)
-                local room = TILE_W - 20 - 2 - measureTextW(f.lootTitle, 30) - 6 - measureTextW(f.lootSortBtn.lbl, 50) - 10
+                local room = TILE_W - 20 - 2 - measureTextW(f.lootTitle, 30) - 25 - 8
                 if measureTextW(lbl, 40) + 17 > room then lbl:SetText(short) end
                 f.lootFoot:SetWidth(measureTextW(lbl, 40) + 17)
             end

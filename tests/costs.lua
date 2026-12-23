@@ -200,7 +200,8 @@ return function(test, eq, boot)
             eq(n.db.session.running, act ~= "none", act)
             eq(#n.db.lockouts, rows, act .. ": the earlier visit still counts once")
             go(false)
-            eq(n.db.session.running, act ~= "none", act .. " outside")
+            eq(n.db.session.running, false, act .. " outside")
+            eq(n.db.session.autoPauseReason, act ~= "none" and "outside" or nil, act .. " waits outside")
         end
         for _, act in ipairs({ "none", "pull", "loot", "start", "late" }) do again(act) end
     end)
@@ -247,20 +248,21 @@ return function(test, eq, boot)
         enter(e, n, true)
         e.state.resting = false
         e.FireEvent("PLAYER_UPDATE_RESTING")
-        eq(n.db.session.running, true)
+        eq(n.db.session.autoPauseReason, "outside")
         e.FireEvent("UI_ERROR_MESSAGE", 1, e.ERR_TOO_MANY_INSTANCES)
         eq(n.db.session.running, false)
         eq(n.db.session.startedAt, nil)
         eq(#n.db.runHistory, 0, "no run is left behind")
-        -- Loot and a pause by hand both keep it.
+        -- A click keeps it, loot outside doesn't belong to it.
         for _, act in ipairs({ "loot", "pause" }) do
             e, n = boot({ locale = "deDE" })
             enter(e, n, false)
             local session = n.db.session
             if act == "loot" then e.FireEvent("CHAT_MSG_MONEY", "Ihr erbeutet 1 Silber.") else n.Tracker.TogglePause() end
             e.FireEvent("UI_ERROR_MESSAGE", 1, e.ERR_TOO_MANY_INSTANCES)
-            eq(n.db.session, session, act)
-            eq(n.db.session.running, act == "loot")
+            -- Silver from the open world never reached the waiting session, so nothing of it is lost.
+            if act == "loot" then eq(session.rawCopper, 0); eq(n.db.session.startedAt, nil) else eq(n.db.session, session, act) end
+            eq(n.db.session.running, act == "pause", "a click outside goes on")
         end
     end)
 

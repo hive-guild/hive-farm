@@ -205,6 +205,7 @@ local function makeWidget(kind, name, parent, template, state)
                 SetOrder = function() end,
             }
         end
+        function ag:SetToFinalAlpha() end
         function ag:SetScript(ev, fn) self._scripts[ev] = fn end
         function ag:IsPlaying() return self._playing and true or false end
         function ag:Play() self._playing = true end

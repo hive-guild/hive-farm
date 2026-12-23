@@ -1140,6 +1140,8 @@ local function resumeActiveRunForSession(now)
     end
 end
 
+local isPlayerInCityOrResting
+
 function Tracker.StartSession(auto)
     -- Pressing Start makes it the player's own session. A refused entrance may only take
     -- back what started, paused and resumed entirely by itself.
@@ -1158,7 +1160,12 @@ function Tracker.StartSession(auto)
             if ns.LootIdentity then ns.LootIdentity.Start(s) end
         end
         s.running = true
-        s.autoPauseReason = nil
+        s.autoPauseReason, s.parked = nil, nil
+        -- Where the session farms decides where it may resume by itself. Start in the open world is the player's word
+        -- for it, a click in town says nothing about the next farm.
+        local inside = isInFarmInstance()
+        if inside then s.inDungeon = true
+        elseif inside == false and not auto and not isPlayerInCityOrResting(false) then s.inDungeon = nil end
         s.resumedAt = now
         switchActiveZone(s, now)
         Tracker.SnapshotConsumables()
@@ -1174,6 +1181,15 @@ function Tracker.StartSession(auto)
     end
 end
 
+-- Paused between two farms: resting, back outside or waiting for the first drop. The clock stands still, but what
+-- demonstrably came from this session (a roll, a clam, disenchanting) may still finish. AFK and a pause by hand end that.
+local BETWEEN_FARMS = { resting = true, outside = true, loot = true }
+
+function Tracker.IsBetweenFarms(s)
+    return s ~= nil and not s.running and BETWEEN_FARMS[s.autoPauseReason] == true
+end
+local isBetweenFarms = Tracker.IsBetweenFarms
+
 function Tracker.PauseSession(autoReason)
     local s = ensureSession()
     local now = ns.Now()
@@ -1187,12 +1203,13 @@ function Tracker.PauseSession(autoReason)
             timer.missedActivity, timer.measured, timer.hadActivity = true, false, true
         end
     end
-    if wasRunning or not autoReason then ns.LootIdentity.Pause(autoReason == "resting") end
+    if wasRunning or not autoReason then ns.LootIdentity.Pause(BETWEEN_FARMS[autoReason] == true) end
     if autoReason == nil then
-        s.autoPauseReason = nil
+        s.autoPauseReason, s.parked = nil, nil
         clearAutoStart()
-    elseif (autoReason == "afk" or autoReason == "resting") and (s.running or s.autoPauseReason ~= nil) then
+    elseif (autoReason == "afk" or BETWEEN_FARMS[autoReason]) and (s.running or s.autoPauseReason ~= nil) then
         s.autoPauseReason = autoReason
+        if autoReason ~= "afk" then s.parked = true end
     end
     if wasRunning then
         flushActiveZoneTime(s, now)
@@ -1270,7 +1287,7 @@ local function isCapitalCityZone(inFarm)
     return res
 end
 
-local function isPlayerInCityOrResting(inFarm)
+function isPlayerInCityOrResting(inFarm)
     return isPlayerResting() or isCapitalCityZone(inFarm)
 end
 
@@ -1302,14 +1319,34 @@ function Tracker.CheckIdleAutoPause(inFarm, now)
     end
     if not (ns.db and ns.db.hud and ns.db.hud.autoPauseIdle) then
         if s.autoPauseReason ~= nil then
-            s.autoPauseReason = nil
+            if s.inDungeon or s.autoPauseReason == "loot" then
+                -- Switched off between two runs: from now on that time counts, and the next dungeon isn't missed.
+                Tracker.StartSession(true)
+                return true
+            end
+            s.autoPauseReason, s.parked = nil, nil
             emitTrackerUpdated()
             return true
         end
         return false
     end
+    if inFarm == nil then inFarm = isInFarmInstance() end
+    if inFarm and s.running then s.inDungeon = true end
     local afk = isPlayerAFK()
     local idleReason = afk and "afk" or (resting and "resting" or nil)
+    if not idleReason and not inFarm then
+        if s.running then
+            -- Out of the dungeon. A corpse run belongs to the farm, and the exit itself is confirmed first.
+            if s.inDungeon and inFarm == false and not ns.Lockouts.GetCurrentInstance() and not isPlayerDeadOrGhost() then
+                idleReason = "outside"
+            end
+        elseif s.autoPauseReason ~= nil and (s.inDungeon or s.parked or s.autoPauseReason == "resting")
+            and not (ns.db.run and ns.db.run.corpsePaused and isPlayerDeadOrGhost()) then
+            -- Leaving town is not farming yet. A dungeon session goes on in the next dungeon, any other with its first drop.
+            -- Sessions from before 1.5.2 rest without the parked mark.
+            idleReason = s.inDungeon and "outside" or "loot"
+        end
+    end
     if idleReason then
         if s.running then
             Tracker.PauseSession(idleReason)
@@ -1317,6 +1354,7 @@ function Tracker.CheckIdleAutoPause(inFarm, now)
         elseif s.autoPauseReason ~= nil and s.autoPauseReason ~= idleReason then
             if idleReason == "afk" then ns.LootIdentity.Pause(false) end
             s.autoPauseReason = idleReason
+            if idleReason ~= "afk" then s.parked = true end
             emitTrackerUpdated()
             return true
         end
@@ -1342,7 +1380,7 @@ end
 -- armed. Processing verified session drops while resting is intentional.
 function Tracker.CanProcessLoot()
     local s = ns.db and ns.db.session
-    return s and (s.running or s.autoPauseReason == "resting")
+    return s and (s.running or isBetweenFarms(s))
 end
 
 -- Selling an existing drop can complete its receipt even on manual pause.
@@ -2412,7 +2450,7 @@ function Tracker.HoldMapActivity()
     -- The reset alt may have parked the shared session in town. WoW can
     -- already confirm a dungeon pull before the map number is available.
     local dungeon = isInFarmInstance()
-    if s.autoPauseReason == "resting" and dungeon and not isPlayerResting() and not isPlayerAFK() then
+    if isBetweenFarms(s) and dungeon and not isPlayerResting() and not isPlayerAFK() then
         Tracker.StartSession()
     end
     if not pendingMap then
@@ -2521,7 +2559,7 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed)
     if not ns.PlainNum(qty) or qty <= 0 then return end
     local s = ensureSession()
     if followup and followup.session ~= s then return end
-    if not s.running and not (followup and (s.autoPauseReason == "resting" or followup.disenchant or followup.combine)) then return end
+    if not s.running and not (followup and (isBetweenFarms(s) or followup.disenchant or followup.combine)) then return end
     clearAutoStart()
 
     local key = Tracker.LootKey(itemLink, itemID)
@@ -2807,7 +2845,18 @@ local function canAutoResumeOnLoot(s)
     if isPlayerInCityOrResting() or isPlayerAFK() then
         return false
     end
-    return true
+    -- A clam of your own is no drop.
+    if s.autoPauseReason == "loot" and ns.Lockouts.IsItemLoot() then return false end
+    -- A mob on the way to the next dungeon doesn't start a dungeon session.
+    return not (s.inDungeon and isInFarmInstance() == false)
+end
+
+-- Loot can arrive before the AFK flag clears. Outside the dungeon nothing resumes then, but a roll from the
+-- last run still has to find its session.
+local function settleAfk(s)
+    if s.autoPauseReason == "afk" and not isPlayerAFK() and isInFarmInstance() == false then
+        Tracker.CheckIdleAutoPause(false)
+    end
 end
 
 local function evaluateStandaloneDropAlert(itemLink, itemID, qty)
@@ -2839,7 +2888,7 @@ end
 function Tracker.ContainerOpened(pending, autoLoot)
     local s, now = ns.db.session, ns.Now()
     if pending and pending.session == s and pending.origin and now >= pending.at and now - pending.at <= 3
-        and (s.running or s.autoPauseReason == "resting") and not ns.LootIdentity.Blocked() then
+        and (s.running or isBetweenFarms(s)) and not ns.LootIdentity.Blocked() then
         -- Keep a single receipt for the chat and the bag update. Manual
         -- loot stays open until the player closes or replaces that window.
         pending.zone, pending.run = pending.origin.zone, pending.origin.run
@@ -2925,7 +2974,7 @@ function Tracker.AwaitingLoot(s, key, rollOnly)
         and (not key or tonumber(key:match("^item:(%d+)")) == pendingCombine.resultID) then
         return true
     end
-    if not s.running and s.autoPauseReason ~= "resting" then return false end
+    if not s.running and not isBetweenFarms(s) then return false end
     local now = ns.Now()
     if not rollOnly and liveContainer(s, now) then return true end
     for token, roll in pairs(rolls) do
@@ -3370,6 +3419,7 @@ function Tracker.OnChatLoot(msg)
         handleCombinedItem(s, link, id, qty)
         return
     end
+    settleAfk(s)
     local wantAlert = (ns.db and ns.db.hud and ns.db.hud.dropAlert == true) or false
     local canResume = (not s.running) and canAutoResumeOnLoot(s) or false
     if not s.running and not canResume and not wantAlert and not ns.db.run and not isInFarmInstance()
@@ -3384,11 +3434,11 @@ function Tracker.OnChatLoot(msg)
     -- CHAT_MSG_LOOT can arrive before the idle flag event. Resume before
     -- recording the first pull, and keep the original roll/container attached.
     if canResume and not isPushed and not isNonFarmUIActive()
-        and not (followup and s.autoPauseReason == "resting") then
+        and not (followup and isBetweenFarms(s)) then
         Tracker.StartSession()
     end
     if not isPushed and not followup then ns.Lockouts.OnActivity("loot") end
-    if s.running or (followup and s.autoPauseReason == "resting") then
+    if s.running or (followup and isBetweenFarms(s)) then
         Tracker.AddLootedItem(link, id, qty, followup, isPushed)
         return
     end
@@ -3402,9 +3452,10 @@ function Tracker.OnChatMoney(msg)
     local copper = Tracker.ParseLootMoney(msg)
     if copper <= 0 then return end
     local s = ensureSession()
+    settleAfk(s)
     local container = openLoot and liveContainer(s, ns.Now())
     if container then
-        if not s.running and s.autoPauseReason ~= "resting" then return end
+        if not s.running and not isBetweenFarms(s) then return end
     else
         if ns.Lockouts.IsItemLoot() and (not s.running or ns.LootIdentity.Blocked()) then return end
         if not s.running and canAutoResumeOnLoot(s) then Tracker.StartSession() end
@@ -4503,6 +4554,7 @@ end
 
 ns.On("INSTANCE_ENTERED", function(instID, name, now, awaitActivity)
     switchActiveZone(ensureSession(), now, "inst:" .. instanceKey(instID, name), name or "Instance", true)
+    Tracker.CheckIdleAutoPause(true, now)
     local r = ns.db and ns.db.run
     if type(r) == "table" and r.instanceID == instID and not r.corpsePaused and (r.resumedAt or r.sessionPaused) then
         return
@@ -4516,6 +4568,7 @@ end)
 
 ns.On("INSTANCE_REENTERED", function(instID, name, now, previouslyActive)
     switchActiveZone(ensureSession(), now, "inst:" .. instanceKey(instID, name), name or "Instance", true)
+    Tracker.CheckIdleAutoPause(true, now)
     local r = ns.db and ns.db.run
     if type(r) == "table" and r.instanceID == instID then
         autoStart(instID, now, false, true)
@@ -4536,6 +4589,7 @@ ns.On("INSTANCE_EXITED", function(_, _, _, now, isDeadOrGhost)
         Tracker.PauseRunForCorpse(now)
     else
         Tracker.FinishRun(now)
+        Tracker.CheckIdleAutoPause(false, now)
     end
 end)
 

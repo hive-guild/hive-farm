@@ -2809,7 +2809,8 @@ test("auto-pause zone/delayed check, stale run cleanup, non-Enchanter BoP sell, 
     env.state.zoneName = "Tanaris"
     env.FireEvent("PLAYER_ENTERING_WORLD")
     eq(ns.Tracker.GetRunState().active, false, "stuck corpse-paused run finishes on alive loading screen outside instance")
-    eq(ns.Tracker.GetStats().running, true, "still running until resting state settles in non-capital inn")
+    eq(ns.Tracker.GetStats().running, false, "a dungeon session pauses outside, before the resting state settles")
+    eq(ns.Tracker.GetStats().autoPauseReason, "outside", "paused for being outside")
 
     -- 1s later IsResting() becomes true -> delayed C_Timer.After check pauses cleanly!
     env.state.resting = true
@@ -2825,11 +2826,14 @@ test("auto-pause zone/delayed check, stale run cleanup, non-Enchanter BoP sell, 
     eq(ns.Tracker.GetStats().running, false, "session auto-paused once resting settled after teleport")
     eq(ns.Tracker.GetStats().autoPauseReason, "resting", "autoPauseReason is resting")
 
-    -- Leave inn -> ZONE_CHANGED_NEW_AREA resumes cleanly without waiting for PLAYER_UPDATE_RESTING
+    -- Leaving the inn is not farming yet. The next dungeon or a click goes on.
     env.state.resting = false
     env.state.zoneName = "Durotar"
     env.FireEvent("ZONE_CHANGED_NEW_AREA")
-    eq(ns.Tracker.GetStats().running, true, "ZONE_CHANGED_NEW_AREA resumes after leaving inn")
+    eq(ns.Tracker.GetStats().running, false, "leaving the inn doesn't start the clock in the open world")
+    eq(ns.Tracker.GetStats().autoPauseReason, "outside", "back to waiting outside")
+    ns.Tracker.TogglePause()
+    eq(ns.Tracker.GetStats().running, true, "a click farms out here")
 
     -- Hearthstone/Portal straight into Orgrimmar pauses IMMEDIATELY via capital-city zone fallback even if IsResting() is false!
     env.state.resting = false
@@ -2839,7 +2843,10 @@ test("auto-pause zone/delayed check, stale run cleanup, non-Enchanter BoP sell, 
     eq(ns.Tracker.GetStats().autoPauseReason, "resting", "Orgrimmar fallback sets resting autoPauseReason")
     env.state.zoneName = "Durotar"
     env.FireEvent("ZONE_CHANGED_NEW_AREA")
-    eq(ns.Tracker.GetStats().running, true, "leaving Orgrimmar auto-resumes cleanly")
+    eq(ns.Tracker.GetStats().running, false, "leaving Orgrimmar doesn't start the clock either")
+    eq(ns.Tracker.GetStats().autoPauseReason, "loot", "an open world session waits for its first drop")
+    env.FireEvent("CHAT_MSG_MONEY", "You loot 1 Silver.")
+    eq(ns.Tracker.GetStats().running, true, "the first drop goes on")
 
     -- Enter inn -> ZONE_CHANGED_INDOORS pauses cleanly
     env.state.resting = true
@@ -2849,6 +2856,7 @@ test("auto-pause zone/delayed check, stale run cleanup, non-Enchanter BoP sell, 
     -- Active 1s ticker also catches resting transition while running
     env.state.resting = false
     env.FireEvent("ZONE_CHANGED_NEW_AREA")
+    env.FireEvent("CHAT_MSG_MONEY", "You loot 1 Silver.")
     eq(ns.Tracker.GetStats().running, true, "running outside")
     env.state.resting = true
     for i = 1, #env.state.tickers do env.state.tickers[i].cb() end

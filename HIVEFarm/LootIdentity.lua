@@ -1210,6 +1210,8 @@ end
 
 function ID.Pause(automatic)
     if not session or not approved then return end
+    -- Behind a loading screen only an outstanding roll is left, and its clock starts once the bags can update again.
+    if automatic and leavingWorld then return end
     if ready and next(receipts) then ID.Refresh() end
     incompleteAt, retryBatch = nil, nil
     if automatic then keepRollMatches() else fresh, receipts = {}, {} end
@@ -1221,7 +1223,7 @@ function ID.OnLoot(s, key, qty, zone, run, filtered, followup)
         or (next(uncertain) and uncertain[itemType(key)]) then return end
     if (leavingWorld or settling or (not ready and not canResumeSnapshot(GetTime())))
         and not (roll and transferReady) then return end
-    if not s.running and s.autoPauseReason ~= "resting" and not (followup and (followup.disenchant or followup.combine)) then return end
+    if not s.running and not ns.Tracker.IsBetweenFarms(s) and not (followup and (followup.disenchant or followup.combine)) then return end
     local now = GetTime()
     local prev = receipts[key]
     if prev and now - prev.at <= MATCH_SECONDS then

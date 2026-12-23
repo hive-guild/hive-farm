@@ -53,9 +53,259 @@ return function(test, eq, boot)
         e.state.afk = false
         e.FireEvent("LOOT_ITEM_ROLL_WON", link, 1, 1, 99, false)
         e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(link))
-        eq(n.db.session.running, true)
+        eq(n.db.session.running, false, "the roll doesn't start the clock outside")
+        eq(n.db.session.autoPauseReason, "outside")
         eq(n.db.runHistory[1].copper, 50000)
         eq(n.db.session.items[n.Tracker.ItemKey(link, 9911)].zoneCounts["inst:209"], 1)
+    end)
+
+    local function tick(e, sec)
+        e.state.now = e.state.now + (sec or 1)
+        for _, t in ipairs(e.state.tickers) do t.cb() end
+    end
+
+    local function rest(e, on)
+        e.state.resting = on
+        e.FireEvent("PLAYER_UPDATE_RESTING")
+    end
+
+    test("Leaving a dungeon pauses the session and only the next dungeon goes on by itself", function()
+        local e, n = setup()
+        local s = n.db.session
+        zone(e, 209)
+        e.FireEvent("PLAYER_REGEN_DISABLED")
+        tick(e, 300)
+        zone(e)
+        eq(s.running, false)
+        eq(s.autoPauseReason, "outside")
+        eq(s.runsCompleted, 1, "the run still counts")
+        eq(n.db.runHistory[1].measured, true)
+        eq(n.Tracker.GetElapsed(), 300)
+        -- Everything that used to start the clock out in the world
+        local function waits(what)
+            tick(e, 30)
+            e.FireEvent("ZONE_CHANGED")
+            eq(s.running, false, what)
+            eq(n.Tracker.GetElapsed(), 300, what)
+        end
+        waits("just outside")
+        e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(link))
+        e.FireEvent("CHAT_MSG_MONEY", "You loot 5 Gold.")
+        waits("a mob on the way")
+        eq(s.rawCopper, 0)
+        eq(next(s.items), nil)
+        rest(e, true)
+        eq(s.autoPauseReason, "resting")
+        rest(e, false)
+        waits("out of town")
+        eq(s.autoPauseReason, "outside")
+        afk(e, n)
+        e.state.afk = false
+        e.FireEvent("PLAYER_FLAGS_CHANGED", "player")
+        waits("back from AFK")
+        e.FireEvent("CHAT_MSG_SYSTEM", e.INSTANCE_RESET_SUCCESS:format("Zul'Farrak"))
+        waits("after the reset")
+        zone(e, 209)
+        eq(s.running, true, "inside it goes on")
+        eq(s.autoPauseReason, nil)
+        eq(n.db.run.measured, true, "and the new run is timed from the door")
+        eq(n.db.run.sessionPaused, false)
+        e.FireEvent("PLAYER_REGEN_DISABLED")
+        tick(e, 200)
+        zone(e)
+        eq(n.Tracker.GetElapsed(), 500)
+        eq(s.runsCompleted, 2)
+    end)
+
+    test("Start in town never runs off in the open world, it waits for a drop or a dungeon", function()
+        for _, first in ipairs({ "loot", "dungeon" }) do
+            local e, n = setup()
+            local s = n.db.session
+            rest(e, true)
+            eq(s.autoPauseReason, "resting")
+            rest(e, false)
+            tick(e, 60)
+            eq(s.running, false, first)
+            eq(s.autoPauseReason, "loot")
+            eq(n.Tracker.GetElapsed(), 0)
+            if first == "loot" then e.FireEvent("CHAT_MSG_MONEY", "You loot 1 Gold.") else zone(e, 209) end
+            eq(s.running, true, first)
+            eq(s.rawCopper, first == "loot" and 10000 or 0)
+        end
+        -- Someone farming out in the world goes AFK at the spot and comes back to it.
+        local e, n = setup()
+        afk(e, n)
+        e.state.afk = false
+        e.FireEvent("PLAYER_FLAGS_CHANGED", "player")
+        eq(n.db.session.running, true)
+    end)
+
+    test("A session parked in town by 1.5.1 doesn't run off after the update either", function()
+        local e, n = setup()
+        rest(e, true)
+        n.db.session.parked, n.db.session.inDungeon = nil, nil
+        e.FireEvent("PLAYER_LOGOUT")
+        local e2, n2 = boot({ locale = "enUS", now = e.state.now + 20, savedDB = n.db, resting = true })
+        e2.state.resting = true
+        e2.FireEvent("PLAYER_UPDATE_RESTING")
+        rest(e2, false)
+        tick(e2, 60)
+        eq(n2.db.session.running, false)
+        eq(n2.db.session.autoPauseReason, "loot")
+        zone(e2, 209)
+        eq(n2.db.session.running, true)
+    end)
+
+    test("Switching the automatic pause off between two runs counts from there on", function()
+        for _, town in ipairs({ false, true }) do
+            local e, n = setup()
+            local s = n.db.session
+            zone(e, 209)
+            tick(e, 60)
+            zone(e)
+            if town then rest(e, true) end
+            tick(e, 60)
+            n.db.hud.autoPauseIdle = false
+            n.Tracker.CheckIdleAutoPause()
+            eq(s.running, true)
+            tick(e, 30)
+            zone(e, 209)
+            e.FireEvent("CHAT_MSG_MONEY", "You loot 50 Silver.")
+            eq(s.running, true)
+            eq(s.rawCopper, 5000)
+            eq(n.Tracker.GetElapsed(), 90)
+        end
+    end)
+
+    test("A ghost back from AFK keeps the clock going, a death out in the world doesn't start it", function()
+        local e, n = setup()
+        local s = n.db.session
+        zone(e, 209)
+        e.FireEvent("PLAYER_REGEN_DISABLED")
+        tick(e, 60)
+        e.state.deadOrGhost = true
+        zone(e)
+        afk(e, n)
+        tick(e, 100)
+        e.state.afk = false
+        e.FireEvent("PLAYER_FLAGS_CHANGED", "player")
+        eq(s.running, true)
+        tick(e, 30)
+        eq(n.Tracker.GetElapsed(), 90)
+        e.state.deadOrGhost = false
+        zone(e, 209)
+        zone(e)
+        eq(s.autoPauseReason, "outside")
+        e.state.deadOrGhost = true
+        afk(e, n)
+        e.state.afk = false
+        e.FireEvent("PLAYER_FLAGS_CHANGED", "player")
+        eq(s.autoPauseReason, "outside")
+    end)
+
+    test("Resume in town keeps a dungeon session a dungeon session", function()
+        local e, n = setup()
+        local s = n.db.session
+        zone(e, 209)
+        tick(e, 60)
+        zone(e)
+        rest(e, true)
+        n.Tracker.TogglePause()
+        tick(e, 1)
+        eq(s.autoPauseReason, "resting")
+        rest(e, false)
+        e.FireEvent("CHAT_MSG_MONEY", "You loot 1 Silver.")
+        eq(s.running, false)
+        eq(s.autoPauseReason, "outside")
+        zone(e, 209)
+        eq(s.running, true)
+    end)
+
+    test("Your own clam doesn't start a session that waits for its first drop", function()
+        local e, n = setup()
+        rest(e, true)
+        rest(e, false)
+        e.FireEvent("LOOT_OPENED", true, true)
+        e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(link))
+        eq(n.db.session.autoPauseReason, "loot")
+        e.FireEvent("LOOT_CLOSED")
+        e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(link))
+        eq(n.db.session.running, true)
+    end)
+
+    test("A click outside farms on in the world until the next dungeon is left again", function()
+        local e, n = setup()
+        local s = n.db.session
+        zone(e, 209)
+        tick(e, 60)
+        zone(e)
+        n.Tracker.TogglePause()
+        tick(e, 60)
+        eq(s.running, true)
+        eq(n.Tracker.GetElapsed(), 120)
+        zone(e, 209)
+        eq(s.running, true)
+        zone(e)
+        eq(s.autoPauseReason, "outside")
+    end)
+
+    test("A pause by hand outlasts every door, and without the option nothing pauses", function()
+        local e, n = setup()
+        local s = n.db.session
+        zone(e, 209)
+        n.Tracker.TogglePause()
+        zone(e)
+        eq(s.autoPauseReason, nil)
+        zone(e, 209)
+        rest(e, false)
+        tick(e, 5)
+        eq(s.running, false)
+        e, n = setup()
+        n.db.hud.autoPauseIdle = false
+        zone(e, 209)
+        zone(e)
+        tick(e, 60)
+        eq(n.db.session.running, true)
+    end)
+
+    test("The corpse run keeps counting, a spirit healer ends it", function()
+        for _, healer in ipairs({ false, true }) do
+            local e, n = setup()
+            local s = n.db.session
+            zone(e, 209)
+            e.FireEvent("PLAYER_REGEN_DISABLED")
+            tick(e, 100)
+            e.state.deadOrGhost = true
+            zone(e)
+            tick(e, 50)
+            eq(s.running, true, "the way back belongs to the farm")
+            e.state.deadOrGhost = false
+            if healer then
+                tick(e, 1)
+                eq(s.autoPauseReason, "outside")
+                eq(n.Tracker.GetElapsed(), 151)
+            end
+            zone(e, 209)
+            eq(s.running, true)
+            eq(n.db.run.corpsePaused, false)
+            assert(n.db.run.resumedAt, "the run timer goes on")
+        end
+    end)
+
+    test("A reload outside keeps the session waiting for the next dungeon", function()
+        local e, n = setup()
+        zone(e, 209)
+        tick(e, 60)
+        zone(e)
+        e.FireEvent("PLAYER_LOGOUT")
+        local e2, n2 = boot({ locale = "enUS", now = e.state.now + 20, savedDB = n.db })
+        local s = n2.db.session
+        tick(e2, 5)
+        eq(s.running, false)
+        eq(s.autoPauseReason, "outside")
+        zone(e2, 209)
+        eq(s.running, true)
+        eq(n2.Tracker.GetElapsed(), 60)
     end)
 
     local function walkBack()

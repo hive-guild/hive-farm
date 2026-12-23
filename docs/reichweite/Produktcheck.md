@@ -57,7 +57,8 @@ Für die Vergleiche möglichst eine separate Testsitzung verwenden. `Neu` beende
 | In eine frische Instanz gehen, noch nicht kämpfen | Uhr und Hinweis erscheinen. Noch kein vorhandener Tascheninhalt im Beutewert. Vor dem ersten Pull `/hf start`. |
 | `/hf swap`, `/hf goal 150`, `/hf goal`, `/hf goal 0` | Anzeige, Menü und Chat stimmen überein. Nach dem Ausschalten lässt sich der Betrag in der Micro-Leiste wieder anklicken. `/hf goal falsch` ändert den Wert nicht. |
 | Laufende Session, `/reload`, kurzer Charakterwechsel | Uhr und bisherige Beute bleiben erhalten. Die Taschen des anderen Charakters werden nicht als neue Funde bewertet. |
-| Kurze AFK-Pause, dann ein Fund | Bei aktivierter automatischer Pause zählt der erste echte Fund nach Rückkehr genau einmal. Eine manuelle Pause bleibt bestehen. |
+| Kurze AFK-Pause, dann ein Fund | Bei aktivierter automatischer Pause zählt in der Instanz der erste echte Fund nach Rückkehr genau einmal. Eine manuelle Pause bleibt bestehen. |
+| Instanz verlassen, durch die Stadt, wieder hinein | Draußen steht **Pausiert (draußen)**, und die Uhr bleibt stehen, auch nach dem Verlassen der Stadt, nach AFK und bei Beute unterwegs. Drinnen läuft sie von selbst weiter. Als Geist auf dem Weg zur Leiche läuft sie durch. |
 | Vor dem Ausgang pausieren, hinausgehen und dieselbe Kopie betreten | Der vollständig gemessene Run bleibt im Zähler. Die Fortsetzung erhält keinen zweiten Eintrag als vollständiger Run. |
 | Direkter Portalwechsel oder Rückweg als Geist, falls er ohnehin anfällt | Die alte Runde liefert keine falsche neue Bestzeit. Der Leichenweg geht nicht auf die Run-Uhr. Beim Wiedereintritt läuft sie weiter. |
 | Nach mindestens drei vollen Runs in derselben Instanz die Maus in der Statistik über die Zeile bewegen | Die jüngsten drei bis fünf Werte stehen in der Reihenfolge der abgeschlossenen Runs, neuester zuerst. Die angezeigte Spanne und der Median passen zu den Werten, abgesehen von der Rundung. |

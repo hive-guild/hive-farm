@@ -7,7 +7,7 @@
    HIVEFarm/Media/Brand/: icon.tga (128), icon-64.tga (chat), icon-round.tga (minimap), icon-frameless.tga
    (no plate), signet.tga (the horse alone, beside the written name) and header.tga (native-size marks and
    wordmarks for the window, HUD and tour, see Media.SetHeader). wordmark.tga is static.
-2. Renders 20 64x64 white-on-transparent vector UI icons from one 24-unit grid (uniform 2.25 stroke,
+2. Renders 22 64x64 white-on-transparent vector UI icons from one 24-unit grid (uniform 2.25 stroke,
    round caps, tinted in WoW via SetVertexColor, mipmapped down to 12-16 px) into
    HIVEFarm/Media/Icons/*.tga: play, pause, reset, clear, plus, collapse, expand, gear, close, disenchant,
    dungeon, world, bag, chevron-up, chevron-down, coins, open, target, trophy, lock
@@ -142,6 +142,9 @@ ICONS = {
     ),
     "chevron-up": _stroke('<path d="M5.25 15.375 L12 8.625 L18.75 15.375"/>', 2.5),
     "chevron-down": _stroke('<path d="M5.25 8.625 L12 15.375 L18.75 8.625"/>', 2.5),
+    # The order of the loot list: long to short is the most valuable first, a clock the newest.
+    "sort-value": _stroke('<path d="M4.5 6 H19.5 M4.5 12 H15 M4.5 18 H10.5"/>'),
+    "sort-latest": _stroke('<circle cx="12" cy="12" r="8.25"/><path d="M12 7.5 V12 L15 14.25"/>'),
     # Two overlapping coins; the back one is cut clear of the front one by a mask
     # (a vertical stack would read as a database icon).
     "coins": (

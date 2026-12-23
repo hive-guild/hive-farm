@@ -127,6 +127,13 @@ end
 
 -- 1-slot shared caches so HUD, Window StatusPill and Session/Stats share identical formatted strings per tick.
 local lastDurSec, lastDurHours, lastDurStr = nil, nil, nil
+-- Why the clock stands still. Without a reason the player paused it.
+function UI.PauseLabel(reason)
+    local L = ns.L
+    return reason == "afk" and L.PAUSED_AFK or reason == "resting" and L.PAUSED_CITY
+        or reason == "outside" and L.PAUSED_OUTSIDE or reason == "loot" and L.PAUSED_LOOT or L.PAUSED
+end
+
 function UI.TickDuration(seconds, showHours)
     local h = showHours and true or false
     if seconds == lastDurSec and h == lastDurHours then return lastDurStr end

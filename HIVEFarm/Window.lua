@@ -924,8 +924,7 @@ local function buildSessionTab(parent)
             p.kpis[4].sub:SetTextColor(C.okText[1], C.okText[2], C.okText[3], 1)
         elseif isPaused then
             UI.SetColor(p.kpis[4].dot, C.amber, 1)
-            local pTxt = (stats.autoPauseReason == "afk" and L.PAUSED_AFK)
-                or (stats.autoPauseReason == "resting" and L.PAUSED_CITY) or L.PAUSED
+            local pTxt = UI.PauseLabel(stats.autoPauseReason)
             p.kpis[4].sub:SetText(pTxt)
             p.kpis[4].sub:SetTextColor(C.amber[1], C.amber[2], C.amber[3], 1)
         else
@@ -2600,6 +2599,7 @@ local function buildHudTab(parent)
             end
             changed()
         end))
+    p.tAutoPause.tip = L.OPT_AUTO_PAUSE_TIP
     p.tClick = behave:Add(UI.Toggle(behave, behave.inner, L.OPT_COMBAT_CLICK, nil,
         function() return ns.db.hud.clickThroughCombat end,
         function(v) ns.db.hud.clickThroughCombat = v; changed() end))

@@ -1436,7 +1436,7 @@ local function finishConsumption(pending, amount)
     if not pending.success or ID.CursorBusy() or not ID.Consumed(pending.item, amount) then return pending end
     -- A pause after receiving the contents cannot make the empty shell valuable again.
     if pending.origin and (pending.credited or (pending.running and pending.session.running)
-        or pending.session.autoPauseReason == "resting") then
+        or ns.Tracker.IsBetweenFarms(pending.session)) then
         ns.Tracker.DecrementItem(pending.item.key, amount, pending.origin)
     end
 end

@@ -1155,6 +1155,8 @@ return function(test, eq, boot)
                 end
                 local a, x, ab = loginWithBoots(not farmer, "Bank", n.db)
                 eq(x.Tracker.GetStats().gross, wanted)
+                eq(x.db.session.autoPauseReason, "outside", "the farmer's dungeon session waits while the alt is out in the world")
+                x.Tracker.StartSession()
                 eq(x.Prices.Evaluate(link, 10002), 55500 - wanted, "a parked quote never leaks into local actions")
                 for _, t in ipairs(a.state.timers) do if t.delay == 1 then t.cb() end end
                 ab[1] = gear()
@@ -2941,9 +2943,9 @@ return function(test, eq, boot)
             e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(box))
             e.FireEvent("BAG_UPDATE_DELAYED")
             e.state.now = e.state.now + 210
-            local running = when == "outside" or when == "next" or when == "same"
+            local running = when == "next" or when == "same"
             if when ~= "same" then
-                e.state.inInstance, e.state.instanceType, e.state.resting = false, "none", not running
+                e.state.inInstance, e.state.instanceType, e.state.resting = false, "none", not running and when ~= "outside"
                 e.FireEvent("PLAYER_ENTERING_WORLD", false, false)
             end
             if when == "next" then
@@ -2967,7 +2969,7 @@ return function(test, eq, boot)
             b[1] = nil
             e.FireEvent("BAG_UPDATE_DELAYED")
             e.FireEvent("LOOT_CLOSED")
-            local tracked = running or when == "town" or when == "bagFirst"
+            local tracked = running or when == "outside" or when == "town" or when == "bagFirst"
             eq(n.db.session.rawCopper, tracked and 10203 or 0, when)
             eq(n.db.session.zoneRaw["inst:230"], tracked and 10203 or nil, when)
             eq(n.db.session.running, running, when)
@@ -2981,6 +2983,7 @@ return function(test, eq, boot)
                     eq(n.Tracker.GetRunState().copper, 0)
                 end
             end
+            if when == "outside" then eq(n.Tracker.GetElapsed(), 210) end
             if when == "town" or when == "bagFirst" then
                 eq(n.Tracker.GetElapsed(), 210)
                 n.Tracker.ResetSession(false)
@@ -4222,7 +4225,7 @@ return function(test, eq, boot)
             if mode == "new" then n.Tracker.ResetSession(true) end
             if mode == "expired" then e.state.now = e.state.now + 200 end
             if mode == "late" then finishLoad(e) end
-            eq(n.db.session.running, true)
+            eq(n.db.session.running, mode == "new", "the roll may still land while the clock stands")
             if mode == "early" then
                 b[2] = gear(); b[2].isBound = true
                 e.FireEvent("BAG_UPDATE_DELAYED")

@@ -1870,6 +1870,7 @@ return function(test, eq, boot)
                 run(e, 12, 144, 209, "Zul'Farrak") -- 300g/h
                 e.state.zoneName = "Feralas"
                 e.FireEvent("ZONE_CHANGED_NEW_AREA")
+                n.Tracker.StartSession()
                 e.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 6 Gold.")
                 if not firstSecond then e.state.now = e.state.now + 71 end
                 n.Window.Show("stats")
@@ -2064,6 +2065,7 @@ return function(test, eq, boot)
         -- Active Spot B (Open World): 12g in 60s -> 720g/h initially (#1), then at 80s -> 540g/h (< 600g/h -> #2!).
         e.state.zoneName = "Feralas"
         e.FireEvent("ZONE_CHANGED_NEW_AREA")
+        n.Tracker.StartSession()
         e.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 12 Gold.")
         e.state.now = e.state.now + 60
         n.Window.Show("stats")

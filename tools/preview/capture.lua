@@ -883,6 +883,11 @@ local function lootSet(locale)
     refreshAll(n)
     for _, f in ipairs(e.state.frames) do if f.lootBlock then tile = f end end
     hover(2, "gear")
+    -- Out of the dungeon: the clock stands until the next one
+    e.state.inInstance, e.state.instanceType, e.state.zoneName = false, "none", "Tanaris"
+    e.FireEvent("ZONE_CHANGED_NEW_AREA")
+    assert(n.db.session.autoPauseReason == "outside")
+    snapshot(e, "loot-outside-" .. locale, HUD_FOCUS)
 end
 
 local function windowSet(locale, tabs)
@@ -1343,6 +1348,7 @@ local function merchantSet(locale)
     n.Prices.InvalidateCache()
     e.state.bags[0].items[10] = { itemID = 3928, stackCount = 2, hyperlink = link(e, 3928) }
     e.state.bags[0].items[11] = { itemID = 15215, stackCount = 1, hyperlink = link(e, 15215) }
+    n.Tracker.StartSession() -- farming on in the open world
     loot(e, 3928, 2)
     loot(e, 15215)
     e.FireEvent("BAG_UPDATE_DELAYED")
