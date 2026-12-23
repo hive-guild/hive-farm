@@ -33,7 +33,6 @@ local MICRO_DOT_COL = { 0.361, 0.408, 0.478 }
 local TOAST_QCOL = { 0, 0, 0 }
 local statsBuf, runBuf = {}, {}
 local hudCache = {}
-local scaleDirty = true
 
 local function makePipTrack(parent, w, h, bdAlpha, pt, relTo, relPt, x, y)
     local bg = parent:CreateTexture(nil, "BACKGROUND")
@@ -276,31 +275,14 @@ local function showGphTooltip(owner)
     UI.TipRow(tip, L.KPI_GPH, ns.FormatGPH(shownGph) .. L.GPH_SUFFIX .. star, C.text2, UI.MoneyColor(shownGph, true))
     UI.TipSpacer(tip)
     UI.AddReceipts(tip, stats)
+    UI.AddBreakdown(tip, stats)
     if stats.ahEstCopper > 0 then
-        UI.TipRow(tip, L.STATS_CONFIRMED, ns.FormatCoins(stats.confirmed), C.text2, C.okText)
-        UI.TipRow(tip, L.STATS_AH_EST, ns.FormatCoins(stats.ahEstCopper), C.text3, C.text2)
-        if (stats.demonicRuneCopper or 0) > 0 then
-            UI.TipRow(tip, L.TIP_DEMONIC_RUNE_INCL:format(stats.demonicRuneCount or 0),
-                ns.FormatGold(stats.demonicRuneCopper, true), C.text3, C.goldCoin)
-        end
         tip:AddLine(L.STATS_FOOTNOTE, C.text3[1], C.text3[2], C.text3[3], true)
     end
     if stats.pendingCount > 0 then
         UI.TipRow(tip, L.PRICE_PENDING, tostring(stats.pendingCount), C.text2, C.amber)
     end
     tip:AddLine(L.TIP_RECEIVED, C.text3[1], C.text3[2], C.text3[3], true)
-
-    local repC = pcfg.deductRepairs and stats.repairCopper or 0
-    local consC = pcfg.deductConsumables and stats.consumableCopper or 0
-    if repC > 0 or consC > 0 then
-        if repC > 0 then
-            UI.TipRow(tip, L.REPAIRS, "-" .. ns.FormatGold(repC, true), C.text2, C.amber)
-        end
-        if consC > 0 then
-            UI.TipRow(tip, L.CONSUMABLES or "Consumables", "-" .. ns.FormatGold(consC, true), C.text2, C.amber)
-        end
-        UI.TipRow(tip, L.NET_VALUE, ns.FormatGold(stats.net, true) .. star, C.text2, UI.MoneyColor(stats.net, true))
-    end
 
     local goalGold = tonumber(cfg.goldGoal) or 0
     if goalGold > 0 then
@@ -1852,17 +1834,11 @@ local function syncHudActionButton(f, hudAct, frameless)
     end
 end
 
-local function fmtSplitValue(c, wholeSplit)
-    if wholeSplit then
-        local v = c or 0
-        local sign = v < 0 and -1 or 1
-        local g = math.floor(math.abs(v) / 10000)
-        if g >= 100 then
-            return ns.FormatGold(sign * g * 10000, true), g * 10000
-        end
-        return ("%s%dg"):format(sign < 0 and "-" or "", g), g * 10000
-    end
-    return ns.FormatGold(c or 0, true), c or 0
+local function setSplitValue(fs, copper, whole, idleCol)
+    local short = whole and math.abs(copper) < 1000000
+    fs:SetText(short and ("%dg"):format(copper / 10000) or ns.FormatGold(copper, true))
+    local c = copper ~= 0 and UI.MoneyColorNum(copper, false) or idleCol
+    fs:SetTextColor(c[1], c[2], c[3], 1)
 end
 
 -- ---------------------------------------------------------------------------
@@ -2028,21 +2004,18 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
         f.readyHint:SetTextColor(C.amber[1], C.amber[2], C.amber[3], 1)
         wellH = 88
     elseif showSplit then
-        local wholeSplit = math.abs(stats.gross or 0) >= 1000000
+        -- The two parts add up to the value above. Without room for a third number,
+        -- repairs and consumables come off the part that is already in the bag.
+        local first, second, whole = UI.SplitShown(shownTotal,
+            (estimated and stats.confirmed or stats.rawCopper) - stats.deductedCosts)
         f.splitLbl1:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
         f.splitLbl2:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
         local splitDotCol = fl and C.text2 or C.edge2
         f.splitDot:SetTextColor(splitDotCol[1], splitDotCol[2], splitDotCol[3], 1)
         f.splitLbl1:SetText(estimated and L.STATS_SORT_SAFE or L.RAW_GOLD)
-        local rawTxt, rawColVal = fmtSplitValue(estimated and stats.confirmed or stats.rawCopper, wholeSplit)
-        f.splitVal1:SetText(rawTxt)
-        local rc1 = rawColVal > 0 and UI.MoneyColorNum(rawColVal, false) or metaCol
-        f.splitVal1:SetTextColor(rc1[1], rc1[2], rc1[3], 1)
+        setSplitValue(f.splitVal1, first, whole, metaCol)
         f.splitLbl2:SetText(estimated and L.HUD_EST or L.STATS_TIP_VENDOR_LBL)
-        local itemTxt, itemColVal = fmtSplitValue(estimated and stats.ahEstCopper or stats.vendorCopper, wholeSplit)
-        f.splitVal2:SetText(itemTxt)
-        local ic2 = itemColVal > 0 and UI.MoneyColorNum(itemColVal, false) or metaCol
-        f.splitVal2:SetTextColor(ic2[1], ic2[2], ic2[3], 1)
+        setSplitValue(f.splitVal2, second, whole, metaCol)
         wellH = 88
     end
 
@@ -2716,11 +2689,8 @@ local function tickHUD(now, knownInside)
         or hudCache.frameless ~= fl or hudCache.scale ~= scale then
         return false
     end
-    if scaleDirty then
-        scaleDirty = false
-        local effScale = (root.GetEffectiveScale and root:GetEffectiveScale()) or scale
-        if effScale ~= lastEffScale then return false end
-    end
+    -- Another addon can rescale the whole UI without an event.
+    if ((root.GetEffectiveScale and root:GetEffectiveScale()) or scale) ~= lastEffScale then return false end
     if confirmSession and (confirmSession ~= ns.db.session or cfg.mode == "micro" or confirmResetUntil == 0) then
         return false
     end
@@ -2912,10 +2882,8 @@ function HUD.Refresh(clockOnly, now, knownInside)
     if root._lastScale ~= scale then
         root._lastScale = scale
         root:SetScale(scale)
-        scaleDirty = true
     end
     local effScale = (root.GetEffectiveScale and root:GetEffectiveScale()) or scale
-    scaleDirty = false
     local floating = cfg.frameless and true or false
     if effScale ~= lastEffScale or floating ~= lastFrameless then
         lastEffScale = effScale
@@ -3074,8 +3042,6 @@ end
 ns.On("LOGIN_UI", function()
     inCombat = type(InCombatLockdown) == "function" and InCombatLockdown() or false
     build()
-    ns.RegisterEvent("UI_SCALE_CHANGED", function() scaleDirty = true end)
-    ns.RegisterEvent("DISPLAY_SIZE_CHANGED", function() scaleDirty = true end)
     ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
         inCombat = true
         closeGoalEditors()

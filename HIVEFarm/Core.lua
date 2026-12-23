@@ -4,7 +4,7 @@ local ADDON_NAME, ns = ...
 
 ns.NAME = ADDON_NAME or "HIVEFarm"
 ns.TITLE = "HIVE Farm"
-ns.VERSION = "1.4.1"
+ns.VERSION = "1.4.2"
 ns.FOREVER_CAP = 5
 ns.LOCKOUT_WINDOW = 3600
 ns.DEFAULT_MIN_PROFIT_PCT = 5
@@ -23,7 +23,8 @@ end
 
 ---@secret-guard v accessible
 function ns.Plain(v)
-    return v ~= nil and (not issecret or issecret(v) ~= true)
+    -- Ask first: comparing a secret value, even with nil, is an error for addons.
+    return (not issecret or issecret(v) ~= true) and v ~= nil
 end
 
 ---@secret-guard v accessible

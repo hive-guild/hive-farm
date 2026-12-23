@@ -180,15 +180,17 @@ end
 -- follow the current settings, like every other total in the window.
 function Review.SessionRow(rec)
     local prices, spot = ns.db.prices, (rec.spots and rec.spots[1]) or EMPTY_SPOT
-    local costs = (prices.deductRepairs and rec.repair or 0) + (prices.deductConsumables and rec.consumables or 0)
+    local repair, consumables = rec.repair or 0, rec.consumables or 0
+    local costs = (prices.deductRepairs and repair or 0) + (prices.deductConsumables and consumables or 0)
     local seconds = max(60, rec.elapsed)
     local total = rec.copper - costs
     return {
         log = rec, key = spot.key or "", name = spot.name or ns.L.SESSION_LABEL, isInstance = spot.isInstance,
-        runs = rec.runs or 0, elapsed = rec.elapsed, costs = costs, total = total,
+        runs = rec.runs or 0, elapsed = rec.elapsed, total = total,
+        repairCopper = repair, consumableCopper = consumables,
         confirmed = rec.confirmed, ahEstCopper = max(0, rec.copper - rec.confirmed),
         gph = floor(total * 3600 / seconds + 0.5),
-        safeGph = floor(rec.confirmed * 3600 / seconds + 0.5),
+        safeGph = floor((rec.confirmed - costs) * 3600 / seconds + 0.5),
     }
 end
 

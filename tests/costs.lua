@@ -1,0 +1,194 @@
+-- With repairs or consumables taken off, every split still has to add up to the value shown with it.
+return function(test, eq, boot)
+    local function find(e, field)
+        for _, f in ipairs(e.state.frames) do
+            if f[field] ~= nil then return f end
+        end
+    end
+
+    -- "-1,234g", "12g 05s", "1g 02s 03c" -> copper
+    local function copper(text)
+        local sign = text:find("^%-") and -1 or 1
+        local plain = text:gsub("[%.,](%d%d%d)", "%1")
+        local function part(unit) return tonumber(plain:match("(%d+)" .. unit)) or 0 end
+        return sign * (part("g") * 10000 + part("s") * 100 + part("c"))
+    end
+
+    local function set(n, raw, vendor, estimate, repairs, consumables)
+        local s = n.db.session
+        s.rawCopper, s.vendorCopper, s.ahEstCopper = raw, vendor, estimate
+        s.itemCopper = vendor + estimate
+        s.repairCopper, s.consumableCopper = repairs or 0, consumables or 0
+        n.Emit("TRACKER_UPDATED")
+    end
+
+    local function tooltip(e, owner)
+        owner._scripts.OnEnter(owner)
+        return table.concat(e.GameTooltip.lines, "\n")
+    end
+
+    local CASES = {
+        -- raw, vendor, estimate, repairs, consumables
+        { 123456, 45678, 98765, 0, 0 },
+        { 123456, 45678, 98765, 34567, 0 },
+        { 123456, 45678, 98765, 34567, 12399 },
+        { 20000, 0, 95000, 130000, 0 },          -- costs beyond the safe part
+        { 20099, 5099, 0, 70050, 0 },            -- a loss without any estimate
+        { 629000, 0, 609000, 0, 0 },             -- 62.9g + 60.9g = 123.8g
+        { 1629000, 5000, 609000, 40100, 990 },
+        { 9999999, 1234567, 7654321, 1111111, 222222 },
+        { 40, 0, 0, 0, 0 },
+    }
+
+    test("The earnings split adds up to the session value in the tile, costs or not", function()
+        for _, locale in ipairs({ "deDE", "enUS" }) do
+            local e, n = boot({ locale = locale })
+            n.db.prices.deductConsumables = true
+            n.db.hud.showSplit = true
+            n.HUD.SetShown(true)
+            n.Tracker.StartSession()
+            local hud = find(e, "runBlock")
+            for i, case in ipairs(CASES) do
+                set(n, unpack(case))
+                local total = copper((hud.totalVal:GetText():gsub("%*", "")))
+                local first, second = copper(hud.splitVal1:GetText()), copper(hud.splitVal2:GetText())
+                eq(first + second, total, ("%s case %d: %s + %s = %s"):format(locale, i,
+                    hud.splitVal1:GetText(), hud.splitVal2:GetText(), hud.totalVal:GetText()))
+                eq(hud.splitLbl1:GetText(), case[3] > 0 and n.L.STATS_SORT_SAFE or n.L.RAW_GOLD)
+            end
+            set(n, 20000, 0, 95000, 130000)
+            eq(hud.splitVal1:GetText(), "-11g 00s")
+            eq(hud.splitVal1._textColor[1], n.UI.COLOR.emberRim[1], "a loss looks like one")
+            n.db.prices.deductRepairs = false
+            n.Emit("TRACKER_UPDATED")
+            eq(hud.splitVal1:GetText(), "2g 00s", "nothing comes off when costs aren't deducted")
+        end
+    end)
+
+    test("Session tooltips list safe gold, costs, estimate and net in exact coins", function()
+        for _, locale in ipairs({ "deDE", "enUS" }) do
+            local e, n = boot({ locale = locale })
+            local L = n.L
+            n.db.prices.deductConsumables = true
+            n.HUD.SetShown(true)
+            n.Tracker.StartSession()
+            set(n, 1234567, 45678, 987654, 34567, 12399)
+            n.Window.Show("session")
+            for _, owner in ipairs({ find(e, "runBlock").gphBlock, find(e, "slotRows").kpis[2] }) do
+                local tip, at = tooltip(e, owner), 0
+                for _, row in ipairs({ { L.STATS_CONFIRMED, "128g 02s 45c" }, { L.REPAIRS, "-3g 45s 67c" },
+                    { L.CONSUMABLES, "-1g 23s 99c" }, { L.STATS_AH_EST, "98g 76s 54c" }, { L.NET_VALUE, "222g 09s 33c*" } }) do
+                    local from = tip:find(row[1], at + 1, true)
+                    assert(from, row[1] .. " in order: " .. tip)
+                    at = tip:find(row[2], from, true)
+                    assert(at, row[2] .. " in order: " .. tip)
+                end
+            end
+            -- The minimap has no cost row, so its safe part is what is left after them.
+            set(n, 20000, 0, 95000, 130000)
+            n.db.minimap.show = true
+            n.MinimapButton.Refresh()
+            local tip = tooltip(e, e.HIVEFarmMinimapButton)
+            assert(tip:find("-1g 50s*", 1, true) and tip:find("-11g 00s", 1, true), tip)
+        end
+    end)
+
+    test("Stats tiles add up with costs and name them even while a price is missing", function()
+        for _, locale in ipairs({ "deDE", "enUS" }) do
+            local e, n = boot({ locale = locale })
+            n.db.prices.deductConsumables = true
+            n.Tracker.StartSession()
+            n.Window.Show("stats")
+            local p = find(e, "colHeads")
+            for i, case in ipairs(CASES) do
+                set(n, unpack(case))
+                n.db.lifetime.pendingCount = i % 2
+                n.Emit("TRACKER_UPDATED")
+                local sub, costs = p.kpis[1].sub:GetText(), 0
+                if (case[4] + case[5]) > 0 then
+                    local named = sub:match("^%-(.*) %a+$")
+                    assert(named, "costs named: " .. sub)
+                    costs = copper(named)
+                end
+                eq(copper(p.kpis[2].val:GetText()) + copper(p.kpis[3].val:GetText()) - costs, copper(p.kpis[1].val:GetText()),
+                    ("%s case %d: %s + %s, %s = %s"):format(locale, i, p.kpis[2].val:GetText(), p.kpis[3].val:GetText(),
+                        sub, p.kpis[1].val:GetText()))
+                eq(p.kpis[3].sub:GetText():find(n.L.PRICE_PENDING, 1, true) ~= nil, i % 2 == 1)
+            end
+        end
+    end)
+
+    test("A past session's tooltip lists its costs and what was left", function()
+        local e, n = boot({ locale = "deDE" })
+        n.Tracker.StartSession()
+        e.state.now = e.state.now + 1200
+        set(n, 100000, 0, 50000, 40000)
+        n.Tracker.ResetSession()
+        n.Window.Show("stats")
+        local p = find(e, "colHeads")
+        p.SetView("log")
+        eq(p.rows[1].val:GetText(), "11g 00s")
+        local tip = tooltip(e, p.rows[1])
+        assert(tip:find("Sicheres Gold 10g 00s 00c", 1, true), tip)
+        assert(tip:find("Reparatur -4g 00s 00c", 1, true), tip)
+        assert(tip:find("Netto 11g 00s 00c*", 1, true), tip)
+    end)
+
+    test("A refused entrance leaves a session alone once the player pressed Start", function()
+        local function enter(e, n, resting)
+            n.db.hud.autoStart = true
+            e.state.inInstance, e.state.instanceType, e.state.instanceID, e.state.instanceName = true, "party", 209, "Zul'Farrak"
+            e.FireEvent("PLAYER_ENTERING_WORLD", false, true)
+            eq(n.db.session.running, true)
+            e.state.now = e.state.now + 2
+            e.state.inInstance, e.state.instanceType, e.state.instanceID, e.state.instanceName = false, "none", 0, ""
+            e.state.resting = resting
+            e.FireEvent("PLAYER_ENTERING_WORLD", false, true)
+        end
+        for _, press in ipairs({ "button", "slash" }) do
+            local e, n = boot({ locale = "deDE" })
+            enter(e, n, true)
+            eq(n.db.session.autoPauseReason, "resting")
+            local session = n.db.session
+            if press == "button" then n.Tracker.TogglePause() else n.HandleSlash("start") end
+            eq(n.db.session.running, true)
+            e.FireEvent("UI_ERROR_MESSAGE", 1, e.ERR_TOO_MANY_INSTANCES)
+            eq(n.db.session, session, press .. ": the player's own start stays")
+        end
+        -- Rest and AFK pausing and resuming on their own is still the automatic session.
+        local e, n = boot({ locale = "deDE" })
+        enter(e, n, true)
+        e.state.resting = false
+        e.FireEvent("PLAYER_UPDATE_RESTING")
+        eq(n.db.session.running, true)
+        e.FireEvent("UI_ERROR_MESSAGE", 1, e.ERR_TOO_MANY_INSTANCES)
+        eq(n.db.session.running, false)
+        eq(n.db.session.startedAt, nil)
+        eq(#n.db.runHistory, 0, "no run is left behind")
+        -- Loot and a pause by hand both keep it.
+        for _, act in ipairs({ "loot", "pause" }) do
+            e, n = boot({ locale = "deDE" })
+            enter(e, n, false)
+            local session = n.db.session
+            if act == "loot" then e.FireEvent("CHAT_MSG_MONEY", "Ihr erbeutet 1 Silber.") else n.Tracker.TogglePause() end
+            e.FireEvent("UI_ERROR_MESSAGE", 1, e.ERR_TOO_MANY_INSTANCES)
+            eq(n.db.session, session, act)
+            eq(n.db.session.running, act == "loot")
+        end
+    end)
+
+    test("The HUD notices a rescaled UI on its next tick, with no event for it", function()
+        local e, n = boot()
+        n.HUD.SetShown(true)
+        n.HUD.Refresh()
+        local headers, orig = 0, n.Media.SetHeader
+        n.Media.SetHeader = function(...) headers = headers + 1; return orig(...) end
+        n.HUD.Refresh(true)
+        eq(headers, 0, "a quiet tick rebuilds nothing")
+        local root = e.HIVEFarmHUD
+        local scale = root:GetEffectiveScale()
+        root.GetEffectiveScale = function() return scale * 0.8 end
+        n.HUD.Refresh(true)
+        assert(headers > 0, "the logo is laid out for the new scale")
+    end)
+end

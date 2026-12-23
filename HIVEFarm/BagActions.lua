@@ -2033,11 +2033,23 @@ local function snapshotEquippedWeapons()
         local slot = combineSwap.slots[i]
         local cur = readEquippedSlot(slot)
         if cur == nil then
-            if not recentClick then combineSwap.last[slot] = nil end
+            if not recentClick then
+                -- A two-hander can leave before the sword shows up in the other hand.
+                if slot == 16 and combineSwap.last[16] then
+                    combineSwap.left16, combineSwap.left16At = combineSwap.last[16], ns.Now()
+                end
+                combineSwap.last[slot] = nil
+            end
         elseif type(cur) == "table" and not ns.Tracker.IsCombineUseItem(cur.id) then
             combineSwap.last[slot] = cur
         end
     end
+end
+
+local function guidInBags(guid)
+    if not guid or not C_Item or type(C_Item.GetItemLocation) ~= "function" then return false end
+    local ok, loc = pcall(C_Item.GetItemLocation, guid)
+    return ok and ns.Plain(loc) and loc.IsBagAndSlot and loc:IsBagAndSlot() and true or false
 end
 
 local function getCombineRestore()
@@ -2100,14 +2112,12 @@ local function trackCombineRestore(cand)
     -- moves the 2H from slot 16 to bags while leaving slot 16 empty.
     if type(prev) ~= "table" and cand.equipSlot == 17 then
         local prev16 = combineSwap.last[16]
+        if not prev16 and combineSwap.left16 and ns.Now() - combineSwap.left16At <= 5 then prev16 = combineSwap.left16 end
         if type(prev16) == "table" and prev16.guid and prev16.guid ~= cand.guid
             and not ns.Tracker.IsCombineUseItem(prev16.id) and readEquippedSlot(16) == nil
-            and C_Item and type(C_Item.GetItemLocation) == "function" then
-            local okL, loc = pcall(C_Item.GetItemLocation, prev16.guid)
-            if okL and ns.Plain(loc) and loc.IsBagAndSlot and loc:IsBagAndSlot() then
-                prev = prev16
-                restoreSlot = 16
-            end
+            and guidInBags(prev16.guid) then
+            prev = prev16
+            restoreSlot = 16
         end
     end
     if type(prev) ~= "table" or not prev.guid or prev.guid == cand.guid or ns.Tracker.IsCombineUseItem(prev.id) then
@@ -2208,6 +2218,12 @@ local function tryRestoreCombineWeapon()
             restore.armedBySpell = nil
             restore.armedAt = nil
         end
+        return false
+    end
+    -- Only the spell's success armed this, yet the sword is back in the bags: the player
+    -- took it off, nothing was combined.
+    if restore.armedBySpell and guidInBags(restore.useGuid) then
+        clearCombineRestore()
         return false
     end
     local cur = (useSlot == restore.slot) and useCur or readEquippedSlot(restore.slot)
@@ -2314,12 +2330,7 @@ local function reconcileCombineRestore()
         return
     end
     -- Slot is empty while unarmed: if the combine sword returned to bags, the player unequipped it manually.
-    if C_Item and type(C_Item.GetItemLocation) == "function" and restore.useGuid then
-        local ok, loc = pcall(C_Item.GetItemLocation, restore.useGuid)
-        if ok and ns.Plain(loc) and loc.IsBagAndSlot and loc:IsBagAndSlot() then
-            clearCombineRestore()
-        end
-    end
+    if guidInBags(restore.useGuid) then clearCombineRestore() end
 end
 
 function BA.ScanCombine()

@@ -554,8 +554,9 @@ function Lockouts.OnZoneCheck()
                 end
             end
             -- A pre-1.0 character swap could leave an inside marker without a timer.
-            -- Recover tracking without spending a second lockout slot.
-            if wasOutside or not ns.db.run then
+            -- Recover tracking without spending a second lockout slot. A refused visit has
+            -- no timer on purpose, it only waits to be sent back out.
+            if wasOutside or (not ns.db.run and not cur.refused) then
                 ns.Emit("INSTANCE_REENTERED", instID, name, started, wasOutside and cur.dirty)
             elseif not pending then
                 ns.Tracker.ResumeSpot(instID, name, now)

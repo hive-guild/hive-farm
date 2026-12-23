@@ -180,22 +180,7 @@ local function buildSessionTab(parent)
                 UI.AddReceipts(tip, st)
                 if i ~= 3 then
                     UI.TipSpacer(tip)
-                    UI.TipRow(tip, L.STATS_CONFIRMED, ns.FormatGold(st.confirmed), C.text2, C.okText)
-                    if st.ahEstCopper > 0 then
-                        UI.TipRow(tip, L.STATS_AH_EST, ns.FormatGold(st.ahEstCopper), C.text2, C.goldCoin)
-                        if (st.demonicRuneCopper or 0) > 0 then
-                            UI.TipRow(tip, L.TIP_DEMONIC_RUNE_INCL:format(st.demonicRuneCount or 0),
-                                ns.FormatGold(st.demonicRuneCopper), C.text3, C.goldCoin)
-                        end
-                    end
-                    local cfg = ns.db.prices
-                    if cfg.deductRepairs and st.repairCopper > 0 then
-                        UI.TipRow(tip, L.REPAIRS, ns.FormatGold(-st.repairCopper), C.text2, C.amber)
-                    end
-                    if cfg.deductConsumables and st.consumableCopper > 0 then
-                        UI.TipRow(tip, L.CONSUMABLES, ns.FormatGold(-st.consumableCopper), C.text2, C.amber)
-                    end
-                    UI.TipRow(tip, L.NET_VALUE, ns.FormatGold(st.net) .. (st.ahEstCopper > 0 and "*" or ""), C.text2, UI.MoneyColor(st.net, true))
+                    UI.AddBreakdown(tip, st, true, true)
                 end
                 if st.pendingCount > 0 then UI.TipRow(tip, L.PRICE_PENDING, tostring(st.pendingCount), C.text2, C.amber) end
                 UI.TipSpacer(tip)
@@ -1649,13 +1634,7 @@ local function buildStatsTab(parent)
             tip:ClearLines()
             local zTex = ns.Media.ZoneIcon(z.name, z.key)
             UI.TipHeader(tip, z.name, C.gold, ns.RunReview.When(rec.at), C.text3, zTex, zTex ~= nil)
-            UI.TipRow(tip, L.STATS_CONFIRMED, ns.FormatGold(z.confirmed, true), C.text2, C.okText)
-            if z.ahEstCopper > 0 then
-                UI.TipRow(tip, L.STATS_TIP_AH_LBL, ns.FormatGold(z.ahEstCopper, true), C.text2, C.amber)
-            end
-            if z.costs > 0 then
-                UI.TipRow(tip, L.NET_VALUE, L.KPI_COSTS_SUB:format(ns.FormatGold(z.costs, true)), C.text2, C.amber)
-            end
+            UI.AddBreakdown(tip, z, true)
             if (rec.pending or 0) > 0 then
                 UI.TipRow(tip, L.PRICE_PENDING, tostring(rec.pending), C.text2, C.amber)
             end
@@ -1763,7 +1742,7 @@ local function buildStatsTab(parent)
     local function updateRowBars(r, z, maxMetric)
         local safeMetric, ahMetric
         if sortBy == "gph" then
-            safeMetric = z.safeGph or 0
+            safeMetric = math.max(0, z.safeGph or 0)
             ahMetric = math.max(0, (z.gph or 0) - safeMetric)
         elseif sortBy == "safeGph" then
             safeMetric = z.safeGph or 0
@@ -1920,18 +1899,25 @@ local function buildStatsTab(parent)
             p.clearBtn:SetSoftDisabled(not hasAny)
         end
 
-        -- Keep KPI precision aligned so Safe + AH/DE always adds up cleanly to Total
+        -- Safe + AH/DE always adds up to Total, less the costs named under it.
         local wholeStats = math.abs(st.total or 0) >= 10000000
         local dispTotal = st.total or 0
         local dispSafe = st.confirmed or 0
         local dispAH = st.ahEstCopper or 0
-        if wholeStats and (st.costs or 0) == 0 then
-            local totG = math.floor(math.abs(dispTotal) / 10000 + 0.5)
-            local safeG = math.floor(math.abs(dispSafe) / 10000 + 0.5)
-            local ahG = math.max(0, totG - safeG)
-            dispTotal = (dispTotal < 0 and -1 or 1) * totG * 10000
-            dispSafe = (dispSafe < 0 and -1 or 1) * safeG * 10000
-            dispAH = ahG * 10000
+        local costs = st.costs or 0
+        local unit, half = 10000, 0.5
+        if not wholeStats then unit, half = 100, 0 end
+        local function cut(v) return (v < 0 and -1 or 1) * math.floor(math.abs(v) / unit + half) * unit end
+        if dispSafe + dispAH >= 100 then
+            dispTotal, dispSafe = cut(dispTotal), cut(dispSafe)
+            -- Three amounts cut off one by one can miss their total by a coin. The estimate
+            -- takes the difference, and without one the costs do.
+            if dispAH > 0 then
+                costs = math.max(cut(costs), 0)
+                dispAH = math.max(0, dispTotal + costs - dispSafe)
+            elseif costs > 0 then
+                costs = math.max(0, dispSafe - dispTotal)
+            end
         end
 
         p.kpis[1].val:SetText(formatStatsMoney(dispTotal, wholeStats))
@@ -1939,11 +1925,13 @@ local function buildStatsTab(parent)
         local totCol = (st.total ~= 0) and UI.MoneyColorNum(st.total, true) or C.textDim
         p.kpis[1].val:SetTextColor(totCol[1], totCol[2], totCol[3], 1)
         local spotSub = (spotCount == 0 and "") or (spotCount == 1 and L.STATS_SPOT_ONE or L.STATS_SPOTS_FMT:format(spotCount))
-        if (st.costs or 0) > 0 then
-            local costStr = L.STATS_COSTS_NOTE:format(ns.FormatGold(st.costs, true))
-            spotSub = costStr
+        if st.costs > 0 then
+            -- Costs that round away at this size are still named with what they were.
+            local shown = costs == 0 and ns.FormatGold(st.costs, true)
+                or (wholeStats and ns.FormatGoal(costs / 10000) or formatStatsMoney(costs))
+            spotSub = L.STATS_COSTS_NOTE:format(shown)
         end
-        p.kpis[1].sub:SetText(st.pendingCount > 0 and (L.PRICE_PENDING .. " · " .. st.pendingCount) or spotSub)
+        p.kpis[1].sub:SetText(spotSub)
 
         p.kpis[2].val:SetText(formatStatsMoney(dispSafe, wholeStats))
         local safePct = (st.gross > 0) and math.floor(st.confirmed * 100 / st.gross + 0.5) or 0
@@ -1953,7 +1941,9 @@ local function buildStatsTab(parent)
         local ahCol = (st.ahEstCopper > 0) and UI.MoneyColorNum(st.ahEstCopper, false) or C.textDim
         p.kpis[3].val:SetTextColor(ahCol[1], ahCol[2], ahCol[3], 1)
         local ahPct = 100 - safePct
-        p.kpis[3].sub:SetText(st.gross > 0 and L.STATS_SHARE_SUB:format(ahPct) or "")
+        -- Same place as in the Session tab, so the costs above stay readable.
+        p.kpis[3].sub:SetText(st.pendingCount > 0 and (L.PRICE_PENDING .. " · " .. st.pendingCount)
+            or (st.gross > 0 and L.STATS_SHARE_SUB:format(ahPct) or ""))
 
         p.kpis[4].val:SetText(UI.TickDuration(st.elapsed, true))
         local avgKey = UI.GphDisplayKey(st.avgGph)

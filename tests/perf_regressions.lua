@@ -78,6 +78,65 @@ return function(test, eq, boot)
         end
     end)
 
+    test("A zone event between the refusal and the way out starts nothing", function()
+        for _, order in ipairs({ "after", "before" }) do
+            local e, n = boot({ locale = "deDE" })
+            n.db.hud.autoStart = true
+            e.state.inInstance, e.state.instanceType, e.state.instanceID, e.state.instanceName = true, "party", 209, "Zul'Farrak"
+            e.FireEvent("PLAYER_ENTERING_WORLD", false, true)
+            e.state.now = e.state.now + 1
+            if order == "before" then e.FireEvent("ZONE_CHANGED_NEW_AREA") end
+            e.FireEvent("UI_ERROR_MESSAGE", 1, e.ERR_TOO_MANY_INSTANCES)
+            for _, event in ipairs({ "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS" }) do e.FireEvent(event) end
+            eq(n.db.session.running, false, order .. ": still inside, still Ready")
+            eq(n.db.run, nil, order .. ": no timer for a refused visit")
+            e.state.inInstance, e.state.instanceType, e.state.instanceID, e.state.instanceName = false, "none", 0, ""
+            e.FireEvent("PLAYER_ENTERING_WORLD", false, true)
+            e.state.now = e.state.now + 600
+            eq(n.db.session.startedAt, nil, order)
+            eq(n.Tracker.GetStats().elapsed, 0, order)
+        end
+    end)
+
+    test("A secret value is recognised before anything is compared with it", function()
+        local e, n = boot()
+        e.state.secretChecks = 0
+        eq(n.Plain(nil), false)
+        eq(e.state.secretChecks, 1, "asked before the nil comparison")
+        local hidden = {}
+        e.state.secretValues[hidden] = true
+        eq(n.Plain(hidden), false)
+        eq(n.Plain(false), true)
+    end)
+
+    test("A price source that got ready late reaches the next drop once any item has loaded", function()
+        local e, n = boot({ locale = "enUS" })
+        local function item(id, name)
+            local link = "|cffffffff|Hitem:" .. id .. "::::::::60:::::::|h[" .. name .. "]|h|r"
+            return link, { id = id, name = name, link = link, quality = 1, sellPrice = 1000, bindType = 0, classID = 7 }
+        end
+        local ready
+        e.TSM_API = {
+            ToItemString = function(link) return "i:" .. link:match("item:(%d+)") end,
+            GetCustomPriceValue = function() return ready and 20000 or nil end,
+        }
+        n.Prices.InvalidateCache()
+        n.Tracker.StartSession()
+        local cloth, clothData = item(50001, "Cloth")
+        e.state.items[50001] = clothData
+        e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(cloth))
+        eq(n.Tracker.GetStats().ahEstCopper, 0, "no quote yet")
+        ready = true
+        local other, otherData = item(50002, "Other")
+        e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(other))
+        e.state.items[50002] = otherData
+        e.FireEvent("ITEM_DATA_LOAD_RESULT", 50002, true)
+        local before = n.Tracker.GetStats().ahEstCopper
+        assert(before > 0, "the loaded item has its quote")
+        e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(cloth))
+        eq(n.Tracker.GetStats().ahEstCopper, before * 3, "both cloth drops follow the quote")
+    end)
+
     test("Estimate star appears on session value in /hf status and New tooltips, and window New tooltip uses net", function()
         local e, n = boot({ locale = "deDE" })
         local link = "|cff1eff00|Hitem:40200::::::::60:::::::|h[Testklinge]|h|r"

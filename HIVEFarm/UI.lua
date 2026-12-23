@@ -1364,6 +1364,47 @@ function UI.AddReceipts(tip, stats)
     UI.TipRow(tip, L.GOLD_UNSOLD, ns.FormatCoins(stats.unsoldCopper) .. mark, COLOR.text2, COLOR.goldCoin)
 end
 
+-- What the session value is made of, in exact coins so the rows add up to the last line.
+-- Costs come straight after the safe part: they were paid out of it.
+function UI.AddBreakdown(tip, v, showSafe, showNet)
+    local L, prices = ns.L, ns.db.prices
+    local repairs = prices.deductRepairs and v.repairCopper or 0
+    local consumables = prices.deductConsumables and v.consumableCopper or 0
+    local costs, estimate = repairs + consumables, v.ahEstCopper
+    if showSafe or estimate > 0 or costs > 0 then
+        UI.TipRow(tip, L.STATS_CONFIRMED, ns.FormatCoins(v.confirmed), COLOR.text2, COLOR.okText)
+    end
+    if repairs > 0 then
+        UI.TipRow(tip, L.REPAIRS, "-" .. ns.FormatCoins(repairs), COLOR.text2, COLOR.amber)
+    end
+    if consumables > 0 then
+        UI.TipRow(tip, L.CONSUMABLES, "-" .. ns.FormatCoins(consumables), COLOR.text2, COLOR.amber)
+    end
+    if estimate > 0 then
+        UI.TipRow(tip, L.STATS_AH_EST, ns.FormatCoins(estimate), COLOR.text2, COLOR.goldCoin)
+        if (v.demonicRuneCopper or 0) > 0 then
+            UI.TipRow(tip, L.TIP_DEMONIC_RUNE_INCL:format(v.demonicRuneCount or 0),
+                ns.FormatCoins(v.demonicRuneCopper), COLOR.text3, COLOR.goldCoin)
+        end
+    end
+    if showNet or costs > 0 then
+        local net = v.confirmed + estimate - costs
+        UI.TipRow(tip, L.NET_VALUE, (net < 0 and "-" or "") .. ns.FormatCoins(math.abs(net)) .. (estimate > 0 and "*" or ""),
+            COLOR.text2, UI.MoneyColor(net, true))
+    end
+end
+
+-- Amounts are cut off, not rounded, when shown. Cutting two parts on their own can lose a
+-- coin against their total, so the second part takes whatever the shown first one leaves.
+function UI.SplitShown(total, first)
+    local size = math.max(math.abs(total), math.abs(first), math.abs(total - first))
+    local whole = size >= 1000000
+    local unit = whole and 10000 or (size >= 100 and 100 or 1)
+    local function cut(v) return (v < 0 and -1 or 1) * math.floor(math.abs(v) / unit) * unit end
+    local shown = cut(first)
+    return shown, cut(total) - shown, whole
+end
+
 function UI.MakeDraggable(frame, isLockedFn, onMoved, onDragStart)
     frame:EnableMouse(true)
     frame:SetMovable(true)

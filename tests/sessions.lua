@@ -65,8 +65,9 @@ return function(test, eq, boot)
         n.Tracker.ResetSession()
         n.db.prices.deductRepairs = true
         eq(n.RunReview.SessionRows()[1].total, 60000)
-        eq(n.RunReview.SessionRows()[1].safeGph, 100000)
+        eq(n.RunReview.SessionRows()[1].safeGph, 60000, "the safe part of the bar never outgrows the rate beside it")
         n.db.prices.deductRepairs = false
+        eq(n.RunReview.SessionRows()[1].safeGph, 100000)
         eq(n.RunReview.SessionRows()[1].total, 100000)
         table.insert(n.db.sessionLog, 1, { at = "gestern" })
         table.insert(n.db.sessionLog, false)

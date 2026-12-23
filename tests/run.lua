@@ -7357,6 +7357,7 @@ dofile("tests/instances.lua")(test, eq, boot)
 dofile("tests/sessions.lua")(test, eq, boot)
 dofile("tests/actions.lua")(test, eq, boot, registerSulthrazeItems)
 dofile("tests/perf_regressions.lua")(test, eq, boot)
+dofile("tests/costs.lua")(test, eq, boot)
 
 if failed > 0 then
     io.stderr:write(("\n%d passed, %d FAILED\n"):format(passed, failed))

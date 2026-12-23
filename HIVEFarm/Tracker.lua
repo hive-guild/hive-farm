@@ -1140,7 +1140,10 @@ local function resumeActiveRunForSession(now)
     end
 end
 
-function Tracker.StartSession()
+function Tracker.StartSession(auto)
+    -- Pressing Start makes it the player's own session. A refused entrance may only take
+    -- back what started, paused and resumed entirely by itself.
+    if not auto then clearAutoStart() end
     local s = ensureSession()
     local now = ns.Now()
     local changed = false
@@ -1319,7 +1322,7 @@ function Tracker.CheckIdleAutoPause(inFarm, now)
         end
     else
         if not s.running and s.autoPauseReason ~= nil then
-            Tracker.StartSession()
+            Tracker.StartSession(true)
             return true
         end
     end
@@ -3567,8 +3570,10 @@ function Tracker.OnItemDataLoaded(itemID, success)
         end
     end
     if not waiting and not standalone and not darkProxyRefresh then return end
+    -- TSM, aux and Auctioneer never report new prices. This is when a vendor price
+    -- remembered from before they were ready gets replaced.
+    ns.Prices.InvalidateCache()
     if darkProxyRefresh then
-        ns.Prices.InvalidateCache()
         pendingItemLoads[itemID] = nil
         Tracker.RevalueAllItems(false)
     elseif waiting then

@@ -410,7 +410,10 @@ function M.CreateEnv(opts)
     env.UnitIsDeadOrGhost = function() return state.deadOrGhost end
     env.UnitIsAFK = function() return state.afk end
     env.IsResting = function() return state.resting end
-    env.issecretvalue = function(v) return v ~= nil and state.secretValues[v] == true end
+    env.issecretvalue = function(v)
+        state.secretChecks = (state.secretChecks or 0) + 1
+        return v ~= nil and state.secretValues[v] == true
+    end
     env.CanMerchantRepair = function() return true end
     env.IsInInstance = function() return state.inInstance, state.instanceType end
     env.GetInstanceInfo = function()

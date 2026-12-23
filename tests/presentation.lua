@@ -205,8 +205,8 @@ return function(test, eq, boot)
             local lines = table.concat(e.GameTooltip.lines, "\n")
             assert(lines:find(n.L.STATS_CONFIRMED, 1, true), "the tooltip names the safe part")
             assert(lines:find("-1g 50s*", 1, true), lines)
-            local _, starred = lines:gsub("%-1g 50s%*", "")
-            assert(starred >= 2, "the net row and the goal row alike: " .. lines)
+            assert(lines:find("-1g 50s 00c*", 1, true),
+                "the net row carries the star like the goal row: " .. lines)
             local said
             local origPrint = n.Print
             n.Print = function(text) said = text end
@@ -223,7 +223,7 @@ return function(test, eq, boot)
             eq(hud.gph._textColor[1], n.UI.COLOR.emberRim[1])
             eq(hud.gphUnit:GetText(), "/h*")
             eq(hud.splitLbl1:GetText(), n.L.STATS_SORT_SAFE)
-            eq(hud.splitVal1:GetText(), "2g 00s")
+            eq(hud.splitVal1:GetText(), "-11g 00s", "2g safe less 13g repairs")
             eq(hud.splitVal2:GetText(), "9g 50s")
             eq(session.kpis[2].val:GetText(), "-1g 50s*")
             eq(session.kpis[3].val:GetText(), "2g 00s")

@@ -577,8 +577,8 @@ local function snapshot(current, gaps, seq, useIncremental)
             local hasLocked, hasLoot, hasGray = false, false, false
             for slot = 1, slots do
                 local ok, info = pcall(getInfo, bag, slot)
-                if not ok or info ~= nil then
-                    local infoSecret = ok and ns.IsSecret(info)
+                local infoSecret = ok and ns.IsSecret(info)
+                if not ok or infoSecret or info ~= nil then
                     local readable = ok and not infoSecret and type(info) == "table"
                     local id = readable and info.itemID
                     if not ns.PlainNum(id) or id <= 0 then

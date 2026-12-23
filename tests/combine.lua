@@ -790,6 +790,30 @@ return function(test, eq, boot, registerItems)
             eq(e.state.equipment[17], nil)
         end
 
+        -- 4b) The same swap, but the client empties slot 16 before the sword shows up in slot 17
+        for _, wait in ipairs({ 1, 20 }) do
+            local e, _, items = pair()
+            local _, _, sul = registerItems(e)
+            local twoHand = weaponItem(e, 19364, "Ashkandi", "Item-2h-late")
+            e.state.equipment[16] = twoHand
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+            local jang = items[2]
+            e.state.equipment[16], items[5] = nil, twoHand
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, false)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.state.now = e.state.now + wait
+            e.state.equipment[17], items[2] = jang, nil
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 17, true)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.state.equipment[17] = nil
+            items[1] = nil
+            items[3] = { itemID = 9372, stackCount = 1, hyperlink = sul, quality = 4, isBound = true, guid = "Item-sul-late" }
+            e.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-late", 11654)
+            e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 17, false)
+            eq(e.state.equipment[16] and e.state.equipment[16].guid, wait == 1 and "Item-2h-late" or nil,
+                "only a two-hander that just left comes back, after " .. wait .. "s")
+        end
+
         -- 5) Bank close (BAG_CONTEXT_CHANGED) triggers deferred restore immediately, and stale spell-only arm disarms after 3s
         do
             local e, _, items = pair()
@@ -810,6 +834,22 @@ return function(test, eq, boot, registerItems)
             e.state.equipment[16], items[4] = nil, e.state.equipment[16]
             e.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, false)
             eq(e.state.equipment[16], nil, "disarmed stale spell success does not misfire on later unequip")
+
+            -- Without any event in between, taking the sword off is the first thing the addon hears
+            do
+                local e2, _, items2 = pair()
+                registerItems(e2)
+                e2.state.equipment[16] = weaponItem(e2, 19364, "Ashkandi", "Item-quiet-16")
+                e2.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+                items2[2], e2.state.equipment[16] = e2.state.equipment[16], items2[2]
+                e2.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, true)
+                e2.FireEvent("BAG_UPDATE_DELAYED")
+                e2.FireEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-quiet", 11654)
+                e2.state.now = e2.state.now + 20
+                e2.state.equipment[16], items2[4] = nil, e2.state.equipment[16]
+                e2.FireEvent("PLAYER_EQUIPMENT_CHANGED", 16, false)
+                eq(e2.state.equipment[16], nil, "a sword taken off by hand brings no old weapon back")
+            end
 
             -- Re-equip Jang'thraze and test bank close recovery
             e.state.equipment[16] = sword
