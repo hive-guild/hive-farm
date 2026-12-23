@@ -223,8 +223,8 @@ def build(preview, out, only=None):
             "ready": "hud-compact-a-ready", "stats": "window-stats-recap",
             "clam": "hud-micro-f-open", "combine": "hud-micro-combine",
         }.items()}
-        show.require_labels(preview, names["compact"], "16g 66s*", "11:50", "52g 74s")
-        show.require_labels(preview, names["split"], "31g 67s", "21g 07s", "52g 74s")
+        show.require_labels(preview, names["compact"], "16g 66s*", "11:50", "52g 74s*")
+        show.require_labels(preview, names["split"], "31g 67s", "21g 07s", "52g 74s*")
         show.require_labels(preview, names["stats"], "Zul'Farrak", "12g 57s*")
         show.require_labels(preview, names["split"], "Erhalten 13g 38s" if de else "Received 13g 38s")
         show.require_labels(preview, names["pace"], "4/5", "10:15", "Entzaubern" if de else "Disenchant")

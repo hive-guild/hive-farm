@@ -937,8 +937,22 @@ function UI.Toggle(parent, width, label, subtext, getVal, setVal, rowHeight)
         setVal(not getVal())
         sync()
     end
-    local function enter() hovered = true; sync() end
-    local function leave() hovered = false; sync() end
+    local function enter()
+        hovered = true
+        sync()
+        local tip = row.tip and _G.GameTooltip
+        if not tip then return end
+        tip:SetOwner(row, UI.TipAnchor(row, "SIDE"))
+        tip:ClearLines()
+        UI.TipHeader(tip, label, COLOR.text)
+        tip:AddLine(row.tip, COLOR.text2[1], COLOR.text2[2], COLOR.text2[3], true)
+        tip:Show()
+    end
+    local function leave()
+        hovered = false
+        sync()
+        if row.tip and _G.GameTooltip then _G.GameTooltip:Hide() end
+    end
     sw:SetScript("OnClick", flip)
     row:SetScript("OnClick", flip)
     sw:SetScript("OnEnter", enter)

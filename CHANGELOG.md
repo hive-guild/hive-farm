@@ -9,7 +9,7 @@ HIVE Farm explained itself too much. Window, HUD and tooltips got a good clear-o
 - **New look:** The window now matches HIVE Guild Tools and HIVE Combat, with clear headings and red switches. Everything is still in the same four tabs.
 - **Way fewer words:** Short names, short tooltips, and no more lines that repeat the label.
 - **Calmer HUD:** You see your gold per hour and what the session is worth. The split into safe and estimated gold, and what you've received, is still in the tooltip. Want it back in the HUD? Turn on **HUD → Earnings split**.
-- **Start by itself:** Turn on **HUD → Start in instances** and a new session begins when you enter an instance. It's off unless you want it, and it never undoes a pause you made yourself.
+- **Start by itself:** Turn on **HUD → Start in instances** and a fresh session starts when you go in. It's off unless you want it, and a session you paused yourself stays paused.
 - **Stats:** One switch takes you from your spots to your past sessions.
 - **Prices:** Only the price addons you have are in the list. The rest share one line below it. The switch for Demonic Runes is now under **Prices → Item rules**.
 - **No more "Near the limit":** The count and the bar already say it. At five instances you still see when the next one is free.
@@ -23,7 +23,7 @@ HIVE Farm hat zu viel erklärt. Fenster, HUD und Tooltips sind jetzt ordentlich 
 - **Neuer Look:** Das Fenster passt jetzt zu HIVE Guild Tools und HIVE Combat, mit klaren Überschriften und roten Schaltern. Alles liegt weiter in denselben vier Reitern.
 - **Viel weniger Text:** Kurze Namen, kurze Tooltips und keine Zeilen mehr, die nur den Namen wiederholen.
 - **Ruhigeres HUD:** Du siehst dein Gold pro Stunde und den Wert der Session. Was davon sicher, geschätzt und schon erhalten ist, steht weiter im Tooltip. Willst du es wieder im HUD, schalte **HUD → Aufschlüsselung** ein.
-- **Startet auch von selbst:** Mit **HUD → In Instanzen automatisch starten** beginnt eine neue Session, sobald du eine Instanz betrittst. Das ist aus, bis du es einschaltest, und deine eigene Pause bleibt immer bestehen.
+- **Startet auch von selbst:** Mit **HUD → In Instanzen automatisch starten** startet eine frische Session, sobald du reingehst. Das ist aus, bis du es einschaltest, und eine Session, die du selbst pausiert hast, bleibt pausiert.
 - **Statistik:** Ein Schalter wechselt zwischen deinen Spots und den letzten Sessions.
 - **Preise:** In der Liste stehen nur noch die Preis-Addons, die du hast. Der Rest teilt sich eine Zeile darunter. Den Schalter für Dämonische Runen findest du jetzt unter **Preise → Item-Regeln**.
 - **Kein „Fast am Limit“ mehr:** Zahl und Balken sagen das schon. Bei fünf Instanzen siehst du weiter, wann die nächste frei wird.

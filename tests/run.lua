@@ -1620,14 +1620,14 @@ test("instance run timer pause, slim 2-row micro bar and safe Blizzard icon SetT
     end
     assert(compactBox ~= nil and microBox ~= nil, "compactBox and microBox found")
     eq(compactBox.goalRow:IsShown(), true, "inline Gold Goal row visible in compact tile")
-    assert(compactBox.goalTargetFs:GetText():find("/ 50g", 1, true), "inline Gold Goal shows X / 50g")
+    eq(compactBox.goalTxt:GetText(), "50g", "inline Gold Goal names the target")
     compactBox.goalRow:Click()
     eq(compactBox.goalEdit:IsShown(), true, "clicking Gold Goal row opens inline editor")
     compactBox.goalEdit:SetText("200")
     compactBox.goalEdit._scripts.OnEnterPressed(compactBox.goalEdit)
     eq(nsD.db.hud.goldGoal, 200, "inline Gold Goal editor updates goldGoal live to 200g")
     eq(compactBox.goalEdit:IsShown(), false, "inline Gold Goal editor closes after Enter")
-    assert(compactBox.goalTargetFs:GetText():find("/ 200g", 1, true), "inline Gold Goal readout updates to / 200g")
+    eq(compactBox.goalTxt:GetText(), "200g", "inline Gold Goal follows the edit")
     nsD.db.hud.goldGoal = 50
     nsD.HUD.Refresh()
     eq(compactBox.runIco._texture, 236406, "compact run row uses Chief Ukorz's native icon")
@@ -2531,6 +2531,7 @@ test("Context Bag Action priority (Junk > DE > Open), safety guards and combat-l
     junkBtn:Click("LeftButton")
     eq(#env.state.deletedItems, 0, "the first click is a preview")
     eq(junkBtn.label:GetText(), ns.L.JUNK_CONFIRM, "asks before deleting")
+    eq(junkBtn._bgCol, ns.UI.COLOR.emberSol, "red while the next click deletes")
     junkBtn:Click("LeftButton")
     eq(#env.state.deletedItems, 1, "1 gray stack deleted")
     eq(env.state.deletedItems[1].slot, 3, "exact cheapest gray stack deleted")
@@ -5039,6 +5040,14 @@ test("Recent runs history, accurate runCopper, voluntary chat share and Session 
 
     -- Solo without guild -> local fallback only (NEVER auto-spam /say or /trade!)
     local chatBefore = #env.state.chat
+    local said
+    local origPrint = ns.Print
+    ns.Print = function(text) said = text end
+    ns.Tracker.ShareSummary(nil, "run", { name = "Zul'Farrak", duration = 600, copper = 10000 })
+    eq(said, ns.L.MSG_SHARE_LOCAL_PAST, "the guild command would share the current session instead")
+    ns.Tracker.ShareSummary(nil, "session")
+    eq(said, ns.L.MSG_SHARE_LOCAL)
+    ns.Print = origPrint
     local okSolo, chanSolo = ns.Tracker.ShareSummary(nil, "session")
     eq(okSolo, false, "solo without guild falls back to local print")
     eq(chanSolo, "LOCAL", "solo resolved channel is LOCAL")
@@ -5236,6 +5245,7 @@ test("auxForever (AuxForeverAPI + stale + legacy fallback), GoldwrightAPI v3 + c
             GetUsualPrice = function() return usualP, usualAge end,
         }
         eq(ns.Prices.IsAvailable("aux"), false, "AuxForeverAPI.IsReady() == false hides aux even when _G.aux = {} exists")
+        eq(ns.Prices.IsInstalled("aux"), true)
 
         auxReady = true
         eq(ns.Prices.IsAvailable("aux"), true, "AuxForeverAPI.IsReady() == true reports aux available")
@@ -5330,6 +5340,7 @@ test("auxForever (AuxForeverAPI + stale + legacy fallback), GoldwrightAPI v3 + c
             RegisterCallback = function(ev, fn) gwCallbacks[ev] = fn end,
         }
         eq(ns.Prices.IsAvailable("goldwright"), false, "Goldwright unavailable while IsReady() == false")
+        eq(ns.Prices.IsInstalled("goldwright"), true, "loaded without prices yet, it stays in the list")
         gwReady = true
         eq(ns.Prices.IsAvailable("goldwright"), true, "Goldwright available once IsReady() == true")
 
@@ -7086,6 +7097,8 @@ test("AHDB direct pricing (Forever v2.x, suffixes, DE, live refresh, legacy) & T
         adb.sv = nil
         env.AuctionDB = adb
         eq(ns.Prices.IsAvailable("ahdb"), false, "AHDB reports unavailable before sv.houses is initialized")
+        eq(ns.Prices.IsInstalled("ahdb"), true)
+        eq(ns.Prices.IsInstalled("tsm"), false, "an addon that isn't there does not")
         local deLoadVal, _, deLoadStatus = ns.Prices.GetDisenchantValue(rareLink, 15101)
         eq(deLoadVal, nil, "loading AHDB has no DE estimate yet")
         eq(deLoadStatus, "missing", "loading AHDB keeps missing status rather than vendor-only")

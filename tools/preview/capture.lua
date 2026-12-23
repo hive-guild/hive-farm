@@ -426,7 +426,7 @@ local ITEMS = {
     [15234] = { "Stiefel des Affen", "Boots of the Monkey", 2, 132539, 8000, 2, 4, 9000, 25000 },
     [10002] = { "Gürtel des Ödnisläufers", "Wastewalker Belt", 2, 132493, 7000, 2, 4, 8000, 22000 },
     [647]   = { "Schicksal", "Destiny", 4, 135317, 35000, 2, 2, 4350000 },
-    [7973]  = { "Großmaulmuschel", "Big-mouth Clam", 1, 134433, 0, 0, 15, nil },
+    [7973]  = { "Großmaulmuschel", "Big-mouth Clam", 1, 134433, 0, 0, 15, 1800 },
 }
 
 local QCOL = { [0] = "9d9d9d", [1] = "ffffff", [2] = "1eff00", [3] = "0070dd", [4] = "a335ee" }

@@ -1,6 +1,6 @@
 <p style="font-size:18px;line-height:1.5"><strong>What did your last hour of farming really pay?</strong> HIVE Farm shows gold per hour, loot value and run time while you farm gold in WoW Forever. Afterwards you can see which dungeon or open-world spot paid best, and sell or disenchant the loot with one click.</p>
 
-<p>Type <strong>/hf start</strong> before your first pull. That's all the setup you need. HIVE Farm can also start by itself when you enter a dungeon, if you turn that on. Vendor prices work right away, and auction prices join in if you use a price addon.</p>
+<p>Type <strong>/hf start</strong> before your first pull. That's all the setup you need. If you like, HIVE Farm starts a fresh session by itself when you enter a dungeon. Vendor prices work right away, and auction prices join in if you use a price addon.</p>
 
 <h2>Find the farm that pays best</h2>
 
@@ -31,7 +31,7 @@
 
 <h2>Numbers you can trust</h2>
 
-<p>Looted coins and vendor value count as safe gold. Everything that depends on the auction house carries an asterisk. Type <strong>/hf gold</strong> to see what you have been paid so far, down to the last copper. That's income before expenses.</p>
+<p>Looted coins and vendor value count as safe gold. In the HUD, an asterisk marks every value that includes auction estimates. Type <strong>/hf gold</strong> to see what you have been paid so far, down to the last copper. That's income before expenses.</p>
 
 <p>Prices come from <strong>TradeSkillMaster</strong>, <strong>Auctionator</strong>, <strong>NaowhForever</strong>, <strong>Goldwright</strong>, <strong>AuctionDB (AHDB)</strong>, <strong>Auctioneer</strong>, <strong>auxForever</strong> or the vendor, in the order you choose. Right-click any drop to give it your own price, or 0g for clams you open anyway.</p>
 

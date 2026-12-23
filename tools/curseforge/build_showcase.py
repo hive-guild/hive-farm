@@ -233,7 +233,7 @@ def window(title, panel, rows, *, width=1400):
 # ---------- the pictures ----------
 def cover(d):
     name = "hud-compact-recap-enUS"
-    require_labels(d, name, "62g", "/h*", "52g 74s", "00:51:08", "4/5")
+    require_labels(d, name, "62g", "/h*", "52g 74s*", "00:51:08", "4/5")
     page = scenery(SIZE, .95, .5)
     shade(page, (0, 0, 1900, SIZE[1]), .98, 0)
     shade(page, (0, 1000, *SIZE), 0, .72, sideways=False)
@@ -274,7 +274,7 @@ def sessions(d):
     return window("Your last 30 sessions", crop_exact(d, name), (
         ("Spot and time", "Press New and the finished session joins the list."),
         ("Gold received", "What you've really been paid, next to what the loot was worth."),
-        ("Share it", "Shift-click a session to post it to your group or guild."),
+        ("Share it", "Shift-click a session to post it to your party or raid."),
     ))
 
 
@@ -372,7 +372,7 @@ def timer(d):
 def layouts(d):
     tile, bar, bare = "hud-compact-recap-enUS", "hud-micro-recap-enUS", "hud-compact-d2-frameless-instance-enUS"
     for name in (tile, bar):
-        require_labels(d, name, "62g", "52g 74s", "4/5")
+        require_labels(d, name, "62g", "52g 74s*", "4/5")
     return side_by_side("Tile, bar or no frame at all", (
         (crop_exact(d, tile), True, "Compact tile", "Everything at a glance."),
         (crop_exact(d, bar), True, "Micro bar", "The same run, a third of the height."),

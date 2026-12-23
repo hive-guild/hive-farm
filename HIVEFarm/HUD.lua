@@ -757,7 +757,6 @@ local function buildCompact(parent)
     f.junkBtn = UI.ActionButton(f.deSlot, TILE_W - 20, 26, "clear", "", "stone", clickJunk)
     f.junkBtn:HookScript("OnHide", clearJunk)
     f.junkBtn:SetPoint("TOPLEFT", f.deSlot, "TOPLEFT", 0, 0)
-    f.junkBtn:SetPalette(C.stone2, C.stone3, C.edge, C.text3, C.text, C.text2, 0.80, 0.90)
     f.junkBtn:HookScript("OnEnter", function(self)
         if ns.BagActions and ns.BagActions.ShowJunkTooltip then
             ns.BagActions.ShowJunkTooltip(self)
@@ -1340,7 +1339,6 @@ local function buildMicro(parent)
     f.junkBtn = UI.ActionButton(f.deSlot, MICRO_BASE_W - 12, 24, "clear", "", "stone", clickJunk)
     f.junkBtn:HookScript("OnHide", clearJunk)
     f.junkBtn:SetPoint("TOPLEFT", f.deSlot, "TOPLEFT", 0, 0)
-    f.junkBtn:SetPalette(C.stone2, C.stone3, C.edge, C.text3, C.text, C.text2, 0.80, 0.90)
     f.junkBtn:HookScript("OnEnter", function(self)
         if ns.BagActions and ns.BagActions.ShowJunkTooltip then
             ns.BagActions.ShowJunkTooltip(self)
@@ -1666,6 +1664,13 @@ local function updatePips(pips, count, frameless)
     end
 end
 
+-- The star says that part of the value still depends on the auction house.
+local function totalText(shownTotal, stats, wholeGold)
+    local txt = wholeGold and shownTotal >= 10000 and ("%dg"):format(math.floor(shownTotal / 10000))
+        or ns.FormatGold(shownTotal, true)
+    return stats.ahEstCopper > 0 and txt .. "*" or txt
+end
+
 local function styleCompactButtons(f, stats, confirming, frameless)
     local L = ns.L
     if stats.running then
@@ -1774,7 +1779,13 @@ local function syncHudActionButton(f, hudAct, frameless)
             clearJunk(btn)
         end
         btn._junk = item
-        btn:SetFrameless(frameless)
+        -- Armed, the next click deletes: as red as New when it asks.
+        if btn._confirmJunk then
+            btn:SetPalette(C.emberSol, C.emberHover, C.emberRim, C.emberRim, C.white, C.white, 0.90)
+        else
+            btn:SetPalette(C.stone2, C.stone3, C.edge, C.text3, C.text, C.text2, 0.80, 0.90)
+        end
+        btn:SetFrameless(frameless and not btn._confirmJunk)
         btn:SetItemAction(junkIco, btn._confirmJunk and L.JUNK_CONFIRM or L.HUD_DROP_JUNK_NAME,
             ns.FormatGold(val, true), UI.MoneyColor(val, false))
         f.junkBtn:RefreshLayout()
@@ -1884,7 +1895,7 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
     local pendingNote = cfg.showSessionTotal and stats.pendingCount > 0
     f.totalLbl:SetShown(pendingNote)
     if cfg.showSessionTotal then
-        f.totalVal:SetText(ns.FormatGold(shownTotal, true))
+        f.totalVal:SetText(totalText(shownTotal, stats))
         local tc = (isLiveOrData and shownTotal ~= 0) and UI.MoneyColor(shownTotal, false) or (fl and C.text2 or C.textDim)
         f.totalVal:SetTextColor(tc[1], tc[2], tc[3], 1)
         f.totalLbl:SetText(L.PRICE_PENDING)
@@ -1956,9 +1967,11 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
         f.goalRow:ClearAllPoints()
         f.goalRow:SetPoint("TOPLEFT", f.gphBlock, "TOPLEFT", 11, -(wellH - 2))
         f.goalIco:SetVertexColor(icoCol[1], icoCol[2], icoCol[3], 1)
-        f.goalTxt:SetText(ns.FormatGold(shownTotal, true))
+        -- The session value stands right above, unless it is switched off.
+        local target = ("%dg"):format(goalGold)
+        f.goalTxt:SetText(cfg.showSessionTotal and target or totalText(shownTotal, stats))
         f.goalTxt:SetTextColor(txtCol[1], txtCol[2], txtCol[3], 1)
-        f.goalTargetFs:SetText(("/ %dg"):format(goalGold))
+        f.goalTargetFs:SetText(cfg.showSessionTotal and "" or "/ " .. target)
         f.goalTargetFs:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
         hudCache.goalPct, hudCache.goalMinutes = pct, ns.GoalMinutes(shownTotal, shownGph)
         f.goalPct:SetText(goalProgress(pct, hudCache.goalMinutes))
@@ -2295,13 +2308,11 @@ local function layoutMicro(stats, run, lockCount, nextFreeIn, now)
         f.total:SetWidth(0)
         if goalGold > 0 then
             local reached = shownTotal >= goalGold * 10000
-            local curStr = (shownTotal >= 10000) and ("%dg"):format(math.floor(shownTotal / 10000))
-                or ns.FormatGold(shownTotal, true)
-            f.total:SetText(("%s/%dg"):format(curStr, goalGold))
+            f.total:SetText(("%s/%dg"):format(totalText(shownTotal, stats, true), goalGold))
             local tc = reached and C.okText or (shownTotal ~= 0 and UI.MoneyColor(shownTotal, false) or metaCol)
             f.total:SetTextColor(tc[1], tc[2], tc[3], 1)
         else
-            f.total:SetText(ns.FormatGold(shownTotal, true))
+            f.total:SetText(totalText(shownTotal, stats))
             local tc = (isLiveOrData and shownTotal ~= 0) and UI.MoneyColor(shownTotal, false) or (fl and C.text2 or C.textDim)
             f.total:SetTextColor(tc[1], tc[2], tc[3], 1)
         end
@@ -2415,7 +2426,7 @@ local function layoutMicro(stats, run, lockCount, nextFreeIn, now)
             -- A partial goal like "13,707g/2…" is misleading. Keep the amount
             -- and progress line here, with the full target in the tooltip.
             if goalGold > 0 then
-                f.total:SetText(ns.FormatGold(shownTotal, true))
+                f.total:SetText(totalText(shownTotal, stats))
                 if measureTextW(f.total, 20) > availTotW then
                     f.total:SetText(("%d%%"):format(math.max(0, math.min(100, math.floor(shownTotal / (goalGold * 100) + 0.5)))))
                 end

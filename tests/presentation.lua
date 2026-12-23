@@ -194,14 +194,22 @@ return function(test, eq, boot)
             e.FireEvent("CHAT_MSG_MONEY", locale == "deDE" and "Ihr plündert 2 Gold." or "You loot 2 Gold.")
             e.state.now = e.state.now + 600
             n.Tracker.AddRepairCost(130000)
-            eq(hud.totalVal:GetText(), "-1g 50s")
+            eq(hud.totalVal:GetText(), "-1g 50s*")
+            n.db.hud.goldGoal = 50
+            n.Emit("HUD_CHANGED")
+            eq(hud.goalTxt:GetText(), "50g", "the value above is not said twice")
+            n.db.hud.showSessionTotal = false
+            n.Emit("HUD_CHANGED")
+            eq(hud.goalTxt:GetText() .. " " .. hud.goalTargetFs:GetText(), "-1g 50s* / 50g")
+            n.db.hud.showSessionTotal, n.db.hud.goldGoal = true, 0
+            n.Emit("HUD_CHANGED")
             eq(hud.gph:GetText(), "-9g 00s")
             eq(hud.gph._textColor[1], n.UI.COLOR.emberRim[1])
             eq(hud.gphUnit:GetText(), "/h*")
             eq(hud.splitLbl1:GetText(), n.L.STATS_SORT_SAFE)
             eq(hud.splitVal1:GetText(), "2g 00s")
             eq(hud.splitVal2:GetText(), "9g 50s")
-            eq(session.kpis[2].val:GetText(), "-1g 50s")
+            eq(session.kpis[2].val:GetText(), "-1g 50s*")
             eq(session.kpis[3].val:GetText(), "2g 00s")
             n.HandleSlash("stats")
             local stats = find(e, "colHeads")
@@ -216,7 +224,7 @@ return function(test, eq, boot)
             eq(stats.rows[1].val:GetText(), "2g 00s", "safe-only sort uses safe total")
             n.db.prices.deductRepairs = false
             n.Emit("TRACKER_UPDATED")
-            eq(hud.totalVal:GetText(), "11g 50s")
+            eq(hud.totalVal:GetText(), "11g 50s*")
             hud.gphBlock._scripts.OnEnter(hud.gphBlock)
             assert(not table.concat(e.GameTooltip.lines):find(n.L.REPAIRS, 1, true))
         end
@@ -397,6 +405,19 @@ return function(test, eq, boot)
         eq(n.db.session.running, false, "nothing starts in the open world")
         visit(e, 209, "Zul'Farrak")
         eq(n.db.session.running, true)
+
+        -- New inside, then death: the way back in is an entrance too, the run keeps its clock.
+        n.Tracker.ResetSession(false)
+        eq(n.db.session.running, false)
+        e.state.now = e.state.now + 60
+        e.state.deadOrGhost = true
+        visit(e)
+        eq(n.db.run.corpsePaused, true)
+        e.state.deadOrGhost = false
+        visit(e, 209, "Zul'Farrak")
+        eq(n.db.run.corpsePaused, false)
+        eq(n.db.session.running, true)
+        eq(n.db.run.sessionPaused, false)
     end)
 
     test("A running instance clock explains when loot starts, with matching pause and resume actions", function()

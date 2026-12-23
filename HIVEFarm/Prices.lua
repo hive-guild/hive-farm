@@ -83,6 +83,13 @@ function Prices.IsAvailable(key)
     return false
 end
 
+-- These three can be loaded without prices yet: fresh from the first scan, or still reading their data. They stay in
+-- the list meanwhile, where they can be sorted and switched off.
+local READY_LATER = { goldwright = "GoldwrightAPI", ahdb = "AuctionDB", aux = "AuxForeverAPI" }
+function Prices.IsInstalled(key)
+    return Prices.IsAvailable(key) or READY_LATER[key] ~= nil and type(_G[READY_LATER[key]]) == "table"
+end
+
 function Prices.InvalidateCache()
     for k in pairs(cache) do cache[k] = nil end
     for k in pairs(otherProfession) do otherProfession[k] = nil end

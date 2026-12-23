@@ -878,7 +878,8 @@ local function buildSessionTab(parent)
         -- KPI 1: GPH + rate/goal subline (currency-graded color: gold >= 1g, silver < 1g, copper < 1s)
         local gphStr = ns.FormatGPH(shownGph)
         p.kpis[1].val:SetText(gphStr)
-        p.kpis[1].unit:SetText(L.GPH_SUFFIX .. (stats.ahEstCopper > 0 and "*" or ""))
+        local star = stats.ahEstCopper > 0 and "*" or ""
+        p.kpis[1].unit:SetText(L.GPH_SUFFIX .. star)
         local gphCol = (shownGph ~= 0) and UI.MoneyColor(shownGph, true) or C.textDim
         p.kpis[1].val:SetTextColor(gphCol[1], gphCol[2], gphCol[3], 1)
         if gg > 0 then
@@ -906,7 +907,7 @@ local function buildSessionTab(parent)
 
         local costs = stats.deductedCosts
         p.kpis[2].lbl:SetText((ns.Upper(costs > 0 and L.KPI_NET or L.KPI_SESSION)))
-        p.kpis[2].val:SetText(ns.FormatGold(stats.net, true))
+        p.kpis[2].val:SetText(ns.FormatGold(stats.net, true) .. star)
         local amountCol = stats.net ~= 0 and UI.MoneyColor(stats.net, false) or C.textDim
         p.kpis[2].val:SetTextColor(amountCol[1], amountCol[2], amountCol[3], 1)
         if costs > 0 then
@@ -919,8 +920,7 @@ local function buildSessionTab(parent)
         if stats.pendingCount > 0 then
             p.kpis[3].sub:SetText(L.PRICE_PENDING .. " · " .. stats.pendingCount)
         else
-            local mark = stats.ahEstCopper > 0 and "*" or ""
-            p.kpis[3].sub:SetText(L.GOLD_UNSOLD_SHORT:format(ns.FormatGold(stats.unsoldCopper, true)) .. mark)
+            p.kpis[3].sub:SetText(L.GOLD_UNSOLD_SHORT:format(ns.FormatGold(stats.unsoldCopper, true)) .. star)
         end
         local subCol = stats.pendingCount > 0 and C.amber or C.text3
         p.kpis[3].sub:SetTextColor(subCol[1], subCol[2], subCol[3], 1)
@@ -2431,7 +2431,7 @@ local function buildPricesTab(parent)
         srcCount = 0
         for i = 1, #prio do
             local key = prio[i]
-            if key == "vendor" or ns.Prices.IsAvailable(key) then
+            if ns.Prices.IsInstalled(key) then
                 srcCount = srcCount + 1
                 local r = p.srcRows[srcCount]
                 local on = key == "vendor" or ns.db.prices.enabled[key] ~= false
@@ -2536,6 +2536,7 @@ local function buildHudTab(parent)
     p.tAutoStart = behave:Add(UI.Toggle(behave, behave.inner, L.OPT_AUTO_START, nil,
         function() return ns.db.hud.autoStart == true end,
         function(v) ns.db.hud.autoStart = v; changed() end))
+    p.tAutoStart.tip = L.OPT_AUTO_START_TIP
     p.tAutoPause = behave:Add(UI.Toggle(behave, behave.inner, L.OPT_AUTO_PAUSE, nil,
         function() return ns.db.hud.autoPauseIdle end,
         function(v)

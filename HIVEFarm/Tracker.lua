@@ -3877,7 +3877,8 @@ function Tracker.ShareSummary(channel, kind, runEntry)
     elseif unavail then
         ns.Print((L.MSG_SHARE_NO_CHAN or "Channel (%s) isn't active right now — shown only to you."):format(Tracker.ShareChannelLabel(unavail)))
     elseif not channel or channel == "" or (ns.PlainStr(channel) and channel:lower():match("^%s*(.-)%s*$") == "auto") then
-        ns.Print(L.MSG_SHARE_LOCAL or "Shown only to you (no party or raid — Shift-click or /hf share guild for guild).")
+        -- The command shares the current session, so it is no advice for an earlier run or session.
+        ns.Print(runEntry and L.MSG_SHARE_LOCAL_PAST or L.MSG_SHARE_LOCAL)
     end
     return false, "LOCAL", text
 end
@@ -4094,6 +4095,7 @@ ns.On("INSTANCE_REENTERED", function(instID, name, now, previouslyActive)
     switchActiveZone(ensureSession(), now, "inst:" .. instanceKey(instID, name), name or "Instance", true)
     local r = ns.db and ns.db.run
     if type(r) == "table" and r.instanceID == instID then
+        autoStart()
         Tracker.ResumeRun(now)
     else
         if r then Tracker.FinishRun(now) end
