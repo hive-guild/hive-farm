@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.5.6
+
+### English
+
+- **Tooltips in combat:** Point at your loot, gold per hour, the run timer or your instances in the middle of a fight. A tooltip that's already open stays open when you pull.
+- **More of the HUD in combat:** Sort the loot list, open it up, scroll it or close the HUD without waiting for the fight to end.
+- **Your clicks still reach the game:** Turning the camera and picking a target work right through the rest of the HUD, as before. **HUD → Click-through in combat** controls it.
+
+### Deutsch
+
+- **Tooltips auch im Kampf:** Fahr mitten im Kampf über deine Beute, dein Gold pro Stunde, die Run-Uhr oder deine Instanzen. Ist ein Tooltip schon offen, bleibt er beim Pull offen.
+- **Mehr vom HUD im Kampf:** Sortier die Lootliste, klapp sie auf, scroll darin oder schließ das HUD, ohne das Kampfende abzuwarten.
+- **Deine Klicks landen weiter im Spiel:** Kamera drehen und Ziele anklicken geht wie bisher durch den Rest des HUD hindurch. Einstellen kannst du das unter **HUD → Im Kampf durchklickbar**.
+
 ## 1.5.5
 
 ### English

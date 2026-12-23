@@ -23,6 +23,12 @@
 2. Pausiere im Dungeon von Hand und klick auf **Neu**. Jetzt steht dort **Bereit** mit dem Hinweis auf **Start**, in einer Zeile. Mit **HUD → In Instanzen automatisch starten** läuft die Session auch hier sofort los.
 3. Klick draußen auf **Neu**. Die Session bleibt auf **Bereit**.
 
+## Neu in 1.5.6
+
+1. Fahr im Kampf über eine Zeile der Lootliste, die Rate, die Run-Uhr und die Instanzen. Überall erscheint der Tooltip, in der Kachel und in der Micro-Leiste. Ein schon offener bleibt beim Pull stehen.
+2. Halte dabei die rechte Maustaste auf der Kachel und dreh die Kamera. Klick durch die Kachel auf einen Gegner. Beides kommt im Spiel an.
+3. Sortieren, Aufklappen, Mausrad und das Kreuz gehen im Kampf. Es kommt keine Meldung über eine blockierte Aktion.
+
 ## Schrift im HUD vergleichen
 
 Lass deine aktuelle Session weiterlaufen. Die Hinweise im Menü und in der Kurztour kannst du jederzeit mit `/hf` ansehen. Für die Startzeile warte bis zur nächsten frischen Session.

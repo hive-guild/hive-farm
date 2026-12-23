@@ -430,7 +430,7 @@ local function lootListShown()
 end
 
 local function rowHovered(row)
-    return row ~= nil and row:IsShown() and row:IsMouseEnabled() and row:IsMouseOver()
+    return row ~= nil and row:IsShown() and row:IsMouseOver()
 end
 
 -- While the mouse holds the last row, a fresh drop further down can't light up there. It waits until the mouse leaves.
@@ -1002,12 +1002,12 @@ end
 local function ensureLootRows(f)
     if not f or #f.lootRows > 0 then return end
     local L = ns.L
-    local mouseOn = not lastMousePass
     for i = 1, LOOT_MAX_EXPANDED do
         local r = CreateFrame("Frame", nil, f.lootBlock)
         r:SetSize(TILE_W - 20, 20)
         r:SetPoint("TOPLEFT", 0, -26 - (i - 1) * 22)
-        r:EnableMouse(mouseOn)
+        r:EnableMouse(true)
+        r:SetMouseClickEnabled(not lastMousePass)
         r:RegisterForDrag("LeftButton")
         r:SetScript("OnDragStart", startRootDrag)
         r:SetScript("OnDragStop", stopRootDrag)
@@ -1113,7 +1113,6 @@ local function ensureLootRows(f)
     local sortBtn = CreateFrame("Button", nil, f.lootBlock)
     sortBtn:SetSize(24, 18)
     sortBtn:SetPoint("LEFT", f.lootTitle, "RIGHT", 1, 0)
-    sortBtn:EnableMouse(mouseOn)
     sortBtn.ico = UI.Unsnap(sortBtn:CreateTexture(nil, "ARTWORK"))
     sortBtn.ico:SetSize(14, 14)
     sortBtn.ico:SetPoint("CENTER", 0, 0)
@@ -1141,7 +1140,6 @@ local function ensureLootRows(f)
 
     local expBtn = CreateFrame("Button", nil, f.lootFoot)
     expBtn:SetAllPoints(f.lootFoot)
-    expBtn:EnableMouse(mouseOn)
     expBtn.ico = UI.Unsnap(expBtn:CreateTexture(nil, "ARTWORK"))
     expBtn.ico:SetSize(12, 12)
     expBtn.ico:SetPoint("RIGHT", expBtn, "RIGHT", -2, 0)
@@ -2806,49 +2804,30 @@ local function layoutMicro(stats, run, lockCount, nextFreeIn, now)
     end
 end
 
+-- Tooltips always work. While clicks pass through, a frame only notices the mouse and leaves every button to the game.
+local function hoverMouse(frame, clicks)
+    frame:SetMouseMotionEnabled(true)
+    frame:SetMouseClickEnabled(clicks)
+end
+
 function HUD.ApplyCombatMouse()
     if not root or not ns.db then return end
     local pass = inCombat and ns.db.hud.clickThroughCombat
     if lastMousePass == pass then return end
     lastMousePass = pass
     local on = not pass
-    -- Keep Start/Pause, New (with 2-click Sure? guard), HUD mode swap & options menu clickable mid-fight
-    -- (pure non-secure Lua frames, zero combat taint); the rest of the HUD stays click-through.
+    -- The small buttons and the wheel over the list stay usable mid-fight (pure non-secure Lua frames, zero combat
+    -- taint). The surface between them passes clicks on, so turning the camera or picking a target never gets stuck.
     root:EnableMouse(on)
     if compactBox then
-        compactBox.closeBtn:EnableMouse(on)
-        compactBox.winBtn:EnableMouse(true)
-        compactBox.swapBtn:EnableMouse(true)
-        compactBox.playBtn:EnableMouse(true)
-        compactBox.newBtn:EnableMouse(true)
-        compactBox.resetBtn:EnableMouse(on)
-        compactBox.gphBlock:EnableMouse(on)
-        compactBox.runBlock:EnableMouse(on)
-        if compactBox.lockTipHit then compactBox.lockTipHit:EnableMouse(on) end
-        if compactBox.goalRow then compactBox.goalRow:EnableMouse(on) end
-        if compactBox.junkBtn then compactBox.junkBtn:EnableMouse(on) end
-        if compactBox.lootBlock then
-            compactBox.lootBlock:EnableMouse(on)
-            if compactBox.lootBlock.EnableMouseWheel then compactBox.lootBlock:EnableMouseWheel(on) end
-        end
-        if compactBox.lootExpandBtn then compactBox.lootExpandBtn:EnableMouse(on) end
-        if compactBox.lootSortBtn then compactBox.lootSortBtn:EnableMouse(on) end
-        if pass then ns.LootTip.Hide() end
-        for i = 1, #compactBox.lootRows do
-            compactBox.lootRows[i]:EnableMouse(on)
-        end
+        for _, frame in ipairs({ compactBox.gphBlock, compactBox.runBlock, compactBox.lockTipHit, compactBox.goalRow,
+            compactBox.junkBtn, compactBox.resetBtn }) do hoverMouse(frame, on) end
+        compactBox.lootBlock:EnableMouse(on)
+        for i = 1, #compactBox.lootRows do hoverMouse(compactBox.lootRows[i], on) end
     end
     if microBox then
-        microBox.playBtn:EnableMouse(true)
-        microBox.resetBtn:EnableMouse(on)
-        microBox.swapBtn:EnableMouse(true)
-        microBox.winBtn:EnableMouse(true)
-        microBox.closeBtn:EnableMouse(on)
-        if microBox.gphHit then microBox.gphHit:EnableMouse(on) end
-        if microBox.runHit then microBox.runHit:EnableMouse(on) end
-        if microBox.bagHit then microBox.bagHit:EnableMouse(on) end
-        if microBox.pipBox then microBox.pipBox:EnableMouse(on) end
-        if microBox.junkBtn then microBox.junkBtn:EnableMouse(on) end
+        for _, frame in ipairs({ microBox.gphHit, microBox.runHit, microBox.bagHit, microBox.pipBox,
+            microBox.junkBtn, microBox.resetBtn }) do hoverMouse(frame, on) end
     end
 end
 

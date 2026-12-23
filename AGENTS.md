@@ -20,6 +20,7 @@ Schlankes Gold-per-Hour-, Run-Timer-, Instanz-Lockout- & Smart-Disenchant-Addon 
   - Secure-1-Klick-Buttons (Entzaubern, Öffnen, Kombinieren; alle über `DE.CreateSecureButton`) hängen als eigene `UIParent`-Overlays (niemals als Kind von `HIVEFarmHUD` oder `HIVEFarmWindow`!) mit `RegisterStateDriver("[combat] hide; show")` und werden streng außerhalb des Kampfes positioniert/bewaffnet. So lösen weder HUD-Click-Through noch ESC auf dem Fenster jemals `ADDON_ACTION_BLOCKED` aus.
   - `Disenchant.lua` prüft ausschließlich im laufenden Session-Loot gefallene grüne/blaue Ausrüstung (nie eigenes Vorab-Gear, nie Epics).
   - `ResetInstances()` nur direkt aus einem echten Button-Klick (`OnClick`) und strikt außerhalb des Kampfes, außerhalb der Instanz und als Gruppenleiter/Solo.
+- **HUD im Kampf (Christian, 23.12.2026):** Tooltips, kleine Knöpfe und Mausrad gehen immer. Mit `hud.clickThroughCombat` lassen die Flächen nur Klicks durch (`SetMouseClickEnabled(false)`, `SetMouseMotionEnabled(true)`), nie wieder die ganze Maus abschalten. Gesperrt bleiben Secure-Knöpfe, Reset, Verschieben, Goldziel-Eingabe und Preismenü.
 - **Preisquellen `pcall`-kapseln:** Externe Addons (`TSM_API`, `Auctionator.API.v1`, `NaowhForever.AuctionPrice`, `GoldwrightAPI`, `AuctionDB`, `AucAdvanced`, `AuxForeverAPI`/`aux`) immer geschützt aufrufen; bei Ausfall sauber bis `vendor` durchfallen.
 
 ## Prüfen & Client-Sync

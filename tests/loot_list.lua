@@ -83,6 +83,55 @@ return function(test, eq, boot)
         end
     end)
 
+    test("In combat tooltips, sorting, the long list, the wheel and the cross work while clicks pass through", function()
+        for _, through in ipairs({ true, false }) do
+            local e, n, tile, loot, names, settle = setup()
+            local micro = find(e, "pipBox")
+            for i, id in ipairs({ 14047, 4338, 14344, 12364, 4306, 9999 }) do loot(id, i) end
+            settle()
+            n.db.hud.clickThroughCombat = through
+            e.state.combat = true
+            e.FireEvent("PLAYER_REGEN_DISABLED")
+            eq(e.HIVEFarmHUD:IsMouseClickEnabled(), not through)
+            for name, frame in pairs({ gph = tile.gphBlock, run = tile.runBlock, slots = tile.lockTipHit, goal = tile.goalRow,
+                reset = tile.resetBtn, row = tile.lootRows[1], microGph = micro.gphHit, microRun = micro.runHit,
+                microBags = micro.bagHit, microSlots = micro.pipBox, microReset = micro.resetBtn }) do
+                eq(frame:IsMouseMotionEnabled(), true, name .. " shows its tooltip")
+                eq(frame:IsMouseClickEnabled(), not through, name .. " leaves clicks to the game")
+            end
+            for name, frame in pairs({ sort = tile.lootSortBtn, more = tile.lootExpandBtn, close = tile.closeBtn,
+                microClose = micro.closeBtn }) do eq(frame:IsMouseClickEnabled(), true, name) end
+            eq(tile.lootBlock:IsMouseWheelEnabled(), true)
+
+            local row = tile.lootRows[1]
+            row._scripts.OnEnter(row)
+            eq(e.GameTooltip:IsOwned(row), true)
+            eq(e.GameTooltip.lines[1], row._item.link)
+            loot(row._item.id)
+            eq(e.GameTooltip:IsOwned(row), true, "a drop mid-fight keeps it open")
+            e.state.combat = false
+            e.FireEvent("PLAYER_REGEN_ENABLED")
+            eq(e.GameTooltip:IsOwned(row), true, "and so does the end of the fight")
+            eq(row:IsMouseClickEnabled(), true)
+            e.state.combat = true
+            e.FireEvent("PLAYER_REGEN_DISABLED")
+            row._scripts.OnLeave(row)
+            eq(e.GameTooltip:IsOwned(row), false, "it closes when the mouse leaves")
+
+            settle()
+            local before = names()
+            tile.lootBlock._scripts.OnMouseWheel(tile.lootBlock, -1)
+            assert(names() ~= before, "the wheel scrolls")
+            tile.lootSortBtn:Click()
+            eq(n.db.hud.lootSort, "latest")
+            tile.lootExpandBtn:Click()
+            eq(tile.lootRows[6]:IsShown(), true)
+            tile.closeBtn:Click()
+            eq(n.db.hud.shown, false)
+            eq(e.HIVEFarmHUD:IsShown(), false)
+        end
+    end)
+
     test("The hidden rest of the loot list shows its count and value, and both parts make up all loot", function()
         local e, n, tile, loot, _, settle = setup()
         for i, id in ipairs({ 14047, 4338, 14344, 12364, 4306, 9999 }) do loot(id, i) end
@@ -145,11 +194,12 @@ return function(test, eq, boot)
         eq(names(), "Large Brilliant Shard, Huge Emerald, Broken Fang", "the drop that had to wait gets its moment")
         settle()
         eq(names(), quiet)
-        -- Click-through in combat: the mouse no longer counts
+        -- In combat the row under the mouse stays as well, its tooltip is open
+        loot(4306)
         last._mouseOver = true
         e.state.combat = true
         e.FireEvent("PLAYER_REGEN_DISABLED")
-        loot(4306)
+        loot(9999)
         eq(names(), borrowed)
         e.state.combat = false
         last._mouseOver = false

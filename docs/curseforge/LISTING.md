@@ -2,7 +2,7 @@
 
 [Lokale Vorschau](vorschau.html) · [Plan und Texte](../reichweite/README.md) · [CurseForge-Dateien](https://www.curseforge.com/wow/addons/hive-farm/files/all) · [Changelog](../../CHANGELOG.md)
 
-Die [Datei für 1.5.4](https://www.curseforge.com/wow/addons/hive-farm/files/10560262) gehört zu WoW Forever 1.60.1. Die Vorschau zeigt Beispielwerte und simuliert das Layout von CurseForge und WowUp.
+Die [Datei für 1.5.5](https://www.curseforge.com/wow/addons/hive-farm/files/10560790) gehört zu WoW Forever 1.60.1. Die Vorschau zeigt Beispielwerte und simuliert das Layout von CurseForge und WowUp.
 
 ## Projektfelder
 

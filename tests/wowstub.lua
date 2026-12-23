@@ -38,6 +38,7 @@ local function makeWidget(kind, name, parent, template, state)
         _strata = "MEDIUM",
         _level = 5,
         _mouse = (kind == "Button"),
+        _motion = (kind == "Button"),
         _scripts = {},
         _events = {},
         _points = {},
@@ -111,7 +112,11 @@ local function makeWidget(kind, name, parent, template, state)
     function w:GetFrameStrata() return self._strata end
     function w:SetFrameLevel(l) guardCombat("SetFrameLevel"); self._level = l end
     function w:GetFrameLevel() return self._level end
-    function w:EnableMouse(v) guardCombat("EnableMouse"); self._mouse = v and true or false end
+    function w:EnableMouse(v) guardCombat("EnableMouse"); self._mouse = v and true or false; self._motion = self._mouse end
+    function w:SetMouseClickEnabled(v) guardCombat("SetMouseClickEnabled"); self._mouse = v and true or false end
+    function w:SetMouseMotionEnabled(v) guardCombat("SetMouseMotionEnabled"); self._motion = v and true or false end
+    function w:IsMouseClickEnabled() return self._mouse end
+    function w:IsMouseMotionEnabled() return self._motion end
     function w:IsMouseEnabled() return self._mouse end
     function w:EnableMouseWheel(v) guardCombat("EnableMouseWheel"); self._mouseWheel = v and true or false end
     function w:IsMouseWheelEnabled() return self._mouseWheel end

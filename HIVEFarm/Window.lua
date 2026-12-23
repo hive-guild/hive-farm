@@ -2603,6 +2603,7 @@ local function buildHudTab(parent)
     p.tClick = behave:Add(UI.Toggle(behave, behave.inner, L.OPT_COMBAT_CLICK, nil,
         function() return ns.db.hud.clickThroughCombat end,
         function(v) ns.db.hud.clickThroughCombat = v; changed() end))
+    p.tClick.tip = L.OPT_COMBAT_CLICK_TIP
     p.tLock = behave:Add(UI.Toggle(behave, behave.inner, L.OPT_LOCK_HUD, nil,
         function() return ns.db.hud.locked end,
         function(v) ns.db.hud.locked = v; changed() end))
