@@ -233,7 +233,7 @@ local function accountChanged(event)
                 return
             end
             local got, count = pcall(GetNumBuybackItems)
-            if got and count == #pending.matchedHistory then
+            if got and count < CAP and count == #pending.matchedHistory then
                 local bal = Receipts.Balance()
                 if bal then
                     local hist = pending.matchedHistory

@@ -4,21 +4,21 @@
 
 ### English
 
-A deep pass under the hood so HIVE Farm stays light even during heavy loot bursts, raid chat and long dungeon sessions. Everything looks and works the same, just noticeably snappier and with far less memory churn.
+A deep pass under the hood so HIVE Farm stays light during heavy loot bursts, raid chat and long dungeon sessions. Everything looks and works the same, just noticeably snappier.
 
-- **Much lighter ticks and menus:** The HUD (especially the micro bar) and open window tabs now update only what actually changed instead of rebuilding on every second, cutting tick memory churn by roughly 7–20x and trimming login and window frames by about 30%.
-- **Smarter bag scans:** When WoW tells us which bag changed, HIVE Farm scans only that bag instead of re-reading every slot — with safety checks that automatically fall back to a full scan whenever anything looks off. Openables, junk, disenchant, Sul'thraze combines and vendor offers now share the same scan snapshot.
-- **Faster loot, prices and vendor receipts:** Loot messages skip unrelated party and raid loot immediately, price and item-metadata lookups stay cached per event, and manual vendor sales reuse unchanged bag entries instead of rebuilding every slot.
+- **Lighter HUD and menus:** The HUD — especially the micro bar — and open window tabs now only update what actually changed instead of redrawing every second, using far less memory while you play.
+- **Smarter bag checks:** When WoW tells us which bag changed, HIVE Farm checks only that bag instead of going through every slot, and falls back to a full check whenever anything looks off. Openables, junk, disenchant, Sul'thraze combines and vendor offers all share one pass.
+- **Faster loot, prices and vendor receipts:** Unrelated party and raid loot is skipped straight away, item prices aren't looked up twice during the same drop, and manual vendor sales keep unchanged bag slots instead of rebuilding them every time.
 - **Autostart on refused instances:** If you turned on **HUD → Start in instances** and WoW refuses entry after the loading screen, an empty auto-started session now goes cleanly back to **Ready**.
 - **Consistent session totals:** The **New** tooltip in the window now shows the net session value (matching the HUD), and estimated session values now carry the `*` mark in `/hf status` and both **New** tooltips.
 
 ### Deutsch
 
-Ein tiefer Durchgang unter der Haube, damit HIVE Farm auch bei großen Loot-Wellen, Raid-Chat und langen Dungeon-Sessions federleicht bleibt. Optik und Bedienung bleiben unverändert — nur spürbar reaktionsschneller und mit deutlich weniger Speicherbewegung.
+Ein tiefer Durchgang unter der Haube, damit HIVE Farm auch bei großen Loot-Wellen, Raid-Chat und langen Dungeon-Sessions federleicht bleibt. Optik und Bedienung bleiben genau gleich — nur spürbar reaktionsschneller.
 
-- **Deutlich leichtere Ticks und Fenster:** Das HUD (vor allem die Micro-Leiste) und offene Fenster-Reiter aktualisieren nur noch, was sich wirklich geändert hat, statt jede Sekunde neu aufzubauen. Das senkt die Tick-Allokationen um rund das 7- bis 20-Fache und spart etwa 30 % der Login- und Fenster-Frames.
-- **Schlauere Taschen-Scans:** Meldet WoW, welche Tasche sich geändert hat, liest HIVE Farm nur noch diese Tasche statt jedes Mal alle Plätze — mit Sicherheitsprüfungen, die bei jeder Abweichung automatisch voll scannen. Öffnen, Schrott, Entzaubern, Sul'thraze-Kombination und Händler-Angebot teilen sich denselben Scan.
-- **Schnellerer Loot, Preise und Händler-Belege:** Fremder Gruppen- und Raid-Loot wird ohne Umweg übersprungen, Preis- und Item-Daten werden pro Event zwischengespeichert und manuelle Händler-Verkäufe übernehmen unveränderte Taschenplätze statt sie jedes Mal neu aufzubauen.
+- **Leichteres HUD und Menü:** Das HUD — vor allem die Micro-Leiste — und offene Fenster-Reiter aktualisieren nur noch, was sich wirklich geändert hat, statt jede Sekunde alles neu zu zeichnen. Das spart im laufenden Betrieb deutlich Speicher.
+- **Gezieltere Taschen-Prüfung:** Meldet WoW, welche Tasche sich geändert hat, prüft HIVE Farm nur noch diese Tasche statt jedes Mal alle Plätze, und fällt bei jeder Abweichung automatisch auf eine volle Prüfung zurück. Öffnen, Schrott, Entzaubern, Sul'thraze-Kombination und Händler-Angebot teilen sich denselben Durchgang.
+- **Schnellerer Loot, Preise und Händler-Belege:** Fremder Gruppen- und Raid-Loot wird ohne Umweg übersprungen, Item-Preise werden beim selben Drop nicht doppelt abgefragt und manuelle Händler-Verkäufe behalten unveränderte Taschenplätze bei.
 - **Autostart bei abgewiesener Instanz:** Ist **HUD → In Instanzen automatisch starten** aktiv und WoW weist den Eintritt nach dem Ladebildschirm ab, fällt eine leere automatisch gestartete Session sauber wieder auf **Bereit** zurück.
 - **Einheitliche Sessionwerte:** Der **Neu**-Tooltip im Fenster zeigt jetzt den Netto-Sessionwert (wie das HUD), und geschätzte Sessionwerte tragen das `*` jetzt auch in `/hf status` und beiden **Neu**-Tooltips.
 

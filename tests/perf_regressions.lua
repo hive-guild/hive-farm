@@ -225,4 +225,64 @@ return function(test, eq, boot)
         eq(n.FormatDurationShort(3661), "1:01:01")
         eq(n.Upper("Händler-Übersicht öäü"), "HÄNDLER-ÜBERSICHT ÖÄÜ")
     end)
+
+    test("HUD mode switches keep compact GPH text and color fresh, and EQUIPMENT_SETS_CHANGED invalidates DE fast-path", function()
+        -- 1. Micro -> Compact mode switch must never show stale or empty GPH text/color
+        do
+            local e, n = boot({ locale = "deDE" })
+            n.HUD.SetShown(true)
+            n.HUD.SetMode("micro")
+            n.Tracker.StartSession()
+            e.FireEvent("CHAT_MSG_MONEY", "Ihr erbeutet 12 Gold.")
+            e.state.now = e.state.now + 60
+            e.state.tickers[1].cb()
+            local micro = findWidget(e, "dotSep")
+            local compact = findWidget(e, "gphBlock")
+            eq(micro.gph:GetText(), "720g", "micro shows live 720g/h")
+            n.HUD.SetMode("compact")
+            eq(compact.gph:GetText(), "720g", "switching micro -> compact updates compact GPH text immediately")
+            eq(compact.gph._textColor[1], n.UI.COLOR.gold[1], "switching micro -> compact updates compact GPH color")
+            -- Switch back to micro, change rate, then back to compact
+            n.HUD.SetMode("micro")
+            e.FireEvent("CHAT_MSG_MONEY", "Ihr erbeutet 12 Gold.")
+            e.state.tickers[1].cb()
+            eq(micro.gph:GetText(), "1.440g", "micro shows updated 1.440g/h")
+            n.HUD.SetMode("compact")
+            eq(compact.gph:GetText(), "1.440g", "compact updates after micro rate change")
+        end
+
+        -- 2. Saving a fresh drop into a Blizzard equipment set invalidates DE.Scan(false) fast-path
+        do
+            local e, n = boot({ locale = "enUS", enchanter = true, skipWorld = true })
+            local st = e.state
+            st.bags[0] = { slots = 20, bagType = 0, items = {} }
+            e.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+            n.Tracker.StartSession()
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            local id = 31555
+            local link = "|cnIQ2:|Hitem:31555::::::::60:::::::|h[Set Ring]|h|r"
+            st.items[id] = { id = id, name = "Set Ring", link = link, quality = 2, itemLevel = 55,
+                sellPrice = 4000, bindType = 2, classID = 4 }
+            st.bags[0].items[1] = { itemID = id, stackCount = 1, hyperlink = link, isBound = false }
+            e.Auctionator = { API = { v1 = {
+                GetDisenchantPriceByItemLink = function() return 25000 end,
+                GetAuctionPriceByItemLink = function() return 3000 end,
+            } } }
+            n.Prices.InvalidateCache()
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(link))
+            e.FireEvent("BAG_UPDATE", 0)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(#n.Disenchant.GetQueue(), 1, "fresh ring enters DE queue")
+            -- Protect the item via Blizzard Equipment Manager and fire EQUIPMENT_SETS_CHANGED, then combat BAG_UPDATE_DELAYED
+            e.C_Container.GetContainerItemEquipmentSetInfo = function(bag, slot)
+                if bag == 0 and slot == 1 then return true, "Tank" end
+                return false
+            end
+            e.FireEvent("EQUIPMENT_SETS_CHANGED")
+            st.combat = true
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            st.combat = false
+            eq(#n.Disenchant.GetQueue(), 0, "EQUIPMENT_SETS_CHANGED invalidates DE.Scan(false) fast-path and drops protected gear")
+        end
+    end)
 end

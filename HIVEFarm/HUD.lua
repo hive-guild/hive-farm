@@ -1940,7 +1940,8 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
     local isLiveOrData = stats.running or stats.hasData
     local gphKey = UI.GphDisplayKey(shownGph)
     local gphStr = UI.TickGPH(shownGph, gphKey)
-    if hudCache.gphStr ~= gphStr then
+    if f._gphStr ~= gphStr then
+        f._gphStr = gphStr
         f.gph:SetText(gphStr)
     end
     local estimated = stats.ahEstCopper > 0
@@ -1957,7 +1958,8 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
         gphCol = fl and C.text2 or C.textDim
         unitCol = gphCol
     end
-    if hudCache.gphCol ~= gphCol then
+    if f._gphCol ~= gphCol then
+        f._gphCol = gphCol
         f.gph:SetTextColor(gphCol[1], gphCol[2], gphCol[3], 1)
     end
     if f._unitCol ~= unitCol then
@@ -2822,13 +2824,15 @@ local function tickHUD(now, knownInside)
             if gphKey ~= hudCache.gphKey then
                 hudCache.gphKey = gphKey
                 local gphStr = UI.TickGPH(shownGph, gphKey)
-                if gphStr ~= hudCache.gphStr then
+                if gphStr ~= compactBox._gphStr then
+                    compactBox._gphStr = gphStr
                     hudCache.gphStr = gphStr
                     compactBox.gph:SetText(gphStr)
                 end
                 local isLiveOrData = running or hasData
                 local gc = (isLiveOrData and shownGph ~= 0) and UI.MoneyColorNum(shownGph, true) or (fl and C.text2 or C.textDim)
-                if gc ~= hudCache.gphCol then
+                if gc ~= compactBox._gphCol then
+                    compactBox._gphCol = gc
                     hudCache.gphCol = gc
                     compactBox.gph:SetTextColor(gc[1], gc[2], gc[3], 1)
                 end

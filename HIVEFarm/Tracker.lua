@@ -1900,6 +1900,8 @@ function Tracker.ConfirmSale(item)
             for _, run in pairs(ns.db.parkedRuns) do run.liveItems = nil end
         end
         perf.sortedDirty = true
+    else
+        perf.salesNeedRecompute = true
     end
     if origin.parts then
         for _, part in ipairs(origin.parts) do
@@ -1916,7 +1918,8 @@ end
 
 function Tracker.RefreshSales()
     local s = ns.db.session
-    if type(s.vendorCopper) ~= "number" or type(s.valuedSalesCopper) ~= "number" then
+    if perf.salesNeedRecompute or type(s.vendorCopper) ~= "number" or type(s.valuedSalesCopper) ~= "number" then
+        perf.salesNeedRecompute = nil
         recomputeItemTotal(s)
         perf.sortedDirty = true
     end

@@ -1349,7 +1349,10 @@ ns.On("LOGIN_DATA", function()
     local function markAllDirty() cache.allDirty = true end
     ns.RegisterEvent("BAG_CONTAINER_UPDATE", markAllDirty)
     ns.RegisterEvent("BAG_CLOSED", markAllDirty)
-    ns.RegisterEvent("EQUIPMENT_SETS_CHANGED", markAllDirty)
+    ns.RegisterEvent("EQUIPMENT_SETS_CHANGED", function()
+        cache.allDirty = true
+        markApprovedDirty(false)
+    end)
     ns.RegisterEvent("PLAYER_REGEN_ENABLED", markAllDirty)
     ns.RegisterEvent("BAG_UPDATE_DELAYED", function() ID.Refresh(true) end)
     ns.RegisterEvent("PLAYER_EQUIPMENT_CHANGED", function()
