@@ -4,12 +4,12 @@
 
 ### English
 
-- **New keeps going inside a dungeon:** Press **New** in the middle of a run and the fresh session counts your loot right away. Until now it stopped and waited for **Start**. If you had paused yourself, it still waits for you.
+- **New keeps going inside a dungeon:** Press **New** in the middle of a run and the fresh session counts your loot right away. Until now it stopped and waited for **Start**. If you had paused yourself, it still waits for you, unless **Start in instances** is on.
 - **Clearer hint:** If only the dungeon timer is running, the HUD now tells you to press **Start** to count your loot.
 
 ### Deutsch
 
-- **Neu läuft im Dungeon gleich weiter:** Klickst du mitten im Run auf **Neu**, zählt die frische Session deine Beute sofort. Bisher blieb sie stehen und wartete auf **Start**. Hast du selbst pausiert, wartet sie weiterhin auf dich.
+- **Neu läuft im Dungeon gleich weiter:** Klickst du mitten im Run auf **Neu**, zählt die frische Session deine Beute sofort. Bisher blieb sie stehen und wartete auf **Start**. Hast du selbst pausiert, wartet sie weiterhin auf dich, außer **In Instanzen automatisch starten** ist an.
 - **Klarerer Hinweis:** Läuft nur die Dungeon-Uhr, sagt dir das HUD jetzt, dass du für deine Beute auf **Start** klicken musst.
 
 ## 1.5.4
