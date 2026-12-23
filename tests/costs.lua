@@ -42,6 +42,7 @@ return function(test, eq, boot)
         { 30000, 0, 1050000, 104300, 1234 },
         { 10200000, 5000, 0, 249000, 0 },        -- safe above 1,000g, the total below
         { 40000, 0, 10050055, 1249000, 0 },
+        { 33716286, 20734, 330, 382363, 0 },     -- an estimate too small for whole gold
     }
     -- Around every size where an amount drops its silver or copper, from one silver earned.
     local seed = 142
@@ -109,12 +110,13 @@ return function(test, eq, boot)
         for _, locale in ipairs({ "deDE", "enUS" }) do
             local e, n = boot({ locale = locale })
             n.db.prices.deductConsumables = true
-            n.Tracker.StartSession()
             n.Window.Show("stats")
             local p = find(e, "colHeads")
             for i, case in ipairs(CASES) do
-                set(n, unpack(case))
-                n.db.lifetime.pendingCount = i % 2
+                -- Stats adds loot up from items and earlier sessions, not from the session's sums.
+                local lt = n.db.lifetime
+                lt.rawCopper, lt.vendorCopper, lt.ahEstCopper, lt.repairCopper, lt.consumableCopper = unpack(case)
+                lt.pendingCount = i % 2
                 n.Emit("TRACKER_UPDATED")
                 local sub, costs = p.kpis[1].sub:GetText(), 0
                 if (case[4] + case[5]) > 0 then
@@ -127,7 +129,31 @@ return function(test, eq, boot)
                 eq(copper(p.kpis[2].val:GetText()) + copper(p.kpis[3].val:GetText()) - costs, copper(p.kpis[1].val:GetText()),
                     ("%s case %d: %s + %s, %s = %s"):format(locale, i, p.kpis[2].val:GetText(), p.kpis[3].val:GetText(),
                         sub, p.kpis[1].val:GetText()))
+                if case[3] >= 1000000 then assert(p.kpis[3].val:GetText() ~= "0g", "the estimate is part of the sum") end
                 eq(p.kpis[3].sub:GetText():find(n.L.PRICE_PENDING, 1, true) ~= nil, i % 2 == 1)
+            end
+        end
+    end)
+
+    test("Session tiles read received plus unsold less costs as the net value", function()
+        for _, locale in ipairs({ "deDE", "enUS" }) do
+            local e, n = boot({ locale = locale })
+            n.db.prices.deductConsumables = true
+            n.Tracker.StartSession()
+            n.Window.Show("session")
+            local p = find(e, "slotRows")
+            local prefix = n.L.GOLD_UNSOLD_SHORT:format("")
+            for i, case in ipairs(CASES) do
+                set(n, unpack(case))
+                local net = p.kpis[2].val:GetText():gsub("%*", "")
+                local named, costs = p.kpis[2].sub:GetText():match("^%-(.*) %a+$"), 0
+                if (case[4] + case[5]) > 0 then
+                    costs = copper(named)
+                    if costs < 10000 and not net:find("[sc]") then costs = 0 end
+                end
+                local unsold = p.kpis[3].sub:GetText():gsub("%*", ""):sub(#prefix + 1)
+                eq(copper(p.kpis[3].val:GetText()) + copper(unsold) - costs, copper(net), ("%s case %d: %s + %s, %s = %s"):format(
+                    locale, i, p.kpis[3].val:GetText(), unsold, p.kpis[2].sub:GetText(), net))
             end
         end
     end)

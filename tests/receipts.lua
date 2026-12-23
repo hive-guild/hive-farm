@@ -116,7 +116,8 @@ return function(test, eq, boot)
             local box = find(e, "slotRows").kpis[3]
             eq(box.lbl:GetText(), de and "ERHALTEN" or "RECEIVED")
             eq(box.val:GetText(), "1g 26s")
-            eq(box.sub:GetText(), n.L.GOLD_UNSOLD_SHORT:format("12s"))
+            eq(find(e, "slotRows").kpis[2].val:GetText(), "1g 39s")
+            eq(box.sub:GetText(), n.L.GOLD_UNSOLD_SHORT:format("13s"), "12s 34c, shown as what completes the value")
             tooltip(box)
         end
     end)

@@ -4,25 +4,25 @@
 
 ### English
 
-With repairs in play, the numbers now add up everywhere. And a few slips from 1.4.1 are fixed.
+With repairs in play, the earnings split, tooltips and tiles now add up. And a few slips from 1.4.1 are fixed.
 
 - **Earnings split:** With **HUD → Earnings split** on, the two parts now add up to your session value. Repairs and consumables come off the safe part. If they cost more than you've safely earned, it goes below zero.
 - **Tooltips:** Repairs and consumables now sit right under your safe gold, down to the copper, with what's left at the end. Past sessions show it the same way.
-- **Stats:** The tiles add up with costs too, and the costs stay visible while a price is still missing.
+- **Session and Stats:** The tiles at the top add up with costs too. In **Stats**, the costs stay visible while a price is still missing.
 - **Start in instances:** If you pressed Start yourself, WoW turning you away at the door no longer resets your session. And a session taken back at the door stays on **Ready**.
-- **Prices:** With TSM, aux or Auctioneer, new drops could sit on an old vendor price for a long time. Now they catch up again as soon as WoW loads the next new item.
+- **Prices:** With TSM, aux or Auctioneer, new drops could sit on an old vendor price for a long time. Once WoW has loaded another new item, your next drop of the same kind counts at the current price again.
 - **In dungeons:** Fixed a possible error every second when WoW hides your AFK status from addons.
 - **Sul'thraze:** Your two-hander also comes back when WoW empties the main hand a moment before the sword lands in the off-hand. And if you take the sword off yourself, your old weapon stays in the bag.
 
 ### Deutsch
 
-Auch mit Reparaturkosten gehen die Zahlen jetzt überall auf. Dazu sind ein paar Patzer aus 1.4.1 behoben.
+Auch mit Reparaturkosten gehen Aufschlüsselung, Tooltips und Kacheln jetzt auf. Dazu sind ein paar Patzer aus 1.4.1 behoben.
 
 - **Aufschlüsselung:** Ist **HUD → Aufschlüsselung** an, ergeben die beiden Teile jetzt genau deinen Sessionwert. Reparaturen und Verbrauch gehen vom sicheren Teil ab. Kosten sie mehr, als du sicher verdient hast, steht dort ein Minus.
 - **Tooltips:** Reparaturen und Verbrauch stehen jetzt direkt unter deinem sicheren Gold, aufs Kupfer genau, und darunter, was übrig bleibt. Bei früheren Sessions ist das genauso.
-- **Statistik:** Auch hier gehen die Kacheln mit Kosten auf, und die Kosten bleiben sichtbar, solange noch ein Preis fehlt.
+- **Session und Statistik:** Auch die Kacheln oben gehen mit Kosten auf. In der **Statistik** bleiben die Kosten sichtbar, solange noch ein Preis fehlt.
 - **In Instanzen automatisch starten:** Hast du selbst auf Start gedrückt, setzt eine Abweisung am Eingang deine Session nicht mehr zurück. Und eine dort zurückgenommene Session bleibt auch auf **Bereit**.
-- **Preise:** Mit TSM, aux oder Auctioneer konnten neue Drops lange auf einem alten Händlerpreis sitzen bleiben. Jetzt ziehen sie wieder nach, sobald WoW das nächste neue Item lädt.
+- **Preise:** Mit TSM, aux oder Auctioneer konnten neue Drops lange auf einem alten Händlerpreis sitzen bleiben. Hat WoW ein weiteres neues Item geladen, zählt der nächste gleiche Drop jetzt wieder zum aktuellen Preis.
 - **Im Dungeon:** Ein möglicher Fehler im Sekundentakt ist behoben, wenn WoW deinen AFK-Status vor Addons versteckt.
 - **Sul'thraze:** Deine Zweihandwaffe kommt auch dann zurück, wenn WoW die Haupthand schon leert, bevor das Schwert in der Nebenhand steckt. Und legst du das Schwert selbst ab, bleibt die alte Waffe in der Tasche.
 

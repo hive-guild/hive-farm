@@ -1406,6 +1406,28 @@ function UI.SplitShown(total, first)
     return shown, cut(total) - shown, whole
 end
 
+-- The same for tiles that read first + second - costs = total. half 0.5 rounds, 0 cuts off.
+-- The second part takes the difference, and without one the costs do.
+function UI.FitTiles(first, second, costs, whole, half)
+    local total = first + second - costs
+    if first + second < 100 then return total, first, second, costs end
+    local unit = whole and 10000 or 100
+    local function fit(v) return (v < 0 and -1 or 1) * math.floor(math.abs(v) / unit + (whole and half or 0)) * unit end
+    local shownTotal, shownFirst, shownCosts = fit(total), fit(first), fit(costs)
+    local rest = shownTotal + shownCosts - shownFirst
+    if second <= 0 or rest < 0 then
+        rest, shownCosts = 0, math.max(0, shownFirst - shownTotal)
+    end
+    return shownTotal, shownFirst, rest, shownCosts
+end
+
+-- Silver stays on an amount above 100g as long as the value it adds up to shows silver.
+function UI.PartText(copper, whole)
+    local size = math.abs(copper)
+    if whole and size < 1000000 then return ("%dg"):format(copper / 10000) end
+    return ns.FormatGold(copper, whole or size < 10000)
+end
+
 function UI.MakeDraggable(frame, isLockedFn, onMoved, onDragStart)
     frame:EnableMouse(true)
     frame:SetMovable(true)

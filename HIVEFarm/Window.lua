@@ -16,19 +16,6 @@ local built = false
 local PLAY_HOVER_WIN = { 0.118, 0.302, 0.204 }
 local statsBuf = {}
 
-local function formatStatsMoney(copper, wholeStats)
-    local c = copper or 0
-    if wholeStats then
-        local sign = c < 0 and -1 or 1
-        local g = math.floor(math.abs(c) / 10000 + 0.5)
-        return ns.FormatGold(sign * g * 10000, true)
-    end
-    if math.abs(c) >= 10000 then
-        return ns.FormatGold(c, false)
-    end
-    return ns.FormatGold(c, true)
-end
-
 local SOURCE_NAMES = {
     tsm = "SRC_TSM",
     auctionator = "SRC_AUCTIONATOR",
@@ -905,22 +892,25 @@ local function buildSessionTab(parent)
         end
         syncGoalEta(useNet and stats.net or stats.gross, shownGph)
 
-        local costs = stats.deductedCosts
+        -- Received + not sold - costs reads as the net value, also after shortening.
+        local costs, whole = stats.deductedCosts, math.abs(stats.net) >= 1000000
+        local _, received, unsold, shownCosts = UI.FitTiles(stats.receivedCopper, stats.unsoldCopper, costs, whole, 0)
         p.kpis[2].lbl:SetText(costs > 0 and UPPER_KPI_NET or UPPER_KPI_SESSION)
         p.kpis[2].val:SetText(ns.FormatGold(stats.net, true) .. star)
         local amountCol = stats.net ~= 0 and UI.MoneyColorNum(stats.net, false) or C.textDim
         p.kpis[2].val:SetTextColor(amountCol[1], amountCol[2], amountCol[3], 1)
         if costs > 0 then
-            p.kpis[2].sub:SetText(L.KPI_COSTS_SUB:format(ns.FormatGold(costs, true)))
+            p.kpis[2].sub:SetText(L.KPI_COSTS_SUB:format(
+                shownCosts == 0 and ns.FormatGold(costs, true) or UI.PartText(shownCosts, whole)))
         else
             p.kpis[2].sub:SetText(L.STATS_SORT_SAFE .. " " .. ns.FormatGold(stats.confirmed, true))
         end
 
-        p.kpis[3].val:SetText(ns.FormatGold(stats.receivedCopper, true))
+        p.kpis[3].val:SetText(UI.PartText(received, whole))
         if stats.pendingCount > 0 then
             p.kpis[3].sub:SetText(L.PRICE_PENDING .. " · " .. stats.pendingCount)
         else
-            p.kpis[3].sub:SetText(L.GOLD_UNSOLD_SHORT:format(ns.FormatGold(stats.unsoldCopper, true)) .. star)
+            p.kpis[3].sub:SetText(L.GOLD_UNSOLD_SHORT:format(UI.PartText(unsold, whole)) .. star)
         end
         local subCol = stats.pendingCount > 0 and C.amber or C.text3
         p.kpis[3].sub:SetTextColor(subCol[1], subCol[2], subCol[3], 1)
@@ -1902,43 +1892,24 @@ local function buildStatsTab(parent)
         -- Safe + AH/DE always adds up to Total, less the costs named under it.
         -- One tile without silver means all of them go without.
         local wholeStats = math.max(math.abs(st.total or 0), st.confirmed or 0, st.ahEstCopper or 0, st.costs or 0) >= 10000000
-        local dispTotal = st.total or 0
-        local dispSafe = st.confirmed or 0
-        local dispAH = st.ahEstCopper or 0
-        local costs = st.costs or 0
-        local unit, half = 10000, 0.5
-        if not wholeStats then unit, half = 100, 0 end
-        local function cut(v) return (v < 0 and -1 or 1) * math.floor(math.abs(v) / unit + half) * unit end
-        if dispSafe + dispAH >= 100 then
-            dispTotal, dispSafe = cut(dispTotal), cut(dispSafe)
-            -- Three amounts cut off one by one can miss their total by a coin. The estimate
-            -- takes the difference, and without one the costs do.
-            if dispAH > 0 then
-                costs = math.max(cut(costs), 0)
-                dispAH = math.max(0, dispTotal + costs - dispSafe)
-            elseif costs > 0 then
-                costs = math.max(0, dispSafe - dispTotal)
-            end
-        end
+        local dispTotal, dispSafe, dispAH, costs = UI.FitTiles(st.confirmed, st.ahEstCopper, st.costs, wholeStats, 0.5)
 
-        p.kpis[1].val:SetText(formatStatsMoney(dispTotal, wholeStats))
+        p.kpis[1].val:SetText(UI.PartText(dispTotal, wholeStats))
         p.kpis[1].lbl:SetText(st.costs > 0 and UPPER_KPI_NET or UPPER_STATS_TOTAL)
         local totCol = (st.total ~= 0) and UI.MoneyColorNum(st.total, true) or C.textDim
         p.kpis[1].val:SetTextColor(totCol[1], totCol[2], totCol[3], 1)
         local spotSub = (spotCount == 0 and "") or (spotCount == 1 and L.STATS_SPOT_ONE or L.STATS_SPOTS_FMT:format(spotCount))
         if st.costs > 0 then
             -- Costs that round away at this size are still named with what they were.
-            local shown = costs == 0 and ns.FormatGold(st.costs, true)
-                or (wholeStats and ns.FormatGoal(costs / 10000) or formatStatsMoney(costs))
-            spotSub = L.STATS_COSTS_NOTE:format(shown)
+            spotSub = L.STATS_COSTS_NOTE:format(costs == 0 and ns.FormatGold(st.costs, true) or UI.PartText(costs, wholeStats))
         end
         p.kpis[1].sub:SetText(spotSub)
 
-        p.kpis[2].val:SetText(formatStatsMoney(dispSafe, wholeStats))
+        p.kpis[2].val:SetText(UI.PartText(dispSafe, wholeStats))
         local safePct = (st.gross > 0) and math.floor(st.confirmed * 100 / st.gross + 0.5) or 0
         p.kpis[2].sub:SetText(st.gross > 0 and L.STATS_SHARE_SUB:format(safePct) or "")
 
-        p.kpis[3].val:SetText(formatStatsMoney(dispAH, wholeStats))
+        p.kpis[3].val:SetText(UI.PartText(dispAH, wholeStats))
         local ahCol = (st.ahEstCopper > 0) and UI.MoneyColorNum(st.ahEstCopper, false) or C.textDim
         p.kpis[3].val:SetTextColor(ahCol[1], ahCol[2], ahCol[3], 1)
         local ahPct = 100 - safePct
