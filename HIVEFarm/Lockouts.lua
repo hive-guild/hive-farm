@@ -799,9 +799,7 @@ local function handleDenial(msg)
     end
     latestTransfer = nil
     Lockouts.Prune(now)
-    if refusedInst and ns.Tracker and ns.Tracker.OnEntryDenied then
-        ns.Tracker.OnEntryDenied(refusedInst, refusedAt, now)
-    end
+    if ns.Tracker and ns.Tracker.OnEntryDenied then ns.Tracker.OnEntryDenied(refusedInst, refusedAt, now) end
     ns.Print(ns.L.TIP_LOCKOUT_SERVER)
     ns.Emit("LOCKOUTS_CHANGED")
     return true

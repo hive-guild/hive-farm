@@ -23,7 +23,7 @@ Gold per hour, loot value, dungeon run times, and 5/hour instance lockouts for *
 
 ## Loot value, received gold & stats
 
-- **Safe gold vs. estimates:** Hover over the gold figure to see the split, or keep it in the compact tile with **HUD → Earnings split**. **Safe** covers looted coins and items valued at vendor prices (some of those items may still sit in your bags). An asterisk (`*`) marks auction or disenchant estimates. Missing prices fill in automatically once your price source has data, and vendor prices work on their own without any auction addon.
+- **Safe gold vs. estimates:** Hover over the gold figure to see the split, or keep it in the compact tile with **HUD → Earnings split**. **Safe** covers looted coins and items valued at vendor prices (some of those items may still sit in your bags). In the compact tile, repairs and consumables are already taken off this part. An asterisk (`*`) marks auction or disenchant estimates. Missing prices fill in automatically once your price source has data, and vendor prices work on their own without any auction addon.
 - **Optional costs:** Deducting self-paid repairs and consumables is optional. When enabled, a run that costs more than it yields shows as a negative net value. Self-paid repairs still count during an automatic rest-area pause.
 - **Gold actually received (`/hf gold`):** Hover over **Received** in the **Session** tab or type `/hf gold` for the breakdown down to the last copper. Selling a session drop at a vendor moves its value from pending loot to **Received**, so it only counts once.
   - Only looted coins and confirmed vendor sales of this session's drops count (even if a drop was hidden by your minimum quality filter). Older grey items, mail, and auction house payouts stay out.

@@ -31,7 +31,7 @@ local function emitTrackerUpdated()
 end
 
 local function clearAutoStart()
-    perf.autoStartSession, perf.autoStartInstID, perf.autoStartAt = nil, nil, nil
+    perf.autoStartSession, perf.autoStartInstID, perf.autoStartAt, perf.autoStartAgain = nil, nil, nil, nil
 end
 
 local freeBagSlots = nil
@@ -3723,6 +3723,7 @@ local function instanceKey(instID, name)
 end
 
 function Tracker.MarkRunActivity()
+    perf.autoStartAgain = nil -- a pull or a corpse proves we were let in
     if pendingMap then return end
     local r = ns.db and ns.db.run
     if r and not r.corpsePaused and not ns.Lockouts.IsItemLoot() then
@@ -4425,7 +4426,7 @@ end
 
 -- Optional: a session that has not begun yet starts at the dungeon's door. One paused by hand
 -- stays paused, and one paused for rest or AFK resumes by itself anyway.
-local function autoStart(instID, enteredAt, awaitActivity)
+local function autoStart(instID, enteredAt, awaitActivity, again)
     if awaitActivity then return end
     local s = ensureSession()
     if ns.db.hud.autoStart ~= true or s.running or s.startedAt or s.autoPauseReason ~= nil then return end
@@ -4434,6 +4435,7 @@ local function autoStart(instID, enteredAt, awaitActivity)
         perf.autoStartSession = s
         perf.autoStartInstID = instID
         perf.autoStartAt = enteredAt
+        perf.autoStartAgain = again
     end
 end
 
@@ -4444,6 +4446,10 @@ end
 function Tracker.OnEntryDenied(instID, enteredAt, now)
     local s = ensureSession()
     local changed = false
+    -- Without an instance the refusal hit a copy we had visited before. Its slot and timer
+    -- stay, only a session that has just started at that door goes back.
+    local again = instID == nil
+    if again and not (perf.autoStartAgain and now - perf.autoStartAt <= 10) then return end
     if perf.autoStartSession == s
         and (instID == nil or perf.autoStartInstID == instID)
         and (enteredAt == nil or perf.autoStartAt == enteredAt)
@@ -4462,7 +4468,7 @@ function Tracker.OnEntryDenied(instID, enteredAt, now)
         changed = true
     end
     local r = ns.db and ns.db.run
-    if type(r) == "table" and not r.hadActivity and (instID == nil or r.instanceID == instID) then
+    if not again and type(r) == "table" and not r.hadActivity and r.instanceID == instID then
         ns.db.run = nil
         changed = true
     end
@@ -4488,11 +4494,11 @@ ns.On("INSTANCE_REENTERED", function(instID, name, now, previouslyActive)
     switchActiveZone(ensureSession(), now, "inst:" .. instanceKey(instID, name), name or "Instance", true)
     local r = ns.db and ns.db.run
     if type(r) == "table" and r.instanceID == instID then
-        autoStart()
+        autoStart(instID, now, false, true)
         Tracker.ResumeRun(now)
     else
         if r then Tracker.FinishRun(now) end
-        autoStart()
+        autoStart(instID, now, false, true)
         Tracker.StartRun(instID, name, now)
         -- Re-entering a copy we already played is useful for the live
         -- clock, but cannot create a second sample or a shorter best time.

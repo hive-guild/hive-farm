@@ -137,14 +137,7 @@ local function showTooltip(owner, anchor, withDrag)
             UI.TipRow(tip, L.TIP_MINIMAP_EARNINGS,
                 ns.FormatGPH(gph) .. L.GPH_SUFFIX .. star .. " · " .. ns.FormatGold(total, true) .. star,
                 C.text2, UI.MoneyColor(total, true))
-            if st.ahEstCopper > 0 then
-                -- After costs like the total above, otherwise the safe part can exceed it.
-                local safe = st.confirmed - st.deductedCosts
-                UI.TipRow(tip, L.STATS_SORT_SAFE, ns.FormatGold(safe, true), C.text2, safe < 0 and C.emberRim or C.okText)
-            end
-            if (st.demonicRuneCopper or 0) > 0 then
-                UI.TipRow(tip, L.TIP_DEMONIC_RUNE_INCL:format(st.demonicRuneCount or 0), ns.FormatGold(st.demonicRuneCopper, true), C.text3, C.goldCoin)
-            end
+            UI.AddBreakdown(tip, st)
             if st.pendingCount > 0 then UI.TipRow(tip, L.PRICE_PENDING, tostring(st.pendingCount), C.text2, C.amber) end
         end
     end

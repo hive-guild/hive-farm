@@ -892,7 +892,8 @@ local function buildSessionTab(parent)
         end
         syncGoalEta(useNet and stats.net or stats.gross, shownGph)
 
-        -- Received + not sold - costs reads as the net value, also after shortening.
+        -- Received + not sold - costs reads as the net value, also after shortening. Sales of
+        -- filtered loot are received but not part of it, so the tile names them instead.
         local costs, whole = stats.deductedCosts, math.abs(stats.net) >= 1000000
         local _, received, unsold, shownCosts = UI.FitTiles(stats.receivedCopper, stats.unsoldCopper, costs, whole, 0)
         p.kpis[2].lbl:SetText(costs > 0 and UPPER_KPI_NET or UPPER_KPI_SESSION)
@@ -909,6 +910,8 @@ local function buildSessionTab(parent)
         p.kpis[3].val:SetText(UI.PartText(received, whole))
         if stats.pendingCount > 0 then
             p.kpis[3].sub:SetText(L.PRICE_PENDING .. " · " .. stats.pendingCount)
+        elseif stats.unvaluedSalesCopper > 0 then
+            p.kpis[3].sub:SetText(L.GOLD_EXCLUDED_SHORT:format(ns.FormatGold(stats.unvaluedSalesCopper, true)))
         else
             p.kpis[3].sub:SetText(L.GOLD_UNSOLD_SHORT:format(UI.PartText(unsold, whole)) .. star)
         end

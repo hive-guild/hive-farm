@@ -97,12 +97,13 @@ return function(test, eq, boot)
                     assert(at, row[2] .. " in order: " .. tip)
                 end
             end
-            -- The minimap has no cost row, so its safe part is what is left after them.
             set(n, 20000, 0, 95000, 130000)
             n.db.minimap.show = true
             n.MinimapButton.Refresh()
             local tip = tooltip(e, e.HIVEFarmMinimapButton)
-            assert(tip:find("-1g 50s*", 1, true) and tip:find("-11g 00s", 1, true), tip)
+            for _, amount in ipairs({ "2g 00s 00c", "-13g 00s 00c", "9g 50s 00c", "-1g 50s 00c*" }) do
+                assert(tip:find(amount, 1, true), amount .. " at the minimap: " .. tip)
+            end
         end
     end)
 
@@ -156,6 +157,52 @@ return function(test, eq, boot)
                     locale, i, p.kpis[3].val:GetText(), unsold, p.kpis[2].sub:GetText(), net))
             end
         end
+    end)
+
+    test("Received names sales of filtered loot, which are not part of the value", function()
+        for _, locale in ipairs({ "deDE", "enUS" }) do
+            local e, n = boot({ locale = locale })
+            n.Tracker.StartSession()
+            n.Window.Show("session")
+            local p = find(e, "slotRows")
+            n.db.session.salesCopper = 50000
+            set(n, 90000, 0, 0, 20000)
+            eq(p.kpis[2].val:GetText(), "7g 00s")
+            eq(p.kpis[3].val:GetText(), "14g 00s", "all the money that came in")
+            eq(p.kpis[3].sub:GetText(), n.L.GOLD_EXCLUDED_SHORT:format("5g 00s"), "14g less 5g and 2g costs is 7g")
+        end
+    end)
+
+    test("A refusal at a door we had been through before takes back only the session", function()
+        local function again(act)
+            local e, n = boot({ locale = "deDE" })
+            local function go(inside)
+                e.state.inInstance, e.state.instanceType = inside, inside and "party" or "none"
+                e.state.instanceID, e.state.instanceName = inside and 209 or 0, inside and "Zul'Farrak" or ""
+                e.FireEvent("PLAYER_ENTERING_WORLD", false, false)
+            end
+            go(true)
+            e.FireEvent("PLAYER_REGEN_DISABLED")
+            e.state.now = e.state.now + 300
+            go(false)
+            n.Tracker.ResetSession(false)
+            n.db.hud.autoStart = true
+            e.state.now = e.state.now + 30
+            local rows = #n.db.lockouts
+            go(true)
+            eq(n.db.session.running, true)
+            e.state.now = e.state.now + (act == "late" and 60 or 2)
+            if act == "pull" then e.FireEvent("PLAYER_REGEN_DISABLED") end
+            if act == "loot" then e.FireEvent("CHAT_MSG_MONEY", "Ihr erbeutet 1 Silber.") end
+            if act == "start" then n.HandleSlash("start") end
+            e.FireEvent("UI_ERROR_MESSAGE", 1, e.ERR_TOO_MANY_INSTANCES)
+            e.FireEvent("ZONE_CHANGED_NEW_AREA")
+            eq(n.db.session.running, act ~= "none", act)
+            eq(#n.db.lockouts, rows, act .. ": the earlier visit still counts once")
+            go(false)
+            eq(n.db.session.running, act ~= "none", act .. " outside")
+        end
+        for _, act in ipairs({ "none", "pull", "loot", "start", "late" }) do again(act) end
     end)
 
     test("A past session's tooltip lists its costs and what was left", function()
