@@ -38,7 +38,19 @@ return function(test, eq, boot)
         { 1629000, 5000, 609000, 40100, 990 },
         { 9999999, 1234567, 7654321, 1111111, 222222 },
         { 40, 0, 0, 0, 0 },
+        { 20000, 0, 1050000, 95700, 0 },         -- a part above 100g, the value below
+        { 30000, 0, 1050000, 104300, 1234 },
+        { 10200000, 5000, 0, 249000, 0 },        -- safe above 1,000g, the total below
+        { 40000, 0, 10050055, 1249000, 0 },
     }
+    -- Around every size where an amount drops its silver or copper, from one silver earned.
+    local seed = 142
+    local function rnd(n) seed = (seed * 1103515245 + 12345) % 2147483648; return math.floor(seed / 65536) % n end
+    for i = 1, 150 do
+        local edge = ({ 100, 10000, 1000000, 10000000 })[i % 4 + 1]
+        CASES[#CASES + 1] = { 100 + rnd(2) * rnd(30000) * edge / 100, rnd(9999), rnd(3) * rnd(30000) * edge / 100,
+            math.min(rnd(3) * rnd(10000) * edge / 100, 3000000 + rnd(9999)), rnd(2) * rnd(9999) } -- repairs up to 300g
+    end
 
     test("The earnings split adds up to the session value in the tile, costs or not", function()
         for _, locale in ipairs({ "deDE", "enUS" }) do
@@ -109,6 +121,8 @@ return function(test, eq, boot)
                     local named = sub:match("^%-(.*) %a+$")
                     assert(named, "costs named: " .. sub)
                     costs = copper(named)
+                    -- Too small to matter next to whole gold, named all the same.
+                    if costs < 10000 and not p.kpis[1].val:GetText():find("[sc]") then costs = 0 end
                 end
                 eq(copper(p.kpis[2].val:GetText()) + copper(p.kpis[3].val:GetText()) - costs, copper(p.kpis[1].val:GetText()),
                     ("%s case %d: %s + %s, %s = %s"):format(locale, i, p.kpis[2].val:GetText(), p.kpis[3].val:GetText(),

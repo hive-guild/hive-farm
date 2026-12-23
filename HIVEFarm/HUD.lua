@@ -1835,8 +1835,10 @@ local function syncHudActionButton(f, hudAct, frameless)
 end
 
 local function setSplitValue(fs, copper, whole, idleCol)
-    local short = whole and math.abs(copper) < 1000000
-    fs:SetText(short and ("%dg"):format(copper / 10000) or ns.FormatGold(copper, true))
+    local size = math.abs(copper)
+    local short = whole and size < 1000000
+    -- Silver stays on a part above 100g as long as the value it adds up to shows silver.
+    fs:SetText(short and ("%dg"):format(copper / 10000) or ns.FormatGold(copper, whole or size < 10000))
     local c = copper ~= 0 and UI.MoneyColorNum(copper, false) or idleCol
     fs:SetTextColor(c[1], c[2], c[3], 1)
 end

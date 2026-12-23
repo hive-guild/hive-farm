@@ -1398,7 +1398,8 @@ end
 -- coin against their total, so the second part takes whatever the shown first one leaves.
 function UI.SplitShown(total, first)
     local size = math.max(math.abs(total), math.abs(first), math.abs(total - first))
-    local whole = size >= 1000000
+    -- The total loses its silver from 100g on. Its parts follow it, not their own size.
+    local whole = math.abs(total) >= 1000000
     local unit = whole and 10000 or (size >= 100 and 100 or 1)
     local function cut(v) return (v < 0 and -1 or 1) * math.floor(math.abs(v) / unit) * unit end
     local shown = cut(first)

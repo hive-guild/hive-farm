@@ -10,7 +10,7 @@ With repairs in play, the numbers now add up everywhere. And a few slips from 1.
 - **Tooltips:** Repairs and consumables now sit right under your safe gold, down to the copper, with what's left at the end. Past sessions show it the same way.
 - **Stats:** The tiles add up with costs too, and the costs stay visible while a price is still missing.
 - **Start in instances:** If you pressed Start yourself, WoW turning you away at the door no longer resets your session. And a session taken back at the door stays on **Ready**.
-- **Prices:** With TSM, aux or Auctioneer, new drops could keep an old vendor price for a long time. Now they pick up the new one again.
+- **Prices:** With TSM, aux or Auctioneer, new drops could sit on an old vendor price for a long time. Now they catch up again as soon as WoW loads the next new item.
 - **In dungeons:** Fixed a possible error every second when WoW hides your AFK status from addons.
 - **Sul'thraze:** Your two-hander also comes back when WoW empties the main hand a moment before the sword lands in the off-hand. And if you take the sword off yourself, your old weapon stays in the bag.
 
@@ -22,7 +22,7 @@ Auch mit Reparaturkosten gehen die Zahlen jetzt überall auf. Dazu sind ein paar
 - **Tooltips:** Reparaturen und Verbrauch stehen jetzt direkt unter deinem sicheren Gold, aufs Kupfer genau, und darunter, was übrig bleibt. Bei früheren Sessions ist das genauso.
 - **Statistik:** Auch hier gehen die Kacheln mit Kosten auf, und die Kosten bleiben sichtbar, solange noch ein Preis fehlt.
 - **In Instanzen automatisch starten:** Hast du selbst auf Start gedrückt, setzt eine Abweisung am Eingang deine Session nicht mehr zurück. Und eine dort zurückgenommene Session bleibt auch auf **Bereit**.
-- **Preise:** Mit TSM, aux oder Auctioneer konnten neue Drops lange auf einem alten Händlerpreis sitzen bleiben. Jetzt übernehmen sie den neuen wieder.
+- **Preise:** Mit TSM, aux oder Auctioneer konnten neue Drops lange auf einem alten Händlerpreis sitzen bleiben. Jetzt ziehen sie wieder nach, sobald WoW das nächste neue Item lädt.
 - **Im Dungeon:** Ein möglicher Fehler im Sekundentakt ist behoben, wenn WoW deinen AFK-Status vor Addons versteckt.
 - **Sul'thraze:** Deine Zweihandwaffe kommt auch dann zurück, wenn WoW die Haupthand schon leert, bevor das Schwert in der Nebenhand steckt. Und legst du das Schwert selbst ab, bleibt die alte Waffe in der Tasche.
 

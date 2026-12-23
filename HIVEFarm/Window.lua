@@ -1900,7 +1900,8 @@ local function buildStatsTab(parent)
         end
 
         -- Safe + AH/DE always adds up to Total, less the costs named under it.
-        local wholeStats = math.abs(st.total or 0) >= 10000000
+        -- One tile without silver means all of them go without.
+        local wholeStats = math.max(math.abs(st.total or 0), st.confirmed or 0, st.ahEstCopper or 0, st.costs or 0) >= 10000000
         local dispTotal = st.total or 0
         local dispSafe = st.confirmed or 0
         local dispAH = st.ahEstCopper or 0
