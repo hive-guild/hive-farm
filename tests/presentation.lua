@@ -1732,15 +1732,51 @@ return function(test, eq, boot)
             n.Media.SetFont(fs, case[1], case[2])
             eq(fs._font[1], n.Media[case[3]], case[1] .. " " .. case[2])
         end
-        -- Updated with a /reload only: the client does not know the new file before its next start.
-        local set = fs.SetFont
-        fs.SetFont = function(self, file, ...)
-            if file == n.Media.FONT_LARGE then return false end
-            return set(self, file, ...)
+        -- The client knows the file only once a text stood in it (a cold start), or not before its next start (a
+        -- /reload after an update): the fitted face stands in, and the file is asked for a few times, no more.
+        local known = false
+        local function client(text)
+            local set = text.SetFont
+            text.SetFont = function(self, file, ...)
+                if file == n.Media.FONT_LARGE and not known then return false end
+                return set(self, file, ...)
+            end
+            return text
         end
+        client(fs)
+        local create, probes = e.UIParent.CreateFontString, 0
+        e.UIParent.CreateFontString = function(...)
+            local probe = client(create(...))
+            probes = probes + 1
+            probe.GetFont = function(self) return self._font and self._font[1] end
+            return probe
+        end
+        local function due(from)
+            local ran = 0
+            while e.state.timers[from + ran + 1] do ran = ran + 1; e.state.timers[from + ran].cb() end
+            return ran
+        end
+        local from = #e.state.timers
         n.Media.SetFont(fs, 26, "num")
         eq(fs._font[1], n.Media.FONT_STRONG)
         eq(fs._font[2], 26)
+        n.Media.SetFont(fs, 26, "num")
+        eq(#e.state.timers - from, 1, "asked for once, not at every refresh")
+        e.state.timers[from + 1].cb()
+        eq(fs._font[1], n.Media.FONT_STRONG, "still not there")
+        known = true
+        e.state.timers[from + 2].cb()
+        eq(fs._font[1], n.Media.FONT_LARGE, "the text follows once the file is there")
+        eq(fs._font[2], 26)
+        eq(#e.state.timers - from, 2, "and nothing more is asked")
+        eq(probes, 1)
+        -- A text given another look meanwhile is left alone, and a file that never comes is not asked for without end.
+        known, from = false, #e.state.timers
+        n.Media.SetFont(fs, 24, "num")
+        n.Media.SetFont(fs, 13, "num")
+        assert(due(from) <= 8, "a bounded number of askings")
+        eq(fs._font[1], n.Media.FONT_STRONG)
+        eq(fs._font[2], 13)
     end)
 
     test("Headers select the matching pixel grid and keep Inter legible when swapping styles", function()

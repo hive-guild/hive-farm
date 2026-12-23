@@ -245,6 +245,46 @@ function Media.SetZone(tex, name, key)
     return true
 end
 
+-- The client reads a font file only once a text stands in it; until then SetFont can say no (measured for HIVE Combat,
+-- 11.11.2026). A face refused gets a text of its own that nobody sees and is asked for again a few times, for two
+-- minutes at most: a file new since the client's start does not come before the next one. The texts waiting for it
+-- keep their stand-in until then.
+local ASK_AGAIN = { 0.5, 1, 2, 4, 8, 16, 30, 60 }
+local asked = {}
+local function AskAgain(face)
+    local wait = asked[face]
+    wait.tries = wait.tries + 1
+    local delay = ASK_AGAIN[wait.tries]
+    wait.due = delay ~= nil and _G.C_Timer ~= nil
+    if not wait.due then return end
+    _G.C_Timer.After(delay, function()
+        wait.due = false
+        if not wait.probe:GetFont() then
+            pcall(wait.probe.SetFont, wait.probe, face, 12, "")
+            pcall(wait.probe.SetText, wait.probe, "HIVE Farm")
+        end
+        if not wait.probe:GetFont() then return AskAgain(face) end
+        local texts = wait.texts
+        wait.texts = setmetatable({}, { __mode = "k" })
+        for fs, want in pairs(texts) do
+            fs._farmFace = nil
+            Media.SetFont(fs, want[1], want[2], want[3])
+        end
+    end)
+end
+local function WaitFor(face, fs, size, style, flags)
+    local wait = asked[face]
+    if not wait then
+        local probe = UIParent:CreateFontString(nil, "BACKGROUND")
+        probe:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 0, 0)
+        probe:SetAlpha(0)
+        wait = { probe = probe, tries = 0, texts = setmetatable({}, { __mode = "k" }) }
+        asked[face] = wait
+    end
+    wait.texts[fs] = { size, style, flags }
+    if not wait.due then AskAgain(face) end
+end
+
 -- style: "body" (default) | "strong" | "num" | "caps" | "title" | "section"
 function Media.SetFont(fs, size, style, flags)
     if not fs or not fs.SetFont then return end
@@ -259,9 +299,10 @@ function Media.SetFont(fs, size, style, flags)
     end
     local fl = flags or ""
     if fs._farmFace == face and fs._farmSz == sz and fs._farmFlags == fl then return end
+    for _, wait in pairs(asked) do wait.texts[fs] = nil end
     local ok, applied = pcall(fs.SetFont, fs, face, sz, fl)
+    if not ok or applied == false then WaitFor(face, fs, size, style, flags) end
     if (not ok or applied == false) and face ~= Media.FONT_BODY and face ~= Media.FONT_STRONG then
-        -- Right after an update the client knows the new files only once it was restarted.
         ok, applied = pcall(fs.SetFont, fs, Media.FONT_STRONG, sz, fl)
     end
     if not ok or applied == false then

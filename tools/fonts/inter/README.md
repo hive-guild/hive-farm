@@ -2,7 +2,8 @@
 
 Variable font Inter 4.001 by The Inter Project Authors (<https://github.com/rsms/inter>), SIL Open Font License 1.1
 (`OFL.txt`). The same file as HIVE Guild Tools' `tools/fonts-src/Inter-VF.ttf`. `tools/build_fonts.py` builds the
-addon's two text faces from it (`HIVEFarm/Media/Fonts/Inter-Regular.ttf`, `Inter-SemiBold.ttf`).
+addon's two text faces from it (`HIVEFarm/Media/Fonts/Inter-Regular.ttf`, `Inter-SemiBold.ttf`) and, as drawn, the one for large
+figures (`Inter-SemiBold-Large.ttf`).
 
 | File | sha256 |
 |---|---|
