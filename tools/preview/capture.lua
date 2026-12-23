@@ -194,6 +194,7 @@ local function boot(opts)
     opts = opts or {}
     nextId = 0
     local env = stub.CreateEnv(opts)
+    for name, value in pairs(opts.globals or {}) do env[name] = value end
     if not opts.fresh then
         -- Existing install: tour already seen, HUD visible (fresh installs start hidden behind the tour)
         env.HIVEFarmDB = { schema = 3, tourSeen = true, hud = { shown = true } }
@@ -603,9 +604,9 @@ local function runWorldSession(env, ns, withBigDrop)
 end
 
 -- Illustrative loot and prices. Each session stays on one route.
-local function instanceEnv(locale, freeSlots)
+local function instanceEnv(locale, freeSlots, globals)
     local de = locale == "deDE"
-    local env, ns = boot({ locale = locale, now = 1700000000, money = 2500000, enchanter = true })
+    local env, ns = boot({ locale = locale, now = 1700000000, money = 2500000, enchanter = true, globals = globals })
     ns.db.hud.shown = false -- loot from building the scene should not light up
     setupItems(env, ns)
     setBags(env, 30)
@@ -834,10 +835,73 @@ local function hudSet(locale, mode)
     end
 end
 
+-- WoW draws the item tooltip itself. This stand-in shows its lines in our font, with what the client says about the item.
+local WOW_LINES = {
+    [9639] = {
+        { "Item Level 50", nil, 1, 0.82, 0 }, { "Binds when picked up" }, { "Main Hand", "Mace" },
+        { "63 - 117 Damage", "Speed 2.70" }, { "(33.33 damage per second)" }, { "Durability 90 / 90" }, { "Requires Level 45" },
+        { "Chance on hit: Blasts nearby enemies with thunder", nil, 0.12, 1, 0 },
+        { "increasing the time between their attacks by 11% for", nil, 0.12, 1, 0 },
+        { "10 sec and doing 42 Nature damage to them.", nil, 0.12, 1, 0 },
+        { "Will affect up to 4 targets.", nil, 0.12, 1, 0 },
+    },
+}
+local function standInTip(e, n)
+    local tip, UI = e.GameTooltip, n.UI
+    local f = e.CreateFrame("Frame", "HIVEFarmPreviewTip", e.UIParent)
+    f:SetFrameStrata("TOOLTIP")
+    UI.Slab(f, UI.COLOR.void, 0.97, UI.COLOR.edge2)
+    local rows, count = {}, 0
+    local divider = f:CreateTexture(nil, "ARTWORK")
+    divider:SetHeight(1)
+    UI.SetColor(divider, UI.COLOR.edge2, 1)
+    local function put(l, r, lc, rc)
+        count = count + 1
+        local row = rows[count] or { l = UI.Text(f, 12, UI.COLOR.text, "body"), r = UI.Text(f, 12, UI.COLOR.text, "body") }
+        rows[count] = row
+        row.l:SetText((l:gsub("|T.-|t ", "")))
+        row.l:SetTextColor(lc[1], lc[2], lc[3], 1)
+        row.r:SetText(r or "")
+        row.r:SetTextColor(rc[1], rc[2], rc[3], 1)
+    end
+    local white = UI.COLOR.white
+    function tip:ClearLines() count = 0 end
+    function tip:SetText(t, r, g, b) count = 0; put(t, nil, { r, g, b }, white) end
+    function tip:AddLine(t, r, g, b) put(t, nil, { r or 1, g or 0.82, b or 0 }, white) end
+    function tip:AddDoubleLine(l, r, a, b, c, x, y, z) put(l, r, { a, b, c }, { x, y, z }) end
+    function tip:SetHyperlink(link, _, _, hidePrice)
+        local id = tonumber(link:match("item:(%d+)"))
+        local item = e.state.items[id]
+        self:SetText(item.name, UI.QualityTextColor(item.quality))
+        for _, w in ipairs(WOW_LINES[id] or {}) do put(w[1], w[2], { w[3] or 1, w[4] or 1, w[5] or 1 }, white) end
+        if not hidePrice then put("Sell Price: " .. n.FormatCoins(item.sellPrice), nil, white, white) end
+    end
+    function tip:AddTexture()
+        divider:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -2 - count * 16)
+        divider:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -2 - count * 16)
+    end
+    function tip:SetPoint(...) f:ClearAllPoints(); f:SetPoint(...) end
+    function tip:Hide() self._owner = nil; f:Hide() end
+    function tip:Show()
+        local w = 0
+        for i, row in ipairs(rows) do
+            row.l:SetShown(i <= count)
+            row.r:SetShown(i <= count)
+            row.l:SetPoint("TOPLEFT", f, "TOPLEFT", 10, 6 - i * 16)
+            row.r:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, 6 - i * 16)
+            if i <= count then w = math.max(w, row.l:GetStringWidth() + row.r:GetStringWidth() + 20) end
+        end
+        f:SetSize(math.max(200, w) + 20, count * 16 + 20)
+        f:Show()
+    end
+    f:Hide()
+end
+
 -- The loot list: both orders, fresh drops and the tooltip of a stack, a drop worth disenchanting and an open price.
 local function lootSet(locale)
     local e, n = worldEnv(locale)
-    local TIP_FOCUS = { "HIVEFarmHUD", "HIVEFarmLootTip" }
+    local TIP_FOCUS = { "HIVEFarmHUD", "HIVEFarmPreviewTip" }
+    standInTip(e, n)
     n.Tracker.StartSession()
     e.state.now = e.state.now + 900
     money(e, 9, 12, 40)
@@ -878,6 +942,7 @@ local function lootSet(locale)
     hover(1, "latest")
 
     e, n = instanceEnv(locale)
+    standInTip(e, n)
     finishDropToast(e)
     endFreshDrops(e)
     refreshAll(n)
@@ -888,6 +953,37 @@ local function lootSet(locale)
     e.FireEvent("ZONE_CHANGED_NEW_AREA")
     assert(n.db.session.autoPauseReason == "outside")
     snapshot(e, "loot-outside-" .. locale, HUD_FOCUS)
+end
+
+-- Another addon's data bar with our entry: its text and tooltip come from the object the bars read.
+local function databarSet(locale)
+    local obj
+    local lib = { NewDataObject = function(_, _, values) obj = values; return values end }
+    local e, n = instanceEnv(locale, nil, { LibStub = function() return lib end })
+    standInTip(e, n)
+    finishDropToast(e)
+    n.MinimapButton.RefreshBroker()
+    local UI, C = n.UI, n.UI.COLOR
+    local strip = e.CreateFrame("Frame", "HIVEFarmPreviewBar", e.UIParent)
+    strip:SetSize(560, 26)
+    strip:SetPoint("TOP", e.UIParent, "TOP", 0, -120)
+    UI.Slab(strip, C.void, 0.97, C.edge2)
+    local icon = strip:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(16, 16)
+    icon:SetPoint("LEFT", 12, 0)
+    n.Media.SetTex(icon, obj.icon)
+    local text = UI.Text(strip, 13, C.text, "strong")
+    text:SetPoint("LEFT", icon, "RIGHT", 6, 0)
+    text:SetText(obj.text)
+    local clock = UI.Text(strip, 13, C.text3, "strong")
+    clock:SetPoint("RIGHT", -12, 0)
+    clock:SetText("21:45")
+    local tip = e.GameTooltip
+    tip:ClearLines()
+    tip:SetPoint("TOPLEFT", strip, "BOTTOMLEFT", 0, -6)
+    obj.OnTooltipShow(tip)
+    tip:Show()
+    snapshot(e, "databar-" .. locale, { "HIVEFarmPreviewBar", "HIVEFarmPreviewTip" })
 end
 
 local function windowSet(locale, tabs)
@@ -1573,6 +1669,7 @@ for _, locale in ipairs({ "deDE", "enUS" }) do
     windowSet(locale, { "session", "stats", "prices", "hud" })
     recapSet(locale)
     lootSet(locale)
+    databarSet(locale)
     raidSet(locale)
     longNamesSet(locale)
     valueSet(locale)

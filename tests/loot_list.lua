@@ -138,7 +138,7 @@ return function(test, eq, boot)
         eq(names(), borrowed, "a better drop doesn't push it away")
         settle()
         eq(names(), borrowed)
-        eq(e.HIVEFarmLootTip.name:GetText(), "Silk Cloth")
+        eq(e.GameTooltip.lines[1], e.state.items[4306].link)
         eq(last.add:IsShown(), false)
         last._mouseOver = false
         last._scripts.OnLeave(last)
@@ -331,45 +331,100 @@ return function(test, eq, boot)
         eq(tile.lootBlock:GetHeight(), tall - 18)
     end)
 
-    test("The loot tooltip shows icon, total, price each and source, and follows new drops", function()
+    test("The loot tooltip is WoW's own with value, sum and source under it, and follows new drops", function()
         for _, locale in ipairs({ "enUS", "deDE" }) do
             local e, n, tile, loot = setup({ locale = locale })
-            local L, row = n.L, tile.lootRows
+            local L, row, tip = n.L, tile.lootRows, e.GameTooltip
+            local link, vendorHidden = e.state.items[14047].link, nil
+            tip.SetHyperlink = function(self, lnk, _, _, hide) vendorHidden = hide; self:AddLine(lnk) end
             loot(14047, 4)
             row[1]._scripts.OnEnter(row[1])
-            local tip = e.HIVEFarmLootTip
-            local function line(label)
-                for _, r in ipairs(tip.rows) do if r.l:IsShown() and r.l:GetText() == label then return r.r:GetText() end end
+            local function shows(lines)
+                eq(table.concat(tip.lines, "\n"), table.concat(lines, "\n"))
             end
-            eq(tip:IsShown(), true)
-            eq(tip.icon._texture, e.state.items[14047].icon)
-            eq(tip.name:GetText(), "Runecloth")
-            eq(tip.sub:GetText(), L.TIP_LOOT_COUNT:format(4) .. " · " .. L.TIP_LOOT_NOW)
-            eq(tip.valueLbl:GetText(), L.TIP_LOOT_TOTAL)
-            eq(tip.value:GetText(), n.FormatCoins(4000))
-            eq(line(L.TIP_LOOT_EACH), "4 × " .. n.FormatCoins(1000), "the total explains itself")
-            eq(line(L.TIP_LOOT_PRICE), L.SRC_CHIP_VND)
-            eq(e.GameTooltip:IsOwned(row[1]), false)
+            eq(tip:IsOwned(row[1]), true)
+            eq(tip._point[2], row[1], "beside the row")
+            eq(tip.suppressAutomaticCompareItem, true, "only this item, whatever the game setting says")
+            shows({ link, " ", L.TIP_LOOT_VALUE .. " " .. n.FormatCoins(4000),
+                "4 × " .. n.FormatCoins(1000) .. " · " .. L.TIP_LOOT_NOW .. " " .. L.SRC_CHIP_VND })
+            eq(vendorHidden, true, "the vendor's price stands there once")
             loot(14047, 1, 130)
-            eq(tip.value:GetText(), n.FormatCoins(5000), "an open tooltip follows the drop")
+            eq(tip.lines[3], L.TIP_LOOT_VALUE .. " " .. n.FormatCoins(5000), "an open tooltip follows the drop")
             e.state.now = e.state.now + 120
             n.LootTip.Refresh()
-            eq(tip.sub:GetText(), L.TIP_LOOT_COUNT:format(5) .. " · " .. L.TIP_LOOT_MINUTES:format(2))
-            assert(n.Tracker.SetItemRule("item:14047:0", 14047, "custom", 500, false, e.state.items[14047].link))
-            eq(line(L.TIP_LOOT_PRICE), L.RULE_MODE_CUSTOM)
-            eq(line(L.TIP_LOOT_EACH), "5 × " .. n.FormatCoins(500))
+            eq(tip.lines[4], "5 × " .. n.FormatCoins(1000) .. " · " .. L.TIP_LOOT_MINUTES:format(2) .. " " .. L.SRC_CHIP_VND)
+            assert(n.Tracker.SetItemRule("item:14047:0", 14047, "custom", 500, false, link))
+            eq(tip.lines[4], "5 × " .. n.FormatCoins(500) .. " · " .. L.TIP_LOOT_MINUTES:format(2) .. " " .. L.RULE_MODE_CUSTOM)
+            eq(vendorHidden, false, "another price leaves WoW's own line in place")
             row[1]._scripts.OnLeave(row[1])
-            eq(tip:IsShown(), false)
-            eq(tip._events.MODIFIER_STATE_CHANGED, nil, "no events while hidden")
+            eq(tip:IsOwned(row[1]), false)
+            for _, f in ipairs(e.state.frames) do
+                assert(not (f._events and f._events.MODIFIER_STATE_CHANGED), "no events while hidden")
+            end
             -- A single item needs no sum
             loot(12364)
             row[1]._scripts.OnEnter(row[1])
-            eq(tip.name:GetText(), "Huge Emerald")
-            eq(tip.valueLbl:GetText(), L.TIP_LOOT_VALUE)
-            eq(line(L.TIP_LOOT_EACH), nil)
+            eq(tip.lines[1], e.state.items[12364].link)
+            eq(tip.lines[4], L.TIP_LOOT_COUNT:format(1) .. " · " .. L.TIP_LOOT_NOW .. " " .. L.SRC_CHIP_VND)
+            eq(#tip.lines, 4, "no shortcuts, and no looter with one character")
             -- Hiding the HUD closes it, also without a leave event
             n.HUD.SetShown(false)
-            eq(tip:IsShown(), false)
+            eq(tip:IsOwned(row[1]), false)
+        end
+    end)
+
+    test("The loot tooltip keeps its lines when WoW builds it again, and leaves every other item tooltip alone", function()
+        local e, n, tile, loot = setup()
+        local calls, tip = {}, e.GameTooltip
+        e.Enum = e.Enum or {}
+        e.Enum.TooltipDataType = { Item = 0 }
+        e.TooltipDataProcessor = { AddTooltipPostCall = function(kind, fn) eq(kind, 0); calls[#calls + 1] = fn end }
+        local function build(self, link)
+            self:ClearLines()
+            self:AddLine(link)
+            for _, fn in ipairs(calls) do fn(self, {}) end
+        end
+        tip.SetHyperlink = build
+        loot(14047, 4)
+        loot(12364)
+        local row = tile.lootRows[2]
+        for _ = 1, 2 do
+            row._scripts.OnEnter(row)
+            eq(#calls, 1, "hooked once")
+            eq(#tip.lines, 4, "and the lines stand there once")
+            row._scripts.OnLeave(row)
+        end
+        row._scripts.OnEnter(row)
+        local before = table.concat(tip.lines, "\n")
+        build(tip, row._item.link)
+        eq(table.concat(tip.lines, "\n"), before, "item data that comes late doesn't wipe them")
+        local other = { AddLine = error, AddDoubleLine = error, IsOwned = function() return true end }
+        calls[1](other, {})
+        row._scripts.OnLeave(row)
+        tip:SetOwner(e.UIParent)
+        build(tip, "bag item")
+        eq(#tip.lines, 1)
+        -- No data for the link: the name stands in, and the lines are there all the same
+        tip.SetHyperlink = function(self) self:Hide(); return false end
+        row._scripts.OnEnter(row)
+        eq(tip:IsOwned(row), true)
+        eq(tip.lines[1], row._item.name)
+        eq(#tip.lines, 4)
+        eq(n.LootTip.IsOwned(row), true)
+    end)
+
+    test("The loot tooltip opens on the side with room, whatever scale the HUD has", function()
+        local e, _, tile, loot = setup()
+        loot(14047, 4)
+        local row = tile.lootRows[1]
+        e.UIParent.GetWidth = function() return 1000 end
+        e.UIParent.GetEffectiveScale = function() return 0.8 end
+        for _, case in ipairs({ { 500, 1, "TOPLEFT" }, { 500, 1.5, "TOPRIGHT" }, { 700, 1, "TOPRIGHT" }, { 700, 0.7, "TOPLEFT" } }) do
+            row.GetCenter = function() return case[1], 300 end
+            row.GetEffectiveScale = function() return 0.8 * case[2] end
+            row._scripts.OnEnter(row)
+            eq(e.GameTooltip._point[1], case[3], case[1] .. " at " .. case[2])
+            row._scripts.OnLeave(row)
         end
     end)
 
@@ -383,8 +438,9 @@ return function(test, eq, boot)
         assert(row, "listed")
         eq(row.val:GetText(), "–")
         row._scripts.OnEnter(row)
-        eq(e.HIVEFarmLootTip.value:GetText(), "–")
-        eq(e.HIVEFarmLootTip.rows[1].r:GetText(), n.L.PRICE_PENDING)
+        local lines = e.GameTooltip.lines
+        eq(lines[#lines - 1], n.L.TIP_LOOT_VALUE .. " –")
+        assert(lines[#lines]:find(n.L.PRICE_PENDING, 1, true), lines[#lines])
     end)
 
     test("The right-click menu replaces the loot tooltip", function()
@@ -393,10 +449,10 @@ return function(test, eq, boot)
         local row = tile.lootRows[1]
         row._mouseOver = true
         row._scripts.OnEnter(row)
-        eq(e.HIVEFarmLootTip:IsShown(), true)
+        eq(e.GameTooltip:IsOwned(row), true)
         row._scripts.OnMouseDown(row, "RightButton")
         row._scripts.OnMouseUp(row, "RightButton")
         eq(e.HIVEFarmItemPriceMenu:IsShown(), true)
-        eq(e.HIVEFarmLootTip:IsShown(), false)
+        eq(e.GameTooltip:IsOwned(row), false)
     end)
 end

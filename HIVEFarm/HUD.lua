@@ -3208,6 +3208,7 @@ local function build()
                 if db.hud.shown then HUD.Refresh(true, now, rawInside)
                 elseif hasLocks then ns.Lockouts.Prune(now) end
                 if ns.Window then ns.Window.Refresh(true, now, rawInside) end
+                if running and ns.MinimapButton then ns.MinimapButton.RefreshBroker(now) end
             end
         end)
     end

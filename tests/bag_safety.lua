@@ -1371,6 +1371,93 @@ return function(test, eq, boot)
         eq(next(n.db.pendingVendor[n.CharKey()]), nil)
     end)
 
+    test("A click at the merchant that sells nothing says why, and one that sells stays quiet", function()
+        local e, n, b = setup(true)
+        n.Tracker.StartSession()
+        b[1] = gear()
+        receipt(e)
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        e.FireEvent("MERCHANT_SHOW")
+        n.Tracker.ToggleVendorOverride(n.Tracker.ItemKey(link, 10002), 10002)
+        local btn, L = e.HIVEFarmMerchantSellBtn, n.L
+        eq(#n.BagActions.GetMerchantQueue(), 1)
+        local function click(reason)
+            local from = #e.state.chat
+            btn._scripts.OnMouseDown(btn)
+            btn._scripts.OnClick(btn)
+            local said = table.concat(e.state.chat, "\n", from + 1)
+            if reason then
+                eq(#e.state.chat, from + 1, reason)
+                assert(said:find(L["MERCHANT_UNSOLD_" .. reason], 1, true), said)
+            else
+                assert(not said:find("sold", 1, true), said)
+            end
+        end
+        e.state.cursorItem = {}
+        click("CURSOR")
+        e.state.cursorItem = nil
+        e.FireEvent("MAIL_SHOW")
+        click("WINDOW")
+        e.FireEvent("MAIL_CLOSED")
+        -- The server drops sales past its limit: no lock, no payment, the stack just stays
+        local use = e.C_Container.UseContainerItem
+        e.C_Container.UseContainerItem = function() end
+        local timers = #e.state.timers
+        click()
+        assert(n.BagActions.GetPendingSales(), "waiting for the answer")
+        local said = #e.state.chat
+        for i = timers + 1, #e.state.timers do
+            if e.state.timers[i].delay == n.VendorReceipts.WINDOW then e.state.timers[i].cb() end
+        end
+        eq(#e.state.chat, said + 1)
+        assert(e.state.chat[said + 1]:find(L.MERCHANT_UNSOLD_SERVER, 1, true))
+        eq(#n.BagActions.GetMerchantQueue(), 1, "and the offer is back")
+        -- Locked and let go again without a sale, before the time is up
+        click()
+        e.FireEvent("ITEM_LOCKED", 0, 1)
+        e.FireEvent("ITEM_UNLOCKED", 0, 1)
+        said = #e.state.chat
+        for _ = 1, 3 do e.FireEvent("BAG_UPDATE_DELAYED") end
+        eq(n.BagActions.GetPendingSales(), nil)
+        eq(#e.state.chat, said + 1, "once for the click, not for every event")
+        assert(e.state.chat[said + 1]:find(L.MERCHANT_UNSOLD_SERVER, 1, true))
+        e.C_Container.UseContainerItem = use
+        click()
+        eq(#e.state.soldItems, 1)
+    end)
+
+    test("One stack sold and one refused is no empty click", function()
+        for _, how in ipairs({ "timeout", "unlock" }) do
+            local e, n, b = setup(true)
+            n.Tracker.StartSession()
+            for slot = 1, 2 do
+                b[slot] = gear()
+                b[slot].guid = "Item-" .. slot
+                receipt(e)
+                e.FireEvent("BAG_UPDATE_DELAYED")
+            end
+            e.FireEvent("MERCHANT_SHOW")
+            n.Tracker.ToggleVendorOverride(n.Tracker.ItemKey(link, 10002), 10002)
+            eq(#n.BagActions.GetMerchantQueue(), 2, how)
+            local use = e.C_Container.UseContainerItem
+            e.C_Container.UseContainerItem = function(bag, slot) if slot == 1 then use(bag, slot) end end
+            local from, timers = #e.state.chat, #e.state.timers
+            n.BagActions.SellBatch()
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            if how == "unlock" then
+                e.FireEvent("ITEM_LOCKED", 0, 2)
+                e.FireEvent("ITEM_UNLOCKED", 0, 2)
+                e.FireEvent("BAG_UPDATE_DELAYED")
+            end
+            for i = timers + 1, #e.state.timers do e.state.timers[i].cb() end
+            eq(#e.state.soldItems, 1, how)
+            eq(n.BagActions.GetPendingSales(), nil, how)
+            for i = from + 1, #e.state.chat do
+                assert(not e.state.chat[i]:find(n.L.MERCHANT_UNSOLD_SERVER, 1, true), how)
+            end
+        end
+    end)
+
     test("Disenchant requires consumption and success even in town, and ignores interrupted casts", function()
         for _, mode in ipairs({ "town", "bagFirst", "castFirst", "interrupted" }) do
             local e, n, b, button = setup(true)

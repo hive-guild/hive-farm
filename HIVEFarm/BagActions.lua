@@ -1150,6 +1150,12 @@ function BA.GetPendingSales()
     return awaitingSale
 end
 
+-- A click that sells nothing says why, instead of leaving the offer standing there as if nothing had happened.
+local function sayUnsold(reason)
+    ns.Print(ns.L["MERCHANT_UNSOLD_" .. reason])
+    return 0, 0
+end
+
 local function settleSales(recovery, newBatch)
     if not awaitingSale then return 0, 0 end
     local sold, due, changed = 0, 0
@@ -1157,6 +1163,7 @@ local function settleSales(recovery, newBatch)
         item.departed = ID.Consumed(item, item.stackCount)
         if item.departed then
             due = due + item.totalValue
+            opt.clickSold = true
         elseif saleRejected(item) or (recovery and not item.sawLock) then
             awaitingSale[guid] = nil
         end
@@ -1182,6 +1189,8 @@ local function settleSales(recovery, newBatch)
     end
     if not next(awaitingSale) then
         awaitingSale, saleBalance, saleTimer = nil, nil, nil
+        -- Only when the whole click is through: one stack can go long before the next one is refused.
+        if not opt.clickSold and merchantOpen then sayUnsold("SERVER") end
     elseif not saleTimer and not recovery and (newBatch or (due > 0 and not paid)) then
         -- A locked stack can outlive the merchant. Only time out an
         -- unanswered click or a departure that never got paid.
@@ -1266,19 +1275,20 @@ function BA.SellBatch(pressedOffer, pressedCount)
     if not C_Container or type(C_Container.UseContainerItem) ~= "function" then
         return 0, 0
     end
-    if ID.Blocked(true) or ID.CursorBusy() then return 0, 0 end
+    if ID.CursorBusy() then return sayUnsold("CURSOR") end
+    if ID.Blocked(true) then return sayUnsold("WINDOW") end
     local preview = pressedOffer or (merchantBtn and merchantBtn._offer) or merchantQueue
     local limit = pressedCount or (merchantBtn and merchantBtn._offerCount) or merchantBatchCount
     local cands = BA.ScanMerchant()
     if limit ~= merchantBatchCount then
         BA.RefreshMerchantButton()
-        return 0, 0
+        return sayUnsold("CHANGED")
     end
     for i = 1, limit do
         local before, now = preview[i], cands[i]
         if not sameOffer(before, now) then
             BA.RefreshMerchantButton()
-            return 0, 0
+            return sayUnsold("CHANGED")
         end
     end
     local submitted, balance = nil, ns.VendorReceipts.Balance()
@@ -1304,7 +1314,10 @@ function BA.SellBatch(pressedOffer, pressedCount)
     local sold, soldValue = 0, 0
     if submitted then
         awaitingSale, saleClosed, saleBalance = submitted, not merchantOpen, balance
+        opt.clickSold = nil
         sold, soldValue = settleSales(false, true)
+    elseif limit > 0 then
+        sayUnsold("CHANGED")
     end
     BA.PrunePendingVendor()
     if ns.Tracker and ns.Tracker.RefreshBagSpace then

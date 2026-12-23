@@ -233,7 +233,7 @@ def window(title, panel, rows, *, width=1400):
 # ---------- the pictures ----------
 def cover(d):
     name = "hud-compact-recap-enUS"
-    require_labels(d, name, "62g", "/h*", "52g 74s*", "00:51:08", "4/5")
+    require_labels(d, name, "64g", "/h*", "52g 74s*", "00:49:14 · Paused (outside)", "4/5")
     page = scenery(SIZE, .95, .5)
     shade(page, (0, 0, 1900, SIZE[1]), .98, 0)
     shade(page, (0, 1000, *SIZE), 0, .72, sideways=False)
@@ -270,7 +270,7 @@ def spots(d):
 
 def sessions(d):
     name = "window-stats-log-enUS"
-    require_labels(d, name, "PAST SESSIONS", "Received", "13g 38s", "62g/h", "Best rate: 62g/h in Zul'Farrak")
+    require_labels(d, name, "PAST SESSIONS", "Received", "13g 38s", "64g/h", "Best rate: 64g/h in Zul'Farrak")
     return window("Your last 30 sessions", crop_exact(d, name), (
         ("Spot and time", "Press New and the finished session joins the list."),
         ("Gold received", "What you've really been paid, next to what the loot was worth."),
@@ -346,7 +346,9 @@ def side_by_side(title, columns, *, unit):
     page.paste(scenery((RIGHT - LEFT, height), .56), (LEFT, top))
     room = (RIGHT - LEFT) / len(columns)
     for i, (hud, framed, name, text) in enumerate(columns):
-        w, h = round(hud.width * unit / DETAIL), round(hud.height * unit / DETAIL)
+        # A wide tooltip gives way instead of hanging over the scenery
+        scale = min(unit / DETAIL, (room - 48) / hud.width)
+        w, h = round(hud.width * scale), round(hud.height * scale)
         x, y = round(LEFT + i * room + (room - w) / 2), round(top + (height - h) / 2)
         if framed:
             paste_panel(page, hud, x, y, w)
@@ -360,14 +362,14 @@ def side_by_side(title, columns, *, unit):
 
 
 def loot_list(d):
-    tile, fresh, tip = "loot-value-enUS", "loot-fresh-enUS", "loot-tip-stack-enUS"
-    require_labels(d, tile, "by value", "Mageweave Cloth", "×34", "3g 23s", "4 more · 7g 09s")
+    tile, fresh, tip = "loot-value-enUS", "loot-fresh-enUS", "loot-tip-gear-enUS"
+    require_labels(d, tile, "Mageweave Cloth", "×34", "3g 23s", "4 more · 7g 09s")
     require_labels(d, fresh, "Runecloth", "+4", "×26")
-    require_labels(d, tip, "Total value", "3g 23s 00c", "Count × price", "34 × 9s 50c")
+    require_labels(d, tip, "The Hand of Antu'sul", "Speed 2.70", "Value", "4g 82s 22c", "Vendor")
     return side_by_side("Your loot, worth most first", (
-        (crop_exact(d, tile), True, "One row per item", "34 Mageweave Cloth, one value. Click for newest first."),
-        (crop_exact(d, fresh), True, "New drops light up", "4 Runecloth just came in, from further down the list."),
-        (crop_exact(d, tip, ["HIVEFarmLootTip"]), True, "How it adds up", "Point at a row for count, price and source."),
+        (crop_exact(d, tile), True, "One row per item", "34 Mageweave Cloth, one value. The icon by Loot sorts."),
+        (crop_exact(d, fresh), True, "New drops shimmer", "4 Runecloth just came in, from further down the list."),
+        (crop_exact(d, tip, ["HIVEFarmPreviewTip"]), True, "The item and its value", "WoW's own tooltip, with the value and its price source below."),
     ), unit=2.5)
 
 
@@ -384,12 +386,37 @@ def timer(d):
 def layouts(d):
     tile, bar, bare = "hud-compact-recap-enUS", "hud-micro-recap-enUS", "hud-compact-d2-frameless-instance-enUS"
     for name in (tile, bar):
-        require_labels(d, name, "62g", "52g 74s*", "4/5")
+        require_labels(d, name, "64g", "52g 74s*", "4/5")
     return side_by_side("Tile, bar or no frame at all", (
         (crop_exact(d, tile), True, "Compact tile", "Rate, loot, last run and limit."),
         (crop_exact(d, bar), True, "Micro bar", "The same run, a quarter of the height."),
         (crop_exact(d, bare, clear=True), False, "No background", "Works for both of them."),
     ), unit=2.15)
+
+
+def databar(d):
+    """The whole bar in front of the gate, the tooltip under it as in the game, three points beside that."""
+    name = "databar-enUS"
+    require_labels(d, name, "63g/h*", "4/5", "Session & settings")
+    page = heading("Gold per hour in your data bar")
+    draw = ImageDraw.Draw(page)
+    page.paste(scenery((RIGHT - LEFT, 1056), .56), (LEFT, 288))
+    left = LEFT + 48
+    height = paste_panel(page, crop_exact(d, name, ["HIVEFarmPreviewBar"]), left, 336, RIGHT - LEFT - 96)
+    top = 336 + height + 28
+    tip = crop_exact(d, name, ["HIVEFarmPreviewTip"])
+    width = 960
+    tall = paste_panel(page, tip, left, top, width)
+    if top + tall > 1344:
+        raise ValueError("The tooltip hangs out of the picture")
+    x = left + width + 72
+    for i, (label, text) in enumerate((
+        ("Always in view", "Your rate stands in the bar, even with the HUD hidden."),
+        ("Point at it", "Session, earnings and instances at a glance."),
+        ("Click it", "Left for the HUD, right for session and settings."),
+    )):
+        caption(draw, label, text, x, top + round(tall * (i + .5) / 3), RIGHT - x - 48)
+    return page
 
 
 def prices(d):
@@ -436,6 +463,7 @@ PICTURES = {
     "gallery-sulthraze-en": swords,
     "gallery-timer-en": timer,
     "gallery-hud-en": layouts,
+    "gallery-databar-en": databar,
     "gallery-prices-hud-en": prices,
     "farm-run-en": lambda d: run_card(d, "enUS"),
     "farm-run-de": lambda d: run_card(d, "deDE"),

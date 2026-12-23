@@ -1648,18 +1648,13 @@ test("instance run timer pause, slim 2-row micro bar and safe Blizzard icon SetT
     local sawLink = nil
     envD.GameTooltip.SetHyperlink = function(_, lnk) sawLink = lnk end
     compactBox.lootRows[1]._scripts.OnEnter(compactBox.lootRows[1])
-    eq(sawLink, nil, "HUD loot row mouseover shows HIVE's own tooltip")
-    eq(envD.HIVEFarmLootTip:IsShown(), true)
-    envD.state.shiftDown = true
-    envD.HIVEFarmLootTip._scripts.OnEvent(envD.HIVEFarmLootTip, "MODIFIER_STATE_CHANGED", "LSHIFT", 1)
-    eq(sawLink, vestLink, "holding Shift displays the item hyperlink tooltip")
-    eq(envD.HIVEFarmLootTip:IsShown(), false)
-    envD.state.shiftDown = false
-    envD.HIVEFarmLootTip._scripts.OnEvent(envD.HIVEFarmLootTip, "MODIFIER_STATE_CHANGED", "LSHIFT", 0)
-    eq(envD.HIVEFarmLootTip:IsShown(), true)
+    eq(sawLink, vestLink, "HUD loot row mouseover shows WoW's item tooltip")
+    sawLink = nil
+    envD.FireEvent("MODIFIER_STATE_CHANGED", "LSHIFT", 1)
+    eq(sawLink, vestLink, "Shift builds it anew, so WoW can compare")
     envD.FireEvent("PLAYER_REGEN_DISABLED")
     eq(compactBox.lootRows[1]:IsMouseEnabled(), false, "HUD loot row click-through in combat")
-    eq(envD.HIVEFarmLootTip:IsShown(), false, "the tooltip closes with the pull")
+    eq(envD.GameTooltip:IsOwned(compactBox.lootRows[1]), false, "the tooltip closes with the pull")
     eq(compactBox.goalRow:IsMouseEnabled(), false, "Gold Goal row click-through in combat")
     envD.FireEvent("PLAYER_REGEN_ENABLED")
     eq(compactBox.lootRows[1]:IsMouseEnabled(), true, "HUD loot row mouseover restored after combat")
@@ -7390,6 +7385,7 @@ dofile("tests/actions.lua")(test, eq, boot, registerSulthrazeItems)
 dofile("tests/perf_regressions.lua")(test, eq, boot)
 dofile("tests/costs.lua")(test, eq, boot)
 dofile("tests/loot_list.lua")(test, eq, boot)
+dofile("tests/databar.lua")(test, eq, boot)
 
 if failed > 0 then
     io.stderr:write(("\n%d passed, %d FAILED\n"):format(passed, failed))

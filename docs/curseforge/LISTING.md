@@ -22,18 +22,19 @@ Der neue Titel nennt „Loot Tracker“ und „Dungeon Timer“ wörtlich, weil 
 
 ## Galerie in dieser Reihenfolge
 
-Seit 1.4.0 im selben Rahmen wie HIVE Combat: 2560 x 1440, großer Titel links oben, Logo rechts oben, die Ansicht als Hauptsache und je Punkt ein kurzer Satz. Das Titelbild steht über dem Einstieg, sechs weitere Bilder stehen in der Beschreibung. Die [Vorlage](description-draft.md) nutzt relative Bildpfade. Seit dem 23.12.2026 stehen diese zehn Bilder vorn in der Galerie auf CurseForge. Neue Bilder, die noch hochgeladen werden müssen, stehen unter `pending` in den [Projektfeldern](project.json).
+Seit 1.4.0 im selben Rahmen wie HIVE Combat: 2560 x 1440, großer Titel links oben, Logo rechts oben, die Ansicht als Hauptsache und je Punkt ein kurzer Satz. Das Titelbild steht über dem Einstieg, sieben weitere Bilder stehen in der Beschreibung. Die [Vorlage](description-draft.md) nutzt relative Bildpfade. Seit dem 23.12.2026 stehen diese elf Bilder vorn in der Galerie auf CurseForge. Neue Bilder, die noch hochgeladen werden müssen, stehen unter `pending` in den [Projektfeldern](project.json).
 
 1. [Gold pro Stunde](art/gallery-farms-en.png) zeigt die Kompakt-Kachel mit Rate, Sessionwert, letztem Run und Lootliste.
 2. [Farmspots](art/showcase-overview-en.png) vergleicht Dungeons und offene Gebiete nach Gold pro Stunde.
-3. [Lootliste](art/gallery-loot-en.png) zeigt eine Zeile pro Item, einen frischen Drop und den Tooltip mit der Rechnung.
+3. [Lootliste](art/gallery-loot-en.png) zeigt eine Zeile pro Item, einen frischen Drop und den Tooltip von WoW mit Wert und Preisquelle.
 4. [Letzte Sessions](art/gallery-sessions-en.png) zeigt den Verlauf mit Farmspot, Dauer, erhaltenem Gold und der besten Rate.
 5. [Verkauf](art/gallery-session-en.png) zeigt die Beuteliste und drei Zustände am Händler. Zwei Klicks verkaufen 14 Stücke, die 20 Magiestoff bleiben.
 6. [Preisregeln pro Item](art/gallery-item-rules-en.png) zeigt das Preismenü per Rechtsklick auf Big-mouth Clam.
 7. [Sul’thraze](art/gallery-sulthraze-en.png) zeigt Anlegen, Countdown und den grünen Knopf zum Kombinieren.
 8. [Run-Timer und Limit](art/gallery-timer-en.png) zeigt einen Run gegen die eigene Bestzeit und den Countdown bei fünf von fünf Instanzen.
 9. [Ansichten](art/gallery-hud-en.png) zeigt Kachel, Micro-Leiste und die Kachel ohne Hintergrund im gleichen Maßstab.
-10. [Preise](art/gallery-prices-hud-en.png) zeigt alle acht Preisquellen, die Auktionsgebühr und den Mindestgewinn.
+10. [Databar](art/gallery-databar-en.png) zeigt die Rate in einer Databar und den Tooltip dazu.
+11. [Preise](art/gallery-prices-hud-en.png) zeigt alle acht Preisquellen, die Auktionsgebühr und den Mindestgewinn.
 
 Die Ansichten stammen aus dem Addon mit simulierten Beutedaten, der Hintergrund ist die Zul’Farrak-Zeichnung aus dem Instanzjournal. Zahlen aus den Bildtexten müssen auch in der gezeigten Ansicht stehen, das prüft der Bildbau anhand der eingeblendeten Beschriftungen. Alle Erträge sind Beispiele. Für die Auswahl der Routen siehe [Solo-Farmen](../FARM-1.0.md#solo-farmen-im-vergleich).
 

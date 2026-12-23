@@ -6,7 +6,7 @@ Gold per hour, loot value, dungeon run times, and 5/hour instance lockouts for *
 
 **Using WowUp?** Open [Get Addons → Install from URL](https://wowup.io/guide/get-addons/overview), paste `https://github.com/hive-guild/hive-farm`, and pick your WoW Forever installation. Check your loaded version in game with `/hf status`.
 
-![Know what your farming pays: the HIVE Farm HUD at 62g per hour with a session worth 52g 74s](docs/curseforge/art/gallery-farms-en.png)
+![Know what your farming pays: the HIVE Farm HUD at 64g per hour with a session worth 52g 74s](docs/curseforge/art/gallery-farms-en.png)
 
 [Compare farms](docs/curseforge/art/showcase-overview-en.png) · [Past sessions](docs/curseforge/art/gallery-sessions-en.png) · [Item price rules](docs/curseforge/art/gallery-item-rules-en.png) · [Vendor preview](docs/curseforge/art/gallery-session-en.png) · [Zul'Farrak swords](docs/curseforge/art/gallery-sulthraze-en.png) · [Run timer & lockouts](docs/curseforge/art/gallery-timer-en.png) · [Switch layouts](docs/curseforge/art/gallery-hud-en.png) · [Price settings](docs/curseforge/art/gallery-prices-hud-en.png)
 
@@ -19,8 +19,9 @@ Gold per hour, loot value, dungeon run times, and 5/hour instance lockouts for *
 1. **Start your session:** Press **Start** or type `/hf start` before your first pull. The dungeon timer starts automatically at the portal, while loot tracking only runs after you start a session. If you'd rather not think about it, turn on **HUD → Start in instances** (off by default). HIVE Farm waits until at least 60 seconds have passed before projecting gold per hour.
 2. **Keep farming across reloads:** Active sessions survive `/reload`, logouts, and quick character swaps. Click **New** then **Sure?** when you want a fresh session; your best times and lifetime stats stay untouched. When you leave an instance, the session pauses and goes on by itself in the next one. It also pauses while you rest or go AFK. To count the time in between, turn off **HUD → Pause by itself**.
 3. **Pick your layout:** Use the arrows next to the gear icon (or `/hf swap`) to switch between the compact tile and the micro bar. Both layouts work with or without a background (frameless mode). Click the gear icon or type `/hf` to open the main window.
-4. **Read your loot at a glance:** The compact tile lists your loot with one row per item, the count next to its name and the value of all of them on the right. Click the icon next to **Loot** to switch between most valuable and newest first. A new drop shimmers for a few seconds, and the number at the top right adds up what the list doesn't show. Point at an item to see how its value adds up, or hold **Shift** for WoW's own tooltip. Turn the list off under **HUD → Loot list**.
-5. **Set an optional goal:** Click the gold figure on the micro bar or type `/hf goal 150`. The compact tile shows how long it will take at your current rate. Use `/hf goal` to check your target and `/hf goal 0` to turn it off.
+4. **Read your loot at a glance:** The compact tile lists your loot with one row per item, the count next to its name and the value of all of them on the right. Click the icon next to **Loot** to switch between most valuable and newest first. A new drop shimmers for a few seconds, and the number at the top right adds up what the list doesn't show. Point at an item for WoW's own tooltip with the value and its price source under it, and hold **Shift** to compare it with your gear. Turn the list off under **HUD → Loot list**.
+5. **Put it in your data bar:** Any bar that shows LibDataBroker plugins can show your gold per hour, for example XIV Databar Continued or EllesmereUI. Pick **HIVE Farm** in the bar's own settings (in XIV Databar, turn on the **DataBrokers** module and then HIVE Farm in it, both start out switched off). It has the same tooltip and clicks as the minimap button and works with the HUD hidden.
+6. **Set an optional goal:** Click the gold figure on the micro bar or type `/hf goal 150`. The compact tile shows how long it will take at your current rate. Use `/hf goal` to check your target and `/hf goal 0` to turn it off.
 
 ## Loot value, received gold & stats
 

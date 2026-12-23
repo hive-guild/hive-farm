@@ -242,7 +242,7 @@ test("the page opens with the question every farmer has and shows each claim in 
   assert.match(project.summary, /gold farming.*WoW Forever.*gold per hour \(GPH\).*dungeon timer.*instance lockouts/i);
   // CurseForge only finds the straight apostrophe people type.
   assert.match(project.summary, /Zul'Farrak/);
-  assert.equal(entries.length, 10);
+  assert.equal(entries.length, 11);
   assert.deepEqual(entries.slice(0, 4).map(e => e.file), [
     "gallery-farms-en.png", "showcase-overview-en.png", "gallery-loot-en.png", "gallery-sessions-en.png",
   ]);
@@ -254,11 +254,11 @@ test("the page opens with the question every farmer has and shows each claim in 
   const source = readFileSync(new URL("../docs/curseforge/vorschau.html", import.meta.url), "utf8");
   const html = source.split('id="description"')[1].split("<aside>")[0];
   assert.equal(html.split(entries[0].file).length, 2);
-  assert.equal(html.match(/<img\b/g).length, 8);
+  assert.equal(html.match(/<img\b/g).length, 9);
   const text = draft.body.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
   for (const claim of [
     /What did your last hour of farming really pay\?.*gold per hour.*WoW Forever/, /\/hf start before your first pull/,
-    /median of your last three to five full runs/, /last 30 sessions/, /by item, worth most first.*newest on top/, /older gear stays put/, /five instances per hour/,
+    /median of your last three to five full runs/, /last 30 sessions/, /by item, worth most first.*newest on top/, /older gear stays put/, /five instances per hour/, /LibDataBroker plugins, like XIV Databar Continued.*EllesmereUI/,
     /TradeSkillMaster.*Auctionator.*NaowhForever.*Goldwright.*AuctionDB \(AHDB\).*Auctioneer.*auxForever.*vendor/,
     /\/hf gold.*before expenses/, /Jang'thraze.*Sang'thraze.*Sul'thraze the Lasher.*goes back on by itself/,
     /Mail and auction house payouts are not tracked/, /English and German/,
@@ -267,7 +267,7 @@ test("the page opens with the question every farmer has and shows each claim in 
   assert.doesNotMatch(text, /put your usual weapon back|New in \d|\b1\.\d\.\d\b(?<!1\.60\.1)/i);
   assert.doesNotMatch(draft.body, /(?<!HIVE )\bFarm\b/);
   // Headings carry the structure where WowUp drops every style.
-  assert.equal(draft.body.match(/<h2>/g).length, 6);
+  assert.equal(draft.body.match(/<h2>/g).length, 7);
 });
 
 test("the four Hub images follow the current gallery without older duplicate slots", () => {

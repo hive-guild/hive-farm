@@ -14,9 +14,15 @@
 
 <h2>See what your loot is worth</h2>
 
-<p>The HUD lists your loot by item, worth most first. 34 Mageweave Cloth take one row, with the value of all of them on the right. A new drop lights up for a moment, even if it ranks further down. Want the newest on top? Click the sorting above the list. Point at an item to see how its value adds up.</p>
+<p>The HUD lists your loot by item, worth most first. 34 Mageweave Cloth take one row, with the value of all of them on the right. A new drop shimmers for a moment, even if it ranks further down. Want the newest on top? Click the small icon next to Loot. Point at an item for WoW's own tooltip, with its value and where the price comes from right below.</p>
 
-<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-loot-en.png" alt="The loot list in the HIVE Farm HUD: one row per item with its total value, a fresh drop lit up, and the tooltip with count and price. Sample data." style="width:100%;display:block;border-radius:4px"/></a></p>
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-loot-en.png" alt="The loot list in the HIVE Farm HUD: one row per item with its total value, a fresh drop shimmering, and WoW's item tooltip with value and price source below. Sample data." style="width:100%;display:block;border-radius:4px"/></a></p>
+
+<h2>Gold per hour in your data bar</h2>
+
+<p>Do you use a data bar? Pick HIVE Farm in its settings and your rate stands right there, even with the HUD hidden. Point at it for session, earnings and instances, or click it to open the HUD or the menu. It works with bars that show LibDataBroker plugins, like <strong>XIV Databar Continued</strong> (turn on its DataBrokers module and HIVE Farm in it) and <strong>EllesmereUI</strong>.</p>
+
+<p><a href="https://www.curseforge.com/wow/addons/hive-farm/gallery" target="_blank"><img src="art/gallery-databar-en.png" alt="A data bar with HIVE Farm at 63g per hour, and the tooltip with session time, earnings and instances. Sample data." style="width:100%;display:block;border-radius:4px"/></a></p>
 
 <h2>Less bag work between pulls</h2>
 

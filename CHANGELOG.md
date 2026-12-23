@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.5.4
+
+### English
+
+Your gold per hour can now live in your data bar, and the loot tooltip shows you the item first.
+
+- **Data bar support:** Use XIV Databar Continued, EllesmereUI or another bar with LibDataBroker plugins? Pick **HIVE Farm** in its settings and your gold per hour stands right there. Point at it for the session, click it for the HUD or the menu. In XIV Databar, turn on the **DataBrokers** module and HIVE Farm in it.
+- **Item stats right away:** Point at an item in the loot list and you get WoW's own tooltip. Under it stand the value, how many you looted, when, and where the price comes from.
+- **Compare with your gear:** Hold **Shift** to see it next to what you're wearing.
+- **The sell button tells you why:** If a click at the merchant sells nothing, chat now says what got in the way.
+
+### Deutsch
+
+Dein Gold pro Stunde passt jetzt auch in deine Databar, und der Tooltip der Lootliste zeigt dir zuerst das Item.
+
+- **Für deine Databar:** Nutzt du XIV Databar Continued, EllesmereUI oder eine andere Leiste mit LibDataBroker-Plugins? Wähl dort **HIVE Farm** aus, dann steht dein Gold pro Stunde direkt in der Leiste. Fahr drüber für die Session, klick für das HUD oder das Menü. Bei XIV Databar schaltest du dafür das Modul **DataBroker** und darin HIVE Farm ein.
+- **Itemwerte sofort da:** Fahr in der Lootliste über ein Item und du siehst den Tooltip von WoW. Darunter stehen der Wert, wie viele du geplündert hast, wann das war und woher der Preis kommt.
+- **Mit deiner Ausrüstung vergleichen:** Halte **Shift**, dann siehst du daneben, was du gerade trägst.
+- **Der Verkaufsknopf sagt, was los ist:** Verkauft ein Klick beim Händler nichts, steht jetzt im Chat, woran es lag.
+
 ## 1.5.3
 
 ### English

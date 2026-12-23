@@ -7,9 +7,15 @@
 1. Nach dem Update steht die Lootliste in der Kachel, auch wenn sie vorher aus war. Schalte sie unter **HUD → Lootliste** aus und gib `/reload` ein: Sie bleibt aus.
 2. Plündere zweimal dasselbe Item. Es bleibt bei einer Zeile, die Anzahl am Namen und der Wert rechts steigen, und `+1` leuchtet ein paar Sekunden.
 3. Klick über der Liste auf **nach Wert**. Oben stehen jetzt die neuesten Drops. Ein `/reload` ändert daran nichts.
-4. Fahr über ein Item. Der HIVE-Tooltip steht neben der Kachel, auch am linken und rechten Bildschirmrand und bei anderer HUD-Größe. Halte **Shift**: Der Tooltip von WoW erscheint. Lass los: Der von HIVE kommt zurück.
+4. Fahr über ein Item. Der Tooltip von WoW steht neben der Kachel, auch am linken und rechten Bildschirmrand und bei anderer HUD-Größe. Unter den Itemwerten stehen Wert, Anzahl, Zeitpunkt und Preisquelle, jede Zeile nur einmal, auch bei einem Item, das du nach dem Login zum ersten Mal siehst. Angelegte Ausrüstung steht nicht daneben, auch wenn WoW sonst immer vergleicht. Halte **Shift**: Jetzt erscheint, was du angelegt hast. Lass los: Der Vergleich verschwindet.
 5. Rechtsklick auf eine Zeile öffnet das Preismenü, der Tooltip verschwindet. Zieh einen Gegner mit offenem Tooltip: Er schließt sich.
 6. Schieb die Kachel ganz nach unten und klapp die Liste auf. Nichts ragt aus dem Bild.
+
+## Neu in 1.5.4
+
+1. Schalte in deiner Databar **HIVE Farm** ein (XIV Databar Continued: Modul **DataBroker** und darin HIVE Farm, EllesmereUI: Block für LibDataBroker). Vor dem Start steht dort **Bereit**, danach dein Gold pro Stunde, bei einer Pause zusätzlich **Pausiert**.
+2. Fahr drüber: Der Tooltip öffnet sich an der Leiste. Linksklick zeigt oder versteckt das HUD, Rechtsklick öffnet das Fenster. Die Zahl läuft auch mit verstecktem HUD weiter.
+3. Verkauf beim Händler. Passiert nach einem Klick nichts, steht der Grund im Chat.
 
 ## Schrift im HUD vergleichen
 

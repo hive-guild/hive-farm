@@ -14,7 +14,7 @@
   {
     "file": "gallery-loot-en.png",
     "title": "Your loot, worth most first",
-    "description": "One row per item with the value of all of them. New drops light up, and the tooltip shows count, price and source. Sample data.",
+    "description": "One row per item with the value of all of them. New drops shimmer, and WoW's own tooltip shows the value and its price source. Sample data.",
     "featured": false
   },
   {
@@ -51,6 +51,12 @@
     "file": "gallery-hud-en.png",
     "title": "Tile, bar or no frame at all",
     "description": "The same HUD as a compact tile, as a slim micro bar and without a background. Sample data.",
+    "featured": false
+  },
+  {
+    "file": "gallery-databar-en.png",
+    "title": "Gold per hour in your data bar",
+    "description": "HIVE Farm in XIV Databar Continued, EllesmereUI and other bars with LibDataBroker plugins, with tooltip and clicks. Sample data.",
     "featured": false
   },
   {

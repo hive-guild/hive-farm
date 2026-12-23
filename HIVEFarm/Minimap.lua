@@ -1,6 +1,7 @@
 -- Minimap.lua: HIVE-unified minimap button (matches HIVE Guild Tools & HIVE Combat).
 -- Standalone: smooth dark obsidian circle + subtle ring; in button collectors (EllesmereUI/MBB):
 -- plate & ring hide cleanly so the HIVE Farm icon fits flush inside the dock without clashing borders.
+-- Also feeds data bars (Titan Panel, XIV Databar, ChocolateBar, EllesmereUI, ...) with the same tooltip and clicks.
 local _, ns = ...
 
 local M = {}
@@ -101,13 +102,9 @@ local function syncStatusDot()
     end
 end
 
-local function showTooltip(owner, anchor, withDrag)
-    local tip = _G.GameTooltip
+-- A data bar opens, places and shows the tooltip itself and only asks for the lines.
+local function fillTooltip(tip, withDrag)
     local L = ns.L
-    if not tip or not owner then return end
-    tip:SetOwner(owner, anchor or UI.TipAnchor(owner, "SIDE"))
-    tip:ClearLines()
-
     local chatIcon = (ns.Media and ns.Media.CHAT_ICON) or "Interface\\AddOns\\HIVEFarm\\Media\\Brand\\icon-64"
     UI.TipHeader(tip, ns.TITLE, C.gold, ns.VERSION, C.text3, chatIcon)
 
@@ -155,6 +152,14 @@ local function showTooltip(owner, anchor, withDrag)
     if withDrag then
         UI.TipHint(tip, L.TIP_KEY_DRAG, L.TIP_ACT_DRAG)
     end
+end
+
+local function showTooltip(owner, anchor, withDrag)
+    local tip = _G.GameTooltip
+    if not tip or not owner then return end
+    tip:SetOwner(owner, anchor or UI.TipAnchor(owner, "SIDE"))
+    tip:ClearLines()
+    fillTooltip(tip, withDrag)
     tip:Show()
 end
 
@@ -382,5 +387,46 @@ function HIVEFarm_OnAddonCompartmentLeave()
     if _G.GameTooltip then _G.GameTooltip:Hide() end
 end
 
-ns.On("LOGIN", function() build() end)
-ns.On("TRACKER_UPDATED", function() syncStatusDot() end)
+-- LibDataBroker comes with every data bar, so there is none in this addon. Without a bar nothing happens here.
+local broker
+local function buildBroker()
+    local stub = _G.LibStub
+    if broker or not stub then return end
+    local ok, lib = pcall(stub, "LibDataBroker-1.1", true)
+    if not ok or type(lib) ~= "table" or type(lib.NewDataObject) ~= "function" then return end
+    local made, obj = pcall(lib.NewDataObject, lib, "HIVE Farm", {
+        type = "data source",
+        label = "HIVE Farm",
+        tocname = ns.NAME,
+        icon = ns.Media.CHAT_ICON,
+        text = ns.L.READY,
+        OnClick = function(_, btn) handleClick(btn) end,
+        OnTooltipShow = function(tip) if tip and tip.AddLine then fillTooltip(tip) end end,
+    })
+    if made then broker = obj end
+end
+
+-- Gold per hour as the HUD shows it. The library wakes the bars only when the text is a new one.
+function M.RefreshBroker(now)
+    if not broker or not ns.db then return end
+    local L, state = ns.L, ns.Tracker.GetSessionDotState()
+    if state == "ready" then
+        broker.text = L.READY
+        return
+    end
+    local _, _, gph, netGph, _, _, _, estimate = ns.Tracker.GetLiveRates(now)
+    local prices = ns.db.prices
+    if prices.deductRepairs or prices.deductConsumables then gph = netGph end
+    broker.text = ns.FormatGPH(gph) .. L.GPH_SUFFIX .. (estimate > 0 and "*" or "")
+        .. (state == "paused" and " · " .. L.PAUSED or "")
+end
+
+ns.On("LOGIN", function()
+    build()
+    buildBroker()
+    M.RefreshBroker()
+end)
+ns.On("TRACKER_UPDATED", function()
+    syncStatusDot()
+    M.RefreshBroker()
+end)

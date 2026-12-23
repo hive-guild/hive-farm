@@ -300,6 +300,8 @@ function M.CreateEnv(opts)
         SetOwner = function(self, owner) self._owner = owner end,
         IsOwned = function(self, owner) return self._owner ~= nil and self._owner == owner end,
         ClearLines = function(self) self.lines = {} end,
+        ClearAllPoints = function(self) self._point = nil end,
+        SetPoint = function(self, ...) self._point = { ... } end,
         AddLine = function(self, text) self.lines[#self.lines + 1] = text end,
         AddDoubleLine = function(self, a, b) self.lines[#self.lines + 1] = tostring(a) .. " " .. tostring(b) end,
         SetHyperlink = function(self, link) self.lines[#self.lines + 1] = link end,
@@ -750,6 +752,8 @@ end
 
 function M.LoadAddon(addonDir, opts)
     local env = M.CreateEnv(opts)
+    -- What other addons left behind before this one starts
+    for name, value in pairs(opts and opts.globals or {}) do env[name] = value end
     if opts and opts.savedDB then
         env.HIVEFarmDB = opts.savedDB
     end
