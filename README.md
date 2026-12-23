@@ -115,3 +115,7 @@ python3 -I tools/release.py X.Y.Z --dry-run
 ```
 
 To rebuild the bundled Inter fonts, place the [Inter 4.1 archive](https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip) outside this repository and run `python3 -I tools/build_fonts.py /path/to/Inter-4.1.zip` with `fontTools 4.69.1` (the script verifies the archive's SHA-256 checksum). The packaged addon requires neither Python nor any other addon.
+
+## How it's made
+
+Most of the code is written with AI tools. I decide what goes in and what stays out. If something looks wrong, tell me on [GitHub](https://github.com/hive-guild/hive-farm/issues).

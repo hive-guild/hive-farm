@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Messblatt · drei Stunden Zul’Farrak</title>
+<style>
+:root{color-scheme:dark;--bg:#0b0d11;--box:#0e1116;--line:#262b35;--text:#e8eaee;--dim:#a2acbb;--gold:#ffcf54;--red:#f02d4b;--ok:#3ad078}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 Inter,system-ui,sans-serif}
+main{max-width:1080px;margin:0 auto;padding:32px 16px 64px}
+h1{font-size:28px;line-height:1.2;margin:0 0 8px}
+h2{font-size:18px;margin:32px 0 12px}
+p,li{max-width:75ch}
+li{margin:4px 0}
+.dim{color:var(--dim)}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+.blocks{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+fieldset,.box{border:1px solid var(--line);background:var(--box);border-radius:6px;padding:16px;margin:0;min-width:0}
+legend{font-weight:600;padding:0 6px}
+label{display:block;font-size:14px;color:var(--dim);margin-bottom:10px}
+input,textarea{display:block;width:100%;margin-top:4px;padding:8px 10px;font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:4px}
+input:focus-visible,textarea:focus-visible,button:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+input[aria-invalid=true]{border-color:var(--red)}
+output{display:block;white-space:pre-line;border-top:1px solid var(--line);padding-top:10px;font-size:14px}
+output b,.total b{color:var(--gold);font-size:22px}
+.total{white-space:pre-line}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:0;font:14px/1.5 ui-monospace,monospace}
+button{font:inherit;color:var(--text);background:#1a1f29;border:1px solid var(--line);border-radius:4px;padding:8px 14px;cursor:pointer;margin:12px 8px 0 0}
+code{color:var(--gold)}
+</style>
+</head>
+<body>
+<main>
+<h1>Drei Stunden Zul’Farrak, ehrlich gestoppt</h1>
+<p class="dim">Es zählt nur, was nachher mehr im Geldbeutel ist. Schätzungen fürs Auktionshaus bleiben draußen. Deine Eingaben bleiben in diesem Browser und werden nirgendwohin geschickt.</p>
+
+<h2>Einmal vorher</h2>
+<ol>
+<li>WoW neu starten. <code>/hf status</code> muss die aktuelle Version zeigen.</li>
+<li>Alten Plunder verkaufen und reparieren. So landet nichts von früher in der Messung.</li>
+<li>Allein farmen und die Route vorher festlegen.</li>
+</ol>
+<h2>In jeder Stunde</h2>
+<ol>
+<li>Vor dem Portal Gold und Uhrzeit notieren, dann <b>Neu</b> und <b>Start</b> drücken.</li>
+<li>Farmen. Am Limit wartest du, die Uhr läuft weiter. Keine Post, kein Auktionshaus, kein Handel.</li>
+<li>Verkaufen und reparieren, dann <code>/hf gold</code> eingeben und einen Screenshot machen, auch wenn es schlecht lief.</li>
+<li>Zurück vors Portal. Erst jetzt Gold und Uhrzeit für das Ende notieren. Es müssen mindestens 60 Minuten sein, den angefangenen Run machst du fertig.</li>
+</ol>
+<p class="dim">Das HUD darf mehr anzeigen als dieses Blatt: Es rechnet offene Beute mit und pausiert in der Stadt.</p>
+
+<form id="form" autocomplete="off">
+<h2>Für alle drei Stunden</h2>
+<div class="grid">
+<label>Klasse, Stufe und Spielweise<input name="role"></label>
+<label>Region, Realm-Art und Fraktion<input name="realm" placeholder="EU, PvP, Horde"></label>
+<label>Version aus /hf status<input name="version"></label>
+<label>Route<input name="route" placeholder="Welche Bosse, welche Abkürzung?"></label>
+</div>
+<p class="dim">Beträge gehen als <code>12g 34s 56c</code> oder <code>12,3456</code>.</p>
+<div class="blocks" id="blocks"></div>
+</form>
+
+<h2>Zusammen</h2>
+<div class="box total" id="total" aria-live="polite"></div>
+<h2>Fakten für deinen Beitrag</h2>
+<p class="dim">Absichtlich nur Stichpunkte. Den Text schreibst du am besten selbst.</p>
+<div class="box"><pre id="facts"></pre></div>
+<button type="button" data-copy="facts">Stichpunkte kopieren</button>
+<h2>Farmbericht für ForeverStacks</h2>
+<p class="dim">Das sind die Felder aus <a href="https://foreverstacks.com/contact/farm-report/" style="color:var(--gold)">ihrem Formular</a>. Klasse, Realm und Route trägst du dafür auf Englisch ein.</p>
+<div class="box"><pre id="stacks"></pre></div>
+<button type="button" data-copy="stacks">Felder kopieren</button>
+<button type="button" id="save">Alles als Datei sichern</button>
+<button type="button" id="clear">Blatt leeren</button>
+<p id="note" role="status" class="dim"></p>
+</main>
+<script id="logic">
+"use strict";
+const Messblatt = (() => {
+  const FIELDS = [
+    ["day", "Datum", "date"], ["start", "Beginn vor dem Portal", "time"], ["end", "Ende vor dem Portal", "time"],
+    ["before", "Gold vorher"], ["after", "Gold nachher"],
+    ["runs", "Volle Runs"], ["wait", "Am Limit gewartet, in Minuten"],
+    ["received", "„Erhalten“ aus /hf gold"], ["repairs", "Reparatur bezahlt"], ["bought", "Sonst etwas gekauft"],
+    ["unsold", "Unverkaufte Beute, geschätzt"], ["hud", "Gold pro Stunde im HUD"],
+    ["notes", "Notiz: Tode, verbrauchte Tränke, Besonderes"]
+  ];
+  const MONEY = ["before", "after", "received", "repairs", "bought", "unsold", "hud"];
+
+  // Integer copper, or null when the text isn't an amount.
+  function copper(text) {
+    const s = String(text ?? "").trim().toLowerCase().replace(/\s+/g, " ").replace(/\*$/, "");
+    if (!s) return null;
+    const dec = /^(\d{1,7})(?:[.,](\d{1,4}))?g?$/.exec(s);
+    // 1.234 could be 1234g or 1g 23s 40c. Refuse to guess; coins with units stay unambiguous.
+    if (dec && !(dec[2] && dec[2].length === 3)) return Number(dec[1]) * 10000 + Number((dec[2] || "").padEnd(4, "0"));
+    const m = /^(?:(\d{1,3}(?:[.,]\d{3})+|\d{1,7})g)? ?(?:(\d{1,2})s)? ?(?:(\d{1,2})[ck])?$/.exec(s);
+    if (!m) return null;
+    return Number((m[1] || "0").replace(/[.,]/g, "")) * 10000 + Number(m[2] || 0) * 100 + Number(m[3] || 0);
+  }
+
+  function coins(value) {
+    const n = Math.abs(Math.round(value)), sign = value < 0 ? "−" : "", two = x => String(x).padStart(2, "0");
+    return sign + Math.floor(n / 10000) + "g " + two(Math.floor(n / 100) % 100) + "s " + two(n % 100) + "c";
+  }
+  const rate = v => (v / 10000).toFixed(1).replace(".", ",") + "g";
+
+  function minutes(start, end) {
+    const t = s => { const m = /^(\d\d):(\d\d)/.exec(s || ""); return m ? m[1] * 60 + +m[2] : null; };
+    const a = t(start), b = t(end);
+    return a === null || b === null ? null : (b - a + 1440) % 1440;
+  }
+
+  function block(b) {
+    const bad = MONEY.filter(k => String(b[k] ?? "").trim() && copper(b[k]) === null);
+    const min = minutes(b.start, b.end), before = copper(b.before), after = copper(b.after);
+    const r = {bad, min, counts: false};
+    if (min === null || before === null || after === null) return r;
+    r.net = after - before;
+    r.counts = min >= 60;
+    if (min) r.perHour = r.net * 60 / min;
+    const received = copper(b.received);
+    if (received !== null) r.gap = r.net - (received - (copper(b.repairs) || 0) - (copper(b.bought) || 0));
+    return r;
+  }
+
+  function total(blocks) {
+    const list = blocks.map(block).filter(r => r.counts);
+    const net = list.reduce((n, r) => n + r.net, 0), min = list.reduce((n, r) => n + r.min, 0);
+    const rates = list.map(r => r.perHour).sort((a, b) => a - b);
+    return {n: list.length, net, min, perHour: min ? net * 60 / min : null, low: rates[0], high: rates[rates.length - 1]};
+  }
+
+  function describe(b) {
+    const r = block(b), lines = [];
+    if (r.net !== undefined && r.min) lines.push(rate(r.perHour) + " pro Stunde", coins(r.net) + " in " + r.min + " Minuten");
+    else lines.push("Es fehlen noch Uhrzeit oder Gold.");
+    if (r.min !== null && !r.counts && r.net !== undefined) lines.push("Unter 60 Minuten, zählt deshalb nicht mit.");
+    if (r.gap === 0) lines.push("Passt aufs Kupfer zu /hf gold.");
+    else if (r.gap !== undefined) lines.push(coins(r.gap) + " Abweichung zu /hf gold. Alter Plunder, ein anderer Kauf oder ein Fehler im Addon?");
+    return lines;
+  }
+
+  function facts(d) {
+    const t = total(d.blocks), or = v => String(v || "").trim() || "?";
+    if (!t.n) return "Noch keine volle Stunde.";
+    const out = ["Zul’Farrak allein, " + or(d.role) + ", " + or(d.realm), "Route: " + or(d.route),
+      rate(t.perHour) + " pro Stunde über " + t.min + " Minuten (" + coins(t.net) + ")"];
+    if (t.n > 1) out.push("Schlechteste Stunde " + rate(t.low) + ", beste " + rate(t.high));
+    d.blocks.forEach((b, i) => {
+      const r = block(b);
+      if (r.counts) out.push("Stunde " + (i + 1) + (b.day ? " am " + b.day.split("-").reverse().join(".") : "") + ": " + rate(r.perHour) +
+        ", " + r.min + " Minuten, " + or(b.runs) + " volle Runs, " + or(b.wait) + " Minuten gewartet" +
+        (copper(b.unsold) !== null ? ", unverkauft geschätzt " + coins(copper(b.unsold)) : "") +
+        (String(b.notes || "").trim() ? ", " + b.notes.trim() : ""));
+    });
+    out.push("Gezählt: Gold nachher minus Gold vorher, mit Weg, Wartezeit, Verkauf und Reparatur",
+      "Nicht gezählt: unverkaufte Beute und Schätzungen fürs AH", "Gemessen mit meinem eigenen Addon, HIVE Farm " + or(d.version));
+    return out.join("\n");
+  }
+
+  function stacks(d) {
+    const t = total(d.blocks), or = v => String(v || "").trim() || "?";
+    if (!t.n) return "Noch keine volle Stunde.";
+    const en = v => (v / 10000).toFixed(1) + "g";
+    return ["Farm spot: Zul'Farrak, solo. " + or(d.route), "Auction house: " + or(d.realm), "Level, class and spec: " + or(d.role),
+      "Time farmed: " + t.min + " minutes in " + t.n + (t.n > 1 ? " sessions" : " session") + ", timed, including travel, lockout waits, vendor and repairs",
+      "Gold made: " + coins(t.net).replace("−", "-") + " (" + en(t.perHour) + " per hour" + (t.n > 1 ? ", sessions ranged from " + en(t.low) + " to " + en(t.high) : "") +
+      "). Gold in bags after minus before. Coins and vendor sales only, nothing from the auction house.",
+      "Note: I make HIVE Farm, the addon I tracked this with."].join("\n");
+  }
+  return {FIELDS, MONEY, copper, coins, rate, minutes, block, total, describe, facts, stacks};
+})();
+if (typeof module === "object") module.exports = Messblatt;
+</script>
+<script>
+"use strict";
+(() => {
+  const KEY = "hive-farm-messblatt", form = document.getElementById("form"), $ = id => document.getElementById(id);
+  for (let i = 0; i < 3; i++) {
+    const box = document.createElement("fieldset");
+    box.innerHTML = "<legend>Stunde " + (i + 1) + "</legend>" + Messblatt.FIELDS.map(([k, label, type]) =>
+      "<label>" + label + '<input name="' + k + i + '" type="' + (type || "text") + '"></label>').join("") + "<output></output>";
+    $("blocks").append(box);
+  }
+  const read = () => {
+    const v = Object.fromEntries(new FormData(form));
+    return {role: v.role, realm: v.realm, version: v.version, route: v.route,
+      blocks: [0, 1, 2].map(i => Object.fromEntries(Messblatt.FIELDS.map(([k]) => [k, v[k + i]])))};
+  };
+  const line = (tag, text) => Object.assign(document.createElement(tag), {textContent: text});
+  function draw() {
+    const d = read(), t = Messblatt.total(d.blocks);
+    d.blocks.forEach((b, i) => {
+      const bad = Messblatt.block(b).bad;
+      for (const k of Messblatt.MONEY) form.elements[k + i].setAttribute("aria-invalid", bad.includes(k));
+      const [head, ...rest] = Messblatt.describe(b), out = $("blocks").children[i].querySelector("output");
+      if (bad.length) rest.push("Rot umrandet: Diesen Betrag kann ich nicht lesen.");
+      out.replaceChildren(line(Messblatt.block(b).perHour === undefined ? "span" : "b", head), "\n" + rest.join("\n"));
+    });
+    $("total").replaceChildren(...(t.n ? [line("b", Messblatt.rate(t.perHour) + " pro Stunde"),
+      "\n" + Messblatt.coins(t.net) + " in " + t.min + " Minuten, " + t.n + " von 3 Stunden gemessen"] : ["Noch keine volle Stunde."]));
+    $("facts").textContent = Messblatt.facts(d); $("stacks").textContent = Messblatt.stacks(d);
+  }
+  const note = text => { $("note").textContent = text; };
+  try { for (const [k, v] of Object.entries(JSON.parse(localStorage.getItem(KEY)) || {})) if (form.elements[k]) form.elements[k].value = v; } catch {}
+  form.addEventListener("input", () => {
+    try { localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(new FormData(form)))); }
+    catch { note("Der Browser merkt sich hier nichts. Sichere das Blatt als Datei, bevor du es schließt."); }
+    draw();
+  });
+  form.addEventListener("submit", e => e.preventDefault());
+  document.querySelectorAll("[data-copy]").forEach(b => b.addEventListener("click", () =>
+    navigator.clipboard.writeText($(b.dataset.copy).textContent).then(() => note("Kopiert."), () => note("Kopieren ging nicht. Markier den Text und nimm Strg+C."))));
+  $("save").addEventListener("click", () => {
+    const text = $("facts").textContent + "\n\n" + $("stacks").textContent + "\n\n" + JSON.stringify(read(), null, 2);
+    const a = Object.assign(document.createElement("a"), {href: URL.createObjectURL(new Blob([text])), download: "zf-messung.txt"});
+    a.click(); URL.revokeObjectURL(a.href);
+  });
+  let armed = false;
+  $("clear").addEventListener("click", e => {
+    if (!armed) { armed = true; e.target.textContent = "Sicher?"; setTimeout(() => { armed = false; e.target.textContent = "Blatt leeren"; }, 4000); return; }
+    try { localStorage.removeItem(KEY); } catch {}
+    form.reset(); draw();
+  });
+  draw();
+})();
+</script>
+</body>
+</html>

@@ -2,6 +2,8 @@
 
 **Neu ab hier lesen:** Die [Marktanalyse vom 22. Dezember](Marktanalyse.md) enthält den aktuellen Stand, die Konkurrenz und die Reihenfolge der Maßnahmen. Der Plan unten stammt vom 20. Dezember.
 
+**Als Nächstes:** drei Stunden Zul’Farrak mit dem [Messblatt](messblatt.html) stoppen. Der [KI-Hinweis](KI-Hinweis.md) sammelt die Sätze zur KI-Hilfe. Die [koreanische Arbeitsdatei](koKR-1.5.1.lua) liegt seit dem 23. Dezember beim Übersetzer.
+
 Stand 23. Dezember 2026 · WoW Forever 1.60.1 · HIVE Farm 1.5.0 auf [CurseForge](https://www.curseforge.com/wow/addons/hive-farm/files/10550812) und [GitHub](https://github.com/hive-guild/hive-farm/releases/tag/v1.5.0)
 
 **Wenn du nur zehn Minuten hast**, prüf den [Download auf CurseForge](https://www.curseforge.com/wow/addons/hive-farm), such im [Compatibility-Board](https://wowforeveraddons.com/forum/board?b=compatibility) nach HIVE Farm und melde den fehlenden Eintrag [hier](https://wowforeveraddons.com/forum/new?b=compatibility). Der erste Text in der Mappe passt genau in dieses Formular. Eine bestehende Meldung genügt.
