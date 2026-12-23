@@ -205,6 +205,14 @@ return function(test, eq, boot)
             local lines = table.concat(e.GameTooltip.lines, "\n")
             assert(lines:find(n.L.STATS_CONFIRMED, 1, true), "the tooltip names the safe part")
             assert(lines:find("-1g 50s*", 1, true), lines)
+            local _, starred = lines:gsub("%-1g 50s%*", "")
+            assert(starred >= 2, "the net row and the goal row alike: " .. lines)
+            local said
+            local origPrint = n.Print
+            n.Print = function(text) said = text end
+            e.SlashCmdList.HIVEFARM("goal 25000")
+            n.Print = origPrint
+            assert(said:find(hud.goalTxt:GetText(), 1, true), "chat and tile name the goal alike")
             n.db.hud.goldGoal = 50
             n.db.hud.showSessionTotal = false
             n.Emit("HUD_CHANGED")

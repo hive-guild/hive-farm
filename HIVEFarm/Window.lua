@@ -191,7 +191,7 @@ local function buildSessionTab(parent)
                     if cfg.deductConsumables and st.consumableCopper > 0 then
                         UI.TipRow(tip, L.CONSUMABLES, ns.FormatGold(-st.consumableCopper), C.text2, C.amber)
                     end
-                    UI.TipRow(tip, L.NET_VALUE, ns.FormatGold(st.net), C.text2, UI.MoneyColor(st.net, true))
+                    UI.TipRow(tip, L.NET_VALUE, ns.FormatGold(st.net) .. (st.ahEstCopper > 0 and "*" or ""), C.text2, UI.MoneyColor(st.net, true))
                 end
                 if st.pendingCount > 0 then UI.TipRow(tip, L.PRICE_PENDING, tostring(st.pendingCount), C.text2, C.amber) end
                 UI.TipSpacer(tip)

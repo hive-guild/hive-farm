@@ -27,7 +27,8 @@ def main():
     files = {f: (directory / f).read_bytes() for f in (
         "vorschau.html", "description-draft.md", "gallery.json", "project.json", "launch.json"
     )}
-    images = {"avatar.png", *(item["file"] for item in gallery), *(item["image"] for item in posts.values())}
+    banner = project["banner"]["file"]
+    images = {"avatar.png", banner, *(item["file"] for item in gallery), *(item["image"] for item in posts.values())}
     for name in sorted(images):
         path = preview.image_path(name)
         with Image.open(directory / path) as picture:
@@ -35,7 +36,7 @@ def main():
         with Image.open(directory / path) as picture:
             if picture.format != "PNG" or picture.getexif() or picture.text:
                 raise SystemExit("Check artwork and embedded metadata: " + name)
-            if name != "avatar.png" and (picture.width < 1200 or picture.height < 630):
+            if name not in ("avatar.png", banner) and (picture.width < 1200 or picture.height < 630):
                 raise SystemExit("Check image dimensions: " + name)
         files[path] = (directory / path).read_bytes()
     for source in re.findall(r'<img\b[^>]*\bsrc="([^"]+)"', document):
@@ -91,9 +92,8 @@ Dieses Archiv ist für die Seitenvorschau bestimmt. Es enthält kein Addon.
 
 Erst nach dem Spieltest und der Freigabe veröffentlichen.
 Projektfelder.txt enthält die Texte fürs Autorenportal. Die Reihenfolge in
-gallery.json beginnt mit dem Titelbild. Der Text darunter verwendet nur das
-Bild mit den ZF-Schwertern. Die öffentliche Adresse kommt nach der Prüfung
-in die ausgehende Beschreibung. Die lokale Vorschau behält ihren Bildpfad.
+gallery.json beginnt mit dem Titelbild. Die öffentlichen Adressen der Bilder im
+Text kommen nach der Prüfung in die ausgehende Beschreibung. Die lokale Vorschau behält ihren Bildpfad.
 
 Für die Community liegen {posts['de']['image']} und {posts['en']['image']} bei.
 Vor einer freigegebenen Ankündigung die sichtbare Version {target} prüfen.

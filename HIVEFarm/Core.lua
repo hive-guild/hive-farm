@@ -199,6 +199,11 @@ function ns.FormatGPH(copper)
     return ns.FormatGold(copper, true)
 end
 
+-- A goal in whole gold, with the grouping every other amount has.
+function ns.FormatGoal(gold)
+    return gold >= 1000 and ns.FormatGPH(gold * 10000) or ("%dg"):format(gold)
+end
+
 function ns.FormatDuration(seconds, showHours)
     if not ns.PlainNum(seconds) or seconds < 0 then seconds = 0 end
     local s = floor(seconds + 0.5)
@@ -615,7 +620,7 @@ function ns.HandleSlash(raw)
             return
         end
         local value = ns.db.hud.goldGoal
-        ns.Print(L.GOLD_GOAL_LABEL .. " · " .. (value > 0 and value .. "g" or L.GOAL_OFF))
+        ns.Print(L.GOLD_GOAL_LABEL .. " · " .. (value > 0 and ns.FormatGoal(value) or L.GOAL_OFF))
     elseif cmd == "pause" or cmd == "stop" then
         if ns.Tracker then ns.Tracker.PauseSession() end
     elseif cmd == "new" or cmd == "clear" then
