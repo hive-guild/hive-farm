@@ -214,6 +214,11 @@ local function showRunTooltip(owner)
     tip:Show()
 end
 
+-- Whole gold, with the grouping every other amount has.
+local function goalText(gold)
+    return gold >= 1000 and ns.FormatGPH(gold * 10000) or ("%dg"):format(gold)
+end
+
 local function showGphTooltip(owner)
     local tip = _G.GameTooltip
     local L = ns.L
@@ -242,14 +247,12 @@ local function showGphTooltip(owner)
     tip:SetOwner(owner, UI.TipAnchor(owner))
     tip:ClearLines()
     UI.TipHeader(tip, L.SESSION_LABEL, C.gold, stateTag, stateCol)
-    UI.TipRow(tip, L.KPI_GPH, ns.FormatGPH(shownGph) .. L.GPH_SUFFIX, C.text2, UI.MoneyColor(shownGph, true))
+    local star = stats.ahEstCopper > 0 and "*" or ""
+    UI.TipRow(tip, L.KPI_GPH, ns.FormatGPH(shownGph) .. L.GPH_SUFFIX .. star, C.text2, UI.MoneyColor(shownGph, true))
     UI.TipSpacer(tip)
     UI.AddReceipts(tip, stats)
-    local vendorLeft = stats.unsoldCopper - stats.ahEstCopper
-    if vendorLeft > 0 then
-        UI.TipRow(tip, L.STATS_TIP_VENDOR_LBL, ns.FormatCoins(vendorLeft), C.text3, C.text2)
-    end
     if stats.ahEstCopper > 0 then
+        UI.TipRow(tip, L.STATS_CONFIRMED, ns.FormatCoins(stats.confirmed), C.text2, C.okText)
         UI.TipRow(tip, L.STATS_AH_EST, ns.FormatCoins(stats.ahEstCopper), C.text3, C.text2)
         if (stats.demonicRuneCopper or 0) > 0 then
             UI.TipRow(tip, L.TIP_DEMONIC_RUNE_INCL:format(stats.demonicRuneCount or 0),
@@ -282,7 +285,7 @@ local function showGphTooltip(owner)
         UI.TipRow(
             tip,
             ("%s (%d%%)"):format(L.GOLD_GOAL_LABEL, pct),
-            ("%s / %dg"):format(ns.FormatGold(shownTotal, true), goalGold),
+            ("%s%s / %s"):format(ns.FormatGold(shownTotal, true), star, goalText(goalGold)),
             C.text2,
             shownTotal >= goalCopper and C.okText or UI.MoneyColor(shownTotal, true)
         )
@@ -1666,7 +1669,7 @@ end
 
 -- The star says that part of the value still depends on the auction house.
 local function totalText(shownTotal, stats, wholeGold)
-    local txt = wholeGold and shownTotal >= 10000 and ("%dg"):format(math.floor(shownTotal / 10000))
+    local txt = wholeGold and shownTotal >= 10000 and goalText(math.floor(shownTotal / 10000))
         or ns.FormatGold(shownTotal, true)
     return stats.ahEstCopper > 0 and txt .. "*" or txt
 end
@@ -1968,7 +1971,7 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
         f.goalRow:SetPoint("TOPLEFT", f.gphBlock, "TOPLEFT", 11, -(wellH - 2))
         f.goalIco:SetVertexColor(icoCol[1], icoCol[2], icoCol[3], 1)
         -- The session value stands right above, unless it is switched off.
-        local target = ("%dg"):format(goalGold)
+        local target = goalText(goalGold)
         f.goalTxt:SetText(cfg.showSessionTotal and target or totalText(shownTotal, stats))
         f.goalTxt:SetTextColor(txtCol[1], txtCol[2], txtCol[3], 1)
         f.goalTargetFs:SetText(cfg.showSessionTotal and "" or "/ " .. target)
@@ -2308,7 +2311,7 @@ local function layoutMicro(stats, run, lockCount, nextFreeIn, now)
         f.total:SetWidth(0)
         if goalGold > 0 then
             local reached = shownTotal >= goalGold * 10000
-            f.total:SetText(("%s/%dg"):format(totalText(shownTotal, stats, true), goalGold))
+            f.total:SetText(("%s/%s"):format(totalText(shownTotal, stats, true), goalText(goalGold)))
             local tc = reached and C.okText or (shownTotal ~= 0 and UI.MoneyColor(shownTotal, false) or metaCol)
             f.total:SetTextColor(tc[1], tc[2], tc[3], 1)
         else

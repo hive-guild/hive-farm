@@ -31,7 +31,7 @@
 
 <h2>Numbers you can trust</h2>
 
-<p>Looted coins and vendor value count as safe gold. In the HUD, an asterisk marks every value that includes auction estimates. Type <strong>/hf gold</strong> to see what you have been paid so far, down to the last copper. That's income before expenses.</p>
+<p>Looted coins and vendor value count as safe gold. An asterisk on the rate, the session or a run means that part of it is still an auction estimate. Type <strong>/hf gold</strong> to see what you have been paid so far, down to the last copper. That's income before expenses.</p>
 
 <p>Prices come from <strong>TradeSkillMaster</strong>, <strong>Auctionator</strong>, <strong>NaowhForever</strong>, <strong>Goldwright</strong>, <strong>AuctionDB (AHDB)</strong>, <strong>Auctioneer</strong>, <strong>auxForever</strong> or the vendor, in the order you choose. Right-click any drop to give it your own price, or 0g for clams you open anyway.</p>
 

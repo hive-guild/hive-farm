@@ -2809,7 +2809,8 @@ local function build()
             st and st.running and L.STATUS_ACTIVE or (isPaused and L.PAUSED or L.READY),
             st and st.running and C.okText or (isPaused and C.amber or C.text3))
         if st and st.hasData then
-            UI.TipRow(tip, st.deductedCosts > 0 and L.KPI_NET or L.KPI_SESSION, ns.FormatGold(st.net, true), C.text2, UI.MoneyColor(st.net, false))
+            UI.TipRow(tip, st.deductedCosts > 0 and L.KPI_NET or L.KPI_SESSION,
+                ns.FormatGold(st.net, true) .. (st.ahEstCopper > 0 and "*" or ""), C.text2, UI.MoneyColor(st.net, false))
             if (st.demonicRuneCopper or 0) > 0 then
                 UI.TipRow(tip, L.TIP_DEMONIC_RUNE_INCL:format(st.demonicRuneCount or 0), ns.FormatGold(st.demonicRuneCopper, true), C.text3, C.goldCoin)
             end

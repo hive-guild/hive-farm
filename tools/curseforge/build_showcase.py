@@ -374,7 +374,7 @@ def layouts(d):
     for name in (tile, bar):
         require_labels(d, name, "62g", "52g 74s*", "4/5")
     return side_by_side("Tile, bar or no frame at all", (
-        (crop_exact(d, tile), True, "Compact tile", "Everything at a glance."),
+        (crop_exact(d, tile), True, "Compact tile", "Rate, value, last run and limit."),
         (crop_exact(d, bar), True, "Micro bar", "The same run, a third of the height."),
         (crop_exact(d, bare, clear=True), False, "No background", "Works for both of them."),
     ), unit=2.4)

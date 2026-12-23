@@ -133,8 +133,9 @@ local function showTooltip(owner, anchor, withDrag)
             local useNet = ns.db and ns.db.prices and (ns.db.prices.deductRepairs or ns.db.prices.deductConsumables)
             local gph = useNet and st.netGph or st.gph
             local total = useNet and st.net or st.gross
+            local star = st.ahEstCopper > 0 and "*" or ""
             UI.TipRow(tip, L.TIP_MINIMAP_EARNINGS,
-                ("%s%s · %s"):format(ns.FormatGPH(gph), L.GPH_SUFFIX .. (st.ahEstCopper > 0 and "*" or ""), ns.FormatGold(total, true)),
+                ns.FormatGPH(gph) .. L.GPH_SUFFIX .. star .. " · " .. ns.FormatGold(total, true) .. star,
                 C.text2, UI.MoneyColor(total, true))
             if st.ahEstCopper > 0 then UI.TipRow(tip, L.STATS_CONFIRMED, ns.FormatGold(st.confirmed, true), C.text2, C.okText) end
             if (st.demonicRuneCopper or 0) > 0 then

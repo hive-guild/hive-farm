@@ -12,7 +12,7 @@ HIVE Farm explained itself too much. Window, HUD and tooltips got a good clear-o
 - **Start by itself:** Turn on **HUD → Start in instances** and a fresh session starts when you go in. It's off unless you want it, and a session you paused yourself stays paused.
 - **Stats:** One switch takes you from your spots to your past sessions.
 - **Prices:** Only the price addons you have are in the list. The rest share one line below it. The switch for Demonic Runes is now under **Prices → Item rules**.
-- **No more "Near the limit":** The count and the bar already say it. At five instances you still see when the next one is free.
+- **No more "Near the limit":** The count and the bar already say it. At five instances the tile still shows when the next one is free.
 - **Shorter tour:** Pick tile or bar, press Start, done.
 - **Please restart WoW once** after this update. A `/reload` isn't enough, because there are new fonts and a new logo.
 
@@ -26,7 +26,7 @@ HIVE Farm hat zu viel erklärt. Fenster, HUD und Tooltips sind jetzt ordentlich 
 - **Startet auch von selbst:** Mit **HUD → In Instanzen automatisch starten** startet eine frische Session, sobald du reingehst. Das ist aus, bis du es einschaltest, und eine Session, die du selbst pausiert hast, bleibt pausiert.
 - **Statistik:** Ein Schalter wechselt zwischen deinen Spots und den letzten Sessions.
 - **Preise:** In der Liste stehen nur noch die Preis-Addons, die du hast. Der Rest teilt sich eine Zeile darunter. Den Schalter für Dämonische Runen findest du jetzt unter **Preise → Item-Regeln**.
-- **Kein „Fast am Limit“ mehr:** Zahl und Balken sagen das schon. Bei fünf Instanzen siehst du weiter, wann die nächste frei wird.
+- **Kein „Fast am Limit“ mehr:** Zahl und Balken sagen das schon. Bei fünf Instanzen zeigt die Kachel weiter, wann die nächste frei wird.
 - **Kürzere Tour:** Kachel oder Leiste wählen, Start drücken, fertig.
 - **Bitte starte WoW nach dem Update einmal neu.** Ein `/reload` reicht nicht, weil neue Schriften und ein neues Logo dabei sind.
 

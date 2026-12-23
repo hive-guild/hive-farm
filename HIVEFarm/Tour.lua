@@ -165,7 +165,7 @@ local function buildSample(parent, micro)
     icon(w / 2 + swapX + 52 - 7, midY - 7, "close", C.text3, 14)
 
     local rate = ns.FormatGPH(960000) .. L.GPH_SUFFIX .. "*"
-    local total = ns.FormatGold(480000, true)
+    local total = ns.FormatGold(480000, true) .. "*"
 
     local zone, rowY = "Stratholme", micro and -45 or -128
     d.timeSize = micro and 12 or 13
@@ -183,7 +183,7 @@ local function buildSample(parent, micro)
         icon(37, 11, "pause", C.gold)
         bar(56, 10, 1, 14, C.edge2)
         text(64, 8, rate, 15, C.gold)
-        text(139, 10, total, 12, C.goldCoin)
+        text(131, 10, total, 12, C.goldCoin)
         bar(8, 31, w - 16, 1, C.edge)
         for i = 1, 5 do bar(131 + 12 * i, 42, 10, 6, i < 5 and C.gold or C.edge) end
         icon(w - 26, 39, "lock", C.text3)

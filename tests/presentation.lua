@@ -198,6 +198,14 @@ return function(test, eq, boot)
             n.db.hud.goldGoal = 50
             n.Emit("HUD_CHANGED")
             eq(hud.goalTxt:GetText(), "50g", "the value above is not said twice")
+            n.db.hud.goldGoal = 25000
+            n.Emit("HUD_CHANGED")
+            eq(hud.goalTxt:GetText(), n.FormatGold(250000000, true), "grouped like every other amount")
+            hud.goalRow._scripts.OnEnter(hud.goalRow)
+            local lines = table.concat(e.GameTooltip.lines, "\n")
+            assert(lines:find(n.L.STATS_CONFIRMED, 1, true), "the tooltip names the safe part")
+            assert(lines:find("-1g 50s*", 1, true), lines)
+            n.db.hud.goldGoal = 50
             n.db.hud.showSessionTotal = false
             n.Emit("HUD_CHANGED")
             eq(hud.goalTxt:GetText() .. " " .. hud.goalTargetFs:GetText(), "-1g 50s* / 50g")
