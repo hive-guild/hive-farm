@@ -23,9 +23,10 @@ SOFTWARE.
 Not covered by this licence:
 - World of Warcraft artwork and 3D boss renders belong to Blizzard
   Entertainment. The portraits of Umbrinoth, The Wild King and Onyxia
-  were obtained via umbralmarket.com for World of Warcraft: Forever.
-- The HIVE name, signet and wordmark (HIVEFarm/Media/Brand, docs/art). They
+  were obtained via umbralmarket.com for World of Warcraft: Forever, those
+  of Elder Shaman Bloodmane and Baron Rivendare via icy-veins.com.
+- The HIVE name, signet and wordmark (in HIVEFarm/Media/Brand). They
   stay with the HIVE guild and may not be used for other projects.
-- The font Inter (HIVEFarm/Media/Fonts/Inter-Regular.ttf,
-  HIVEFarm/Media/Fonts/Inter-SemiBold.ttf), which is under the SIL Open Font
-  License 1.1: see HIVEFarm/Media/Fonts/OFL.txt.
+- The fonts in HIVEFarm/Media/Fonts, all under the SIL Open Font License
+  1.1, see HIVEFarm/Media/Fonts/OFL.txt: Inter by The Inter Project Authors, fitted
+  to the game's client, Big Shoulders Display and Barlow Condensed.

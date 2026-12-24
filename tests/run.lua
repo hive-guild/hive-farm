@@ -6435,7 +6435,7 @@ test("HUD combine guards: class/level, off-hand slot 17, Unique Sul'thraze, high
     end
 end)
 
-test("Council R2 regression suite: equipped gear protection, swap-back recovery, cross-run & town runHistory amend, holds, DE exclusion, ticker & zone context reset", function()
+test("equipped gear protection, swap-back recovery, cross-run & town runHistory amend, holds, DE exclusion, ticker & zone context reset", function()
     -- (a) Pre-existing/enchanted equipped Jang'thraze is never consumed; enchanted Sang'thraze is rejected
     do
         local env, ns = boot({ now = 1700730000, locale = "enUS", class = "WARRIOR", level = 60 })
@@ -6641,7 +6641,7 @@ test("Council R2 regression suite: equipped gear protection, swap-back recovery,
     end
 end)
 
-test("Council R3 regression suite: multi-copy/worn Sang'thraze, bag-before-equip race, cold link, DE waiting/stale, 1s ticker resting transition, ResetSession pendingVendor & frozen run values", function()
+test("multi-copy/worn Sang'thraze, bag-before-equip race, cold link, DE waiting/stale, 1s ticker resting transition, ResetSession pendingVendor & frozen run values", function()
     -- (a) Worn enchanted Sang'thraze OR unapproved 2nd Sang'thraze in bags blocks combine
     do
         local env, ns = boot({ now = 1700740000, locale = "enUS", class = "WARRIOR", level = 60 })
@@ -6842,7 +6842,7 @@ test("Council R3 regression suite: multi-copy/worn Sang'thraze, bag-before-equip
     end
 end)
 
-test("Council R4 polish suite: low-bag junk vs equipped combine, GCD cooldown zero-scan, partial DE, merchant cold-load, swap-back gap & deferred combineValues", function()
+test("low-bag junk vs equipped combine, GCD cooldown zero-scan, partial DE, merchant cold-load, swap-back gap & deferred combineValues", function()
     -- (a) Low free bag slots (<= 2) with gray junk: Drop Junk precedes equip stage, but equipped cooldown/ready stays visible
     do
         local env, ns = boot({ now = 1700750000, locale = "deDE", class = "PALADIN", level = 60 })

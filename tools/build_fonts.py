@@ -3,7 +3,7 @@
 (tools/fonts/inter, SIL OFL 1.1), fitted to how the game's client draws small text, and Inter-SemiBold-Large.ttf,
 Inter as designed, for the figures of 16 and more (Media.SetFont).
 
-What the client does, measured on a screenshot of the menu (23.12.2026, 2560 x 1440, 1 unit = 1 pixel; every row of the
+What the client does, measured on a screenshot of the menu (2560 x 1440, 1 unit = 1 pixel; every row of the
 Tile Look page met within a hair by a model of these rules):
   - It hints nothing: neither the font's own instructions nor FreeType's autohinter.
   - Every letter moves the pen by its advance rounded UP to whole pixels, and there is no kerning from GPOS.

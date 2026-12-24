@@ -1,5 +1,5 @@
 -- Performance & regression tests for 1.4.1 (incremental bag scans, cache invalidation,
--- 1.4.0 council follow-ups: autoStart+denial, estimate star in New tooltips & /hf status).
+-- 1.4.0: autoStart+denial, estimate star in New tooltips & /hf status).
 return function(test, eq, boot)
     local function findWidget(env, field)
         for i = 1, #env.state.frames do

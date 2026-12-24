@@ -245,8 +245,8 @@ function Media.SetZone(tex, name, key)
     return true
 end
 
--- The client reads a font file only once a text stands in it; until then SetFont can say no (measured for HIVE Combat,
--- 11.11.2026). A face refused gets a text of its own that nobody sees and is asked for again a few times, for two
+-- The client reads a font file only once a text stands in it; until then SetFont can say no (measured in
+-- game). A face refused gets a text of its own that nobody sees and is asked for again a few times, for two
 -- minutes at most: a file new since the client's start does not come before the next one. The texts waiting for it
 -- keep their stand-in until then.
 local ASK_AGAIN = { 0.5, 1, 2, 4, 8, 16, 30, 60 }

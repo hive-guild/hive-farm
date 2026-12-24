@@ -292,7 +292,7 @@ return function(test, eq, boot)
         eq(pop:IsShown(), false, "HUD right-click blocked in combat")
     end)
 
-    test("Council R1 regressions: vendor-only BoP/low-AH protection, grey protection, combat close, validation, batch clear and variant links", function()
+    test("vendor-only BoP/low-AH protection, grey protection, combat close, validation, batch clear and variant links", function()
         local e, n = boot({ locale = "enUS" })
         local bopLink = "|cff0070dd|Hitem:9470::::::::60:::::::|h[Bad Mojo Mask]|h|r"
         local cheapLink = "|cffffffff|Hitem:2589::::::::60:::::::|h[Linen Cloth]|h|r"
@@ -395,7 +395,7 @@ return function(test, eq, boot)
         eq(n.db.session.items["item:2589:0"].forcedVendor, nil, "clearing rule leaves no stale forcedVendor behind")
     end)
 
-    test("Council R2 regressions: vendor-only skips DE, ESC keeps Window open, multi-char forcedVendor, combat guard, cold cache & junk refresh", function()
+    test("vendor-only skips DE, ESC keeps Window open, multi-char forcedVendor, combat guard, cold cache & junk refresh", function()
         local e, n = boot({ locale = "enUS", enchanter = true })
         local wandLink = "|cff1eff00|Hitem:20003::::::::60:::::::|h[Green Wand]|h|r"
         local grayLink = "|cff9d9d9d|Hitem:9999::::::::60:::::::|h[Collector Junk]|h|r"
@@ -523,7 +523,7 @@ return function(test, eq, boot)
         eq(#n.Disenchant.GetQueue(), 1, "DE (3g 80s) beats 1g custom price")
     end)
 
-    test("Council R3 regressions: grey Shift-click sell rule, ZF combine with rules, cold-cache Shift-click & HUD popover on Window.Show", function()
+    test("grey Shift-click sell rule, ZF combine with rules, cold-cache Shift-click & HUD popover on Window.Show", function()
         local e, n = boot({ locale = "enUS", enchanter = true, class = "MAGE", level = 60 })
         local grayLink = "|cff9d9d9d|Hitem:4018::::::::60:::::::|h[Whetted Claymore]|h|r"
         local clamLink = "|cffffffff|Hitem:7973::::::::60:::::::|h[Big-mouth Clam]|h|r"
