@@ -3145,6 +3145,7 @@ end)
 
 ns.On("TRACKER_UPDATED", function() refreshIfTabs("session", "stats", true) end)
 ns.On("LOCKOUTS_CHANGED", function() refreshIfTabs("session") end)
+ns.On("FONTS_CHANGED", function() Window.Refresh() end)
 ns.On("DISENCHANT_UPDATED", function() refreshIfTabs("session") end)
 ns.On("PRICES_UPDATED", function()
     if not built or not frame or not frame:IsShown() then return end

@@ -245,44 +245,98 @@ function Media.SetZone(tex, name, key)
     return true
 end
 
--- The client reads a font file only once a text stands in it; until then SetFont can say no (measured in
--- game). A face refused gets a text of its own that nobody sees and is asked for again a few times, for two
--- minutes at most: a file new since the client's start does not come before the next one. The texts waiting for it
--- keep their stand-in until then.
-local ASK_AGAIN = { 0.5, 1, 2, 4, 8, 16, 30, 60 }
-local asked = {}
-local function AskAgain(face)
-    local wait = asked[face]
-    wait.tries = wait.tries + 1
-    local delay = ASK_AGAIN[wait.tries]
-    wait.due = delay ~= nil and _G.C_Timer ~= nil
-    if not wait.due then return end
-    _G.C_Timer.After(delay, function()
-        wait.due = false
-        if not wait.probe:GetFont() then
-            pcall(wait.probe.SetFont, wait.probe, face, 12, "")
-            pcall(wait.probe.SetText, wait.probe, "HIVE Farm")
-        end
-        if not wait.probe:GetFont() then return AskAgain(face) end
-        local texts = wait.texts
-        wait.texts = setmetatable({}, { __mode = "k" })
-        for fs, want in pairs(texts) do
-            fs._farmFace = nil
-            Media.SetFont(fs, want[1], want[2], want[3])
-        end
-    end)
+-- The client reads a font file only once a text stands in it (measured in game). Until then SetFont says no, or
+-- it says yes and the text has no width: it stays blank even once the file is there, because nothing writes it
+-- again (the item names after a login). So every face has a text of its own that nobody sees, and a text that is
+-- blank stands in another face until the client has the right one. It is asked for a few times, for two minutes at
+-- most: a file new since the client's start does not come before the next one.
+local ASK_AGAIN = { 0.1, 0.5, 1, 3, 8, 20, 30, 60 }
+local faces = {}
+
+local function Stands(fs)
+    local text = fs.GetText and fs:GetText()
+    if not ns.PlainStr(text) or text == "" then return true end
+    if fs.GetFont and not fs:GetFont() then return false end
+    local measure = fs.GetUnboundedStringWidth or fs.GetStringWidth
+    local width = measure and measure(fs)
+    return not ns.PlainNum(width) or width > 0
 end
-local function WaitFor(face, fs, size, style, flags)
-    local wait = asked[face]
+
+-- A text without any font is an error in the client.
+local function Write(fs, text)
+    return pcall(fs.SetText, fs, text) and Stands(fs)
+end
+
+-- Written again, or the client keeps the blank layout. Input fields have no width of their own and are left alone.
+local function Rewrite(fs)
+    local text = fs.GetStringWidth and fs:GetText()
+    if not ns.PlainStr(text) or text == "" then return true end
+    Write(fs, "")
+    return Write(fs, text)
+end
+
+-- True if the client took the face and the text in it can be read. An empty text only tells whether it has a font.
+local function Lay(fs, face, sz, flags)
+    local ok, applied = pcall(fs.SetFont, fs, face, sz, flags)
+    if not ok or applied == false or (fs.GetFont and not fs:GetFont()) then return false end
+    return Rewrite(fs)
+end
+
+local function StandIn(fs, face, sz, flags)
+    if face ~= Media.FONT_STRONG and Lay(fs, Media.FONT_STRONG, sz, flags) then return true end
+    local object = _G.GameFontNormal
+    local game = object and object:GetFont()
+    if game and Lay(fs, game, sz, flags) then return true end
+    -- Another addon's file may stand behind the game's font and be refused as well. The object itself never is.
+    if not object or fs:GetFont() or not pcall(fs.SetFontObject, fs, object) then return false end
+    return Rewrite(fs)
+end
+
+local function FaceReady(face)
+    local wait = faces[face]
     if not wait then
         local probe = UIParent:CreateFontString(nil, "BACKGROUND")
         probe:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 0, 0)
         probe:SetAlpha(0)
         wait = { probe = probe, tries = 0, texts = setmetatable({}, { __mode = "k" }) }
-        asked[face] = wait
+        faces[face] = wait
     end
-    wait.texts[fs] = { size, style, flags }
-    if not wait.due then AskAgain(face) end
+    if not wait.ready then
+        -- The text comes after the face, even a refused one: it is what makes the client read the file.
+        pcall(wait.probe.SetFont, wait.probe, face, 12, "")
+        Write(wait.probe, "")
+        wait.ready = Write(wait.probe, "HIVE Farm")
+    end
+    return wait.ready
+end
+
+local function AskAgain(face)
+    local wait = faces[face]
+    if wait.due then return end
+    wait.tries = wait.tries + 1
+    local delay = ASK_AGAIN[wait.tries]
+    if not delay or not _G.C_Timer then return end
+    wait.due = true
+    _G.C_Timer.After(delay, function()
+        wait.due = false
+        local ready, changed = FaceReady(face), false
+        for fs, want in pairs(wait.texts) do
+            if ready and Lay(fs, face, want[1], want[2]) then
+                wait.texts[fs] = nil
+                changed = true
+            elseif not Stands(fs) and StandIn(fs, face, want[1], want[2]) then
+                changed = true
+            end
+        end
+        if not ready or next(wait.texts) then AskAgain(face) end
+        -- Other faces have other widths
+        if changed then ns.Emit("FONTS_CHANGED") end
+    end)
+end
+
+local function WaitFor(fs, face, sz, flags)
+    faces[face].texts[fs] = { sz, flags }
+    AskAgain(face)
 end
 
 -- style: "body" (default) | "strong" | "num" | "caps" | "title" | "section"
@@ -299,17 +353,39 @@ function Media.SetFont(fs, size, style, flags)
     end
     local fl = flags or ""
     if fs._farmFace == face and fs._farmSz == sz and fs._farmFlags == fl then return end
-    for _, wait in pairs(asked) do wait.texts[fs] = nil end
-    local ok, applied = pcall(fs.SetFont, fs, face, sz, fl)
-    if not ok or applied == false then WaitFor(face, fs, size, style, flags) end
-    if (not ok or applied == false) and face ~= Media.FONT_BODY and face ~= Media.FONT_STRONG then
-        ok, applied = pcall(fs.SetFont, fs, Media.FONT_STRONG, sz, fl)
-    end
-    if not ok or applied == false then
-        local fallback = _G.GameFontNormal and _G.GameFontNormal:GetFont()
-        if fallback then pcall(fs.SetFont, fs, fallback, sz, fl) end
-        fs._farmFace, fs._farmSz, fs._farmFlags = nil, nil, nil
-        return
-    end
     fs._farmFace, fs._farmSz, fs._farmFlags = face, sz, fl
+    for _, wait in pairs(faces) do wait.texts[fs] = nil end
+    local ready = FaceReady(face)
+    local laid = Lay(fs, face, sz, fl)
+    if not laid then StandIn(fs, face, sz, fl) end
+    if not laid or not ready then WaitFor(fs, face, sz, fl) end
 end
+
+-- For a text that must not go missing: false if the client cannot draw it in any face right now.
+function Media.SetText(fs, text)
+    if Write(fs, text) then return true end
+    local face, sz, fl = fs._farmFace, fs._farmSz, fs._farmFlags
+    if not face then return false end
+    WaitFor(fs, face, sz, fl)
+    -- Without any font until now the text was not even taken
+    return StandIn(fs, face, sz, fl) and Write(fs, text)
+end
+
+-- As early as the client allows, so that the files are there when the HUD is built
+ns.On("DB_READY", function()
+    for _, face in ipairs({ Media.FONT_BODY, Media.FONT_STRONG, Media.FONT_LARGE, Media.FONT_TITLE, Media.FONT_SECTION }) do
+        FaceReady(face)
+    end
+end)
+
+-- A long loading screen may use up all the asking. Behind each one it starts over for the texts still waiting.
+ns.On("LOGIN_UI", function()
+    ns.RegisterEvent("PLAYER_ENTERING_WORLD", function()
+        for face, wait in pairs(faces) do
+            if next(wait.texts) then
+                wait.tries = 0
+                AskAgain(face)
+            end
+        end
+    end)
+end)

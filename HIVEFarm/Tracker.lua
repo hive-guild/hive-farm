@@ -583,6 +583,11 @@ local function upgradeLegacyGear(s)
     for key, dest in pairs(changed) do moveLegacyRow(s, s.items[key], dest) end
 end
 
+-- The chat link carries the name even while the client still has to load the item.
+local function linkName(link)
+    return ns.PlainStr(link) and link:match("|h%[([^|%]]+)%]|h") or nil
+end
+
 local function rememberPriceData(s, entry, meta)
     if not meta then
         if entry.id then
@@ -2605,7 +2610,7 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed)
             key = key,
             link = itemLink,
             id = itemID,
-            name = (meta and meta.name) or ("Item #" .. tostring(itemID or "?")),
+            name = (meta and meta.name) or linkName(itemLink) or ("Item #" .. tostring(itemID or "?")),
             quality = (meta and meta.quality) or 1,
             icon = meta and meta.icon or nil,
             count = 0,
@@ -4398,6 +4403,7 @@ function Tracker.OnLogin()
         countCombineRow(entry.id, 1)
         checkRuleVariant(entry, entry.link)
         if entry.pendingRevalue then retryPrices = true end
+        if entry.pendingQualityCheck then entry.name = linkName(entry.link) or entry.name end
         local materials = ns.PlainStr(entry.source) and entry.source:sub(-3) == "-DE"
         if materials then
             entry.hadDE = true

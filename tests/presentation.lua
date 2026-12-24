@@ -1765,7 +1765,7 @@ return function(test, eq, boot)
         eq(fs._font[1], n.Media.FONT_LARGE, "the text follows once the file is there")
         eq(fs._font[2], 26)
         eq(#e.state.timers - from, 2, "and nothing more is asked")
-        eq(probes, 1)
+        eq(probes, 0, "the face has had its unseen text since the addon loaded")
         -- A text given another look meanwhile is left alone, and a file that never comes is not asked for without end.
         known, from = false, #e.state.timers
         n.Media.SetFont(fs, 24, "num")

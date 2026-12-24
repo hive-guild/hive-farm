@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.5.7
+
+### English
+
+- **Item names are back after a login:** The loot list could come up with icons and gold but no names. The names are there right away now. If WoW hasn't loaded its fonts yet, the list waits a moment and then shows up complete.
+- **Names for new items too:** An item your game sees for the first time shows its real name straight away.
+
+### Deutsch
+
+- **Itemnamen sind nach dem Login wieder da:** In der Lootliste standen manchmal nur Icons und Gold, die Namen fehlten. Jetzt sind sie sofort da. Hat WoW seine Schriften noch nicht geladen, wartet die Liste kurz und erscheint dann komplett.
+- **Namen auch bei neuen Items:** Sieht dein Spiel ein Item zum ersten Mal, steht gleich der richtige Name da.
+
 ## 1.5.6
 
 ### English

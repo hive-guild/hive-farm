@@ -137,15 +137,24 @@ local function makeWidget(kind, name, parent, template, state)
         guardCombat("SetRoundLayoutToNearestPixel")
         self._roundLayout = enabled
     end
-    function w:SetFont(face, sz, flags) self._font = { face, sz, flags } end
-    function w:GetFont() return "Fonts\\FRIZQT__.TTF", 12, "" end
+    function w:SetFont(face, sz, flags) self._font = { face, sz, flags }; return true end
+    function w:SetFontObject() self._font = { "Fonts\\FRIZQT__.TTF", 12, "" } end
+    function w:GetFont()
+        if self._font then return self._font[1], self._font[2], self._font[3] end
+        if kind == "FontString" then return nil end
+        return "Fonts\\FRIZQT__.TTF", 12, ""
+    end
     function w:SetTextColor(r, g, b, a) self._textColor = { r, g, b, a } end
     function w:SetShadowOffset(x, y) self._shadow = { x, y } end
     function w:SetShadowColor() end
     function w:SetJustifyH() end
     function w:SetJustifyV() end
     function w:SetWordWrap(v) self._wordWrap = v and true or false end
-    function w:SetText(t) self._text = tostring(t or "") end
+    function w:SetText(t)
+        -- As the client does
+        if kind == "FontString" and not self._font then error("FontString:SetText(): Font not set", 2) end
+        self._text = tostring(t or "")
+    end
     function w:GetText() return self._text end
     function w:SetAutoFocus() end
     function w:SetNumeric() end
@@ -226,7 +235,12 @@ local function makeWidget(kind, name, parent, template, state)
         return ag
     end
     function w:CreateTexture() return makeWidget("Texture", nil, self, nil, state) end
-    function w:CreateFontString() return makeWidget("FontString", nil, self, nil, state) end
+    function w:CreateFontString(_, _, inherits)
+        local fs = makeWidget("FontString", nil, self, inherits, state)
+        if inherits then fs._font = { "Fonts\\FRIZQT__.TTF", 12, "" } end
+        if state and state.onFontString then state.onFontString(fs) end
+        return fs
+    end
     return w
 end
 
@@ -757,6 +771,7 @@ end
 
 function M.LoadAddon(addonDir, opts)
     local env = M.CreateEnv(opts)
+    env.state.onFontString = opts and opts.onFontString
     -- What other addons left behind before this one starts
     for name, value in pairs(opts and opts.globals or {}) do env[name] = value end
     if opts and opts.savedDB then

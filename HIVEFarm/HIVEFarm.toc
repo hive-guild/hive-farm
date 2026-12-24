@@ -3,7 +3,7 @@
 ## Notes: See gold per hour and loot for each run. Check the five-instance hourly limit before you reset. Open the menu with /hf.
 ## Notes-deDE: Vergleiche Gold pro Stunde und Beute pro Run. Schau vor dem Reset nach, wie viele Instanzen schon zählen. Das Menü öffnest du mit /hf.
 ## Category: Gold
-## Version: 1.5.6
+## Version: 1.5.7
 ## Author: HIVE Guild
 ## X-License: MIT
 ## X-Curse-Project-ID: 1863739

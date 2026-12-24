@@ -505,4 +505,154 @@ return function(test, eq, boot)
         eq(e.HIVEFarmItemPriceMenu:IsShown(), true)
         eq(e.GameTooltip:IsOwned(row), false)
     end)
+
+    -- A client that has not read its font files yet. It refuses the face or takes it and leaves the text blank, a
+    -- text is only laid out when another one is written, and a file is only read once a text was written after it
+    -- was asked for. Without any font a text is an error.
+    local GAME = "Fonts\\FRIZQT__.TTF"
+    local function coldClient(refuses, silent)
+        local client = { ready = {}, texts = {}, wanted = {} }
+        client.hook = function(fs)
+            client.texts[#client.texts + 1] = fs
+            local function has() return fs._font ~= nil and client.ready[fs._font[1]] == true end
+            function fs:SetFont(face, sz, flags)
+                self._asked = face
+                if refuses and not client.ready[face] then return false end
+                self._font, self._object = { face, sz, flags }, nil
+                return true
+            end
+            function fs:SetFontObject() self._font, self._object = { GAME, 12, "" }, true end
+            function fs:GetFont()
+                if not self._font or (silent and not self._object and not has()) then return nil end
+                return self._font[1], self._font[2], self._font[3]
+            end
+            function fs:SetText(text)
+                text = tostring(text or "")
+                if self._asked and text ~= "" then client.wanted[self._asked] = true end
+                if not self:GetFont() then error("FontString:SetText(): Font not set", 2) end
+                if text == self._text then return end
+                self._text, self._drawn = text, has()
+            end
+            function fs:GetStringWidth() return self._drawn and #self._text * 7 or 0 end
+            fs.GetUnboundedStringWidth = fs.GetStringWidth
+        end
+        return client
+    end
+    local CLIENTS = { { "takes the face", false, false }, { "takes it without a font", false, true }, { "refuses it", true, true } }
+
+    -- Three items of a paused session, saved and loaded again.
+    local function relog(client, warm)
+        local e, n, _, loot = setup()
+        loot(14047, 4); loot(4338, 3); loot(14344)
+        n.Tracker.PauseSession()
+        e.FireEvent("PLAYER_LOGOUT")
+        for _, face in ipairs(warm(n.Media)) do client.ready[face] = true end
+        local e2, n2 = boot({ savedDB = e.HIVEFarmDB, onFontString = client.hook })
+        local fired = 0
+        local function tick()
+            local last = #e2.state.timers
+            while fired < last do
+                fired = fired + 1
+                local t = e2.state.timers[fired]
+                if not t.done then t.done = true; t.cb() end
+            end
+        end
+        return e2, n2, find(e2, "lootBlock"), tick
+    end
+
+    local function shownNames(tile)
+        local out = {}
+        for i = 1, 3 do
+            local fs = tile.lootRows[i].name
+            assert(fs._drawn, "blank name in row " .. i)
+            assert(fs:GetWidth() <= #fs:GetText() * 7 + 1, "the count stands right behind the name")
+            out[i] = fs:GetText()
+        end
+        return table.concat(out, ", ")
+    end
+    local THREE = "Large Brilliant Shard, Runecloth, Mageweave Cloth"
+
+    test("After a login the item names stand in another face until the client has read theirs", function()
+        for _, c in ipairs(CLIENTS) do
+            local client = coldClient(c[2], c[3])
+            local _, n, tile, tick = relog(client, function(m) return { m.FONT_STRONG, m.FONT_LARGE, m.FONT_TITLE, m.FONT_SECTION, GAME } end)
+            eq(tile.lootBlock:IsShown(), true, c[1])
+            eq(shownNames(tile), THREE, c[1])
+            eq(tile.lootRows[1].name._font[1], n.Media.FONT_STRONG, c[1])
+            assert(client.wanted[n.Media.FONT_BODY], c[1] .. ": nothing makes the client read the file")
+            client.ready[n.Media.FONT_BODY] = true
+            tick()
+            eq(shownNames(tile), THREE, c[1])
+            eq(tile.lootRows[1].name._font[1], n.Media.FONT_BODY, c[1])
+        end
+    end)
+
+    test("While the client cannot write a single name the loot list is gone, and it comes back by itself", function()
+        for _, c in ipairs(CLIENTS) do
+            local client = coldClient(c[2], c[3])
+            local e, n, tile, tick = relog(client, function() return {} end)
+            eq(tile.lootBlock:IsShown(), false, c[1] .. ": no icons and sums without names")
+            local without = tile:GetHeight()
+            n.Window.Toggle()
+            eq(e.HIVEFarmWindow:IsShown(), true, c[1] .. ": the menu opens without a font too")
+            n.HUD.Refresh()
+            eq(tile.lootBlock:IsShown(), false, c[1])
+            tick()
+            eq(tile.lootBlock:IsShown(), false, c[1])
+            for _, face in ipairs({ "FONT_BODY", "FONT_STRONG", "FONT_LARGE", "FONT_TITLE", "FONT_SECTION" }) do
+                assert(client.wanted[n.Media[face]], c[1] .. ": nothing makes the client read " .. face)
+                client.ready[n.Media[face]] = true
+            end
+            client.ready[GAME] = true
+            tick()
+            eq(tile.lootBlock:IsShown(), true, c[1])
+            assert(tile:GetHeight() > without, "the tile makes room for it again")
+            eq(shownNames(tile), THREE, c[1])
+            eq(tile.lootRows[1].name._font[1], n.Media.FONT_BODY, c[1])
+            for _, fs in ipairs(client.texts) do
+                -- The unseen text of a face nobody uses may wait
+                if fs:GetText() ~= "" and fs:GetAlpha() > 0 then assert(fs._drawn, c[1] .. ": still blank: " .. fs:GetText()) end
+            end
+            -- Nothing is left to ask for.
+            local asked = #e.state.timers
+            n.HUD.Refresh()
+            eq(#e.state.timers, asked)
+        end
+    end)
+
+    test("A font that never comes is not asked for without end, and the names stay readable", function()
+        for _, c in ipairs(CLIENTS) do
+            local client = coldClient(c[2], c[3])
+            local e, n, tile, tick = relog(client, function() return { GAME } end)
+            eq(shownNames(tile), THREE, c[1])
+            for _ = 1, 20 do tick() end
+            local asked = #e.state.timers
+            for _ = 1, 5 do n.HUD.Refresh(); tick() end
+            eq(#e.state.timers, asked, c[1])
+            eq(tile.lootBlock:IsShown(), true, c[1])
+            eq(shownNames(tile), THREE, c[1])
+            eq(tile.lootRows[1].name._font[1], GAME, c[1])
+            -- The next loading screen is another chance
+            e.FireEvent("PLAYER_ENTERING_WORLD")
+            for _, face in ipairs({ "FONT_BODY", "FONT_STRONG", "FONT_LARGE", "FONT_TITLE", "FONT_SECTION" }) do
+                client.ready[n.Media[face]] = true
+            end
+            tick()
+            eq(shownNames(tile), THREE, c[1])
+            eq(tile.lootRows[1].name._font[1], n.Media.FONT_BODY, c[1])
+        end
+    end)
+
+    test("A drop the client does not know yet has its name from the chat link, also after a login", function()
+        local e, n, tile = setup()
+        local link = "|cnIQ3:|Hitem:9477::::::::60:::::::|h[The Chief's Enforcer]|h|r"
+        e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(link))
+        eq(tile.lootRows[1].name:GetText(), "The Chief's Enforcer")
+        n.Tracker.PauseSession()
+        e.FireEvent("PLAYER_LOGOUT")
+        -- A session saved by an earlier version
+        for _, entry in pairs(e.HIVEFarmDB.session.items) do entry.name = "Item #9477" end
+        local e2 = boot({ savedDB = e.HIVEFarmDB })
+        eq(find(e2, "lootBlock").lootRows[1].name:GetText(), "The Chief's Enforcer")
+    end)
 end

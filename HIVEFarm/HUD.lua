@@ -2393,7 +2393,7 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
         local pinned = shown > 0 and totalDrops > shown and lastRowItem(items, shown, f.lootRows[shown], now) or nil
         f._lootPinned = pinned
         lootLastRow = f.lootRows[shown]
-        local shownValue = 0
+        local shownValue, readable = 0, true
         for i = 1, #f.lootRows do
             local r = f.lootRows[i]
             local prevItem = r._item
@@ -2417,7 +2417,7 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
                     r:Show()
                     ns.Media.SetTex(r.icon, ico)
                     local hasQty = (qty > 1)
-                    r.name:SetText(nm)
+                    r._blank = not ns.Media.SetText(r.name, nm)
                     local ignored = src == "CUSTOM" and val == 0
                     if ignored then
                         r.name:SetTextColor(C.textDim[1], C.textDim[2], C.textDim[3], 1)
@@ -2452,6 +2452,10 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
                     if prevItem == it and lootTip.IsOwned(r) then lootTip.Show(r, it) end
                 end
                 if prevItem ~= it and lootTip.IsOwned(r) then lootTip.Show(r, it) end
+                if r._blank then
+                    -- Written again at the next refresh
+                    r._cQty, readable = nil, false
+                end
             else
                 r._item, r._cQty = nil, nil
                 lootTip.Hide(r)
@@ -2509,7 +2513,8 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
             f._lootH = lootH
             f.lootBlock:SetHeight(lootH)
         end
-        y = y + lootH
+        -- Icons and sums without a name are no list: it goes until the client can write the names (FONTS_CHANGED)
+        if readable then y = y + lootH else f.lootBlock:Hide() end
     end
 
     local prevW = root._lastW or (root.GetWidth and root:GetWidth()) or 0
@@ -3213,6 +3218,14 @@ ns.On("LOGIN_UI", function()
 end)
 
 ns.On("LOOT_ADDED", markFresh)
+ns.On("FONTS_CHANGED", function()
+    if not built then return end
+    for i = 1, #compactBox.lootRows do compactBox.lootRows[i]._cQty = nil end
+    compactBox._lootRest = nil
+    clearRunSlotCache(compactBox)
+    clearRunSlotCache(microBox)
+    HUD.Refresh()
+end)
 ns.On("TRACKER_UPDATED", function() HUD.Refresh() end)
 ns.On("LOCKOUTS_CHANGED", function() HUD.Refresh() end)
 ns.On("DISENCHANT_UPDATED", function() HUD.Refresh() end)
