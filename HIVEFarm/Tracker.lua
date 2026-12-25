@@ -3881,39 +3881,22 @@ end
 local function recordRunTime(key, run, duration, t)
     if run.missedActivity then return nil, nil, false end
     local rec = ns.db.bestRuns[key]
-    local prevBest = nil
-    local isNewPB = false
     if type(rec) ~= "table" then
-        isNewPB = true
-        rec = {
-            key = key,
-            name = run.name or "Instance",
-            bestSec = duration,
-            lastSec = duration,
-            totalSec = duration,
-            count = 1,
-            bestAt = t,
-        }
+        rec = { key = key }
         ns.db.bestRuns[key] = rec
-    else
-        prevBest = rec.bestSec
-        rec.name = run.name or rec.name
-        rec.lastSec = duration
-        rec.totalSec = (rec.totalSec or 0) + duration
-        rec.count = (rec.count or 0) + 1
-        if not prevBest or duration < prevBest then
-            isNewPB = true
-            rec.bestSec = duration
-            rec.bestAt = t
-            pbFlashUntil = t + 12
-            if prevBest and ns.L and ns.L.MSG_NEW_PB then
-                local diff = prevBest - duration
-                local diffStr = ns.FormatDurationShort and ns.FormatDurationShort(diff) or ns.FormatDuration(diff)
-                ns.Print(ns.L.MSG_NEW_PB:format(rec.name, ns.FormatDuration(duration), diffStr))
-            end
+    end
+    rec.name = run.name or rec.name or "Instance"
+    rec.lastSec = duration
+    local best, prevBest, isNewPB = ns.Routes.Record(rec, run, duration, t)
+    if prevBest and isNewPB then
+        pbFlashUntil = t + 12
+        if ns.L and ns.L.MSG_NEW_PB then
+            local diff = prevBest - duration
+            local diffStr = ns.FormatDurationShort and ns.FormatDurationShort(diff) or ns.FormatDuration(diff)
+            ns.Print(ns.L.MSG_NEW_PB:format(rec.name, ns.FormatDuration(duration), diffStr))
         end
     end
-    return rec.bestSec, prevBest, isNewPB
+    return best, prevBest, isNewPB
 end
 
 function Tracker.FinishRun(now, forceIfActivity)
@@ -4044,7 +4027,7 @@ function Tracker.GetLiveRunClock(now)
     local resumed = run.resumedAt
     local live = (type(resumed) == "number" and t >= resumed) and (t - resumed) or 0
     local elapsed = max(0, (run.elapsed or 0) + live)
-    local rec = not run.missedActivity and ns.db.bestRuns and ns.db.bestRuns[run.key]
+    local rec = not run.missedActivity and ns.db.bestRuns and ns.Routes.RowFor(ns.db.bestRuns[run.key], run.bosses)
     local pb = rec and rec.bestSec or nil
     local delta = pb and (elapsed - pb) or nil
     return true, elapsed, pb, delta, (resumed == nil), pbFlash, run.key
@@ -4064,7 +4047,8 @@ function Tracker.FillRunState(dst, now)
     local resumed = run.resumedAt
     local live = (type(resumed) == "number" and t >= resumed) and (t - resumed) or 0
     local elapsed = max(0, (run.elapsed or 0) + live)
-    local rec = not run.missedActivity and ns.db and ns.db.bestRuns and ns.db.bestRuns[run.key]
+    local saved = not run.missedActivity and ns.db.bestRuns and ns.db.bestRuns[run.key]
+    local rec = saved and ns.Routes.RowFor(saved, run.bosses)
     local pb = rec and rec.bestSec or nil
     local pace, delta = "first", nil
     if pb then
@@ -4080,7 +4064,7 @@ function Tracker.FillRunState(dst, now)
     dst.instanceID = run.instanceID
     dst.elapsed = elapsed
     dst.pb = pb
-    dst.last = rec and rec.lastSec or nil
+    dst.last = saved and saved.lastSec or nil
     dst.avg = (rec and rec.count and rec.count > 0) and floor(rec.totalSec / rec.count + 0.5) or nil
     dst.count = rec and rec.count or 0
     dst.delta = delta
@@ -4100,26 +4084,40 @@ end
 function Tracker.GetBestRuns()
     if not ns.db or type(ns.db.bestRuns) ~= "table" then return {} end
     if not perf.bestDirty and perf.bestRef == ns.db.bestRuns then return perf.bestRuns end
-    local out, n = {}, 0
-    for _, rec in pairs(ns.db.bestRuns) do
-        if type(rec) == "table" and ns.PlainNum(rec.bestSec) then
-            n = n + 1
-            out[n] = rec
-        end
-    end
-    if n > 1 then table.sort(out, sortBestRuns) end
+    local out = {}
+    ns.Routes.AddRows(out)
+    if #out > 1 then table.sort(out, sortBestRuns) end
     perf.bestRuns = out
     perf.bestRef = ns.db.bestRuns
     perf.bestDirty = false
     return out
 end
 
-function Tracker.ClearBestRun(key)
+function Tracker.ClearBestRun(key, row)
     if ns.db and ns.db.bestRuns and key then
-        ns.db.bestRuns[key] = nil
+        ns.Routes.Clear(key, row)
         perf.bestDirty = true
         emitTrackerUpdated()
     end
+end
+
+-- Take a listed run out of the best times by hand, or put it back.
+function Tracker.ToggleRunSkipped(hist)
+    local status = ns.Routes.Status(hist)
+    if not status then return false end
+    local skip = status ~= "skip"
+    ns.Routes.SetSkipped(hist, skip)
+    if skip then
+        hist.kept = { pb = hist.pb, delta = hist.delta, isNewPB = hist.isNewPB }
+        hist.pb, hist.delta, hist.isNewPB = nil, nil, false
+        pbFlashUntil = 0
+    elseif type(hist.kept) == "table" then
+        hist.pb, hist.delta, hist.isNewPB = hist.kept.pb, hist.kept.delta, hist.kept.isNewPB
+        hist.kept = nil
+    end
+    perf.bestDirty = true
+    emitTrackerUpdated()
+    return true
 end
 
 function Tracker.GetRunHistory()

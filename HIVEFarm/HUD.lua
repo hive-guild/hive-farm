@@ -199,6 +199,7 @@ local function showRunTooltip(owner)
         ns.RunReview.AddValue(tip, last)
         ns.RunReview.AddTypical(tip, last.key)
         if last.pb then UI.TipRow(tip, L.PB_LABEL, ns.FormatDuration(last.pb), C.text2, C.text) end
+        ns.Routes.AddStatus(tip, last)
         if count > 0 then
             UI.TipRow(tip, L.LOCKOUTS_LABEL, ns.Lockouts.CountText(count, cooldown), C.text2, count >= CAP and C.amber or C.text)
         end
@@ -226,6 +227,11 @@ local function showRunTooltip(owner)
         end
     else
         tip:AddLine(L.TIP_RUN_FIRST, C.text3[1], C.text3[2], C.text3[3])
+    end
+
+    local killed, bosses = ns.Routes.Progress(ns.db.run)
+    if bosses or killed > 0 then
+        UI.TipRow(tip, L.RUN_BOSSES, bosses and L.RUN_BOSSES_FMT:format(killed, bosses) or killed, C.text2, C.text)
     end
 
     if not run.paused and ns.Tracker.GetSessionDotState() == "ready" then

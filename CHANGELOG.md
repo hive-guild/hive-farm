@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.6.0
+
+### English
+
+- **Fair best times:** A quick trip for two bosses no longer beats your full run. HIVE Farm learns which bosses you usually kill in a dungeon, and only runs with all of them count. Extra rares don't matter.
+- **Separate routes:** Farm the same shortcut three times at a similar pace and it gets its own best time. Your full run keeps its record.
+- **You have the last word:** Click a run under **Session → Recent** and it no longer counts as a best time. Click again to bring it back.
+- **Your old best times stay** until you've done two comparable runs on the same route.
+
+### Deutsch
+
+- **Faire Bestzeiten:** Ein kurzer Abstecher für zwei Bosse schlägt deinen vollen Run nicht mehr. HIVE Farm merkt sich, welche Bosse du in einer Instanz normalerweise legst, und nur Runs mit allen davon zählen. Zusätzliche Rares stören nicht.
+- **Eigene Zeiten für Kurzrouten:** Läufst du dieselbe Abkürzung dreimal ähnlich schnell, bekommt sie ihre eigene Bestzeit. Dein voller Run behält seinen Rekord.
+- **Du hast das letzte Wort:** Klick unter **Session → Letzte** auf einen Run, und er zählt nicht mehr als Bestzeit. Noch ein Klick holt ihn zurück.
+- **Deine alten Bestzeiten bleiben**, bis du zweimal eine vergleichbare Route gelaufen bist.
+
 ## 1.5.7
 
 ### English

@@ -575,7 +575,7 @@ local function buildSessionTab(parent)
             tip:SetOwner(btn, UI.TipAnchor(btn))
             tip:ClearLines()
             UI.TipHeader(tip, armed and L.BTN_CONFIRM or L.TIP_CLEAR_BEST, armed and C.emberRim or C.text)
-            tip:AddLine(r._best.name or "", C.gold[1], C.gold[2], C.gold[3])
+            tip:AddLine(ns.Routes.Title(r._best), C.gold[1], C.gold[2], C.gold[3])
             if armed then tip:AddLine(L.TIP_CLEAR_SPOT_CONFIRM, C.text2[1], C.text2[2], C.text2[3]) end
             tip:Show()
         end
@@ -584,7 +584,7 @@ local function buildSessionTab(parent)
             if confirmBest == r._best and ns.Now() < confirmBestUntil then
                 confirmBest = nil
                 hideTip()
-                ns.Tracker.ClearBestRun(r._key)
+                ns.Tracker.ClearBestRun(r._key, r._best)
                 return
             end
             confirmBest, confirmBestUntil = r._best, ns.Now() + 4
@@ -607,12 +607,7 @@ local function buildSessionTab(parent)
             UI.SetColor(r.hl, C.emberBg, armed and 0.65 or 0)
             hideTip()
         end)
-        r:SetScript("OnClick", function(self)
-            if not self._recent then return end
-            local shift = type(IsShiftKeyDown) == "function" and IsShiftKeyDown()
-            if shift then ns.Tracker.ShareSummary(nil, "run", self._recent) end
-        end)
-        r:SetScript("OnEnter", function(self)
+        local function rowTip(self)
             UI.SetColor(self.hl, C.stone2, 0.75)
             local tip = _G.GameTooltip
             if not tip then return end
@@ -625,7 +620,10 @@ local function buildSessionTab(parent)
                 local rightCol = rec.isNewPB and C.okText or C.text3
                 UI.TipHeader(tip, rec.name or "Instance", C.gold, rightTag, rightCol, zTex, zTex ~= nil)
                 UI.TipRow(tip, L.RUN_TIP_DURATION, ns.FormatDuration(rec.duration), C.text2, C.text)
-                if ns.PlainNum(rec.delta) then
+                local status = ns.Routes.Status(rec)
+                if status == "short" or status == "skip" then
+                    ns.Routes.AddStatus(tip, rec)
+                elseif ns.PlainNum(rec.delta) then
                     local dCol = (rec.delta <= 0) and C.okText or C.amber
                     UI.TipRow(tip, L.RUN_TIP_DELTA, ns.FormatDelta(rec.delta), C.text2, dCol)
                 elseif ns.PlainNum(rec.pb) then
@@ -637,6 +635,9 @@ local function buildSessionTab(parent)
                     UI.TipRow(tip, L.RUN_TIP_CHAR, rec.char, C.text2, C.text2)
                 end
                 UI.TipSpacer(tip)
+                if status then
+                    UI.TipHint(tip, L.TIP_KEY_LCLICK, status == "skip" and L.RUN_UNSKIP or L.RUN_SKIP)
+                end
                 local chan = ns.Tracker.ResolveShareChannel(nil)
                 local chanTxt = ns.Tracker.ShareChannelLabel(chan)
                 UI.TipHint(tip, L.TIP_KEY_SHIFT, ("%s (%s)"):format(L.SHARE_ACT_THIS_RUN, chanTxt))
@@ -646,14 +647,31 @@ local function buildSessionTab(parent)
                 tip:SetOwner(self, UI.TipAnchor(self, "SIDE"))
                 tip:ClearLines()
                 local zTex = ns.Media.ZoneIcon(b.name, b.key)
-                UI.TipHeader(tip, b.name or "Instance", C.gold, nil, nil, zTex, zTex ~= nil)
+                UI.TipHeader(tip, ns.Routes.Title(b), C.gold, nil, nil, zTex, zTex ~= nil)
                 UI.TipRow(tip, L.RUN_TIP_BEST, ns.FormatDuration(b.bestSec), C.text2, C.gold)
                 ns.RunReview.AddTypical(tip, b.key)
                 if b.count and b.count > 0 and b.totalSec then
                     local avg = math.floor(b.totalSec / b.count + 0.5)
                     UI.TipRow(tip, L.TIP_RUN_AVG:format(b.count), ns.FormatDuration(avg), C.text2, C.text)
                 end
+                if b.provisional then tip:AddLine(L.RUN_PROVISIONAL, C.text3[1], C.text3[2], C.text3[3], true) end
+                local names = ns.Routes.BossNames(b)
+                if names then
+                    UI.TipRow(tip, L.RUN_BOSSES, b.bosses, C.text2, C.text)
+                    tip:AddLine(names, C.text3[1], C.text3[2], C.text3[3], true)
+                end
                 tip:Show()
+            end
+        end
+        r:SetScript("OnEnter", rowTip)
+        r:SetScript("OnClick", function(self)
+            if not self._recent then return end
+            local shift = type(IsShiftKeyDown) == "function" and IsShiftKeyDown()
+            if shift then
+                ns.Tracker.ShareSummary(nil, "run", self._recent)
+            elseif ns.Tracker.ToggleRunSkipped(self._recent) then
+                p:Refresh()
+                rowTip(self)
             end
         end)
         r:SetScript("OnLeave", function(self)
@@ -1215,12 +1233,12 @@ local function buildSessionTab(parent)
             local c1, c2, c3 = r1 and r1.copper, r2 and r2.copper, r3 and r3.copper
             local f1, f2, f3 = r1 and r1.confirmed, r2 and r2.confirmed, r3 and r3.confirmed
             local p1, p2, p3 = r1 and r1.pendingCount, r2 and r2.pendingCount, r3 and r3.pendingCount
-            if sc.pbMode ~= "recent" or sc.pbCount ~= nHist or sc.pbOff ~= recentOffset
+            if sc.pbMode ~= "recent" or sc.pbRev ~= ns.Routes.rev or sc.pbCount ~= nHist or sc.pbOff ~= recentOffset
                 or sc.pbR1 ~= r1 or sc.pbR2 ~= r2 or sc.pbR3 ~= r3
                 or sc.pbC1 ~= c1 or sc.pbC2 ~= c2 or sc.pbC3 ~= c3
                 or sc.pbF1 ~= f1 or sc.pbF2 ~= f2 or sc.pbF3 ~= f3
                 or sc.pbP1 ~= p1 or sc.pbP2 ~= p2 or sc.pbP3 ~= p3 then
-                sc.pbMode, sc.pbCount, sc.pbOff = "recent", nHist, recentOffset
+                sc.pbMode, sc.pbRev, sc.pbCount, sc.pbOff = "recent", ns.Routes.rev, nHist, recentOffset
                 sc.pbR1, sc.pbR2, sc.pbR3 = r1, r2, r3
                 sc.pbC1, sc.pbC2, sc.pbC3 = c1, c2, c3
                 sc.pbF1, sc.pbF2, sc.pbF3 = f1, f2, f3
@@ -1259,7 +1277,9 @@ local function buildSessionTab(parent)
                         r.best:ClearAllPoints()
                         r.best:SetPoint("RIGHT", r.gold, "LEFT", -6, 0)
                         r.best:SetText(ns.FormatDuration(rec.duration))
-                        local tc = rec.isNewPB and C.okText or C.text
+                        local status = ns.Routes.Status(rec)
+                        local out = status == "short" or status == "skip"
+                        local tc = out and C.text3 or rec.isNewPB and C.okText or C.text
                         r.best:SetTextColor(tc[1], tc[2], tc[3], 1)
                         local cop = rec.copper or 0
                         if cop > 0 or rec.measured then
@@ -1322,7 +1342,7 @@ local function buildSessionTab(parent)
                         r.del:SetPalette(C.stone2, 0, C.edge, C.emberRim, armed and C.emberRim or C.edge2, C.emberRim, 0)
                         if r._title then ns.Media.SetFont(r.name, 13, "body") end
                         r._title = nil
-                        r.name:SetText(rec.name or "Instance")
+                        r.name:SetText(ns.Routes.Title(rec))
                         r.best:ClearAllPoints()
                         r.best:SetPoint("RIGHT", -24, 0)
                         r.best:SetText(armed and L.BTN_CONFIRM or ns.FormatDuration(rec.bestSec))
