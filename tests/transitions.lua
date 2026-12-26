@@ -356,7 +356,7 @@ return function(test, eq, boot)
         e.state.now = e.state.now + 60
         zone(e, 230)
         eq(n.db.run.continuation, true)
-        eq(n.db.run.measured, false)
+        eq(n.db.run.measured, true)
         e.FireEvent("PLAYER_REGEN_DISABLED")
         e.state.now = e.state.now + 35
         zone(e, 409)
@@ -367,7 +367,8 @@ return function(test, eq, boot)
             eq(entry.dirty, true)
             eq(entry.wasInGroup, false)
         end
-        eq(n.db.bestRuns["230"].bestSec, 180)
+        eq(n.db.bestRuns["230"].bestSec, 215)
+        eq(n.db.lifetime.zones["inst:230"].measuredSec, 215)
         eq(n.db.lifetime.zones["inst:230"].measuredRuns, 1)
     end)
 

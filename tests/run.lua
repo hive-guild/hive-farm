@@ -261,8 +261,8 @@ test("CHAT_MSG_LOOT / CHAT_MSG_MONEY parsing, idle gear safety, 60s ramp and rep
     eq(st.rawCopper, 200000, "20g raw gold from CHAT_MSG_MONEY")
     eq(st.itemCopper, 100000, "2x4g + 1x2g = 10g items (incl. |cnIQ2: link, excluding party member)")
     eq(st.gross, 300000, "30g gross")
-    -- With 60s ramp at 20s elapsed: 30g * 3600 / 60 = 1800g/h (not 5400g/h!)
-    eq(st.gph, 18000000, "60s GPH ramp prevents early spike")
+    eq(st.gph, 0, "no projection at twenty seconds")
+    eq(ns.Tracker.GetStats(env.state.now + 40).gph, 18000000, "exact projection at sixty seconds")
 
     -- Advance to 30 min -> exact true GPH: 30g / 0.5h = 60g/h
     env.state.now = env.state.now + 1780

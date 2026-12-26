@@ -29,13 +29,13 @@ end
 -- Store only the time and two amounts for each of the last five measured
 -- trips per dungeon. A different farm must not push them out of the window.
 -- A delayed price belongs at the original finish time, not at the front.
-function Review.Record(zone, at, copper, confirmed)
+function Review.Record(zone, at, copper, confirmed, visit)
     local list = zone.samples
     if not list then list = {}; zone.samples = list end
     local pos = 1
     while list[pos] and list[pos].at > at do pos = pos + 1 end
     if pos > SAMPLE then return end
-    tinsert(list, pos, { at = at, copper = copper, confirmed = confirmed })
+    tinsert(list, pos, { at = at, copper = copper, confirmed = confirmed, visit = visit })
     if #list > SAMPLE then list[#list] = nil end
     cache[list] = nil
 end
@@ -47,12 +47,174 @@ function Review.Amend(zone, run)
     if not list then return end
     for i = 1, #list do
         local row = list[i]
-        if row.at == run.at then
+        if row.visit == run.visit and row.at == run.at then
             row.copper, row.confirmed = run.copper, run.confirmed
             cache[list] = nil
             return
         end
     end
+end
+
+-- Only a matching visit can be extended. History may have been cleared,
+-- or the player may be returning to a copy from an older addon version.
+function Review.Previous(run)
+    if not run.visit then return end
+    for i, hist in ipairs(ns.db.runHistory) do
+        if hist.visit == run.visit and hist.key == run.key and hist.owner == run.owner then return hist, i end
+    end
+    for _, slot in ipairs(ns.db.lockouts) do
+        if slot.visit == run.visit and slot.owner == run.owner then return slot.partial, nil, slot end
+    end
+end
+
+function Review.Owns(hist, serial)
+    return hist and serial and hist.ledger == ns.db.sessionSerial
+        and (hist.lootSerial == serial or (hist.serials and hist.serials[serial]))
+end
+
+-- A vendor fallback is still open while the same visit and session
+-- continue. Store only the unsold portion, never a reference to the bag.
+function Review.RememberMissing(hist, key, entry, qty)
+    if qty <= 0 or not entry.missingPrice or entry.forcedVendor or not ns.Prices.HasMarketSource() then return end
+    local missing = hist.missing or {}
+    local part = missing[key] or { count = 0, total = 0, fixed = 0 }
+    local value = qty * entry.unitValue
+    part.count, part.total = part.count + qty, part.total + value
+    if entry.source == "VND" then part.fixed = part.fixed + value end
+    missing[key], hist.missing = part, missing
+    entry.missingVisit = true
+end
+
+function Review.CloseMissing(serial, key, qty)
+    if qty and not serial then return end
+    local function close(hist)
+        local part = hist and hist.missing and hist.missing[key]
+        if not part then return end
+        if not qty then hist.missing[key] = nil; return end
+        if not Review.Owns(hist, serial) then return end
+        if qty >= part.count then
+            hist.missing[key] = nil
+        else
+            part.total = part.total - floor(part.total * qty / part.count + 0.5)
+            part.fixed = part.fixed - floor(part.fixed * qty / part.count + 0.5)
+            part.count = part.count - qty
+        end
+        return true
+    end
+    for _, hist in ipairs(ns.db.runHistory) do if close(hist) then return end end
+    for _, slot in ipairs(ns.db.lockouts) do if close(slot.partial) then return end end
+end
+
+-- A confirmed disenchant during a return consumes the original drop.
+-- Preserve the first exit snapshot until the combined visit replaces it.
+function Review.ConsumeGear(run, origin, key)
+    if not run or not run.continuation or not origin or not origin.run then return end
+    local prev = Review.Previous(run)
+    if not Review.Owns(prev, origin.run) then return end
+    local inputs = prev.combineValues
+    local value = inputs and inputs[key]
+    if not value or value.count <= 0 then return end
+    local total, fixed = floor(value.total / value.count + 0.5), floor(value.fixed / value.count + 0.5)
+    value.count, value.total, value.fixed = value.count - 1, value.total - total, value.fixed - fixed
+    if value.count == 0 then inputs[key] = nil end
+    run.frozenItemCopper = (run.frozenItemCopper or 0) - total
+    run.frozenVendorCopper = (run.frozenVendorCopper or 0) - fixed
+    run.hadActivity = true
+end
+
+function Review.Resume(run)
+    run.continuation = true
+    local prev = Review.Previous(run)
+    run.measured = prev and prev.measured and run.measured or false
+    if not prev then return end
+    run.elapsed, run.lastBoss = prev.duration, prev.lastBoss
+    run.missedActivity, run.excludedFromStats = prev.missedActivity, prev.excludedFromStats
+    if prev.bosses then
+        run.bosses = {}
+        for id, name in pairs(prev.bosses) do run.bosses[id] = name end
+    end
+end
+
+-- Undo just the previous observation before inserting the combined one.
+-- An unresolved late roll may still have the original value in the sample.
+function Review.Withdraw(prev, index)
+    tremove(ns.db.runHistory, index)
+    if not prev.measured or prev.excludedFromStats then return end
+    local zone = ns.db.lifetime.zones["inst:" .. prev.key]
+    if not zone then return end
+    zone.runs, zone.runSec = zone.runs - 1, zone.runSec - prev.duration
+    if prev.pendingCount > 0 and not prev.countedCopper then return end
+    zone.measuredRuns = zone.measuredRuns - 1
+    zone.measuredSec = zone.measuredSec - prev.duration
+    zone.measuredCopper = zone.measuredCopper - (prev.countedCopper or prev.copper)
+    local list = zone.samples
+    for i, sample in ipairs(list or {}) do
+        if sample.visit == prev.visit then
+            tremove(list, i)
+            cache[list] = nil
+            break
+        end
+    end
+end
+
+-- A denial can arrive after the player has already bounced outside.
+-- Only an uneventful return in the short transfer window needs a snapshot.
+function Review.QuietExit(run, prior)
+    local zone = ns.db.lifetime.zones["inst:" .. run.key]
+    return {
+        prior = prior, door = run.returnedAt, routes = ns.CopyValue(ns.db.bestRuns[run.key]),
+        tail = prior.partial and zone and zone.samples and zone.samples[SAMPLE],
+    }
+end
+
+function Review.RestoreTime(exit, session)
+    local hist, prior = exit.hist, exit.prior
+    local current, index = Review.Previous(hist)
+    if current ~= hist then return end
+    if index then
+        ns.Routes.RestoreTime(hist, prior, exit)
+        if prior.partial then
+            Review.Withdraw(hist, index)
+            if exit.evicted then tinsert(ns.db.runHistory, exit.evicted) end
+            local zone = ns.db.lifetime.zones["inst:" .. hist.key]
+            if exit.tail and zone and zone.samples and #zone.samples == SAMPLE - 1 then
+                zone.samples[SAMPLE] = exit.tail
+            end
+            local _, _, slot = Review.Previous(hist)
+            if slot then slot.partial = hist end
+            if hist.countedSession then session.runsCompleted = max(0, session.runsCompleted - 1) end
+            hist.partial, hist.countedSession = true, nil
+        elseif hist.measured and not hist.excludedFromStats then
+            local zone = ns.db.lifetime.zones["inst:" .. hist.key]
+            local extra = hist.duration - prior.duration
+            zone.runSec = zone.runSec - extra
+            if hist.pendingCount == 0 or hist.countedCopper then zone.measuredSec = zone.measuredSec - extra end
+            for _, sample in ipairs(zone.samples or {}) do
+                if sample.visit == hist.visit then sample.at = prior.at end
+            end
+        end
+    end
+    hist.duration, hist.at, hist.pb, hist.delta = prior.duration, prior.at, prior.pb, prior.delta
+    hist.isNewPB, hist.kept = prior.isNewPB, prior.kept
+end
+
+function Review.MergeLoot(prev, run, values)
+    if prev.pendingItems then
+        run.pendingItems = run.pendingItems or {}
+        for _, item in ipairs(prev.pendingItems) do run.pendingItems[#run.pendingItems + 1] = item end
+    end
+    if prev.combineValues and prev.ledger == ns.db.sessionSerial then
+        values = values or {}
+        for key, part in pairs(prev.combineValues) do
+            local v = values[key]
+            if v then
+                v.count, v.total, v.fixed = v.count + part.count, v.total + part.total, v.fixed + part.fixed
+            else
+                values[key] = part
+            end
+        end
+    end
+    return values
 end
 
 local function samplesFor(key)
@@ -161,8 +323,24 @@ end
 -- Lifetime stats only keep the sum. This remembers what each session paid
 -- after New, with the prices that applied when it ended.
 local LOG_MAX, LOG_SPOTS = 30, 3
+-- Inspect only on New or an explicit share. Missing metadata and a
+-- vendor fallback while waiting for an auction price are distinct.
+function Review.OpenPrices(s, stats)
+    local pending = stats.pendingCount or 0
+    local market
+    for _, entry in pairs(s.items) do
+        if entry.missingPrice and not entry.forcedVendor and not entry.pendingQualityCheck then
+            if not market then market = ns.Prices.HasMarketSource() end
+            if not market then break end
+            pending = pending + max(0, entry.count - (entry.soldCount or 0))
+        end
+    end
+    return pending
+end
+
 function Review.LogSession(s, stats, now)
-    if stats.elapsed < 60 and stats.gross <= 0 then return end
+    local pending = Review.OpenPrices(s, stats)
+    if stats.elapsed < 60 and stats.gross <= 0 and pending == 0 and stats.deductedCosts == 0 then return end
     local spots = Review.Spots(s, now)
     for i = #spots, LOG_SPOTS + 1, -1 do spots[i] = nil end
     local _, char = ns.CharKey()
@@ -170,7 +348,7 @@ function Review.LogSession(s, stats, now)
     tinsert(log, 1, {
         at = now, elapsed = stats.elapsed, copper = stats.gross, confirmed = stats.confirmed,
         received = stats.receivedCopper, repair = stats.repairCopper, consumables = stats.consumableCopper,
-        pending = stats.pendingCount, runs = stats.runsCompleted, char = char, spots = spots,
+        pending = pending, runs = stats.runsCompleted, char = char, spots = spots,
     })
     log[LOG_MAX + 1] = nil
     rowCache.valid = false
@@ -182,15 +360,15 @@ function Review.SessionRow(rec)
     local prices, spot = ns.db.prices, (rec.spots and rec.spots[1]) or EMPTY_SPOT
     local repair, consumables = rec.repair or 0, rec.consumables or 0
     local costs = (prices.deductRepairs and repair or 0) + (prices.deductConsumables and consumables or 0)
-    local seconds = max(60, rec.elapsed)
+    local seconds = rec.elapsed
     local total = rec.copper - costs
     return {
         log = rec, key = spot.key or "", name = spot.name or ns.L.SESSION_LABEL, isInstance = spot.isInstance,
         runs = rec.runs or 0, elapsed = rec.elapsed, total = total,
         repairCopper = repair, consumableCopper = consumables,
         confirmed = rec.confirmed, ahEstCopper = max(0, rec.copper - rec.confirmed),
-        gph = floor(total * 3600 / seconds + 0.5),
-        safeGph = floor((rec.confirmed - costs) * 3600 / seconds + 0.5),
+        gph = seconds >= 60 and floor(total * 3600 / seconds + 0.5) or 0,
+        safeGph = seconds >= 60 and floor((rec.confirmed - costs) * 3600 / seconds + 0.5) or 0,
     }
 end
 

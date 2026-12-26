@@ -132,7 +132,7 @@ local function fillTooltip(tip, withDrag)
             local total = useNet and st.net or st.gross
             local star = st.ahEstCopper > 0 and "*" or ""
             UI.TipRow(tip, L.TIP_MINIMAP_EARNINGS,
-                ns.FormatGPH(gph) .. L.GPH_SUFFIX .. star .. " · " .. ns.FormatGold(total, true) .. star,
+                (st.elapsed >= 60 and ns.FormatGPH(gph) .. L.GPH_SUFFIX .. star .. " · " or "") .. ns.FormatGold(total, true) .. star,
                 C.text2, UI.MoneyColor(total, true))
             UI.AddBreakdown(tip, st)
             if st.pendingCount > 0 then UI.TipRow(tip, L.PRICE_PENDING, tostring(st.pendingCount), C.text2, C.amber) end
@@ -414,10 +414,13 @@ function M.RefreshBroker(now)
         broker.text = L.READY
         return
     end
-    local _, _, gph, netGph, _, _, _, estimate = ns.Tracker.GetLiveRates(now)
+    local _, elapsed, gph, netGph, _, net, _, estimate = ns.Tracker.GetLiveRates(now)
     local prices = ns.db.prices
     if prices.deductRepairs or prices.deductConsumables then gph = netGph end
-    broker.text = ns.FormatGPH(gph) .. L.GPH_SUFFIX .. (estimate > 0 and "*" or "")
+    local mark = estimate > 0 and "*" or ""
+    local text = elapsed >= 60 and ns.FormatGPH(gph) .. L.GPH_SUFFIX .. mark
+        or ns.FormatGold(net, true) .. mark .. " · " .. ns.FormatDuration(elapsed)
+    broker.text = text
         .. (state == "paused" and " · " .. L.PAUSED or "")
 end
 

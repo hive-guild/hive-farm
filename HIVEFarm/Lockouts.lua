@@ -41,7 +41,7 @@ local function isFarmInstance()
     if not ok or type(inInst) ~= "boolean" or ns.IsSecret(inInst) then return end
     if not inInst then return false, false end
     if not ns.PlainStr(instType) or instType == "" then return nil, true end
-    return instType == "party" or instType == "raid", true
+    return instType == "party" or instType == "raid", true, instType
 end
 Lockouts.InFarmInstance = isFarmInstance
 
@@ -278,6 +278,8 @@ function Lockouts.RecordSlot(name, instanceID, enteredAt, current)
         class = cls,
     }
     if current then
+        local cur = getActive()
+        entry.visit = cur and cur.visit
         currentVisit = entry
         entry.lastAt = now
     end
@@ -348,8 +350,13 @@ function Lockouts.ReconcileZone(inFarm)
     local trackedInside = (cur ~= nil and cur.inside == true)
     local instID
     if inFarm then
-        instID = getInstanceMeta()
-        if not instID or instID <= 0 then return waitForZone() end
+        local name
+        instID, name = getInstanceMeta()
+        if not instID or instID <= 0 then
+            local _, _, kind = isFarmInstance()
+            ns.Tracker.ObserveMap(instID, name, kind)
+            return waitForZone()
+        end
     end
     if Lockouts.NeedsZoneCheck() or inFarm ~= trackedInside
         or (inFarm and cur.instanceID ~= instID) then
@@ -500,8 +507,14 @@ function Lockouts.OnZoneCheck()
     Lockouts.Prune(now)
     local changed = (ns.db and ((type(ns.db.lockouts) == "table" and #ns.db.lockouts or 0) ~= beforeLen
         or ns.db.entryDeniedUntil ~= beforeDenied)) or false
-    local inFarm = isFarmInstance()
+    local inFarm, _, instanceType = isFarmInstance()
     if inFarm == nil then return waitForZone() end
+    local instID, name
+    if inFarm then
+        instID, name = getInstanceMeta()
+        ns.Tracker.ObserveMap(instID, name, instanceType)
+        if not instID or instID <= 0 then return waitForZone() end
+    end
     local pending = ns.Tracker.PendingMapStart()
     local started = inFarm and pending or now
     local wasWaiting = ns.Tracker.waitingForMap
@@ -514,8 +527,6 @@ function Lockouts.OnZoneCheck()
     local cur = getActive()
 
     if inFarm then
-        local instID, name = getInstanceMeta()
-        if not instID or instID <= 0 then return waitForZone() end
         awaitingZone = nil
         changed = true
         if not cur or cur.instanceID ~= instID then
@@ -524,7 +535,7 @@ function Lockouts.OnZoneCheck()
             if prior then
                 -- A return to a known copy must not consume another start.
                 cur = { enteredAt = prior.time, exitedAt = stamp(prior), instanceID = instID,
-                    counted = true, dirty = prior.dirty }
+                    counted = true, dirty = prior.dirty, visit = prior.visit }
                 setActive(cur)
             end
         end
@@ -563,7 +574,11 @@ function Lockouts.OnZoneCheck()
             end
         else
             local await = ns.db.entryDeniedUntil
+            -- Map IDs identify dungeons, not copies. Retain the same visit
+            -- across portals, including two resets in the same second.
+            ns.db.visitSerial = (ns.db.visitSerial or 0) + 1
             setActive({
+                visit = ns.db.visitSerial,
                 instanceID = instID,
                 name = name,
                 enteredAt = started,
@@ -582,12 +597,13 @@ function Lockouts.OnZoneCheck()
             closeVisit(now)
             if not await then
                 local row = Lockouts.RecordSlot(name, instID, started, true)
-                latestTransfer = { current = getActive(), row = row }
+                latestTransfer = { current = getActive(), row = row, confirmedAt = now }
             end
             ns.Emit("INSTANCE_ENTERED", instID, name, started, await ~= nil)
         end
-        if pending then
-            markCurrentDirty()
+        local buffered = pending and ns.Tracker.PendingVisit()
+        if buffered then
+            if not buffered.doorOnly then markCurrentDirty() end
             ns.Tracker.ResolveMap(instID, name)
         end
     else
@@ -782,7 +798,7 @@ local function handleDenial(msg)
     -- Undo only this exact, still unconfirmed transfer. Neither a re-entry
     -- nor a previous visit to the same map owns this row.
     if cur and not cur.dirty and latestTransfer and latestTransfer.current == cur
-        and now >= cur.enteredAt and now - cur.enteredAt <= 10 then
+        and now >= latestTransfer.confirmedAt and now - latestTransfer.confirmedAt <= 10 then
         for i = #ns.db.lockouts, 1, -1 do
             if ns.db.lockouts[i] == latestTransfer.row then
                 tremove(ns.db.lockouts, i)

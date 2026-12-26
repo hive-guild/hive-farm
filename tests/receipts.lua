@@ -122,6 +122,36 @@ return function(test, eq, boot)
         end
     end)
 
+    test("A missing quote cannot reprice a sold stack when the same dungeon resumes", function()
+        local e, n = setup()
+        local price
+        e.TSM_API = { GetCustomPriceValue = function(src) if src == "DBMinBuyout" then return price end end }
+        assert(n.Tracker.SetItemRule("item:4580:0", 4580, "market", nil, false, link))
+        local function portal(inside)
+            e.state.inInstance, e.state.instanceType = inside, inside and "party" or "none"
+            e.state.instanceID, e.state.instanceName = inside and 349 or 0, inside and "Maraudon" or ""
+            e.FireEvent("ZONE_CHANGED_NEW_AREA")
+        end
+        portal(true)
+        loot(e, 1, 2)
+        e.state.now = e.state.now + 180
+        portal(false)
+        assert(n.db.runHistory[1].missing)
+        e.FireEvent("MERCHANT_SHOW")
+        manual(e, 1)
+        e.FireEvent("MERCHANT_CLOSED")
+        check(n, 0, 2 * unit, 0)
+        portal(true)
+        price = 100000
+        loot(e, 2)
+        check(n, 0, 2 * unit, 95000)
+        e.state.now = e.state.now + 180
+        portal(false)
+        eq(n.db.runHistory[1].copper, 2 * unit + 95000)
+        eq(n.db.runHistory[1].confirmed, 2 * unit)
+        eq(n.db.lifetime.zones["inst:349"].measuredCopper, 2 * unit + 95000)
+    end)
+
     test("Only the new stack counts when HIVE sells old and new copies together", function()
         local e, n = setup({ initial = { [2] = stack("old", 3) } })
         e.FireEvent("CHAT_MSG_MONEY", "You loot 1 Gold, 2 Silver, 3 Copper.")

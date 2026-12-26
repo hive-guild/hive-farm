@@ -88,4 +88,44 @@ return function(test, eq, boot)
             assert(e.HIVEFarmMinimapButton, "the rest is there")
         end
     end)
+    test("HUD, goal, data bar and status wait a minute and distinguish the run from net earnings", function()
+        for _, locale in ipairs({ "enUS", "deDE" }) do
+            for _, mode in ipairs({ "compact", "micro" }) do
+                local stub, objects = bar({})
+                local e, n = boot({ locale = locale, globals = { LibStub = stub } })
+                local t, obj = n.Tracker, objects["HIVE Farm"]
+                n.db.prices.deductRepairs, n.db.hud.goldGoal = true, 100
+                n.HUD.SetShown(true)
+                n.HUD.SetMode(mode)
+                t.StartSession()
+                e.state.inInstance, e.state.instanceType, e.state.instanceID, e.state.instanceName = true, "party", 209, "Zul'Farrak"
+                e.FireEvent("ZONE_CHANGED_NEW_AREA")
+                e.FireEvent("CHAT_MSG_MONEY", locale == "deDE" and "Ihr plündert 19 Gold." or "You loot 19 Gold.")
+                tick(e, 5)
+                local hud
+                for _, f in ipairs(e.state.frames) do
+                    if mode == "micro" and f.gphHit or mode == "compact" and f.gphBlock then hud = f end
+                end
+                eq(hud.gphUnit:GetText(), "")
+                eq(obj.text, "19g 00s · 00:05")
+                eq(n.GoalMinutes(190000, t.GetStats().netGph), nil)
+                n.HandleSlash("status")
+                assert(not e.state.chat[#e.state.chat]:find("/h", 1, true))
+                tick(e, 54)
+                eq(hud.gphUnit:GetText(), "")
+                tick(e, 1)
+                eq(hud.gphUnit:GetText(), "/h")
+                eq(hud.gph:GetText(), n.FormatGPH(11400000))
+                eq(obj.text, n.FormatGPH(11400000) .. "/h")
+                t.AddRepairCost(300000)
+                e.state.inInstance, e.state.instanceType = false, "none"
+                e.FireEvent("ZONE_CHANGED_NEW_AREA")
+                eq(t.GetStats().net, -110000)
+                eq(n.db.runHistory[1].copper, 190000)
+                assert(t.FormatShareText("run"):find("19g 00s " .. n.L.RUN_BEFORE_COSTS, 1, true))
+                assert(t.FormatShareText("session"):find(n.L.NET_VALUE .. " -11g", 1, true))
+            end
+        end
+    end)
+
 end

@@ -281,7 +281,9 @@ local function showGphTooltip(owner)
     tip:ClearLines()
     UI.TipHeader(tip, L.SESSION_LABEL, C.gold, stateTag, stateCol)
     local star = stats.ahEstCopper > 0 and "*" or ""
-    UI.TipRow(tip, L.KPI_GPH, ns.FormatGPH(shownGph) .. L.GPH_SUFFIX .. star, C.text2, UI.MoneyColor(shownGph, true))
+    if stats.elapsed >= 60 then
+        UI.TipRow(tip, L.KPI_GPH, ns.FormatGPH(shownGph) .. L.GPH_SUFFIX .. star, C.text2, UI.MoneyColor(shownGph, true))
+    end
     UI.TipSpacer(tip)
     UI.AddReceipts(tip, stats)
     UI.AddBreakdown(tip, stats)
@@ -311,7 +313,7 @@ local function showGphTooltip(owner)
             local rem = goalCopper - shownTotal
             local etaSec = math.ceil(rem * 3600 / shownGph)
             UI.TipRow(tip, L.TIP_GOAL_REMAINING or "ETA", "~" .. ns.FormatDuration(etaSec, etaSec >= 3600), C.text2, C.text2)
-        else
+        elseif stats.elapsed < 60 then
             tip:AddLine(L.TIP_GOAL_ETA_WAIT, C.text3[1], C.text3[2], C.text3[3])
         end
     end
@@ -2051,20 +2053,22 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
     local shownGph = useNet and stats.netGph or stats.gph
     local isLiveOrData = stats.running or stats.hasData
     local gphKey = UI.GphDisplayKey(shownGph)
-    local gphStr = UI.TickGPH(shownGph, gphKey)
+    local early = stats.elapsed < 60
+    local gphStr = early and totalText(shownTotal, stats) or UI.TickGPH(shownGph, gphKey)
     if f._gphStr ~= gphStr then
         f._gphStr = gphStr
         f.gph:SetText(gphStr)
     end
     local estimated = stats.ahEstCopper > 0
-    local unitStr = L.GPH_SUFFIX .. (estimated and "*" or "")
+    local unitStr = early and "" or L.GPH_SUFFIX .. (estimated and "*" or "")
     if f._unitStr ~= unitStr then
         f._unitStr = unitStr
         f.gphUnit:SetText(unitStr)
     end
     local gphCol, unitCol
     if isLiveOrData then
-        gphCol = shownGph ~= 0 and UI.MoneyColorNum(shownGph, true) or (fl and C.text2 or C.textDim)
+        local amount = early and shownTotal or shownGph
+        gphCol = amount ~= 0 and UI.MoneyColorNum(amount, true) or (fl and C.text2 or C.textDim)
         unitCol = metaCol
     else
         gphCol = fl and C.text2 or C.textDim
@@ -2080,7 +2084,7 @@ local function layoutCompact(stats, run, lockCount, nextFreeIn, now)
     end
     hudCache.shownGph, hudCache.gphKey, hudCache.gphStr, hudCache.gphCol = shownGph, gphKey, gphStr, gphCol
 
-    f.totalVal:SetShown(cfg.showSessionTotal)
+    f.totalVal:SetShown(cfg.showSessionTotal and not early)
     local pendingNote = cfg.showSessionTotal and stats.pendingCount > 0
     f.totalLbl:SetShown(pendingNote)
     if cfg.showSessionTotal then
@@ -2580,9 +2584,9 @@ local function layoutMicro(stats, run, lockCount, nextFreeIn, now)
     f.playBtn:SetFrameless(fl)
 
     local gphKey = UI.GphDisplayKey(shownGph)
-    local gphStr = UI.TickGPH(shownGph, gphKey)
+    local gphStr = stats.elapsed < 60 and UI.TickDuration(stats.elapsed, false) or UI.TickGPH(shownGph, gphKey)
     f.gph:SetText(gphStr)
-    f.gphUnit:SetText(L.GPH_UNIT_SHORT .. (stats.ahEstCopper > 0 and "*" or ""))
+    f.gphUnit:SetText(stats.elapsed < 60 and "" or L.GPH_UNIT_SHORT .. (stats.ahEstCopper > 0 and "*" or ""))
     local gphCol
     if isLiveOrData then
         gphCol = shownGph ~= 0 and UI.MoneyColorNum(shownGph, true) or (fl and C.text2 or C.textDim)
@@ -2878,6 +2882,7 @@ local function tickHUD(now, knownInside)
     end
 
     local running, elapsed, gph, netGph, gross, net, hasData, ahEst, autoPause = ns.Tracker.GetLiveRates(now)
+    local firstRate = elapsed >= 60 and hudCache.elapsed < 60
     if running ~= hudCache.running or hasData ~= hudCache.hasData or autoPause ~= hudCache.autoPause
         or gross ~= hudCache.gross or net ~= hudCache.net or ahEst ~= hudCache.ahEst then
         return false
@@ -2899,7 +2904,24 @@ local function tickHUD(now, knownInside)
 
     local useNet = ns.db.prices.deductRepairs or ns.db.prices.deductConsumables
     local shownGph = useNet and netGph or gph
+    if firstRate then
+        local unit = ns.L.GPH_SUFFIX .. (ahEst > 0 and "*" or "")
+        if cfg.mode == "micro" then
+            microBox.gphUnit:SetText(unit)
+            hudCache.microUnitW = measureTextW(microBox.gphUnit, 14)
+        else
+            compactBox.gphUnit:SetText(unit)
+            compactBox._unitStr = unit
+            compactBox.totalVal:SetShown(cfg.showSessionTotal)
+        end
+        hudCache.shownGph, hudCache.gphKey = nil, nil
+    end
     if cfg.mode == "micro" then
+        if elapsed < 60 and elapsed ~= hudCache.elapsed then
+            hudCache.elapsed = elapsed
+            microBox.gph:SetText(UI.TickDuration(elapsed, false))
+        end
+        hudCache.elapsed = elapsed
         if shownGph ~= hudCache.shownGph then
             hudCache.shownGph = shownGph
             local gphKey = UI.GphDisplayKey(shownGph)

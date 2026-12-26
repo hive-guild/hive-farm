@@ -93,6 +93,23 @@ return function(test, eq, boot)
         eq(alt.RunReview.Typical("429"), nil)
     end)
 
+    test("The spot tooltip waits for a minute before projecting the five-run limit", function()
+        for _, locale in ipairs({ "deDE", "enUS" }) do
+            for _, sec in ipairs({40, 60}) do
+                local e, n = boot({ locale = locale })
+                n.Tracker.StartSession()
+                visit(e, 349, "Maraudon")
+                e.FireEvent("CHAT_MSG_MONEY", locale == "deDE" and "Ihr plündert 10 Gold." or "You loot 10 Gold.")
+                e.state.now = e.state.now + sec
+                visit(e)
+                n.Window.Show("stats")
+                local row = find(e, "clearBtn").rows[1]
+                row._scripts.OnEnter(row)
+                eq(table.concat(e.GameTooltip.lines, " "):find("/h", 1, true) ~= nil, sec >= 60)
+            end
+        end
+    end)
+
     test("Stats tooltip shows only the median sample, newest first, with estimates and late corrections", function()
         for _, locale in ipairs({ "deDE", "enUS" }) do
             local e, n = boot({ locale = locale })
@@ -164,11 +181,12 @@ return function(test, eq, boot)
         assert(n.RunReview.Latest())
         visit(e, 349, "Maraudon")
         eq(n.RunReview.Latest(), nil)
-        eq(micro.runFs:GetText(), "00:00")
+        eq(micro.runFs:GetText(), "04:00")
         e.FireEvent("LOOT_OPENED", true, false)
         e.state.now = e.state.now + 190
         visit(e)
-        eq(n.RunReview.Latest(), nil, "a second leg is not a separate run")
+        eq(n.RunReview.Latest().duration, 430, "the recap covers both legs")
+        eq(n.RunReview.Typical("349").n, 3)
         run(e, 8)
         assert(n.RunReview.Latest())
         n.Tracker.ResetSession(false)
@@ -1277,16 +1295,16 @@ return function(test, eq, boot)
             f.state.inGroup = mode ~= "solo"
             f.state.inInstance, f.state.instanceType, f.state.instanceName, f.state.instanceID = true, "party", "Zul'Farrak", 209
             f.FireEvent("PLAYER_ENTERING_WORLD", true, false)
-            eq(y.Tracker.GetRunState().elapsed, 0)
-            eq(y.Tracker.GetRunState().copper, 0)
+            eq(y.Tracker.GetRunState().elapsed, reset and 0 or 270, mode)
+            eq(y.Tracker.GetRunState().copper, reset and 0 or 20000, mode)
             f.FireEvent("CHAT_MSG_MONEY", "You loot 1 Gold.")
             f.state.now = f.state.now + 130
             visit(f)
             local history = y.Tracker.GetRunHistory()
             eq(#history, reset and 2 or 1, mode)
             eq(#y.Lockouts.GetSlots(), reset and mode ~= "parked" and 2 or 1, mode)
-            eq(history[#history].duration, 270)
-            eq(history[#history].copper, 20000)
+            eq(history[#history].duration, reset and 270 or 400, mode)
+            eq(history[#history].copper, reset and 20000 or 30000, mode)
             if reset then
                 eq(history[1].copper, 10000)
                 eq(history[1].duration, 130)
@@ -1435,7 +1453,8 @@ return function(test, eq, boot)
             f.state.now = f.state.now + 170
             visit(f)
             eq(#m.Tracker.GetRunHistory(), 1, event)
-            eq(m.Tracker.GetRunHistory()[1].duration, event == "outside" and 210 or 380, event)
+            eq(m.Tracker.GetRunHistory()[1].duration, 380, event)
+            eq(m.Tracker.GetRunHistory()[1].copper, 10000, event)
             eq(m.Tracker.GetRunHistory()[1].instanceID, 209, event)
         end
     end)
@@ -1848,11 +1867,13 @@ return function(test, eq, boot)
         e.FireEvent("PLAYER_REGEN_DISABLED")
         e.state.now = e.state.now + 45
         e.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 3 Gold.")
-        eq(n.Tracker.GetRunState().copper, 30000)
+        eq(n.Tracker.GetRunState().copper, 80000)
         visit(e)
         eq(#n.Lockouts.GetSlots(), 1)
         eq(#n.db.runHistory, 1)
-        eq(n.db.runHistory[1].duration, 180)
+        eq(n.db.runHistory[1].duration, 225)
+        eq(n.db.runHistory[1].copper, 80000)
+        eq(n.db.runHistory[1].delta, nil)
         eq(n.RunReview.Typical("349").n, 1)
         eq(n.Tracker.GetStats().gross, 80000)
         run(e, 3, 150)
@@ -1913,9 +1934,9 @@ return function(test, eq, boot)
         end
     end)
 
-    test("Stats ranks a first-second drop and breaks exact hourly ties like the full view", function()
+    test("Stats ranks a drop at sixty seconds and breaks exact hourly ties like the full view", function()
         for _, mode in ipairs({ "gph", "safeGph" }) do
-            for _, firstSecond in ipairs({ true, false }) do
+            for _, firstMinute in ipairs({ true, false }) do
                 local e, n = boot({ locale = "deDE" })
                 n.Tracker.StartSession()
                 run(e, 12, 144, 209, "Zul'Farrak") -- 300g/h
@@ -1923,16 +1944,17 @@ return function(test, eq, boot)
                 e.FireEvent("ZONE_CHANGED_NEW_AREA")
                 n.Tracker.StartSession()
                 e.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 6 Gold.")
-                if not firstSecond then e.state.now = e.state.now + 71 end
+                e.state.now = e.state.now + (firstMinute and 59 or 71)
                 n.Window.Show("stats")
                 local stats = find(e, "clearBtn")
                 stats.sortSeg.buttons[mode == "gph" and 2 or 3]:Click()
-                eq(stats.rows[1]._zone.name, firstSecond and "Zul'Farrak" or "Feralas")
+                eq(stats.rows[1]._zone.name, firstMinute and "Zul'Farrak" or "Feralas")
+                if firstMinute then eq(stats.rows[2].gph:GetText(), "--") end
                 e.state.now = e.state.now + 1 -- 360g/h or 300g/h
                 for _, t in ipairs(e.state.tickers) do t.cb() end
                 local zones = n.Tracker.GetLifetimeStats(nil, false, mode).zones
-                eq(zones[1].name, firstSecond and "Feralas" or "Zul'Farrak")
-                eq(stats.rows[1]._zone.name, zones[1].name, mode .. " / first second " .. tostring(firstSecond))
+                eq(zones[1].name, firstMinute and "Feralas" or "Zul'Farrak")
+                eq(stats.rows[1]._zone.name, zones[1].name, mode .. " / first minute " .. tostring(firstMinute))
                 eq(stats.rows[2]._zone.name, zones[2].name)
                 eq(stats.rows[1].gph:GetText(), n.FormatGPH(zones[1][mode]) .. n.L.GPH_UNIT_SHORT)
             end

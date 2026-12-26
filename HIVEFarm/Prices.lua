@@ -1633,7 +1633,8 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreR
     -- the current character's merchant or secure disenchant button.
     local quotes = cache
     if canDisenchant ~= nil and canDisenchant ~= ns.Disenchant.IsEnchanter() then quotes = otherProfession end
-    if not refresh and quotes[key] then return quotes[key] end
+    local cached = quotes[key]
+    if not refresh and cached and (not cached.retryAt or ns.Now() < cached.retryAt) then return cached end
     -- A cached or saved estimate is never sufficient for a hardware action.
     quotes[key] = nil
     local db = ns.db and ns.db.prices or {}
@@ -1702,6 +1703,8 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreR
             q.stale, q.saleRate = stale == true, rate
             q.hasQuote = not q.stale
             q.proxyItemID = Prices.DARK_RUNE_ID
+        elseif not gross then
+            q.retryAt = ns.Now() + 60
         end
         quotes[key] = q
         return q
@@ -1753,6 +1756,11 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreR
             end
         elseif marketRule then
             q.marketMissing = true
+        end
+        -- Some sources have no update event. Retry only this exact link
+        -- when it is requested again, never poll the whole loot list.
+        if (not gross or q.missingAuction) and not vendorRule then
+            q.retryAt = ns.Now() + 60
         end
     elseif marketRule then
         q.marketMissing = true
@@ -1814,10 +1822,15 @@ end
 -- A low quote can become profitable after a margin change. Remember that a
 -- price existed even if the current estimate is vendor, but never reuse it.
 function Prices.RememberQuotes(record, quote)
+    record.missingPrice = quote.retryAt and quote.priceRule ~= "vendor" or nil
     if quote.hasQuote or quote.stale or (quote.missingAuction and quote.saleValue > quote.meta.sellPrice) then
         record.hadQuote = true
     end
     if quote.deValue then record.hadDE = true end
+end
+
+function Prices.HasMarketSource()
+    return hasMaterialSource(ns.db.prices)
 end
 
 function Prices.MovePriority(index, delta)

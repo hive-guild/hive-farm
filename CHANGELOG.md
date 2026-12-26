@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.6.2
+
+### English
+
+- **Dungeon runs** — Step outside and come back without a reset, and your run picks up where you left off. Loot and boss kills from both parts count. Time outside stays off the clock.
+- **First pull** — With auto-start on, the first drops and boss kills count even when the map takes a moment to load.
+- **Best times** — Cutting a run short no longer sets a record for your no-boss route after a streak of boss runs. Restoring a run counts it toward its route again.
+- **Gold per hour** — For the first minute you see your gold and time. Runs show loot before costs. Repairs and consumables come out of your session total if you have deductions on.
+- **Prices** — If your auction addon has no price yet, the next matching drop after a minute triggers another check. Past sessions flag missing prices, even in chat.
+- **Stats** — Removing a spot leaves the same time and costs whether you press **New** before or after.
+
+### Deutsch
+
+- **Instanzen** — Gehst du ohne Reset wieder rein, läuft die Uhr da weiter, wo du aufgehört hast. Beute und Bosse aus beiden Teilen zählen für denselben Run.
+- **Erster Pull** — Mit Autostart zählen die ersten Drops und Bosse auch dann, wenn die Karte noch lädt.
+- **Bestzeiten** — Auch nach vielen Bossruns zählt ein kurzer Abbruch nicht mehr als Rekord für deine Route ohne Bosse. Nimmst du einen Run wieder in die Wertung, zählt er zusammen mit den anderen Runs derselben Route.
+- **Gold pro Stunde** — In der ersten Minute siehst du erst mal Gold und Zeit. Beim Run steht der Wert vor Kosten. Reparaturen und Verbrauch ziehst du auf Wunsch von der Session ab.
+- **Preise** — Fehlt der AH-Preis, prüft HIVE Farm ihn noch mal, sobald das Item nach mindestens einer Minute wieder droppt. Offene Preise siehst du auch in früheren Sessions und beim Teilen.
+- **Statistik** — Löschst du einen Spot, entfallen seine Farmzeit und der entsprechende Anteil der Kosten. Das klappt auch vor dem Klick auf **Neu**.
+
 ## 1.6.1
 
 ### English

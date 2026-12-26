@@ -807,6 +807,10 @@ local function buildSessionTab(parent)
                 end
                 local useNet = ns.db.prices.deductRepairs or ns.db.prices.deductConsumables
                 local shownGph = useNet and netGph or gph
+                if sc.early and elapsed >= 60 then
+                    sc.early, sc.shownGph, sc.gphKey = false, nil, nil
+                    p.kpis[1].unit:SetText(L.GPH_SUFFIX .. (ahEst > 0 and "*" or ""))
+                end
                 if shownGph ~= sc.shownGph then
                     sc.shownGph = shownGph
                     local gphKey = UI.GphDisplayKey(shownGph)
@@ -878,10 +882,11 @@ local function buildSessionTab(parent)
 
         -- KPI 1: GPH + rate/goal subline (currency-graded color: gold >= 1g, silver < 1g, copper < 1s)
         local gphKey = UI.GphDisplayKey(shownGph)
-        local gphStr = UI.TickGPH(shownGph, gphKey)
+        sc.early = stats.elapsed < 60
+        local gphStr = sc.early and "–" or UI.TickGPH(shownGph, gphKey)
         p.kpis[1].val:SetText(gphStr)
         local star = stats.ahEstCopper > 0 and "*" or ""
-        p.kpis[1].unit:SetText(L.GPH_SUFFIX .. star)
+        p.kpis[1].unit:SetText(sc.early and "" or L.GPH_SUFFIX .. star)
         local gphCol = (shownGph ~= 0) and UI.MoneyColorNum(shownGph, true) or C.textDim
         p.kpis[1].val:SetTextColor(gphCol[1], gphCol[2], gphCol[3], 1)
         if gg > 0 then
@@ -1645,7 +1650,7 @@ local function buildStatsTab(parent)
             UI.TipHeader(tip, z.name, C.gold, ns.RunReview.When(rec.at), C.text3, zTex, zTex ~= nil)
             UI.AddBreakdown(tip, z, true)
             if (rec.pending or 0) > 0 then
-                UI.TipRow(tip, L.PRICE_PENDING, tostring(rec.pending), C.text2, C.amber)
+                UI.TipRow(tip, L.PRICE_OPEN, tostring(rec.pending), C.text2, C.amber)
             end
             UI.TipSpacer(tip)
             UI.TipRow(tip, L.KPI_TIME, ns.FormatDuration(rec.elapsed, true), C.text2, C.text)
@@ -1684,6 +1689,8 @@ local function buildStatsTab(parent)
                 if (z.elapsed or 0) > 0 then
                     UI.TipSpacer(tip)
                     UI.TipRow(tip, L.STATS_TIP_TIME_LBL, ns.FormatDuration(z.elapsed, true), C.text2, C.text)
+                end
+                if z.elapsed >= 60 then
                     UI.TipRow(tip, L.STATS_TIP_SAFE_GPH_LBL,
                         ns.FormatGPH(z.safeGph or 0) .. L.GPH_UNIT_SHORT, C.text2, C.okText)
                     local star = (z.ahEstCopper or 0) > 0 and "*" or ""
@@ -1701,7 +1708,7 @@ local function buildStatsTab(parent)
                             ("%d · Ø %s · Ø %s"):format(z.measuredRuns, ns.FormatGold(z.avgPerRun or 0, true), avgTime),
                             C.text2, C.text)
                         ns.RunReview.AddTypical(tip, z.key:match("^inst:(.*)$"), true)
-                        if z.capGph then
+                        if z.elapsed >= 60 and z.capGph then
                             UI.TipRow(tip, L.STATS_TIP_CAP5_LBL,
                                 ns.FormatGPH(z.capGph) .. L.GPH_UNIT_SHORT, C.text2, C.sky)
                         end
@@ -1811,7 +1818,7 @@ local function buildStatsTab(parent)
         stc.lastElapsed = elapsed
 
         p.kpis[4].val:SetText(UI.TickDuration(elapsed, true))
-        local avgGph = (elapsed >= 1) and math.floor((st.total or 0) * 3600 / math.max(60, elapsed) + 0.5) or 0
+        local avgGph = (elapsed >= 60) and math.floor((st.total or 0) * 3600 / math.max(60, elapsed) + 0.5) or 0
         if avgGph ~= stc.lastAvgGph then
             stc.lastAvgGph = avgGph
             local avgKey = UI.GphDisplayKey(avgGph)
@@ -1835,11 +1842,11 @@ local function buildStatsTab(parent)
         local az = idx and zones[idx]
         if az then
             local zEl = (az._baseElapsed or 0) + dt
-            local firstSecond = az.elapsed == 0
+            local firstSecond = az.elapsed < 60 and zEl >= 60
             az.elapsed = zEl
             local denom = zEl >= 60 and zEl or 60
-            az.gph = (az.total > 0 and zEl >= 1) and math.floor(az.total * 3600 / denom + 0.5) or 0
-            az.safeGph = (az.confirmed > 0 and zEl >= 1) and math.floor(az.confirmed * 3600 / denom + 0.5) or 0
+            az.gph = (az.total > 0 and zEl >= 60) and math.floor(az.total * 3600 / denom + 0.5) or 0
+            az.safeGph = (az.confirmed > 0 and zEl >= 60) and math.floor(az.confirmed * 3600 / denom + 0.5) or 0
             if sortBy ~= "total" and ns.Tracker.ZoneMoved(zones, idx, sortBy) then return false end
             local rowIdx = idx - statsOffset
             if rowIdx >= 1 and rowIdx <= #p.rows then
@@ -1850,7 +1857,7 @@ local function buildStatsTab(parent)
                     local gKey = UI.GphDisplayKey(shownGph)
                     if firstSecond or gKey ~= r._lastGphKey then
                         r._lastGphKey = gKey
-                        local gStr = zEl > 0 and (UI.TickGPH(shownGph, gKey) .. L.GPH_UNIT_SHORT) or "--"
+                        local gStr = zEl >= 60 and (UI.TickGPH(shownGph, gKey) .. L.GPH_UNIT_SHORT) or "--"
                         if gStr ~= r._lastGphStr then
                             r._lastGphStr = gStr
                             r.gph:SetText(gStr)
@@ -1953,14 +1960,20 @@ local function buildStatsTab(parent)
         p.filterSeg:SetShown(not isLog)
 
         local safeOnly = sortBy == "safeGph"
-        colTotal:SetText(safeOnly and L.STATS_SORT_SAFE or L.STATS_COL_TOTAL)
+        local valueHeading = L.STATS_COL_TOTAL
+        if isLog and (ns.db.prices.deductRepairs or ns.db.prices.deductConsumables) then
+            valueHeading = L.NET_VALUE
+        elseif not isLog and st.costs > 0 then
+            valueHeading = L.STATS_BEFORE_COSTS
+        end
+        colTotal:SetText(safeOnly and L.STATS_SORT_SAFE or valueHeading)
         colSplit:SetText(safeOnly and L.STATS_CONFIRMED or L.STATS_COL_SPLIT)
         local topMetric = zones[1] and (zones[1][sortBy] or 0) or 0
         if isLog then
             local best
             for i = 1, #zones do
                 -- Half a minute with one lucky drop is not a record.
-                if zones[i].elapsed >= 600 and (not best or zones[i].gph > best.gph) then best = zones[i] end
+                if (zones[i].log.pending or 0) == 0 and zones[i].elapsed >= 600 and (not best or zones[i].gph > best.gph) then best = zones[i] end
                 topMetric = math.max(topMetric, zones[i].gph, zones[i].safeGph)
             end
             footnote:SetText(best and best.gph > 0 and #zones > 1
@@ -2029,7 +2042,8 @@ local function buildStatsTab(parent)
                     r.name:SetWordWrap(not isLog)
                 end
                 if isLog then
-                    r.when:SetText(ns.RunReview.When(z.log.at) .. " · " .. ns.FormatMinutes(math.floor(z.elapsed / 60 + 0.5)))
+                    local duration = z.elapsed < 60 and ns.FormatDuration(z.elapsed) or ns.FormatMinutes(math.floor(z.elapsed / 60 + 0.5))
+                    r.when:SetText(ns.RunReview.When(z.log.at) .. " · " .. duration)
                 end
                 r.name:SetText(z.name or "?")
                 if (z.runs or 0) > 0 then
@@ -2061,7 +2075,8 @@ local function buildStatsTab(parent)
                 r._sharePct = share
                 local shownGph = (sortBy == "safeGph") and (z.safeGph or 0) or (z.gph or 0)
                 local gKey = UI.GphDisplayKey(shownGph)
-                local gStr = z.elapsed > 0 and (UI.TickGPH(shownGph, gKey) .. L.GPH_UNIT_SHORT) or "--"
+                local gStr = z.elapsed >= 60 and (UI.TickGPH(shownGph, gKey) .. L.GPH_UNIT_SHORT) or "--"
+                if isLog and (z.log.pending or 0) > 0 then gStr = L.PRICE_OPEN end
                 r.gph:SetText(gStr)
                 local gCol = (sortBy == "safeGph") and C.okText
                     or (shownGph > 0 and UI.MoneyColorNum(shownGph, sortBy == "gph") or C.text3)
@@ -2742,7 +2757,7 @@ local function refreshStatusPill(clockOnly, now)
     if shareBtn and shareBtn:IsShown() then shareBtn:Hide() end
     if not statusPill:IsShown() then statusPill:Show() end
     local L = ns.L
-    local running, _, gph, netGph, _, _, hasData, ahEst, autoPause = ns.Tracker.GetLiveRates(now)
+    local running, elapsed, gph, netGph, _, _, hasData, ahEst, autoPause = ns.Tracker.GetLiveRates(now)
     local useNet = ns.db and ns.db.prices and (ns.db.prices.deductRepairs or ns.db.prices.deductConsumables)
     local state = running and "run" or ((hasData or autoPause ~= nil) and "pause" or "ready")
     local tabChanged = statusPill._tab ~= activeTab
@@ -2750,13 +2765,13 @@ local function refreshStatusPill(clockOnly, now)
     if state == "run" then
         local pillGph = useNet and netGph or gph
         local hasAH = ahEst > 0
-        local pillKey = UI.GphDisplayKey(pillGph)
+        local pillKey = elapsed >= 60 and UI.GphDisplayKey(pillGph) or false
         if clockOnly and not tabChanged and statusPill._state == "run"
-            and statusPill._gphKey == pillKey and statusPill._hasAH == hasAH then
+            and pillKey and statusPill._gphKey == pillKey and statusPill._hasAH == hasAH then
             statusPill._gph = pillGph
             return
         end
-        local rateStr = UI.TickGPH(pillGph, pillKey) .. L.GPH_UNIT_SHORT .. (hasAH and "*" or "")
+        local rateStr = not pillKey and UI.TickDuration(elapsed, false) or UI.TickGPH(pillGph, pillKey) .. L.GPH_UNIT_SHORT .. (hasAH and "*" or "")
         if clockOnly and not tabChanged and statusPill._state == "run" and statusPill._rateStr == rateStr then
             statusPill._gph, statusPill._gphKey = pillGph, pillKey
             return

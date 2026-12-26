@@ -413,4 +413,546 @@ return function(test, eq, boot)
         eq(n.Tracker.GetRunHistory()[1].measured, true)
         eq(n.Tracker.GetRunHistory()[1].copper, 0)
     end)
+    test("Same copy updates one run, one route and one sample even after a short first stay", function()
+        for _, sec in ipairs({ 300, 15 }) do
+            local e, n = boot()
+            local t = n.Tracker
+            t.StartSession()
+            for boss = 11, 12 do
+                zone(e, true)
+                e.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 10 Gold.")
+                e.FireEvent("BOSS_KILL", boss, "Boss " .. boss)
+                e.state.now = e.state.now + (boss == 11 and sec or 600 - sec)
+                if boss == 12 then
+                    eq(t.GetRunState().elapsed, 600)
+                    eq(t.GetRunState().copper, 200000)
+                end
+                zone(e, false)
+                e.state.now = e.state.now + 20
+            end
+            eq(#n.db.runHistory, 1)
+            local h, z = n.db.runHistory[1], n.db.lifetime.zones["inst:349"]
+            eq(h.duration, 600)
+            eq(h.copper, 200000)
+            eq(h.delta, nil)
+            eq(t.HasPBFlash(), false)
+            eq(#z.samples, 1)
+            eq(z.samples[1].copper, 200000)
+            eq(z.measuredSec, 600)
+            eq(z.runSec, 600)
+            eq(z.runs, 1)
+            eq(t.GetStats().runsCompleted, 1)
+            eq(t.GetStats().elapsed, 600)
+            eq(t.GetLifetimeStats().zones[1].capGph, 1000000)
+            eq(#n.db.bestRuns["349"].runs, 1)
+            eq(n.db.bestRuns["349"].runs[1].bosses, "11,12")
+            eq(t.GetBestRuns()[1].bestSec, 600)
+            e.FireEvent("CHAT_MSG_SYSTEM", "Maraudon has been reset.")
+            zone(e, true)
+            e.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 1 Gold.")
+            e.state.now = e.state.now + 100
+            zone(e, false)
+            eq(#n.db.runHistory, 2)
+            eq(n.db.runHistory[1].duration, 100)
+            eq(z.measuredRuns, 2)
+        end
+    end)
+
+    test("An auto-started session waits for the map before booking the first coins, loot and boss", function()
+        for _, mode in ipairs({ "confirmed", "denied", "outside" }) do
+            local e, n = boot({ locale = "enUS" })
+            setPrices(e)
+            n.db.hud.autoStart = true
+            e.state.inInstance, e.state.instanceType, e.state.instanceID = true, "party", 0
+            e.FireEvent("ZONE_CHANGED_NEW_AREA")
+            e.FireEvent("CHAT_MSG_MONEY", "You loot 10 Gold.")
+            e.FireEvent("BOSS_KILL", 11, "Boss")
+            e.FireEvent("CHAT_MSG_LOOT", "You receive loot: " .. gray .. ".")
+            eq(n.Tracker.GetStats().gross, 0)
+            e.state.now = e.state.now + 5
+            if mode == "confirmed" then
+                zone(e, true)
+                e.FireEvent("CHAT_MSG_MONEY", "You loot 10 Gold.")
+                eq(n.Tracker.GetStats().rawCopper, 200000)
+                eq(n.Tracker.GetStats().gross, 205000)
+                eq(n.Tracker.GetStats().elapsed, 5)
+                eq(n.Tracker.GetRunState().copper, 205000)
+                eq(n.Tracker.GetRunState().measured, true)
+                eq(n.db.run.bosses[11], "Boss")
+                eq(n.Tracker.GetLifetimeStats().zones[1].elapsed, 5)
+            else
+                if mode == "denied" then e.FireEvent("UI_ERROR_MESSAGE", 1, e.ERR_TOO_MANY_INSTANCES) end
+                zone(e, false)
+                zone(e, true)
+                eq(n.Tracker.GetStats().gross, 0)
+                eq(n.db.run.bosses, nil)
+            end
+        end
+    end)
+
+    test("Auto-start counts from the door and rejects a conflicting or unconfirmed origin", function()
+        for _, mode in ipairs({ "slow", "quiet", "raid", "unknown", "different", "secret" }) do
+            local e, n = boot({ locale = "enUS" })
+            n.db.hud.autoStart = true
+            e.state.inInstance, e.state.instanceID = true, 0
+            e.state.instanceType = mode == "raid" and "raid" or mode == "unknown" and "" or "party"
+            e.state.instanceName = mode == "different" and "Zul'Farrak" or ""
+            if mode == "secret" then e.state.secretValues.party = true end
+            e.FireEvent("ZONE_CHANGED_NEW_AREA")
+            e.state.now = e.state.now + 3
+            if mode ~= "quiet" then
+                e.FireEvent("CHAT_MSG_MONEY", "You loot 10 Gold.")
+                e.FireEvent("ENCOUNTER_END", 11, "Boss 11", 1, 5, 1)
+            end
+            e.state.now = e.state.now + 2
+            e.state.secretValues.party = nil
+            zone(e, true)
+            eq(n.Tracker.GetStats().elapsed, (mode == "slow" or mode == "quiet") and 5 or 0, mode)
+            e.FireEvent("CHAT_MSG_MONEY", "You loot 1 Gold.")
+            e.FireEvent("BOSS_KILL", 12, "Boss 12")
+            eq(n.Tracker.GetStats().gross, mode == "slow" and 110000 or 10000, mode)
+            eq(n.db.run.bosses[11], mode == "slow" and "Boss 11" or nil, mode)
+            eq(n.db.run.bosses[12], "Boss 12")
+        end
+    end)
+
+    test("A quiet return adds time once and cannot permanently displace the old full route", function()
+        local e, n = boot()
+        local t = n.Tracker
+        t.StartSession()
+        n.db.bestRuns["349"] = { key = "349", bestSec = 750, count = 8, totalSec = 6800 }
+        for _, sec in ipairs({790, 800}) do
+            e.FireEvent("CHAT_MSG_SYSTEM", "Maraudon has been reset.")
+            zone(e, true)
+            for i = 11, 12 do e.FireEvent("BOSS_KILL", i, "Boss") end
+            e.state.now = e.state.now + sec
+            zone(e, false)
+        end
+        eq(t.GetBestRuns()[1].bestSec, 790)
+        zone(e, true)
+        e.state.now = e.state.now + 40
+        zone(e, false)
+        eq(n.db.runHistory[1].duration, 840)
+        zone(e, true)
+        for i = 13, 16 do e.FireEvent("BOSS_KILL", i, "Boss") end
+        e.state.now = e.state.now + 360
+        zone(e, false)
+        eq(n.db.runHistory[1].duration, 1200)
+        eq(#n.db.runHistory, 2)
+        eq(t.GetBestRuns()[1].bestSec, 750)
+        eq(t.GetLifetimeStats().zones[1].measuredSec, 1990)
+        zone(e, true)
+        e.state.now = e.state.now + 3
+        e.FireEvent("UI_ERROR_MESSAGE", 1, e.ERR_TOO_MANY_INSTANCES)
+        zone(e, false)
+        eq(n.db.runHistory[1].duration, 1200, "a refused return adds no time")
+        eq(t.GetStats().elapsed, 1990)
+        eq(t.GetLifetimeStats().zones[1].elapsed, 1990)
+    end)
+
+    test("Refusals start their grace period on confirmation and only undo automatic time", function()
+        for _, mode in ipairs({ "fresh", "auto", "manual", "active", "continuous", "slow", "late", "partial",
+            "restBefore", "restAfter", "fromRest" }) do
+            local e, n = boot({ locale = "enUS" })
+            local t = n.Tracker
+            local late = mode == "late" or mode == "partial" or mode == "restAfter" or mode == "restBefore"
+            n.db.hud.autoStart = true
+            n.db.hud.autoPauseIdle = mode ~= "continuous"
+            if mode ~= "fresh" then
+                zone(e, true)
+                e.FireEvent("CHAT_MSG_MONEY", "You loot 10 Gold.")
+                e.state.now = e.state.now + (mode == "partial" and 28 or 300)
+                zone(e, false)
+                e.state.now = e.state.now + 20
+                if mode == "manual" then t.StartSession() end
+                if mode == "fromRest" then
+                    e.state.resting = true
+                    e.FireEvent("PLAYER_UPDATE_RESTING")
+                    e.state.resting = false
+                end
+            end
+            if mode == "fresh" or mode == "slow" then
+                e.state.inInstance, e.state.instanceType, e.state.instanceID = true, "party", 0
+                e.FireEvent("ZONE_CHANGED_NEW_AREA")
+                e.state.now = e.state.now + 12
+            end
+            zone(e, true)
+            if mode == "active" then e.FireEvent("PLAYER_REGEN_DISABLED") end
+            e.state.now = e.state.now + 3
+            if mode == "restBefore" then e.state.resting = true end
+            if late then zone(e, false) end
+            if mode == "restAfter" then
+                e.state.resting = true
+                e.FireEvent("PLAYER_UPDATE_RESTING")
+            end
+            e.FireEvent("UI_ERROR_MESSAGE", 1, e.ERR_TOO_MANY_INSTANCES)
+            t.CheckIdleAutoPause()
+            e.state.now = e.state.now + 1
+            zone(e, false)
+            local want = mode == "fresh" and 0 or mode == "partial" and 28 or mode == "continuous" and 324
+                or (mode == "active" or mode == "manual") and 304 or 300
+            eq(#n.db.lockouts, mode == "fresh" and 0 or 1, mode)
+            eq(t.GetStats().elapsed, want, mode)
+            local st = t.GetLifetimeStats()
+            eq(st.elapsed, want, mode)
+            if mode == "fresh" then
+                eq(t.GetSessionDotState(), "ready")
+                eq(#n.db.runHistory, 0)
+            elseif mode == "partial" then
+                eq(#n.db.runHistory, 0)
+                eq(#t.GetBestRuns(), 0)
+                eq(t.GetStats().runsCompleted, 0)
+                eq(n.db.lockouts[1].partial.duration, 28)
+            else
+                eq(st.zones[1].elapsed, math.min(304, want), mode)
+                eq(n.db.runHistory[1].duration, mode == "active" and 304 or 300, mode)
+                eq(st.zones[1].measuredSec, n.db.runHistory[1].duration)
+                eq(t.GetBestRuns()[1].bestSec, n.db.runHistory[1].duration)
+            end
+        end
+    end)
+
+    test("A late refusal restores the original median decision across the cutoff", function()
+        for _, sec in ipairs({ 395, 398, 400 }) do
+            local e, n = boot()
+            local t = n.Tracker
+            t.StartSession()
+            for _, duration in ipairs({ 800, 800, 800, sec }) do
+                e.FireEvent("CHAT_MSG_SYSTEM", "Maraudon has been reset.")
+                zone(e, true)
+                e.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 10 Gold.")
+                e.state.now = e.state.now + duration
+                zone(e, false)
+            end
+            eq(n.Routes.Status(n.db.runHistory[1]), sec >= 400 and "best" or "short")
+            e.state.now = e.state.now + 20
+            zone(e, true)
+            e.state.now = e.state.now + 3
+            zone(e, false)
+            e.state.now = e.state.now + 1
+            e.FireEvent("UI_ERROR_MESSAGE", 1, e.ERR_TOO_MANY_INSTANCES)
+            eq(n.Routes.Status(n.db.runHistory[1]), sec >= 400 and "best" or "short", sec)
+            eq(t.GetBestRuns()[1].bestSec, sec >= 400 and sec or 800)
+            eq(t.GetBestRuns()[1].count, sec >= 400 and 4 or 3)
+            eq(t.GetStats().elapsed, 2400 + sec)
+            eq(t.HasPBFlash(), false)
+        end
+    end)
+
+    test("A refusal preserves a manual exclusion without admitting the bounced run", function()
+        for _, clicked in ipairs({ 1, 2 }) do
+            local e, n = boot()
+            local t = n.Tracker
+            t.StartSession()
+            for _, sec in ipairs({800, 800, 800, 800, 398}) do
+                e.FireEvent("CHAT_MSG_SYSTEM", "Maraudon has been reset.")
+                zone(e, true)
+                e.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 10 Gold.")
+                e.state.now = e.state.now + sec
+                zone(e, false)
+            end
+            e.state.now = e.state.now + 20
+            zone(e, true)
+            e.state.now = e.state.now + 3
+            zone(e, false)
+            e.state.now = e.state.now + 1
+            local h = n.db.runHistory
+            eq(t.ToggleRunSkipped(h[clicked]), true)
+            e.state.now = e.state.now + 1
+            e.FireEvent("UI_ERROR_MESSAGE", 1, e.ERR_TOO_MANY_INSTANCES)
+            eq(n.Routes.Status(h[clicked]), "skip")
+            eq(h[1].duration, 398)
+            eq(t.GetBestRuns()[1].bestSec, 800)
+            eq(t.GetBestRuns()[1].count, clicked == 1 and 4 or 3)
+            eq(t.ToggleRunSkipped(h[clicked]), true)
+            eq(n.Routes.Status(h[1]), "short")
+            eq(t.GetBestRuns()[1].count, 4)
+        end
+    end)
+
+    test("A late refusal at 30 seconds cannot evict an older run or median sample", function()
+        local e, n = boot()
+        local t = n.Tracker
+        t.StartSession()
+        for i = 1, 21 do
+            e.FireEvent("CHAT_MSG_SYSTEM", "Maraudon has been reset.")
+            zone(e, true)
+            e.FireEvent("CHAT_MSG_MONEY", "Ihr plündert " .. i .. " Gold.")
+            e.state.now = e.state.now + (i == 21 and 28 or 800)
+            zone(e, false)
+        end
+        local oldest = n.db.runHistory[20]
+        local z = n.db.lifetime.zones["inst:349"]
+        local tail = z.samples[5]
+        zone(e, true)
+        e.state.now = e.state.now + 3
+        zone(e, false)
+        e.state.now = e.state.now + 1
+        e.FireEvent("UI_ERROR_MESSAGE", 1, e.ERR_TOO_MANY_INSTANCES)
+        eq(n.db.runHistory[20], oldest)
+        eq(z.samples[5], tail)
+        eq(t.GetBestRuns()[1].count, 20)
+        eq(t.GetStats().runsCompleted, 20)
+        eq(t.GetStats().elapsed, 16028)
+    end)
+
+    test("Zero vendor value still waits for the market after late item data", function()
+        for _, timing in ipairs({ "before", "after" }) do
+            local e, n = boot()
+            local rune = "|cff1eff00|Hitem:12662::::::::60:::::::|h[Demonic Rune]|h|r"
+            n.db.prices.demonicRuneAsDarkRune = true
+            local price
+            e.TSM_API = { GetCustomPriceValue = function(src, id)
+                if src == "DBMinBuyout" and id == "i:20520" then return price end
+            end }
+            local t = n.Tracker
+            t.StartSession()
+            zone(e, true)
+            e.state.now = e.state.now + 299
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(rune))
+            e.state.now = e.state.now + 1
+            zone(e, false)
+            eq(n.db.runHistory[1].pendingCount, 1)
+            e.state.now = e.state.now + 5
+            if timing == "after" then zone(e, true) end
+            e.state.items[12662] = { name = "Demonic Rune", link = rune, quality = 2, sellPrice = 0, bindType = 1 }
+            e.FireEvent("ITEM_DATA_LOAD_RESULT", 12662, true)
+            e.FireEvent("GET_ITEM_INFO_RECEIVED", 12662, true)
+            eq(n.db.runHistory[1].pendingCount, 0)
+            if timing == "before" then zone(e, true) end
+            e.state.now = e.state.now + 120
+            price = 100000
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(rune))
+            eq(t.GetStats().gross, 200000)
+            eq(t.GetRunState().copper, 200000, timing)
+            e.state.now = e.state.now + 180
+            zone(e, false)
+            eq(n.db.runHistory[1].copper, 200000)
+            eq(n.db.lifetime.zones["inst:349"].samples[1].copper, 200000)
+            eq(t.GetLifetimeStats().zones[1].capGph, 1000000)
+            assert(t.FormatShareText("run"):find("20g", 1, true))
+        end
+    end)
+
+    test("A returning visit settles just the open quote in the same session", function()
+        for _, mode in ipairs({ "drop", "reload", "new", "priced", "callback", "secret", "vendor" }) do
+            local e, n = boot()
+            local price = mode == "priced" and 50000 or nil
+            local function setup()
+                setPrices(e)
+                e.Auctionator = nil
+                e.TSM_API = { GetCustomPriceValue = function(src) if src == "DBMinBuyout" then return price end end }
+            end
+            setup()
+            n.Tracker.StartSession()
+            zone(e, true)
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(orb))
+            e.state.now = e.state.now + 300
+            zone(e, false)
+            if mode == "new" then n.Tracker.ResetSession(true) end
+            e.state.now = e.state.now + 5
+            zone(e, true)
+            if mode == "reload" then
+                e.C_UI.Reload()
+                e.FireEvent("PLAYER_LOGOUT")
+                e, n = loginInside(e)
+                setup()
+            end
+            local t = n.Tracker
+            price = 100000
+            if mode == "secret" then e.state.secretValues[price] = true end
+            if mode == "vendor" then assert(t.SetItemRule(t.ItemKey(orb, 12811), 12811, "vendor", nil, false, orb)) end
+            if mode == "callback" or mode == "priced" then
+                n.Prices.InvalidateCache()
+                n.Emit("PRICES_UPDATED")
+            end
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(orb))
+            local want = (mode == "vendor" or mode == "secret") and 20000 or mode == "new" and 105000
+                or mode == "priced" and 142500 or 190000
+            eq(t.GetRunState().copper, want, mode)
+            eq(t.GetStats().gross, mode == "new" and 95000 or mode == "priced" and 190000 or want, mode)
+            assert(t.FormatShareText("run"):find(n.FormatGold(want, true), 1, true), mode)
+            e.state.now = e.state.now + 300
+            zone(e, false)
+            eq(n.db.runHistory[1].copper, want, mode)
+            eq(n.db.runHistory[1].confirmed, (mode == "vendor" or mode == "secret") and 20000
+                or mode == "new" and 10000 or 0, mode)
+            eq(t.GetLifetimeStats().zones[1].capGph, want * 5, mode)
+            eq(n.db.lifetime.zones["inst:349"].samples[1].copper, want)
+            price = 300000
+            n.Prices.InvalidateCache()
+            n.Emit("PRICES_UPDATED")
+            eq(n.db.runHistory[1].copper, want, mode)
+        end
+    end)
+
+    test("A retry only clears the missing price of the exact item variant", function()
+        local e, n = boot()
+        local a = "|cff1eff00|Hitem:6604::::::::60::::1:12721:::|h[Boots of the Monkey]|h|r"
+        local b = "|cff1eff00|Hitem:6604::::::::60::::1:12722:::|h[Boots of the Whale]|h|r"
+        e.state.items[6604] = { link = a, name = "Boots", quality = 2, sellPrice = 4000, classID = 4, bindType = 2 }
+        local quote
+        e.NaowhForever = {
+            AuctionPrice = function() return 8000, e.state.now end,
+            AuctionSuffixPrice = function(_, link) if link == a then return quote, e.state.now end end,
+        }
+        local t = n.Tracker
+        t.StartSession()
+        zone(e, true)
+        for _, link in ipairs({ a, b }) do e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(link)) end
+        eq(t.GetStats().gross, 15200)
+        e.state.now = e.state.now + 120
+        zone(e, false)
+        zone(e, true)
+        quote = 60000
+        e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(a))
+        eq(t.GetRunState().copper, 121600)
+        eq(t.GetStats().gross, 121600)
+        eq(n.Prices.GetQuote(b, 6604).hasQuote, false)
+        t.ResetSession()
+        eq(n.db.sessionLog[1].pending, 1)
+    end)
+
+    test("Missing Dark Rune prices retry without deducting a seller fee", function()
+        local e, n = boot()
+        local rune = "|cff1eff00|Hitem:12662::::::::60:::::::|h[Demonic Rune]|h|r"
+        e.state.items[12662] = { name = "Demonic Rune", link = rune, quality = 2, sellPrice = 0, bindType = 1 }
+        n.db.prices.demonicRuneAsDarkRune = true
+        local price
+        e.TSM_API = { GetCustomPriceValue = function(src, id)
+            if src == "DBMinBuyout" and id == "i:20520" then return price end
+        end }
+        local t = n.Tracker
+        t.StartSession()
+        t.AddLootedItem(rune, 12662, 1)
+        eq(t.CanShare(), true)
+        assert(t.FormatShareText("session"):find(n.L.PRICE_OPEN, 1, true))
+        e.state.now = e.state.now + 120
+        price = 100000
+        t.AddLootedItem(rune, 12662, 1)
+        eq(t.GetStats().gross, 200000)
+        t.ResetSession()
+        eq(n.db.sessionLog[1].pending, 0)
+    end)
+
+    test("An absent auction price expires on the next matching drop, never on a clock tick", function()
+        local e, n = boot()
+        setPrices(e)
+        e.Auctionator = nil
+        local price, calls = nil, 0
+        e.TSM_API = {
+            ToItemString = function() return "i:12811" end,
+            IsCustomPriceValid = function() return true end,
+            GetCustomPriceValue = function(src)
+                if src == "DBMinBuyout" then calls = calls + 1; return price end
+            end,
+        }
+        local t = n.Tracker
+        t.StartSession()
+        t.AddLootedItem(orb, 12811, 1)
+        eq(t.GetStats().gross, 10000)
+        local before = calls
+        price = 100000
+        e.state.now = e.state.now + 120
+        for _, timer in ipairs(e.state.tickers) do timer.cb() end
+        eq(calls, before)
+        t.AddLootedItem(orb, 12811, 1)
+        eq(t.GetStats().gross, 190000)
+        eq(t.GetStats().recent[2].totalValue, 95000)
+        t.ResetSession()
+        price = 500000
+        n.Prices.InvalidateCache()
+        n.Emit("PRICES_UPDATED")
+        eq(n.db.sessionLog[1].copper, 190000)
+        eq(t.GetLifetimeStats().gross, 190000)
+    end)
+
+    test("Revisits preserve prior prices, session boundaries and deliberate exclusions", function()
+        for _, mode in ipairs({ "new", "skip", "best", "zone", "history", "pending", "late" }) do
+            local e, n = boot()
+            local t = n.Tracker
+            t.StartSession()
+            zone(e, true)
+            e.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 5 Gold.")
+            if mode == "pending" then t.AddLootedItem(orb, 12811, 1) end
+            e.state.now = e.state.now + 300
+            if mode == "late" then
+                e.GetLootRollItemLink = function() return orb end
+                e.FireEvent("START_LOOT_ROLL", 45, 60000)
+            end
+            zone(e, false)
+            local h = n.db.runHistory[1]
+            if mode == "skip" then t.ToggleRunSkipped(h) end
+            if mode == "best" then t.ClearBestRun("349") end
+            if mode == "zone" then t.RemoveLifetimeZone("inst:349") end
+            if mode == "history" then t.ClearRunHistory() end
+            if mode == "new" then t.ResetSession(true) end
+            e.state.now = e.state.now + 5
+            zone(e, true)
+            eq(t.GetRunState().pb, nil, mode)
+            e.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 3 Gold.")
+            if mode == "late" then
+                e.FireEvent("LOOT_ITEM_ROLL_WON", orb, 1, 1, 99, false)
+                e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(orb))
+            end
+            e.state.now = e.state.now + 45
+            zone(e, false)
+            setPrices(e)
+            e.FireEvent("ITEM_DATA_LOAD_RESULT", 12811, true)
+            e.FireEvent("GET_ITEM_INFO_RECEIVED", 12811, true)
+            eq(#n.db.runHistory, mode == "history" and 0 or 1)
+            local value = (mode == "late" or mode == "pending") and 175000 or 80000
+            if mode ~= "history" then
+                h = n.db.runHistory[1]
+                eq(h.duration, 345, mode)
+                eq(h.copper, value, mode)
+                eq(h.isNewPB, false, mode)
+                eq(h.pendingCount, 0)
+            end
+            if mode == "skip" then
+                eq(n.Routes.Status(h), "skip")
+                t.ToggleRunSkipped(h)
+                eq(t.GetBestRuns()[1].bestSec, 345)
+            elseif mode == "best" then eq(#t.GetBestRuns(), 0) end
+            local z = t.GetLifetimeStats().zones[1]
+            if mode == "zone" then
+                eq(z.total, 30000)
+                eq(z.capGph, nil)
+                eq(n.RunReview.Typical("349"), nil)
+            elseif mode ~= "history" then
+                eq(z.measuredRuns, 1)
+                eq(z.measuredCopper, value)
+                eq(z.measuredSec, 345)
+                eq(n.RunReview.Typical("349").n, 1)
+            end
+            if mode == "new" then
+                eq(t.GetStats().runsCompleted, 0)
+                eq(n.db.sessionLog[1].runs, 1)
+                eq(t.GetStats().gross, 30000)
+            end
+        end
+    end)
+
+    test("The archived amount stays marked when the provider or the item is still loading", function()
+        for _, kind in ipairs({ "market", "metadata", "vendor" }) do
+            local e, n = boot()
+            if kind ~= "metadata" then setPrices(e) end
+            e.Auctionator = nil
+            if kind == "market" then e.TSM_API = { GetCustomPriceValue = function() return nil end } end
+            local t = n.Tracker
+            t.StartSession()
+            t.AddLootedItem(orb, 12811, 1)
+            e.state.now = e.state.now + 5
+            local open = kind ~= "vendor"
+            eq(t.FormatShareText("session"):find(n.L.PRICE_OPEN, 1, true) ~= nil, open)
+            t.ResetSession()
+            local log = n.db.sessionLog[1]
+            eq(log.pending, open and 1 or 0)
+            setPrices(e)
+            e.FireEvent("ITEM_DATA_LOAD_RESULT", 12811, true)
+            eq(log.copper, kind == "metadata" and 0 or 10000)
+            eq(t.FormatShareText("log", nil, log):find(n.L.PRICE_OPEN, 1, true) ~= nil, open)
+        end
+    end)
+
 end

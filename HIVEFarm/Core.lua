@@ -4,7 +4,7 @@ local ADDON_NAME, ns = ...
 
 ns.NAME = ADDON_NAME or "HIVEFarm"
 ns.TITLE = "HIVE Farm"
-ns.VERSION = "1.6.1"
+ns.VERSION = "1.6.2"
 ns.FOREVER_CAP = 5
 ns.LOCKOUT_WINDOW = 3600
 ns.DEFAULT_MIN_PROFIT_PCT = 5
@@ -432,6 +432,7 @@ local function copyValue(v)
     for k, item in pairs(v) do out[k] = copyValue(item) end
     return out
 end
+ns.CopyValue = copyValue
 
 local function mergeDefaults(target, defaults)
     for k, v in pairs(defaults) do
@@ -854,9 +855,9 @@ function ns.HandleSlash(raw)
             local shownGph = useNet and (st.netGph or st.gph or 0) or (st.gph or 0)
             local shownTot = useNet and (st.net or st.gross or 0) or (st.gross or 0)
             local estStar = st.ahEstCopper > 0 and "*" or ""
-            ns.Print(("%s · |cffffcf54%s%s|r · %s%s (%s) · %s"):format(
-                stateTxt,
-                ns.FormatGPH(shownGph), L.GPH_SUFFIX .. estStar,
+            local rate = st.elapsed >= 60 and ("|cffffcf54" .. ns.FormatGPH(shownGph) .. L.GPH_SUFFIX .. estStar .. "|r · ") or ""
+            ns.Print(("%s · %s%s%s (%s) · %s"):format(
+                stateTxt, rate,
                 ns.FormatGold(shownTot, true), estStar,
                 ns.FormatDuration(st.elapsed or 0, true),
                 lockStr

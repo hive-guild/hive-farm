@@ -1735,7 +1735,8 @@ return function(test, eq, boot)
                 b[slot] = gear()
                 receipt(e)
                 e.FireEvent("BAG_UPDATE_DELAYED")
-                eq(t.GetRunState().copper, 8000)
+                eq(t.GetRunState().copper, (slot == 2 and not other) and 16000 or 8000)
+                eq(n.db.run.items[t.LootKey(link)], 1, "only this leg owns the second drop")
                 if slot == 1 then
                     e.state.now = e.state.now + 180
                     e.state.inInstance, e.state.instanceType = false, "none"

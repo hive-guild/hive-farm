@@ -56,13 +56,19 @@ local function build(rec)
         return bySig[sig]
     end
     local first, hasBoss, keepLegacy = nil, false, rec.legacy ~= nil
+    -- Excluding a time does not undo a learned route. Extending a visit
+    -- can move it to a different route and remove the second observation.
+    local qualifying = keepLegacy and {}
     for i = #rec.runs, 1, -1 do
         local s = rec.runs[i]
+        if qualifying and s.replacesLegacy then
+            qualifying[s.route] = (qualifying[s.route] or 0) + 1
+        end
         if not s.skip then
             if s.route then
                 take(get(s.route), s.sec, s.at, s.last)
                 if s.route ~= "" then hasBoss = true end
-                if s.replacesLegacy then keepLegacy = false end
+                if s.replacesLegacy then bySig[s.route].replacesLegacy = true end
             elseif s.bosses ~= "" and (not first or s.provisional or (not first.provisional and s.sec > first.sec * 1.25)) then
                 first = s
             end
@@ -71,7 +77,13 @@ local function build(rec)
     for sig, old in pairs(rec.older or {}) do
         take(get(sig), old.best, old.at, old.last, old.n, old.sec)
         if sig ~= "" then hasBoss = true end
-        if old.replacesLegacy then keepLegacy = false end
+        if qualifying and old.replacesLegacy then
+            bySig[sig].replacesLegacy = true
+            qualifying[sig] = (qualifying[sig] or 0) + (old.replacesLegacy == true and 2 or old.replacesLegacy)
+        end
+    end
+    for sig, n in pairs(qualifying or {}) do
+        if n >= 2 and bySig[sig] and bySig[sig].replacesLegacy then keepLegacy = false end
     end
     local legacy = rec.legacy
     if keepLegacy then
@@ -122,6 +134,22 @@ function Routes.RowFor(rec, bosses)
     return pick
 end
 
+-- Compare a returning player only with other visits. Reuse this view
+-- on every clock tick until a kill changes the match or the record changes.
+function Routes.LiveRow(rec, run)
+    if not rec or not run.continuation or not run.visit or not rec.runs then return Routes.RowFor(rec, run.bosses) end
+    Routes.Rows(rec)
+    local c = cache[rec]
+    if c.omit ~= run.visit then
+        local other = { key = rec.key, name = rec.name, runs = {}, older = rec.older, legacy = rec.legacy }
+        for _, sample in ipairs(rec.runs) do
+            if sample.visit ~= run.visit then other.runs[#other.runs + 1] = sample end
+        end
+        c.omit, c.other = run.visit, other
+    end
+    return Routes.RowFor(c.other, run.bosses)
+end
+
 local function prepare(rec)
     if type(rec.runs) ~= "table" then
         if ns.PlainNum(rec.bestSec) then
@@ -142,7 +170,14 @@ local function fold(rec)
             local old = rec.older[s.route] or { n = 0, sec = 0, best = s.sec, at = s.at }
             rec.older[s.route] = old
             old.n, old.sec, old.last = old.n + 1, old.sec + s.sec, s.last
-            if s.replacesLegacy then old.replacesLegacy = true end
+            if s.route == "" then
+                old.times = old.times or {}
+                table.insert(old.times, 1, s.sec)
+                old.times[11] = nil
+            end
+            if s.replacesLegacy and old.replacesLegacy ~= true then
+                old.replacesLegacy = math.min(2, (old.replacesLegacy or 0) + 1)
+            end
             if s.sec < old.best then old.best, old.at = s.sec, s.at end
         end
     end
@@ -153,6 +188,13 @@ local function trashAllowed(rec, sec)
     for _, s in ipairs(rec.runs) do
         if s.route == "" and not s.skip then times[#times + 1] = s.sec end
         if #times == 10 then break end
+    end
+    local folded = rec.older and rec.older[""]
+    if folded and folded.times then
+        for _, duration in ipairs(folded.times) do
+            if #times == 10 then break end
+            times[#times + 1] = duration
+        end
     end
     if #times >= 3 then
         table.sort(times)
@@ -246,19 +288,7 @@ local function rowOf(rec, s)
     if row and (s.route or row.sample == s) then return row end
 end
 
-function Routes.Record(rec, run, sec, at)
-    prepare(rec)
-    local rows = Routes.Rows(rec)
-    local bosses = run.bosses or {}
-    local s = { at = at, sec = sec, bosses = signature(bosses), last = run.lastBoss }
-    for id, name in pairs(bosses) do
-        if ns.PlainStr(name) then
-            rec.bossNames = rec.bossNames or {}
-            rec.bossNames[id] = name
-        end
-    end
-    table.insert(rec.runs, 1, s)
-    assign(rec, rows, s, bosses)
+local function updateLegacy(rec, s)
     if rec.legacy and s.route and s.route ~= "" then
         local threshold = legacyFloor(rec.legacy)
         local qualifying = 0
@@ -271,6 +301,23 @@ function Routes.Record(rec, run, sec, at)
             end
         end
     end
+end
+
+function Routes.Record(rec, run, sec, at)
+    prepare(rec)
+    local rows = Routes.Rows(rec)
+    local bosses = run.bosses or {}
+    local s = { at = at, sec = sec, bosses = signature(bosses), last = run.lastBoss,
+        visit = run.visit, skip = run.skip }
+    for id, name in pairs(bosses) do
+        if ns.PlainStr(name) then
+            rec.bossNames = rec.bossNames or {}
+            rec.bossNames[id] = name
+        end
+    end
+    table.insert(rec.runs, 1, s)
+    if not s.skip then assign(rec, rows, s, bosses) end
+    updateLegacy(rec, s)
     fold(rec)
     changed(rec)
     local row = rowOf(rec, s)
@@ -282,12 +329,45 @@ function Routes.Record(rec, run, sec, at)
     return row.bestSec, nil, not rows[1] or (rows[1].provisional == true and row.provisional == true)
 end
 
-local function sampleOf(hist)
-    local rec = ns.db and ns.db.bestRuns and ns.db.bestRuns[hist.key]
+local function sampleOf(hist, snapshot)
+    local rec = snapshot or (ns.db and ns.db.bestRuns and ns.db.bestRuns[hist.key])
     if type(rec) ~= "table" or type(rec.runs) ~= "table" then return end
-    for _, s in ipairs(rec.runs) do
-        if s.at == hist.at and s.sec == hist.duration then return s, rec end
+    for i, s in ipairs(rec.runs) do
+        if s.visit == hist.visit and s.at == hist.at and s.sec == hist.duration then return s, rec, i end
     end
+end
+
+function Routes.Withdraw(hist, run)
+    local sample, rec, i = sampleOf(hist)
+    if not sample then
+        -- A cleared best time stays cleared on a later return.
+        run.noRecord = true
+        return
+    end
+    run.skip = sample.skip
+    table.remove(rec.runs, i)
+    changed(rec)
+    Routes.Rows(rec)
+end
+
+-- The temporary duration may have confirmed a route or crossed the
+-- bossless median cutoff. Keep any later manual changes authoritative.
+function Routes.RestoreTime(hist, prior, exit)
+    if exit.rev == Routes.rev then
+        ns.db.bestRuns[hist.key] = exit.routes
+        Routes.rev = Routes.rev + 1
+        return
+    end
+    local sample, rec, i = sampleOf(hist)
+    if not sample then return end
+    if prior.partial then
+        table.remove(rec.runs, i)
+    else
+        sample.sec, sample.at = prior.duration, prior.at
+    end
+    rec.lastSec = rec.runs[1] and rec.runs[1].sec
+    changed(rec)
+    Routes.Rows(rec)
 end
 
 function Routes.Status(hist)
@@ -301,10 +381,17 @@ function Routes.Status(hist)
     return "short", overlap(ids, row), row.bosses
 end
 
-function Routes.SetSkipped(hist, skip)
-    local s, rec = sampleOf(hist)
+function Routes.SetSkipped(hist, skip, snapshot)
+    local s, rec = sampleOf(hist, snapshot)
     if not s then return false end
-    s.skip = skip and true or nil
+    if not skip and not s.route then
+        local rows = Routes.Rows(rec)
+        s.skip = nil
+        assign(rec, rows, s, decode(s.bosses))
+        updateLegacy(rec, s)
+    else
+        s.skip = skip and true or nil
+    end
     changed(rec)
     Routes.Rows(rec)
     return true
@@ -359,7 +446,7 @@ function Routes.BossNames(row)
 end
 
 function Routes.Progress(run)
-    local row = Routes.RowFor(ns.db.bestRuns[run.key], run.bosses)
+    local row = Routes.LiveRow(ns.db.bestRuns[run.key], run)
     if row and row.ids and row.bosses > 0 then
         return run.bosses and overlap(run.bosses, row) or 0, row.bosses
     end
@@ -379,8 +466,8 @@ function Routes.AddStatus(tip, hist)
 end
 
 local function onKill(id, name)
-    if not ns.PlainNum(id) or id <= 0 or ns.Tracker.PendingMapStart() then return end
-    local run = ns.db and ns.db.run
+    if not ns.PlainNum(id) or id <= 0 then return end
+    local run = ns.Tracker.PendingVisit() or (ns.db and ns.db.run)
     if type(run) ~= "table" then return end
     run.bosses = type(run.bosses) == "table" and run.bosses or {}
     if run.bosses[id] then return end
@@ -392,5 +479,8 @@ ns.On("LOGIN", function()
     ns.RegisterEvent("ENCOUNTER_END", function(_, id, name, _, _, success)
         if ns.PlainNum(success) and success == 1 then onKill(id, name) end
     end)
-    ns.RegisterEvent("BOSS_KILL", function(_, id, name) onKill(id, name) end)
+    ns.RegisterEvent("BOSS_KILL", function(_, id, name)
+        if ns.PlainNum(id) and id > 0 and ns.Lockouts.InFarmInstance() then ns.Lockouts.OnActivity() end
+        onKill(id, name)
+    end)
 end)

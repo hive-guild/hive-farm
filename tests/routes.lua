@@ -283,4 +283,26 @@ return function(test, eq, boot)
         row:Click()
         eq(n.Tracker.GetBestRuns()[1].bestSec, 600)
     end)
+    test("Routes: bossless median survives folding behind twenty boss runs", function()
+        local e, n = boot()
+        for _ = 1, 3 do run(e, n, 800) end
+        for _ = 1, 20 do run(e, n, 750, FULL) end
+        eq(n.Routes.Status(run(e, n, 40)), "short")
+        eq(n.Routes.Status(run(e, n, 400)), "best")
+        eq(n.Routes.Rows(n.db.bestRuns["209"])[2].count, 4)
+    end)
+
+    test("Routes: reinstating the first run confirms its matching successor", function()
+        local e, n = boot()
+        local first = run(e, n, 790, FULL)
+        n.Tracker.ToggleRunSkipped(first)
+        local second = run(e, n, 800, FULL)
+        n.Tracker.ToggleRunSkipped(first)
+        local row = n.Tracker.GetBestRuns()[1]
+        eq(row.bestSec, 790)
+        eq(row.count, 2)
+        eq(n.Routes.Status(second), "best")
+        eq(n.Routes.Status(first), "best")
+    end)
+
 end

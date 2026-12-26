@@ -217,4 +217,56 @@ return function(test, eq, boot)
         end
         eq(calls, 0)
     end)
+    test("Removing a spot before or after New keeps the other spot's time and share of costs", function()
+        for _, archive in ipairs({ false, true }) do
+            for _, pending in ipairs({ false, true }) do
+                local e, n = boot()
+                local t = n.Tracker
+                n.db.prices.deductRepairs = true
+                zone(e, "Tanaris")
+                t.StartSession()
+                for _, name in ipairs({ "Tanaris", "Winterspring" }) do
+                    zone(e, name)
+                    if pending and name == "Winterspring" then
+                        t.AddLootedItem("|Hitem:12345|h[Cloth]|h", 12345, 1)
+                    else
+                        e.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 1 Silber, 22 Kupfer.")
+                    end
+                    e.state.now = e.state.now + 600
+                end
+                t.AddRepairCost(100)
+                t.PauseSession()
+                if archive then t.ResetSession() end
+                eq(t.RemoveLifetimeZone("world:Tanaris"), true)
+                eq(t.GetLifetimeStats().elapsed, 600)
+                if not archive then t.ResetSession() end
+                e.state.items[12345] = { name = "Cloth", quality = 1, sellPrice = 122 }
+                e.FireEvent("ITEM_DATA_LOAD_RESULT", 12345, true)
+                local st = t.GetLifetimeStats()
+                eq(st.elapsed, 600)
+                eq(st.zones[1].elapsed, 600)
+                eq(st.repairCopper, 50)
+                eq(st.avgGph, 432)
+                eq(t.RemoveLifetimeZone("world:Tanaris"), false)
+            end
+        end
+    end)
+
+    test("First minute shares only the amount and time, including in the session log", function()
+        for _, locale in ipairs({ "deDE", "enUS" }) do
+            local e, n = boot({ locale = locale })
+            local t = n.Tracker
+            t.StartSession()
+            e.FireEvent("CHAT_MSG_MONEY", locale == "deDE" and "Ihr plündert 10 Gold." or "You loot 10 Gold.")
+            e.state.now = e.state.now + 5
+            local text = t.FormatShareText("session")
+            assert(text:find("10g", 1, true) and text:find("0:05", 1, true), text)
+            assert(not text:find("/h", 1, true), text)
+            eq(t.GetStats().netGph, 0)
+            eq(t.GetStats(e.state.now + 55).netGph, 6000000)
+            t.ResetSession()
+            assert(not t.FormatShareText("log", nil, n.db.sessionLog[1]):find("/h", 1, true))
+        end
+    end)
+
 end
