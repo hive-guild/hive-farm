@@ -254,8 +254,14 @@ function Window.Pages.prices(parent)
         p.srcRows[i] = r
     end
 
+    local expanded = false
+    p.missingBtn = UI.Button(sView, 184, 24, "", "ghost", function()
+        expanded = not expanded
+        p:Refresh()
+    end)
+    p.missingBtn:SetPoint("TOPLEFT", srcBox, "BOTTOMLEFT", 0, -6)
     p.missing = UI.Text(sView, 12, C.text3, "body")
-    p.missing:SetPoint("TOPLEFT", srcBox, "BOTTOMLEFT", 0, -8)
+    p.missing:SetPoint("TOPLEFT", p.missingBtn, "BOTTOMLEFT", 0, -5)
     p.missing:SetWidth(LW)
     p.missing:SetJustifyH("LEFT")
     p.missing:SetWordWrap(true)
@@ -397,6 +403,7 @@ function Window.Pages.prices(parent)
     p.qSeg:SetPoint("TOPLEFT", RX, belowValue - 86)
 
     local missing = {}
+    local lastExpanded
     local lastSrcCount, lastMissStr, lastTsmActive = nil, nil, nil
 
     function p:Refresh()
@@ -440,22 +447,26 @@ function Window.Pages.prices(parent)
             p.srcRows[i].upBtn:SetSoftDisabled(i == 1)
             p.srcRows[i].downBtn:SetSoftDisabled(i == srcCount)
         end
-        local missStr = #missing > 0 and L.PRICE_MISSING:format(table.concat(missing, ", ")) or ""
+        local missStr = #missing > 0 and table.concat(missing, ", ") or ""
         local tsmActive = ns.Prices.IsAvailable("tsm") and (ns.db.prices.enabled.tsm ~= false)
         p.tsmHint:SetShown(tsmActive and not ns.Prices.IsTSMSourceValid(ns.db.prices.tsmSource))
         p.tsmSeg:Sync()
 
-        if srcCount ~= lastSrcCount or missStr ~= lastMissStr or tsmActive ~= lastTsmActive then
+        if expanded ~= lastExpanded or srcCount ~= lastSrcCount or missStr ~= lastMissStr or tsmActive ~= lastTsmActive then
             lastSrcCount, lastMissStr, lastTsmActive = srcCount, missStr, tsmActive
             srcBox:SetHeight(srcCount * ROW_H)
-            p.missing:SetShown(missStr ~= "")
+            lastExpanded = expanded
+            p.missingBtn:SetShown(missStr ~= "")
+            p.missingBtn.label:SetText((expanded and "− " or "+ ") .. L.PRICE_HIDE:format(#missing))
+            p.missing:SetShown(expanded and missStr ~= "")
             p.missing:SetText(missStr)
             p.tsmLbl:SetShown(tsmActive)
             p.tsmSeg:SetShown(tsmActive)
 
             -- Below the sources everything moves up with them
             local y = -PAGE_Y - 20 - srcCount * ROW_H
-            if missStr ~= "" then
+            if missStr ~= "" then y = y - 30 end
+            if expanded and missStr ~= "" then
                 -- The client may not have measured a fresh text yet: never less than its width asks for.
                 local h = p.missing.GetStringHeight and p.missing:GetStringHeight() or 0
                 local w = p.missing.GetUnboundedStringWidth and p.missing:GetUnboundedStringWidth() or 0
@@ -505,7 +516,7 @@ function Window.Pages.hud(parent)
     look:Add(p.modeSeg, 44)
 
     p.scaleSl = UI.Slider(look, look.inner, L.OPT_SCALE, 0.70, 1.50, 0.05,
-        function(v) return ("%d%%"):format(math.floor(v * 100 + 0.5)) end,
+        function(v) return (v < 0.9 and L.SCALE_SMALL or "%d%%"):format(math.floor(v * 100 + 0.5)) end,
         function() return ns.db.hud.scale end,
         function(v) ns.db.hud.scale = v; changed() end, 1.0)
     look:Add(p.scaleSl, 50)
@@ -568,6 +579,7 @@ function Window.Pages.hud(parent)
             function(v) ns.db.hud[def.key] = v; changed() end))
         if def.key == "showLootTicker" then
             local sortRow = shown:Add(UI.Row(shown, shown.inner, L.PART_LOOT_SORT, 40))
+            p.sortRow = sortRow
             p.sortSeg = UI.Segmented(sortRow, 162, 26, {
                 { value = "value",  label = L.SORT_VALUE },
                 { value = "latest", label = L.SORT_LATEST },
@@ -594,6 +606,7 @@ function Window.Pages.hud(parent)
         function() return ns.db.hud.dropAlert end,
         function(v) ns.db.hud.dropAlert = v; changed() end))
     local dropRow = drops:Add(UI.Row(drops, drops.inner, L.PART_DROP_FROM, 40))
+    p.dropRow = dropRow
     p.dropSeg = UI.Segmented(dropRow, 184, 26, {
         { value = 10,  label = "10g" },
         { value = 20,  label = "20g" },
@@ -605,9 +618,27 @@ function Window.Pages.hud(parent)
     end)
     p.dropSeg:SetPoint("RIGHT", 0, 0)
 
+    local lastMicro, lastFrame, lastLoot, lastDrop
     function p:Refresh()
         local isMicro = (ns.db.hud.mode == "micro")
         local isFrameless = ns.db.hud.frameless and true or false
+        local loot, drop = ns.db.hud.showLootTicker, ns.db.hud.dropAlert
+        if lastMicro ~= isMicro or lastFrame ~= isFrameless or lastLoot ~= loot or lastDrop ~= drop then
+            lastMicro, lastFrame, lastLoot, lastDrop = isMicro, isFrameless, loot, drop
+            p.alphaSl:SetShown(not isFrameless)
+            for i, def in ipairs(parts) do
+                p.partToggles[i]:SetShown(not def.tileOnly or not isMicro)
+            end
+            p.sortRow:SetShown(not isMicro and loot)
+            dropRow:SetShown(drop)
+            look:Reflow()
+            shown:Reflow()
+            drops:Reflow()
+            behave:ClearAllPoints()
+            behave:SetPoint("TOPLEFT", LX, -PAGE_Y - 58 - look.used)
+            drops:ClearAllPoints()
+            drops:SetPoint("TOPLEFT", RX, -PAGE_Y - 58 - shown.used)
+        end
         p.tShow:Sync()
         p.modeSeg:Sync()
         p.scaleSl:Sync()

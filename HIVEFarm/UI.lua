@@ -896,6 +896,7 @@ function UI.Box(parent, x, y, width, title)
         box.caption:SetPoint("BOTTOMLEFT", box, "TOPLEFT", 0, 6)
     end
     box.inner, box.used, box.lines = width - 2 * UI.BOX_PAD, 0, {}
+    box.entries = {}
     function box:Add(row, height, joined)
         local h = height or row:GetHeight()
         if self.used > 0 and not joined then
@@ -907,9 +908,31 @@ function UI.Box(parent, x, y, width, title)
         end
         row:ClearAllPoints()
         row:SetPoint("TOPLEFT", self, "TOPLEFT", UI.BOX_PAD, -self.used - math.floor((h - row:GetHeight()) / 2))
+        self.entries[#self.entries + 1] = { row = row, height = h }
         self.used = self.used + h
         self:SetHeight(self.used)
         return row
+    end
+    -- HUD boxes have one divider between each pair of visible controls.
+    function box:Reflow()
+        local offset, lines = 0, 0
+        for _, entry in ipairs(self.entries) do
+            local row, h = entry.row, entry.height
+            if row:IsShown() then
+                if offset > 0 then
+                    lines = lines + 1
+                    local line = self.lines[lines]
+                    line:ClearAllPoints()
+                    line:SetPoint("TOPLEFT", UI.BOX_PAD, -offset)
+                end
+                row:ClearAllPoints()
+                row:SetPoint("TOPLEFT", self, "TOPLEFT", UI.BOX_PAD, -offset - math.floor((h - row:GetHeight()) / 2))
+                offset = offset + h
+            end
+        end
+        for i, line in ipairs(self.lines) do line:SetShown(i <= lines) end
+        self.used = offset
+        self:SetHeight(offset)
     end
     return box
 end
@@ -1407,30 +1430,38 @@ function UI.SplitShown(total, first)
     local size = math.max(math.abs(total), math.abs(first), math.abs(total - first))
     -- The total loses its silver from 100g on. Its parts follow it, not their own size.
     local whole = math.abs(total) >= 1000000
+    if math.abs(total) < 100 and size >= 100 then return first, total - first, "coins" end
     local unit = whole and 10000 or (size >= 100 and 100 or 1)
     local function cut(v) return (v < 0 and -1 or 1) * math.floor(math.abs(v) / unit) * unit end
     local shown = cut(first)
     return shown, cut(total) - shown, whole
 end
 
--- The same for tiles that read first + second - costs = total. half 0.5 rounds, 0 cuts off.
--- The second part takes the difference, and without one the costs do.
-function UI.FitTiles(first, second, costs, whole, half)
+-- Keep actual expenses. When cutting off coins would change the balance,
+-- show the extra precision instead of charging the difference to repairs.
+function UI.FitTiles(first, second, costs, whole)
     local total = first + second - costs
-    if first + second < 100 then return total, first, second, costs end
     local unit = whole and 10000 or 100
-    local function fit(v) return (v < 0 and -1 or 1) * math.floor(math.abs(v) / unit + (whole and half or 0)) * unit end
-    local shownTotal, shownFirst, shownCosts = fit(total), fit(first), fit(costs)
-    local rest = shownTotal + shownCosts - shownFirst
-    if second <= 0 or rest < 0 then
-        rest, shownCosts = 0, math.max(0, shownFirst - shownTotal)
+    local function cut(v) return (v < 0 and -1 or 1) * math.floor(math.abs(v) / unit) * unit end
+    if costs > 0 and (costs < unit or math.abs(total) < unit
+        or (not whole and math.max(first, second, costs) >= 10000000)
+        or cut(first) + cut(second) - cut(costs) ~= cut(total)) then
+        return total, first, second, costs, "coins"
     end
-    return shownTotal, shownFirst, rest, shownCosts
+    if first + second < 100 then return total, first, second, costs, false end
+    local shownTotal, shownFirst, shownCosts = cut(total), cut(first), cut(costs)
+    return shownTotal, shownFirst, shownTotal + shownCosts - shownFirst, shownCosts, whole
 end
 
 -- Silver stays on an amount above 100g as long as the value it adds up to shows silver.
 function UI.PartText(copper, whole)
     local size = math.abs(copper)
+    if whole == "coins" then
+        if size % 10000 == 0 then return ns.FormatGold(copper, true) end
+        local text = ns.FormatCoins(size)
+        if size % 100 == 0 then text = text:gsub(" 00c$", "") end
+        return (copper < 0 and "-" or "") .. text
+    end
     if whole and size < 1000000 then return ("%dg"):format(copper / 10000) end
     return ns.FormatGold(copper, whole or size < 10000)
 end

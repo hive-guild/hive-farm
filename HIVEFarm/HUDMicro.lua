@@ -228,7 +228,7 @@ function view.buildMicro(parent)
         f.pips[i] = makePipTrack(f.pipBox, 9, 6, 0.50, "LEFT", f.pipBox, "LEFT", (i - 1) * 11, 0)
     end
     f.lockTxt = UI.Text(f.pipBox, 12, C.text2, "num")
-    f.lockTxt:SetPoint("LEFT", CAP * 11 + 4, 0)
+    f.lockTxt:SetPoint("RIGHT", 0, 0)
 
     -- Dedicated borderless 3px Gold Goal progress bar
     f.goalTrack = CreateFrame("Frame", nil, f)
@@ -411,10 +411,12 @@ function view.layoutMicro(f, stats, run, lockCount, nextFreeIn, now)
         local rightW = 8
         if showInst then
             updatePips(f.pips, lockCount, fl)
+            local full = lockCount >= CAP
+            for i = 1, CAP do f.pips[i]._track:SetShown(not full) end
             f.lockTxt:SetText(ns.Lockouts.StartText(lockCount, nextFreeIn, true))
             local lc = lockCount >= CAP and C.emberRim or (lockCount == CAP - 1 and C.amber or C.text2)
             f.lockTxt:SetTextColor(lc[1], lc[2], lc[3], 1)
-            local pipW = math.max(80, CAP * 11 + 4 + measureTextW(f.lockTxt, 22))
+            local pipW = math.max(80, (full and 0 or CAP * 11 + 4) + measureTextW(f.lockTxt, 22))
             f.pipBox:SetWidth(pipW)
             f.pipBox:ClearAllPoints()
             if showReset then

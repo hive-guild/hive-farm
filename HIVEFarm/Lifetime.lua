@@ -75,12 +75,14 @@ function Tracker.GetLifetimeStats(now, instancesOnly, sortBy)
     local avgGph = (snap.elapsed >= 60)
         and math.floor(total * 3600 / snap.elapsed + 0.5) or 0
 
-    local zoneList = {}
+    local zoneList, spotCount = {}, 0
     for _, z in pairs(snap.zones) do
         local zElapsed = z.elapsed or 0
         local zConfirmed = z.rawCopper + z.vendorCopper
         local zTotal = zConfirmed + z.ahEstCopper
-        if (not instancesOnly or z.isInstance) and (zTotal > 0 or (z.runs or 0) > 0) then
+        local visible = zTotal > 0 or (z.runs or 0) > 0
+        if visible then spotCount = spotCount + 1 end
+        if (not instancesOnly or z.isInstance) and visible then
             z.elapsed = zElapsed
             z.confirmed = zConfirmed
             z.total = zTotal
@@ -115,7 +117,7 @@ function Tracker.GetLifetimeStats(now, instancesOnly, sortBy)
         total = total,
         avgGph = avgGph,
         hasAH = snap.ahEstCopper > 0,
-        zones = zoneList,
+        zones = zoneList, spotCount = spotCount,
     }
 end
 

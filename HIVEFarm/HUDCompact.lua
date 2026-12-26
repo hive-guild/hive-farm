@@ -742,7 +742,12 @@ local function styleCompactButtons(f, stats, confirming, frameless)
 end
 
 local function setSplitValue(fs, copper, whole, idleCol)
-    fs:SetText(UI.PartText(copper, whole))
+    local text = UI.PartText(copper, whole)
+    -- Near break-even, two large amounts may differ by only a few copper.
+    local tight = whole == "coins" and #text >= 11
+    ns.Media.SetFont(fs, tight and 12 or 13, "num")
+    if tight then text = text:gsub(" ", "") end
+    fs:SetText(text)
     local c = copper ~= 0 and UI.MoneyColorNum(copper, false) or idleCol
     fs:SetTextColor(c[1], c[2], c[3], 1)
 end

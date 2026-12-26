@@ -1014,8 +1014,12 @@ local function syncHudActionButton(f, hudAct, frameless)
             btn:SetPalette(C.stone2, C.stone3, C.edge, C.text3, C.text, C.text2, 0.80, 0.90)
         end
         btn:SetFrameless(frameless and not btn._confirmJunk)
-        local changedAction = btn:SetItemAction(junkIco, btn._confirmJunk and L.JUNK_CONFIRM or L.HUD_DROP_JUNK_NAME,
-            ns.FormatGold(val, true), UI.MoneyColorNum(val, false))
+        local label, value, color = L.HUD_DROP_JUNK_NAME, ns.FormatGold(val, true), UI.MoneyColorNum(val, false)
+        if btn._confirmJunk then
+            label = (item.stackCount or 1) .. "× " .. (item.name or item.link)
+            value, color = L.JUNK_CONFIRM, C.white
+        end
+        local changedAction = btn:SetItemAction(junkIco, label, value, color)
         local bw = f.junkBtn.GetWidth and f.junkBtn:GetWidth() or 0
         if changedAction or f.junkBtn._lastLayoutW ~= bw then
             f.junkBtn._lastLayoutW = bw
@@ -1211,6 +1215,13 @@ local function tickHUD(now, knownInside)
                 hudCache.runTimeClass = tc
             end
             hudCache.runElapsed = runElapsed
+        end
+        if hudCache.showInst and lockCount >= CAP and nextFreeIn then
+            local seconds = math.floor(nextFreeIn + 0.5)
+            if seconds ~= hudCache.lockNextSec then
+                hudCache.lockNextSec = seconds
+                microBox.lockTxt:SetText(ns.Lockouts.StartText(lockCount, seconds, true))
+            end
         end
         if hudCache.showInst and cfg.showResetBtn then
             local canR = ns.Lockouts.CanReset(false, lockCount, nextFreeIn, knownInside)

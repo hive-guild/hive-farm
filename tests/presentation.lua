@@ -41,6 +41,67 @@ return function(test, eq, boot)
         end
     end)
 
+    test("Tour only starts fresh sessions on an explicit click in either layout", function()
+        for _, mode in ipairs({ "compact", "micro" }) do
+            local e, n = boot()
+            local t = e.HIVEFarmTour
+            n.Tour.SelectMode(mode)
+            local demo = mode == "micro" and t.demoMicro or t.demoCompact
+            eq(demo.ready:IsShown(), true)
+            eq(demo.example:IsShown(), false)
+            t.showHudBtn:Click()
+            eq(n.db.session.startedAt, nil)
+            n.Tour.Show()
+            local start = mode == "micro" and demo.ready.start or t.startBtn
+            start:Click()
+            eq(n.db.hud.mode, mode)
+            eq(n.db.hud.shown, true)
+            eq(n.db.hud.autoStart, false)
+            eq(n.db.session.running, true)
+            local at = n.db.session.startedAt
+            n.Tour.Show()
+            eq(t.startBtn:IsShown(), false)
+            n.Tracker.PauseSession()
+            n.Tour.Show()
+            eq(t.startBtn:IsShown(), false)
+            eq(t.hint:GetText(), n.L.TOUR_EXAMPLE)
+            start:Click()
+            eq(n.db.session.running, false)
+            eq(n.db.session.startedAt, at)
+        end
+    end)
+
+    test("HUD controls follow the layout without overwriting hidden choices", function()
+        local e, n = boot()
+        local cfg = n.db.hud
+        cfg.scale, cfg.lootSort, cfg.dropAlertGold = 0.7, "latest", 50
+        n.Window.Show("hud")
+        local p = find(e, "scaleSl")
+        cfg.mode, cfg.dropAlert, cfg.frameless = "micro", false, true
+        p:Refresh()
+        eq(p.sortRow:IsShown(), false)
+        eq(p.alphaSl:IsShown(), false)
+        eq(p.partToggles[3]:IsShown(), false)
+        eq(p.dropRow:IsShown(), false)
+        cfg.mode, cfg.showLootTicker, cfg.dropAlert = "compact", false, true
+        p:Refresh()
+        eq(p.dropRow:IsShown(), true)
+        eq(p.sortRow:IsShown(), false)
+        cfg.showLootTicker = true
+        p:Refresh()
+        eq(p.sortRow:IsShown(), true)
+        eq(cfg.lootSort, "latest")
+        eq(cfg.scale, 0.7)
+        eq(cfg.dropAlertGold, 50)
+        n.Window.Show("prices")
+        local prices = find(e, "missingBtn")
+        eq(prices.missing:IsShown(), false)
+        prices.missingBtn:Click()
+        eq(prices.missing:IsShown(), true)
+        prices.missingBtn:Click()
+        eq(prices.missing:IsShown(), false)
+    end)
+
     local function visit(e, id, name)
         e.state.inInstance = id ~= nil
         e.state.instanceType = id and "party" or "none"
@@ -688,7 +749,7 @@ return function(test, eq, boot)
                 local micro = mode == "micro"
                 local icon = n.Media.Icon(micro and "expand" or "collapse")
                 local demo = micro and tour.demoMicro or tour.demoCompact
-                eq(tour.hint:GetText(), n.L.TOUR_START)
+                eq(tour.hint:GetText(), n.L.TOUR_EXAMPLE)
                 eq(demo.swapBtn.ico:GetTexture(), icon)
                 eq(demo.menuBtn.ico:GetTexture(), n.Media.Icon("gear"))
                 local anchor, _, _, x, y = tour:GetPoint()
@@ -1880,6 +1941,21 @@ return function(test, eq, boot)
         eq(n.RunReview.Typical("349").n, 2)
     end)
 
+    test("Clearing a best time keeps the bosses in recent runs without restoring a score", function()
+        local e, n = boot()
+        n.Tracker.StartSession()
+        visit(e, 349, "Maraudon")
+        e.FireEvent("BOSS_KILL", 2, "Beta")
+        e.FireEvent("BOSS_KILL", 1, "Alpha")
+        e.state.now = e.state.now + 150
+        visit(e)
+        local rec = n.db.runHistory[1]
+        eq(n.Routes.Describe(rec), "Alpha, Beta")
+        n.Routes.Clear(rec.key)
+        eq(n.Routes.Describe(rec), "Alpha, Beta")
+        eq(n.Routes.Status(rec), nil)
+    end)
+
     test("Micro shows only the observed cap and recent rows never post on an ordinary click", function()
         local e, n = boot()
         n.Tracker.StartSession()
@@ -1887,7 +1963,13 @@ return function(test, eq, boot)
         n.HUD.SetShown(true)
         for i = 1, 5 do run(e, i, 150) end
         local micro = find(e, "runFs")
-        eq(micro.lockTxt:GetText(), "5/5")
+        local _, _, _, wait = n.Lockouts.GetSlots()
+        eq(wait, 3000)
+        eq(micro.lockTxt:GetText(), n.L.MICRO_FULL:format(n.FormatDuration(wait)))
+        eq(micro.pips[1]:IsShown(), false)
+        e.state.now = e.state.now + 1
+        n.HUD.Refresh(true)
+        eq(micro.lockTxt:GetText(), n.L.MICRO_FULL:format("49:59"))
         eq(n.Lockouts.StartText(5, 3600 - 750), n.L.LOCKOUTS_FULL_IN:format(n.FormatDuration(3600 - 750)))
         eq(n.Lockouts.StartText(5, 0), n.L.LOCKOUTS_FULL)
         eq(n.Lockouts.StartText(5, nil), n.L.START_DENIED)
@@ -1895,7 +1977,12 @@ return function(test, eq, boot)
         local session = find(e, "slotRows")
         local requested
         n.Tracker.ShareSummary = function(_, _, rec) requested = rec end
-        session.pbRows[1]:Click()
+        local row = session.pbRows[1]
+        row._scripts.OnEnter(row)
+        assert(table.concat(e.GameTooltip.lines):find(n.L.RUN_TRASH, 1, true))
+        row:Click()
+        row._scripts.OnEnter(row)
+        assert(table.concat(e.GameTooltip.lines):find(n.L.RUN_NOT_BEST, 1, true))
         eq(requested, nil)
         e.state.shiftDown = true
         session.pbRows[1]:Click()

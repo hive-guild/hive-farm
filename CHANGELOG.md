@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.8.0
+
+### English
+
+- **First login** — Pick a layout and choose **Show & start** to count loot right away. **Show HUD** leaves the timer stopped.
+- **HUD** — At 5/5 the micro bar shows the estimated wait. Before you delete junk, both layouts show the item name and stack size.
+- **Vendor** — Gear that could be older now has its own section above loot with no AH price. Check the stacks you want to add to this visit’s offer. Selling still takes a separate click.
+- **Runs and stats** — Hover over a recent run to see the bosses you killed. A × marks runs you left out of best times. The totals above the list cover all your farms, even when you filter by dungeon.
+- **Settings** — Loot sorting and the drop threshold appear when you use them. Price addons you don’t have are tucked away under **Not installed**.
+
+### Deutsch
+
+- **Erster Login** — Wähl dein HUD und leg mit **Einblenden & starten** gleich los. Mit **Einblenden** bleibt die Uhr stehen.
+- **HUD** — Bei 5/5 zeigt die Micro-Leiste die geschätzte Wartezeit. Bevor du Plunder löschst, siehst du in beiden Ansichten Name und Stückzahl.
+- **Händler** — Ausrüstung mit unklarer Herkunft steht jetzt über der Beute ohne AH-Preis. Hake an, was für diesen Besuch ins Angebot soll. Prüfe das Angebot, bevor du verkaufst.
+- **Runs und Statistik** — Unter **Letzte** siehst du im Tooltip, welche Bosse du gelegt hast. Ein × markiert Runs, die du aus der Bestzeitwertung genommen hast. Die Gesamtwerte oben gelten auch beim Instanzfilter für alle Gebiete.
+- **Einstellungen** — Sortierung und Fundgrenze erscheinen, wenn du die Beuteliste oder die Fundmeldung einschaltest. Fehlende Preis-Addons findest du unter **Nicht installiert**.
+
 ## 1.7.0
 
 ### English

@@ -32,7 +32,10 @@ function Window.Pages.stats(parent)
     local stc = {}
     p:SetScript("OnHide", function() confirmSpotKey, confirmClearUntil, confirmSpotUntil = nil, 0, 0 end)
 
-    pageTitle(p, L.TAB_STATS)
+    local title = pageTitle(p, L.TAB_STATS)
+    p.scope = UI.Text(p, 13, C.text2, "body")
+    p.scope:SetPoint("LEFT", title, "RIGHT", 12, 0)
+    p.scope:SetText(L.STATS_SCOPE)
     local strip = kpiPanel(p)
     p.kpis = {}
     local kpiDefs = {
@@ -296,6 +299,8 @@ function Window.Pages.stats(parent)
             tip:ClearLines()
             local zTex = ns.Media.ZoneIcon(z.name, z.key)
             UI.TipHeader(tip, z.name, C.gold, ns.RunReview.When(rec.at), C.text3, zTex, zTex ~= nil)
+            UI.TipRow(tip, L.GOLD_RECEIVED, ns.FormatCoins(rec.received or 0), C.text2, C.okText)
+            UI.TipSpacer(tip)
             UI.AddBreakdown(tip, z, true)
             if (rec.pending or 0) > 0 then
                 UI.TipRow(tip, L.PRICE_OPEN, tostring(rec.pending), C.text2, C.amber)
@@ -548,7 +553,7 @@ function Window.Pages.stats(parent)
 
         local isLog = view == "log"
         local st = ns.Tracker.GetLifetimeStats(now, view == "inst", sortBy)
-        local spotCount = #st.zones
+        local spotCount = st.spotCount
         if isLog then st.zones = ns.RunReview.SessionRows() end
         local zones = st.zones
         local hasAny = #zones > 0 or not isLog and ((st.total or 0) > 0 or (st.elapsed or 0) > 0)
@@ -566,24 +571,23 @@ function Window.Pages.stats(parent)
         -- Safe + AH/DE always adds up to Total, less the costs named under it.
         -- One tile without silver means all of them go without.
         local wholeStats = math.max(math.abs(st.total or 0), st.confirmed or 0, st.ahEstCopper or 0, st.costs or 0) >= 10000000
-        local dispTotal, dispSafe, dispAH, costs = UI.FitTiles(st.confirmed, st.ahEstCopper, st.costs, wholeStats, 0.5)
+        local dispTotal, dispSafe, dispAH, costs, precision = UI.FitTiles(st.confirmed, st.ahEstCopper, st.costs, wholeStats)
 
-        p.kpis[1].val:SetText(UI.PartText(dispTotal, wholeStats))
+        p.kpis[1]:SetAmount(UI.PartText(dispTotal, precision))
         p.kpis[1].lbl:SetText(st.costs > 0 and UPPER_KPI_NET or UPPER_STATS_TOTAL)
         local totCol = (st.total ~= 0) and UI.MoneyColorNum(st.total, true) or C.textDim
         p.kpis[1].val:SetTextColor(totCol[1], totCol[2], totCol[3], 1)
         local spotSub = (spotCount == 0 and "") or (spotCount == 1 and L.STATS_SPOT_ONE or L.STATS_SPOTS_FMT:format(spotCount))
         if st.costs > 0 then
-            -- Costs that round away at this size are still named with what they were.
-            spotSub = L.STATS_COSTS_NOTE:format(costs == 0 and ns.FormatGold(st.costs, true) or UI.PartText(costs, wholeStats))
+            spotSub = L.STATS_COSTS_NOTE:format(UI.PartText(costs, precision))
         end
         p.kpis[1].sub:SetText(spotSub)
 
-        p.kpis[2].val:SetText(UI.PartText(dispSafe, wholeStats))
+        p.kpis[2]:SetAmount(UI.PartText(dispSafe, precision))
         local safePct = (st.gross > 0) and math.floor(st.confirmed * 100 / st.gross + 0.5) or 0
         p.kpis[2].sub:SetText(st.gross > 0 and L.STATS_SHARE_SUB:format(safePct) or "")
 
-        p.kpis[3].val:SetText(UI.PartText(dispAH, wholeStats))
+        p.kpis[3]:SetAmount(UI.PartText(dispAH, precision))
         local ahCol = (st.ahEstCopper > 0) and UI.MoneyColorNum(st.ahEstCopper, false) or C.textDim
         p.kpis[3].val:SetTextColor(ahCol[1], ahCol[2], ahCol[3], 1)
         local ahPct = 100 - safePct

@@ -455,6 +455,25 @@ function Routes.Progress(run)
     return killed
 end
 
+function Routes.Describe(hist)
+    local sample = sampleOf(hist)
+    if not sample then
+        if type(hist.bosses) ~= "table" then return end
+        local names, n = {}, 0
+        for _, name in pairs(hist.bosses) do
+            n = n + 1
+            if ns.PlainStr(name) then names[#names + 1] = name end
+        end
+        if n == 0 then return ns.L.RUN_TRASH end
+        if n ~= #names then return ns.L.RUN_BOSSES .. ": " .. n end
+        table.sort(names)
+        return table.concat(names, ", ")
+    end
+    local ids, count = decode(sample.bosses)
+    if count == 0 then return ns.L.RUN_TRASH end
+    return Routes.BossNames({ key = hist.key, ids = ids }) or (ns.L.RUN_BOSSES .. ": " .. count)
+end
+
 function Routes.AddStatus(tip, hist)
     local L, UI, C = ns.L, ns.UI, ns.UI.COLOR
     local status, killed, total = Routes.Status(hist)

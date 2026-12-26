@@ -79,6 +79,13 @@ local function kpiCard(parent, i, title, valCol)
 
     box.val = UI.Text(box, 22, valCol, "num")
     box.val:SetPoint("TOPLEFT", 14, -24)
+    function box:SetAmount(text)
+        if self._amount == text then return end
+        self._amount = text
+        local size = #text > 16 and 14 or #text > 13 and 16 or #text > 11 and 18 or 22
+        ns.Media.SetFont(self.val, size, "num")
+        ns.Media.SetText(self.val, text)
+    end
 
     box.sub = UI.Text(box, 12, C.text3, "body")
     box.sub:SetPoint("BOTTOMLEFT", 14, 8)

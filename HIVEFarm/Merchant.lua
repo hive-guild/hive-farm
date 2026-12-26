@@ -102,6 +102,12 @@ function BA.ScanMerchant(ignoreCombineHold)
             forReview[#forReview + 1] = c
         end
     end
+    if #forReview > 1 then
+        table.sort(forReview, function(a, b)
+            if a.manualReview ~= b.manualReview then return a.manualReview == "bound" end
+            return BA.byBagSlot(a, b)
+        end)
+    end
     selected = validPicks
 
     if #cands > 1 then
@@ -324,6 +330,18 @@ local function showReview()
         note:SetJustifyH("LEFT")
         note:SetWordWrap(true)
         p.note = note
+        local tipRow, added
+        local function addReason(tip)
+            if not tipRow or tip ~= _G.GameTooltip or not tip:IsOwned(tipRow) or BA.inCombat() then return end
+            local c = tipRow.item
+            if not c or not ID.Live(c) then return end
+            local reason = c.manualReview == "bound" and L.MERCHANT_BOUND_REASON or L.MERCHANT_PRICE_REASON
+            tip:AddLine(reason, C.amber[1], C.amber[2], C.amber[3], true)
+            added = true
+        end
+        local processor = _G.TooltipDataProcessor
+        local kind = _G.Enum and _G.Enum.TooltipDataType and _G.Enum.TooltipDataType.Item
+        if processor and processor.AddTooltipPostCall and kind then processor.AddTooltipPostCall(kind, addReason) end
         local perPage = 8
         local revision = 0
         local label = UI.Text(p, 12, C.text2, "num")
@@ -331,6 +349,7 @@ local function showReview()
         label:SetWidth(46)
         label:SetJustifyH("CENTER")
         local function page(delta)
+            tipRow = nil
             if _G.GameTooltip then _G.GameTooltip:Hide() end
             local to = math.max(1, math.min(math.ceil(#p.items / perPage), p.page + delta))
             if to ~= p.page then revision = revision + 1 end
@@ -346,7 +365,7 @@ local function showReview()
         p.next:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 104, 12)
         p:EnableMouseWheel(true)
         p:SetScript("OnMouseWheel", function(_, delta) page(delta > 0 and -1 or 1) end)
-        p.apply = UI.Button(p, 176, 28, "", "emerald", function()
+        p.apply = UI.Button(p, 176, 28, "", "ember", function()
             if not p:IsShown() or BA.inCombat() or not merchant.open or ID.Blocked(true) or ID.CursorBusy() then return end
             BA.ScanMerchant()
             if merchantBatchCount > 0 or not reviewUnchanged(p) then p:Hide(); BA.RefreshMerchantButton(); return end
@@ -362,18 +381,19 @@ local function showReview()
             local row = CreateFrame("Button", nil, p)
             p.rows[i] = row
             row:SetSize(314, 35)
-            row:SetPoint("TOPLEFT", p, "TOPLEFT", 12, -79 - (i - 1) * 37)
+            row.group = UI.Text(row, 12, C.text2, "strong")
+            row.group:SetPoint("BOTTOMLEFT", row, "TOPLEFT", 0, 4)
             row.bg = row:CreateTexture(nil, "BACKGROUND")
             row.bg:SetAllPoints(row)
             row.icon = UI.ItemIcon(row, 20)
             row.icon:SetPoint("LEFT", row, "LEFT", 5, 0)
             row.name = UI.Text(row, 12, C.text, "strong")
             row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
-            row.name:SetSize(163, 32)
+            row.name:SetSize(179, 32)
             row.name:SetWordWrap(true)
             row.name:SetJustifyH("LEFT")
             row.price = UI.Text(row, 12, C.gold, "num")
-            row.price:SetPoint("RIGHT", row, "RIGHT", -49, 0)
+            row.price:SetPoint("RIGHT", row, "RIGHT", -35, 0)
             local function checked() return row.item and p.picks[row.item.guid] ~= nil end
             local pressed, version
             local function remember()
@@ -388,22 +408,29 @@ local function showReview()
                 p.picks[c.guid] = on and c or nil
                 p:Refresh()
             end
-            row.toggle = UI.Switch(row, checked, choose)
+            row.toggle = UI.Button(row, 20, 20, "", "stone", function() choose(not checked()) end)
             row.toggle:SetPoint("RIGHT", row, "RIGHT", -5, 0)
-            row.toggle:SetScript("OnMouseDown", remember)
+            row.toggle:HookScript("OnMouseDown", remember)
             row:SetScript("OnMouseDown", remember)
             row:SetScript("OnClick", function() choose(not checked()) end)
-            row:SetScript("OnEnter", function()
+            local function showReason()
                 local tip, c = _G.GameTooltip, row.item
                 if not c or not tip or not ID.Live(c) then return end
+                tipRow, added = row, false
                 tip:SetOwner(row, UI.TipAnchor(row))
                 tip:ClearLines()
                 if tip.SetBagItem then tip:SetBagItem(c.bag, c.slot) else tip:SetHyperlink(c.link) end
+                if not added then addReason(tip) end
                 tip:Show()
-            end)
-            row:SetScript("OnLeave", function()
+            end
+            row:SetScript("OnEnter", showReason)
+            row.toggle:HookScript("OnEnter", showReason)
+            local function hideReason()
+                if tipRow == row then tipRow = nil end
                 if _G.GameTooltip and _G.GameTooltip:IsOwned(row) then _G.GameTooltip:Hide() end
-            end)
+            end
+            row:SetScript("OnLeave", hideReason)
+            row.toggle:HookScript("OnLeave", hideReason)
         end
         function p:Refresh()
             local pages = math.ceil(#self.items / perPage)
@@ -412,6 +439,7 @@ local function showReview()
             self.prev:SetShown(pages > 1)
             self.next:SetShown(pages > 1)
             once:SetShown(pages == 1)
+            self.note:SetText(pages > 1 and L.MERCHANT_PAGES_HINT or L.MERCHANT_PICK_HINT)
             self.prev:SetSoftDisabled(self.page == 1)
             self.next:SetSoftDisabled(self.page >= pages)
             local count, value = 0, 0
@@ -423,23 +451,35 @@ local function showReview()
             -- controls fixed under the mouse when paging through a long list.
             local start = math.ceil((self.page - 1) * #self.items / pages)
             local last = math.ceil(self.page * #self.items / pages)
-            self:SetHeight(132 + math.ceil(#self.items / pages) * 37)
+            local mixed = self.items[1].manualReview ~= self.items[#self.items].manualReview
+            self:SetHeight(132 + math.ceil(#self.items / pages) * 37 + (mixed and 44 or 22))
+            local y, previous = 79, nil
             for i, row in ipairs(self.rows) do
                 local c = start + i <= last and self.items[start + i] or nil
                 row.item = c
                 if c then
+                    local group = c.manualReview
+                    row.group:SetShown(group ~= previous)
+                    if group ~= previous then
+                        row.group:SetText(group == "bound" and L.MERCHANT_BOUND_GROUP or L.MERCHANT_PRICE_GROUP)
+                        y = y + 22
+                    end
+                    row:ClearAllPoints()
+                    row:SetPoint("TOPLEFT", self, "TOPLEFT", 12, -y)
+                    y, previous = y + 37, group
                     ns.Media.SetTex(row.icon, c.icon)
                     row.name:SetText(c.stackCount > 1 and (c.stackCount .. "× " .. c.name) or c.name)
                     row.name:SetTextColor(UI.QualityTextColor(c.quality))
                     row.price:SetText(ns.FormatGold(c.totalValue, true))
                     UI.SetColor(row.bg, self.picks[c.guid] and C.stone3 or C.stone, 0.85)
-                    row.toggle:Sync()
+                    row.toggle.label:SetText(self.picks[c.guid] and "✓" or "")
                 end
                 row:SetShown(c ~= nil)
             end
         end
         p:SetScript("OnHide", function()
             revision = revision + 1
+            tipRow = nil
             p.items, p.picks, p.session = nil, nil, nil
             for _, row in ipairs(p.rows) do
                 row.item = nil
@@ -450,8 +490,6 @@ local function showReview()
     end
     if _G.GameTooltip then _G.GameTooltip:Hide() end
     reviewPanel.items, reviewPanel.picks, reviewPanel.page, reviewPanel.session = forReview, {}, 1, ns.db.session
-    local _, note = reviewText()
-    reviewPanel.note:SetText(note)
     reviewPanel:Refresh()
     reviewPanel:Show()
 end

@@ -1119,6 +1119,10 @@ test("spot comparison (#2): zone elapsed, live time, sorting, avg/run and 5/h ca
 
     -- Sort by "gph": Dire Maul (210g/h) > Winterspring (90g/h, tiebreak 45g) > Stratholme (90g/h, tiebreak 30g)
     local byGph = ns2.Tracker.GetLifetimeStats(nil, false, "gph")
+    local filtered = ns2.Tracker.GetLifetimeStats(nil, true, "gph")
+    eq(#filtered.zones, 2)
+    eq(filtered.spotCount, 3)
+    eq(filtered.total, byGph.total)
     eq(byGph.zones[1].name, "Dire Maul", "gph sort #1: Dire Maul (210g/h)")
     eq(byGph.zones[2].name, "Winterspring", "gph sort #2: Winterspring (90g/h, higher total tie-breaker)")
     eq(byGph.zones[3].name, "Stratholme", "gph sort #3: Stratholme (90g/h)")
@@ -2545,10 +2549,15 @@ test("Context Bag Action priority (Junk > DE > Open), safety guards and combat-l
     env.FireEvent("PLAYER_REGEN_ENABLED")
     eq(junkBtn:IsShown(), true, "junkBtn restored after combat")
 
+    local junkWidth, junkHeight = junkBtn:GetWidth(), junkBtn:GetHeight()
     -- Deletion on a shared action slot needs a second deliberate click on that exact stack.
     junkBtn:Click("LeftButton")
     eq(#env.state.deletedItems, 0, "the first click is a preview")
-    eq(junkBtn.label:GetText(), ns.L.JUNK_CONFIRM, "asks before deleting")
+    eq(junkBtn.label:GetText(), junkBtn._junk.stackCount .. "× " .. junkBtn._junk.name)
+    eq(junkBtn.valFs:GetText(), ns.L.JUNK_CONFIRM, "asks before deleting")
+    eq(junkBtn:GetWidth(), junkWidth)
+    eq(junkBtn:GetHeight(), junkHeight)
+    assert(table.concat(env.GameTooltip.lines):find(junkBtn._junk.name, 1, true))
     eq(junkBtn._bgCol, ns.UI.COLOR.emberSol, "red while the next click deletes")
     junkBtn:Click("LeftButton")
     eq(#env.state.deletedItems, 1, "1 gray stack deleted")

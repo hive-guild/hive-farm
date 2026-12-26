@@ -1,5 +1,5 @@
 -- Tour.lua: Compact single-page first-launch overview for HIVE Farm (WoW Forever 16001).
--- Preview clicks leave the active session alone. Only Show HUD applies the selected style.
+-- Preview clicks leave the active session alone. Both show actions apply the selected style.
 -- Builds lazily on first Show(); zero frames at load time, zero OnUpdate, combat-safe login deferral.
 local _, ns = ...
 
@@ -45,6 +45,16 @@ local function textH(fs, lineH)
     return math.ceil(h)
 end
 
+local function fresh()
+    local s = ns.db and ns.db.session
+    return not s or (not s.running and not s.startedAt and not s.autoPauseReason)
+end
+
+local function start()
+    Tour.Dismiss(true)
+    if fresh() then ns.Tracker.StartSession() end
+end
+
 local function layoutCard()
     if not frame then return end
     local L = ns.L
@@ -56,12 +66,21 @@ local function layoutCard()
     frame.modeSeg:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD_X, -y)
     y = y + SEG_H + 10
 
+    local ready = fresh()
+    frame.startBtn:SetShown(ready)
+    frame.showHudBtn:ClearAllPoints()
+    if ready then
+        frame.showHudBtn:SetPoint("RIGHT", frame.startBtn, "LEFT", -6, 0)
+    else
+        frame.showHudBtn:SetPoint("RIGHT", frame.foot, "RIGHT", -14, 0)
+    end
+    if ready and isMicro then stageH = 56 end
     frame.demo:SetHeight(stageH)
     frame.demo:ClearAllPoints()
     frame.demo:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD_X, -y)
     y = y + stageH + 12
 
-    frame.hint:SetText(L.TOUR_START or "")
+    frame.hint:SetText(ready and L.TOUR_START or L.TOUR_EXAMPLE)
     frame.hint:ClearAllPoints()
     frame.hint:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD_X, -y)
     y = y + textH(frame.hint, 17) + 6
@@ -71,6 +90,9 @@ local function layoutCard()
     -- Inter SemiBold's hinted digits sit one physical pixel high at these
     -- sizes. Recheck on every open in case the player changed the UI scale.
     local sample = isMicro and frame.demoMicro or frame.demoCompact
+    sample:SetHeight(isMicro and (ready and 34 or 58) or 152)
+    sample.ready:SetShown(ready)
+    sample.example:SetShown(not ready)
     local px = UI.Pixel(sample)
     local fontPixels = math.floor(sample.timeSize / px + 0.5)
     local lift = (fontPixels == 13 or fontPixels == 26) and px or 0
@@ -134,20 +156,23 @@ local function buildSample(parent, micro)
     UI.OuterKeyline(d, 0.75)
     UI.Slab(d, C.night, 0.99, C.edge)
 
+    local example = CreateFrame("Frame", nil, d)
+    example:SetAllPoints(d)
+    d.example = example
     local function bar(x, y, width, height, color)
-        local tex = d:CreateTexture(nil, "ARTWORK")
+        local tex = example:CreateTexture(nil, "ARTWORK")
         tex:SetPoint("TOPLEFT", x, -y)
         tex:SetSize(width, height)
         UI.SetColor(tex, color, 0.95)
     end
     local function text(x, y, label, size, color, style)
-        local fs = UI.Text(d, size, color, style or "num")
+        local fs = UI.Text(example, size, color, style or "num")
         local point = x < 0 and "TOPRIGHT" or "TOPLEFT"
         fs:SetPoint(point, d, point, x, -y)
         fs:SetText(label)
     end
     local function icon(x, y, name, color, size)
-        local tex = UI.Unsnap(d:CreateTexture(nil, "ARTWORK"))
+        local tex = UI.Unsnap((name == "close" and d or example):CreateTexture(nil, "ARTWORK"))
         tex:SetSize(size or 12, size or 12)
         tex:SetPoint("TOPLEFT", x, -y)
         ns.Media.SetIcon(tex, name)
@@ -164,18 +189,44 @@ local function buildSample(parent, micro)
     d.menuBtn:SetPoint("LEFT", d.swapBtn, "RIGHT", 4, 0)
     icon(w / 2 + swapX + 52 - 7, midY - 7, "close", C.text3, 14)
 
+    local ready = CreateFrame("Frame", nil, d)
+    ready:SetAllPoints(d)
+    d.ready = ready
+    local status = UI.Text(ready, micro and 14 or 13, C.text, "strong")
+    status:SetPoint("TOPLEFT", micro and 66 or 14, micro and -9 or -49)
+    status:SetText(L.READY)
+    if micro then
+        ready.start = UI.IconButton(ready, 20, "play", C.okText, C.white, start, false)
+        ready.start:SetPoint("TOPLEFT", 33, -7)
+        ready.start:SetPalette(C.okBg, 0.95, C.ok, C.okText, C.okText, C.white, 0.72)
+        status:SetText(L.READY .. "  ·  0g")
+    else
+        ready.start = UI.ActionButton(ready, 170, 28, "play", L.BTN_START, "stone", start)
+        ready.start:SetPoint("TOPLEFT", 12, -110)
+        ready.start:SetPalette(C.okBg, ns.HUD.View.PLAY_HOVER_OK, C.ok, C.okText, C.white, C.okText, 0.75)
+        local amount = UI.Text(ready, 26, C.text3, "num")
+        amount:SetPoint("TOPLEFT", 13, -68)
+        amount:SetText("0g")
+        local new = UI.ActionButton(ready, 86, 28, "plus", L.BTN_NEW_SHORT, "stone")
+        new:SetPoint("LEFT", ready.start, "RIGHT", 6, 0)
+        new:SetSoftDisabled(true)
+        local sub = UI.Text(ready, 17, C.gold, "title")
+        sub:SetPoint("TOPLEFT", 107, -12)
+        sub:SetText(L.ADDON_SUB)
+    end
+
     local rate = ns.FormatGPH(960000) .. L.GPH_SUFFIX .. "*"
     local total = ns.FormatGold(480000, true) .. "*"
 
     local zone, rowY = "Stratholme", micro and -45 or -128
     d.timeSize = micro and 12 or 13
-    d.runTime = UI.Text(d, d.timeSize, C.text, "num")
+    d.runTime = UI.Text(example, d.timeSize, C.text, "num")
     d.runTime:SetPoint("LEFT", d, "TOPLEFT", micro and 30 or 37, rowY)
     d.runTime:SetText("09:42")
     d.iconSize = micro and 17 or 19
-    d.runIcon = UI.ItemIcon(d, d.iconSize)
+    d.runIcon = UI.ItemIcon(example, d.iconSize)
     ns.Media.SetZone(d.runIcon, zone, 329)
-    local count = UI.Text(d, d.timeSize, C.amber, "num")
+    local count = UI.Text(example, d.timeSize, C.amber, "num")
     count:SetPoint("RIGHT", d, "TOPRIGHT", micro and -42 or -14, rowY)
     count:SetText("4/5")
 
@@ -199,7 +250,7 @@ local function buildSample(parent, micro)
         text(67, 76, L.GPH_SUFFIX .. "*", 13, C.text3, "body")
         text(-12, 67, total, 16, C.goldCoin)
         bar(12, 106, w - 24, 1, C.edge)
-        local name = UI.Text(d, 13, C.text2, "body")
+        local name = UI.Text(example, 13, C.text2, "body")
         name:SetPoint("LEFT", d.runTime, "RIGHT", 10, 0)
         name:SetText(zone)
     end
@@ -306,12 +357,15 @@ local function build()
     f.menuBtn = shortcut(foot, 104, "gear", L.TOUR_MENU, "/hf", openMenu)
     f.menuBtn:SetPoint("LEFT", foot, "LEFT", 15, 0)
 
-    f.showHudBtn = UI.Button(foot, 142, 28, L.TOUR_SHOW_HUD, "emerald", function()
+    f.foot = foot
+    f.startBtn = UI.Button(foot, 160, 28, L.TOUR_GO, "ember", start)
+    f.startBtn:SetPoint("RIGHT", foot, "RIGHT", -14, 0)
+    f.showHudBtn = UI.Button(foot, 100, 28, L.TOUR_SHOW_HUD, "stone", function()
         Tour.Dismiss(true)
     end)
     f.showHudBtn:SetPoint("RIGHT", foot, "RIGHT", -14, 0)
 
-    f.laterBtn = UI.Button(foot, 78, 28, L.TOUR_LATER, "ghost", function()
+    f.laterBtn = UI.Button(foot, 62, 28, L.TOUR_LATER, "ghost", function()
         Tour.Dismiss(false)
     end)
     f.laterBtn:SetPoint("RIGHT", f.showHudBtn, "LEFT", -8, 0)
@@ -372,6 +426,10 @@ function Tour.MaybeShowOnLogin()
     Tour.Show()
     return true
 end
+
+ns.On("TRACKER_UPDATED", function()
+    if frame and frame:IsShown() and frame.startBtn:IsShown() ~= fresh() then layoutCard() end
+end)
 
 ns.On("LOGIN_UI", function()
     ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()

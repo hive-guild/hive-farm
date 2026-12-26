@@ -535,6 +535,8 @@ function Window.Pages.session(parent)
                 local rightCol = rec.isNewPB and C.okText or C.text3
                 UI.TipHeader(tip, rec.name or "Instance", C.gold, rightTag, rightCol, zTex, zTex ~= nil)
                 UI.TipRow(tip, L.RUN_TIP_DURATION, ns.FormatDuration(rec.duration), C.text2, C.text)
+                local route = ns.Routes.Describe(rec)
+                if route then tip:AddLine(L.RUN_ROUTE .. ": " .. route, C.text2[1], C.text2[2], C.text2[3], true) end
                 local status = ns.Routes.Status(rec)
                 if status == "short" or status == "skip" then
                     ns.Routes.AddStatus(tip, rec)
@@ -830,25 +832,25 @@ function Window.Pages.session(parent)
         -- Received + not sold - costs reads as the net value, also after shortening. Sales of
         -- filtered loot are received but not part of it, so the tile names them instead.
         local costs, whole = stats.deductedCosts, math.abs(stats.net) >= 1000000
-        local _, received, unsold, shownCosts = UI.FitTiles(stats.receivedCopper, stats.unsoldCopper, costs, whole, 0)
+        local _, received, unsold, shownCosts, precision = UI.FitTiles(stats.receivedCopper, stats.unsoldCopper, costs, whole)
         p.kpis[2].lbl:SetText(costs > 0 and UPPER_KPI_NET or UPPER_KPI_SESSION)
-        p.kpis[2].val:SetText(ns.FormatGold(stats.net, true) .. star)
+        p.kpis[2]:SetAmount((precision == "coins" and UI.PartText(stats.net, precision) or ns.FormatGold(stats.net, true)) .. star)
         local amountCol = stats.net ~= 0 and UI.MoneyColorNum(stats.net, false) or C.textDim
         p.kpis[2].val:SetTextColor(amountCol[1], amountCol[2], amountCol[3], 1)
         if costs > 0 then
             p.kpis[2].sub:SetText(L.KPI_COSTS_SUB:format(
-                shownCosts == 0 and ns.FormatGold(costs, true) or UI.PartText(shownCosts, whole)))
+                UI.PartText(shownCosts, precision)))
         else
             p.kpis[2].sub:SetText(L.STATS_SORT_SAFE .. " " .. ns.FormatGold(stats.confirmed, true))
         end
 
-        p.kpis[3].val:SetText(UI.PartText(received, whole))
+        p.kpis[3]:SetAmount(UI.PartText(received, precision))
         if stats.pendingCount > 0 then
             p.kpis[3].sub:SetText(L.PRICE_PENDING .. " · " .. stats.pendingCount)
         elseif stats.unvaluedSalesCopper > 0 then
             p.kpis[3].sub:SetText(L.GOLD_EXCLUDED_SHORT:format(ns.FormatGold(stats.unvaluedSalesCopper, true)))
         else
-            p.kpis[3].sub:SetText(L.GOLD_UNSOLD_SHORT:format(UI.PartText(unsold, whole)) .. star)
+            p.kpis[3].sub:SetText(L.GOLD_UNSOLD_SHORT:format(UI.PartText(unsold, precision)) .. star)
         end
         local subCol = stats.pendingCount > 0 and C.amber or C.text3
         p.kpis[3].sub:SetTextColor(subCol[1], subCol[2], subCol[3], 1)
@@ -1186,6 +1188,8 @@ function Window.Pages.session(parent)
                         UI.SetColor(r.hl, C.stone2, 0)
                         r.gold:Show()
                         local title = shortRunNames[rec.name] or rec.name or "Instance"
+                        local status = ns.Routes.Status(rec)
+                        if status == "skip" then title = "× " .. title end
                         if r._title ~= title then
                             r._title = title
                             r.name:SetText(title)
@@ -1197,7 +1201,6 @@ function Window.Pages.session(parent)
                         r.best:ClearAllPoints()
                         r.best:SetPoint("RIGHT", r.gold, "LEFT", -6, 0)
                         r.best:SetText(ns.FormatDuration(rec.duration))
-                        local status = ns.Routes.Status(rec)
                         local out = status == "short" or status == "skip"
                         local tc = out and C.text3 or rec.isNewPB and C.okText or C.text
                         r.best:SetTextColor(tc[1], tc[2], tc[3], 1)

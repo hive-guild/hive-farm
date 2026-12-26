@@ -38,6 +38,9 @@ return function(test, eq, boot)
         { 1629000, 5000, 609000, 40100, 990 },
         { 9999999, 1234567, 7654321, 1111111, 222222 },
         { 40, 0, 0, 0, 0 },
+        { 10000, 0, 0, 10020, 0 },
+        { 10000000, 0, 0, 10005000, 0 },
+        { 10000000, 0, 0, 100, 0 },
         { 20000, 0, 1050000, 95700, 0 },         -- a part above 100g, the value below
         { 30000, 0, 1050000, 104300, 1234 },
         { 10200000, 5000, 0, 249000, 0 },        -- safe above 1,000g, the total below
@@ -69,7 +72,11 @@ return function(test, eq, boot)
                     hud.splitVal1:GetText(), hud.splitVal2:GetText(), hud.totalVal:GetText()))
                 eq(hud.splitLbl1:GetText(), case[3] > 0 and n.L.STATS_SORT_SAFE or n.L.RAW_GOLD)
             end
+            set(n, 0, 0, 8888868, 8888888)
+            eq(hud.splitVal1._font[2], 12)
+            eq(copper(hud.splitVal1:GetText()) + copper(hud.splitVal2:GetText()), -20)
             set(n, 20000, 0, 95000, 130000)
+            eq(hud.splitVal1._font[2], 13)
             eq(hud.splitVal1:GetText(), "-11g 00s")
             eq(hud.splitVal1._textColor[1], n.UI.COLOR.emberRim[1], "a loss looks like one")
             n.db.prices.deductRepairs = false
@@ -132,6 +139,25 @@ return function(test, eq, boot)
                         sub, p.kpis[1].val:GetText()))
                 if case[3] >= 1000000 then assert(p.kpis[3].val:GetText() ~= "0g", "the estimate is part of the sum") end
                 eq(p.kpis[3].sub:GetText():find(n.L.PRICE_PENDING, 1, true) ~= nil, i % 2 == 1)
+            end
+        end
+    end)
+
+    test("Small balances stay signed and the displayed repair bill never absorbs rounding", function()
+        for _, locale in ipairs({ "deDE", "enUS" }) do
+            local e, n = boot({ locale = locale })
+            n.db.prices.deductRepairs = true
+            n.Tracker.StartSession()
+            e.state.now = e.state.now + 3600
+            for _, c in ipairs({ { 10000, 10020 }, { 10000000, 10005000 }, { 10000000, 100 }, { 10000, 9980 } }) do
+                set(n, c[1], 0, 0, c[2])
+                for _, tab in ipairs({ "session", "stats" }) do
+                    n.Window.Show(tab)
+                    local page = find(e, tab == "session" and "slotRows" or "colHeads")
+                    local kpi = page.kpis[tab == "session" and 2 or 1]
+                    eq(copper(kpi.val:GetText()), c[1] - c[2], tab)
+                    eq(copper(kpi.sub:GetText()), -c[2], tab)
+                end
             end
         end
     end)
