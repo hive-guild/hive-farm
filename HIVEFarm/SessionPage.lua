@@ -1108,18 +1108,19 @@ function Window.Pages.session(parent)
                             UI.SetColor(r.srcBg, C.stone2, 0.92)
                             r.srcBorder:SetColor(C.gold, 0.65)
                             r.src:SetTextColor(C.gold[1], C.gold[2], C.gold[3], 1)
+                        elseif rawSrc == "VND" then
+                            -- The row counts the vendor price. An old auction quote must not label it AH.
+                            r._badgeTxt, r._tipSrc, r._badgeCol = vndChip, vndChip, C.text3
+                            UI.SetColor(r.srcBg, C.stone2, 0.45)
+                            r.src:SetTextColor(C.text3[1], C.text3[2], C.text3[3], 1)
                         elseif stale then
-                            local isRuneProxy = it.id == ns.Prices.DEMONIC_RUNE_ID and rawSrc ~= "VND"
+                            local isRuneProxy = it.id == ns.Prices.DEMONIC_RUNE_ID
                             r._isRuneProxy = isRuneProxy
                             local srcTip = (fullSrcMap[rawSrc] or ahChip) .. "!"
                             if isRuneProxy then srcTip = L.DARK_RUNE_NAME .. " · " .. srcTip end
                             r._badgeTxt, r._tipSrc, r._badgeCol = ahChip .. "!", srcTip, C.amber
                             UI.SetColor(r.srcBg, C.amberBg, 0.95)
                             r.src:SetTextColor(C.amber[1], C.amber[2], C.amber[3], 1)
-                        elseif rawSrc == "VND" then
-                            r._badgeTxt, r._tipSrc, r._badgeCol = vndChip, vndChip, C.text3
-                            UI.SetColor(r.srcBg, C.stone2, 0.45)
-                            r.src:SetTextColor(C.text3[1], C.text3[2], C.text3[3], 1)
                         else
                             local isRuneProxy = it.id == ns.Prices.DEMONIC_RUNE_ID
                             r._isRuneProxy = isRuneProxy

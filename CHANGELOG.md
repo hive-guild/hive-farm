@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.10.1
+
+### English
+
+- With an older auction scan, the loot list in the window could show **AH!** even though HIVE Farm had counted the vendor price, say for a recipe. It now says **Vendor**, and your gold was right all along.
+
+### Deutsch
+
+- War dein AH-Scan schon etwas älter, stand in der Lootliste im Fenster manchmal **AH!**, obwohl HIVE Farm den Händlerpreis gezählt hat, etwa bei einem Rezept. Jetzt steht dort **Händler**, und deine Goldwerte haben die ganze Zeit gestimmt.
+
+### 한국어
+
+- 경매장 검색 결과가 오래되면 제조법처럼 상점가로 계산한 아이템에도 창의 전리품 목록에 **경매!** 표시가 붙을 때가 있었습니다. 이제는 **상점**으로 표시되며, 골드 금액은 처음부터 정확했습니다.
+
 ## 1.10.0
 
 ### English

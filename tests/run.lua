@@ -122,6 +122,48 @@ test("load-time silence, defaults and schema 1->2 migration", function()
     eq(nsM3.db.hud.autoPauseIdle, false, "explicit schema 3 opt-out preserved")
 end)
 
+test("The loot row names the price it counts when the auction scan is old", function()
+    -- Old scans below, just above and well above a 40s vendor price
+    local cases = {
+        { id = 252871, gross = 3995, src = "VND", value = 4000 },
+        { id = 252872, gross = 4220, src = "VND", value = 4000 },
+        { id = 252873, gross = 20000, src = "ATR", value = 19000 },
+        { id = 252874, gross = 20000, src = "VND", value = 4000, blade = true },
+    }
+    local env, ns = boot({ enchanter = false })
+    local prices = {}
+    for _, c in ipairs(cases) do
+        c.link = "|cff0070dd|Hitem:" .. c.id .. "::::::::60:::::::|h[Item " .. c.id .. "]|h|r"
+        prices[c.link] = c.gross
+        env.state.items[c.id] = { id = c.id, name = "Item " .. c.id, link = c.link, quality = 3, icon = 134942,
+            sellPrice = 4000, bindType = c.blade and 2 or 0, classID = c.blade and 2 or 9 }
+    end
+    env.Auctionator = { API = { v1 = {
+        GetAuctionPriceByItemLink = function(_, link) return prices[link] end,
+        GetAuctionAgeByItemLink = function() return 3 end,
+    } } }
+    ns.Prices.OnAddonLoaded("Auctionator")
+    ns.Tracker.StartSession()
+    for _, c in ipairs(cases) do ns.Tracker.AddLootedItem(c.link, c.id, 1) end
+    ns.Window.Show("session")
+    local rows = {}
+    for _, page in ipairs(env.state.frames) do
+        if page.lootRows and page.pbRows then
+            for _, r in ipairs(page.lootRows) do
+                if r._entry then rows[r._entry.id] = r end
+            end
+        end
+    end
+    for _, c in ipairs(cases) do
+        local r = assert(rows[c.id], "row for " .. c.id)
+        eq(r._entry.stale, true, "old scan " .. c.id)
+        eq(r._entry.source, c.src, "source " .. c.id)
+        eq(r._entry.unitValue, c.value, "value " .. c.id)
+        eq(r.src:GetText(), c.src == "VND" and ns.L.SRC_CHIP_VND or ns.L.SRC_CHIP_AH .. "!", "chip " .. c.id)
+        eq(r._tipSrc, c.src == "VND" and ns.L.SRC_CHIP_VND or "Auctionator!", "tooltip " .. c.id)
+    end
+end)
+
 -- 2. Price source cascade, AH cut, BoP protection, error isolation, stale detection
 test("price priority cascade and BoP / AH cut protection", function()
     local env, ns = boot({ enchanter = true })

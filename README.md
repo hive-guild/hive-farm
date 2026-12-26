@@ -4,7 +4,7 @@ Gold per hour, loot value, run timer and the five-instance limit for **World of 
 
 [CurseForge](https://www.curseforge.com/wow/addons/hive-farm) · [Releases](https://github.com/hive-guild/hive-farm/releases/latest) · [Changelog](CHANGELOG.md) · [Report a bug](https://github.com/hive-guild/hive-farm/issues)
 
-![The HIVE Farm HUD at 64g per hour with a session worth 52g 74s](.previews/01-gallery-farms-en.png)
+![Two HIVE Farm HUDs listing loot by value, beside an item tooltip showing its vendor price](.previews/01-gallery-loot-en.png)
 
 ## Install
 
