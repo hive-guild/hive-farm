@@ -1035,6 +1035,14 @@ local function wornID(slot)
     return C_Item.GetItemID(ItemLocation:CreateFromEquipmentSlot(slot))
 end
 
+-- Wearing either sword revokes its sale permanently. Keep the receipt
+-- only as a veto for its partner, also when the equipped GUID is loading.
+local function revokeEquippedSale(pending, guid)
+    local record = pending[guid]
+    if type(record) == "table" and ns.Tracker.IsCombineInput(record.id) then record.pairOnly = true
+    else pending[guid] = nil end
+end
+
 local function protectEquipped()
     local char = ns.CharKey()
     local pending = ns.db.pendingVendor[char]
@@ -1051,7 +1059,7 @@ local function protectEquipped()
                 if itemType(record.key) == id then approved[key] = nil; markApprovedDirty(true) end
             end
             for key, record in pairs(pending or {}) do
-                if record.id == id then pending[key] = nil end
+                if record.id == id then revokeEquippedSale(pending, key) end
             end
         elseif guid then
             local rec = approved and approved[guid]
@@ -1071,7 +1079,7 @@ local function protectEquipped()
             review[guid] = nil
             if approved and approved[guid] ~= nil then approved[guid] = nil; markApprovedDirty(true) end
             if legacyOwner then session.lootGuids[legacyOwner][guid] = nil end
-            if pending then pending[guid] = nil end
+            if pending and pending[guid] then revokeEquippedSale(pending, guid) end
         end
     end
     return true

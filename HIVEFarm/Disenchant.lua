@@ -211,7 +211,7 @@ function DE.Scan(refresh)
     local freshSnap = ID.IsSnapshotFresh()
     local appVer = ID.ApprovedVersion and ID.ApprovedVersion() or -1
     local hasRecipes = ns.Tracker and ns.Tracker.GetSessionCombineRecipes and ns.Tracker.GetSessionCombineRecipes()
-    if refresh == false and freshSnap and not hasRecipes
+    if refresh == false and freshSnap and not hasRecipes and not opt.hadCombineInput
         and session == opt.lastSession and opt.lastEnch == true
         and appVer == opt.lastAppVer and opt.pricesVer == opt.lastPricesVer and opt.skipVer == opt.lastSkipVer then
         return DE.GetQueue()
@@ -226,7 +226,7 @@ function DE.Scan(refresh)
     local approvedMap, bagRows = ID.ApprovedRows()
     local candidates = wipeTable(opt.cands)
     local candCount = 0
-    local isCombineInput = hasRecipes and ns.Tracker.IsCombineInput or nil
+    local isCombineInput = ns.Tracker.IsCombineInput
     local hasCombineInput = false
     for guid, record in pairs(approvedMap) do
         local row = bagRows[guid]
@@ -248,15 +248,16 @@ function DE.Scan(refresh)
         end
     end
 
+    opt.hadCombineInput = hasCombineInput
     if candCount > 1 then
         table.sort(candidates, byBagSlot)
     end
 
     if candCount > 0 then
         local usedPerKey = wipeTable(opt.used)
-        local combineHold, combineWaiting
+        local combineHold, combineWaiting, savedHold
         if hasCombineInput and ns.BagActions and ns.BagActions.GetCombineHold then
-            combineHold, combineWaiting = ns.BagActions.GetCombineHold(true, refresh)
+            combineHold, combineWaiting, savedHold = ns.BagActions.GetCombineHold(true, refresh)
         end
         local scan = candCount > 1 and wipeTable(opt.quotes) or nil
         local getInfo = C_Container.GetContainerItemInfo
@@ -287,7 +288,7 @@ function DE.Scan(refresh)
                 local allowed = ID.LootedCount(sessEntry)
                 local used = usedPerKey[key] or 0
                 local record = sameAsRow and approvedMap[guid] or (sessEntry and ID.Record(guid, key, 1))
-                local heldCombine = false
+                local heldCombine = savedHold and savedHold[guid]
                 if combineWaiting and combineWaiting[itemID] and combineWaiting[itemID] > 0 then
                     combineWaiting[itemID] = combineWaiting[itemID] - 1
                     heldCombine = true
@@ -411,8 +412,15 @@ local function manualCast(guid)
             }
         end
     end
+    -- A lock update during the cast is not consumption. Keep only the
+    -- GUIDs of older single items, never their slots or any action rights.
+    local others = {}
+    for itemGUID, row in pairs(ID.BagRows()) do
+        if row.count == 1 and not (approved and approved[itemGUID]) then others[#others + 1] = itemGUID end
+    end
     completedCast = nil
-    pendingCast = { drops = drops, guid = guid, session = s, expires = ns.Now() + 6 }
+    pendingCast = { drops = drops, guid = guid, session = s, expires = ns.Now() + 6,
+        others = others, vendor = ns.VendorReceipts.BeginDisenchant() }
 end
 
 local function castTarget(cast)
@@ -529,6 +537,18 @@ function DE.SyncSecureMacro(btn, slot, visible, strata, spec, retried)
     if not visible or type(spec) ~= "table" or not spec.target or not slot or ID.Blocked() then
         DE.HideSecureOverlay(btn)
         return false
+    end
+
+    -- Forever returns nil on success. Never arm an overlay without its
+    -- combat hide driver. The next out-of-combat sync can try again.
+    if not btn._driverRegistered then
+        local ok, result = pcall(RegisterStateDriver, btn, "visibility", "[combat] hide; show")
+        if not ok or result == false then
+            if type(UnregisterStateDriver) == "function" then pcall(UnregisterStateDriver, btn, "visibility") end
+            DE.HideSecureOverlay(btn)
+            return false
+        end
+        btn._driverRegistered = true
     end
 
     -- Compute sub-pixel-accurate screen placement on UIParent at slot's effective scale
@@ -683,10 +703,6 @@ function DE.SyncSecureMacro(btn, slot, visible, strata, spec, retried)
         elseif btn.skipBtn and tip:IsOwned(btn.skipBtn) then
             if btn._onSkipTooltip then btn._onSkipTooltip(btn.skipBtn) else tip:Hide() end
         end
-    end
-    if not btn._driverRegistered and type(RegisterStateDriver) == "function" then
-        pcall(RegisterStateDriver, btn, "visibility", "[combat] hide; show")
-        btn._driverRegistered = true
     end
     return true
 end
@@ -1085,7 +1101,7 @@ function DE.CreateSecureButton(name, width, height)
         if currentCast(ns.db.session) and not manual then return false end
         -- Even when this drop's DE quote is unchanged, its partner may
         -- have become unavailable or made combining the pair worthwhile.
-        if ns.Tracker.IsCombineInput(item.id) and ns.Tracker.GetSessionCombineRecipes() then
+        if ns.Tracker.IsCombineInput(item.id) then
             DE.Scan(true)
             if self._mode ~= "disenchant" or not self._target or self._target.guid ~= item.guid then return false end
         end
@@ -1214,17 +1230,10 @@ end
 local function recordMaterial(cast)
     if not cast.link or cast ~= completedCast then return end
     completedCast = nil
+    ns.VendorReceipts.FinishDisenchant(cast.vendor)
     ns.Tracker.AddLootedItem(cast.link, cast.id, cast.qty, {
         session = cast.session, zone = cast.origin.zone, run = cast.origin.run, disenchant = true,
     })
-end
-
-function DE.CaptureMaterial(s, link, id, qty)
-    local cast = currentCast(s)
-    if not cast or cast.link or not ns.Prices.IsDisenchantMaterial(cast.item, id) then return end
-    cast.link, cast.id, cast.qty = link, id, qty
-    recordMaterial(cast)
-    return true
 end
 
 local function finishCast()
@@ -1237,10 +1246,30 @@ local function finishCast()
         cast.expires = ns.Now() + 3
         ns.Tracker.DecrementItem(cast.item.key, 1, cast.origin)
         recordMaterial(cast)
+    elseif cast.drops and cast.success and cast.link and cast.otherGone then
+        -- All three signals arrived without consuming a proven drop.
+        -- Never match a later sale to the spellbook cast.
+        ns.VendorReceipts.FinishDisenchant(cast.vendor)
+        pendingCast = nil
     end
 end
 
+function DE.CaptureMaterial(s, link, id, qty)
+    local cast = currentCast(s)
+    if not cast or cast.link or not ns.Prices.IsDisenchantMaterial(cast.item, id) then return end
+    cast.link, cast.id, cast.qty = link, id, qty
+    if cast == pendingCast and cast.drops and cast.otherGone then finishCast()
+    else recordMaterial(cast) end
+    return true
+end
+
 ns.On("BAG_CONTEXT_CHANGED", function()
+    -- A spellbook cast has no named target. Close its search before a
+    -- vendor, trade or bank can make an unrelated drop disappear.
+    if pendingCast and pendingCast.drops and ID.Blocked() then
+        finishCast()
+        pendingCast = nil
+    end
     opt.skipVer = opt.skipVer + 1
     ns.Emit("DISENCHANT_UPDATED")
 end)
@@ -1262,6 +1291,12 @@ ns.On("LOGIN_DATA", function()
     ns.RegisterEvent("PLAYER_ENTERING_WORLD", function() DE.Scan(true) end)
     ns.RegisterEvent("BAG_UPDATE_DELAYED", function()
         suppressScan = true
+        if pendingCast and pendingCast.others and ID.IsSnapshotFresh() then
+            local rows = ID.BagRows()
+            for _, guid in ipairs(pendingCast.others) do
+                if not rows[guid] then pendingCast.otherGone = true; break end
+            end
+        end
         finishCast()
         suppressScan = false
         -- The button is hidden in combat and checks its price again before a

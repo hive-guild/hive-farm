@@ -263,12 +263,83 @@ local function getPendingVendor(create, owner)
     return tbl
 end
 
+local function wornSword(guid, id)
+    if not ns.Tracker.IsCombineInput(id) then return end
+    local unknown
+    for slot = 16, 17 do
+        local worn = ID.GUID(nil, slot)
+        if worn == guid then return slot end
+        -- A bag event can precede PLAYER_EQUIPMENT_CHANGED. Only false
+        -- means an empty slot. A nil GUID leaves the move unresolved.
+        if worn == nil then unknown = true end
+    end
+    return nil, unknown
+end
+
+-- Saved receipts are vetoes only. Re-read the exact GUID and variant
+-- before pricing. A missing or moving piece must wait for reconciliation.
+local function swordLinks(pieces)
+    local links, rows = {}, ID.BagRows()
+    if ID.IsSnapshotFresh() then
+        for guid, id in pairs(pieces) do
+            local row = rows[guid]
+            if row then
+                if row.id ~= id or row.count ~= 1 or row.locked or not row.readable then return end
+                links[guid] = row.link
+            end
+        end
+        return links
+    end
+
+    -- Ready has no active bag ledger. A click can also beat a bag event.
+    -- Check every copy before using any price, including duplicate GUIDs.
+    local active = ns.Tracker.HasSessionContext()
+    for bag = 0, ID.LastBag do
+        local slots = ID.BagSize(bag)
+        if not slots then return end
+        local empty = 0
+        for slot = 1, slots do
+            local info = C_Container.GetContainerItemInfo(bag, slot)
+            if ns.IsSecret(info) then return end
+            if not info then
+                empty = empty + 1
+            elseif not ns.PlainNum(info.itemID) or ns.Tracker.IsCombineInput(info.itemID) then
+                if not ID.Readable(info) then return end
+                local guid = ID.GUID(bag, slot)
+                if not guid then return end
+                if pieces[guid] then
+                    local row = rows[guid]
+                    if links[guid] or info.itemID ~= pieces[guid] or info.stackCount ~= 1 or info.isLocked
+                        or not ns.PlainStr(info.hyperlink) then return end
+                    if active and (not row or row.bag ~= bag or row.slot ~= slot or row.link ~= info.hyperlink) then return end
+                    links[guid] = info.hyperlink
+                end
+            end
+        end
+        if slots > 0 then
+            local free = C_Container.GetContainerNumFreeSlots(bag)
+            if not ns.PlainNum(free) or free ~= empty then return end
+        end
+    end
+    return links
+end
+
+local function swordMayRemain(guid, id)
+    local slot, unknown = wornSword(guid, id)
+    if slot or unknown or not ID.EquipmentReady(id) then return true end
+    if ID.IsSnapshotFresh() then return false end
+    -- Ready has no session snapshot to distinguish a gap from a removal.
+    local ok, links = pcall(swordLinks, { [guid] = id })
+    return not ok or not links or links[guid] ~= nil
+end
+
 -- Pending sales belong to individual item GUIDs, never to a future copy of the same item.
 function BA.PrunePendingVendor()
     local pv = getPendingVendor(false)
     if not pv or not next(pv) or ID.CursorBusy() then return end
     local fresh = ID.IsSnapshotFresh()
     local bagRows = fresh and ID.BagRows() or nil
+    local removedSword
     for guid, entry in pairs(pv) do
         if type(entry) ~= "table" or not entry.key or entry.guid ~= guid then
             pv[guid] = nil -- Legacy slot/count entries have no proof of ownership.
@@ -276,10 +347,18 @@ function BA.PrunePendingVendor()
             local row = bagRows and bagRows[guid]
             if not (row and ID.IsRowFresh(row) and row.count == entry.stackCount)
                 and not ID.SameStack(guid, entry.stackCount) then
-                pv[guid] = nil
+                -- A missing GUID in a partial scan cannot authorize a sale
+                -- or prove that its partner is now safe to sell.
+                if ns.Tracker.IsCombineInput(entry.id) and swordMayRemain(guid, entry.id) then
+                    entry.pairOnly = true
+                else
+                    if ns.Tracker.IsCombineInput(entry.id) then removedSword = true end
+                    pv[guid] = nil
+                end
             end
         end
     end
+    return removedSword
 end
 
 local function isRuleProtected(id, key)
@@ -390,6 +469,7 @@ local function checkSlot(bag, slot, info, session, saved, used, copies, refreshe
     if not entry and not saved and nonGray then return end
     local guid = knownGuid or ID.GUID(bag, slot)
     local pending = guid and saved and saved[guid]
+    if pending and pending.pairOnly then return nil, "protected" end
     if not entry and not pending and nonGray then return end
     local meta = ns.Prices.GetItemMeta(link, id)
     if not meta or not meta.saleDataReady then
@@ -424,10 +504,7 @@ local function checkSlot(bag, slot, info, session, saved, used, copies, refreshe
         local manual = ns.Prices.IsVendorOverride(id, pending and pending.key or key)
         if not manual or manualReview then
             if pending and pending.manual then return nil, "protected" end
-            if pairHold and (pairHold[id] or 0) > 0 then
-                pairHold[id] = pairHold[id] - count
-                return nil, "better"
-            end
+            if pairHold and pairHold[guid] then return nil, "protected" end
             if not pending and owned then
                 if combineWaiting and combineWaiting[id] and combineWaiting[id] > 0 then
                     combineWaiting[id] = combineWaiting[id] - count
@@ -476,8 +553,7 @@ function BA.ScanMerchant(ignoreCombineHold)
     if C_Container and session then
         local combineHold, combineWaiting, pairHold = nil, nil, nil
         if not ignoreCombineHold then
-            combineHold, combineWaiting = BA.GetCombineHold(true, true)
-            pairHold = saved and BA.GetSavedPairHold(saved)
+            combineHold, combineWaiting, pairHold = BA.GetCombineHold(true, true)
         end
         local refreshedQuotes = {}
         if ID.IsSnapshotFresh() and ID.BagList then
@@ -589,6 +665,21 @@ local function carryOffer(s, owner, guid, row)
     }
 end
 
+-- A sword may be worth disenchanting on its own. Preserve its identity
+-- for the pair comparison only. Never promote it to a saved sale.
+local function rememberSword(s, owner, guid, record)
+    local entry = s.items[record.key]
+    if not entry or not ns.Tracker.IsCombineInput(entry.id) or record.count ~= 1
+        or ID.LootedCount(entry) < 1 or not ns.Tracker.HasGearVariant(entry.link) then return end
+    local saved = getPendingVendor(true, owner)
+    if not saved[guid] then
+        saved[guid] = {
+            guid = guid, key = ns.Tracker.ItemKey(entry.link, entry.id), id = entry.id,
+            stackCount = 1, pairOnly = true, hadDE = record.hadDE or entry.hadDE,
+        }
+    end
+end
+
 local function persistOfflineOffers(s)
     if not s.carried or not s.lootGuids then return end
     local current = ns.CharKey()
@@ -596,7 +687,10 @@ local function persistOfflineOffers(s)
         local carried = owner ~= current and s.carried[owner]
         if type(carried) == "table" and type(records) == "table" and not (s.upgradeReview and s.upgradeReview[owner]) then
             for guid, row in pairs(records) do
-                if carried[guid] then carryOffer(s, owner, guid, row) end
+                if carried[guid] and type(row) == "table" then
+                    carryOffer(s, owner, guid, row)
+                    rememberSword(s, owner, guid, row)
+                end
             end
         end
     end
@@ -624,6 +718,13 @@ function BA.PersistSessionVendorLoot()
                 }
                 added = added + c.stackCount
             end
+        end
+        local s, owner = ns.db.session, ns.CharKey()
+        for guid, record in pairs(s.lootGuids and s.lootGuids[owner] or {}) do
+            rememberSword(s, owner, guid, record)
+        end
+        for guid, record in pairs(s.combineEquipped and s.combineEquipped[owner] or {}) do
+            rememberSword(s, owner, guid, record)
         end
         BA.PrunePendingVendor()
     end)
@@ -1884,35 +1985,51 @@ local function verifiedInput(recipe, matches)
     return weapon
 end
 
+-- The same net material value competes with the intact piece both before
+-- and after New, even below the margin for a standalone DE suggestion.
+local function partValue(link, id, record, refresh)
+    local q = ns.Prices.GetQuote(link, id, refresh)
+    if not q or not q.meta or not q.meta.saleDataReady or not ns.PlainNum(q.value) or q.stale or q.marketStale then
+        waitingCombineItems[id] = true
+        return
+    end
+    local value = q.value
+    local deExcluded = q.priceRule == "vendor" or q.priceRule == "vendor_sell"
+        or (q.priceRule == "custom" and (q.customCopper or 0) <= 0)
+    if not deExcluded and ns.Disenchant.IsEnchanter() then
+        if q.deStatus or (not q.deValue and record and record.hadDE) then return end
+        if q.deValue then
+            if record then record.hadDE = true end
+            value = math.max(value, q.deValue)
+        end
+    end
+    return value, q.meta.name
+end
+
+local function resultValue(id, refresh)
+    local result = ns.Prices.GetItemMeta(nil, id)
+    local q = result and result.saleDataReady and ns.Prices.GetQuote(result.link, id, refresh)
+    if not q or not q.meta or not q.meta.saleDataReady or not ns.PlainNum(q.value) or q.stale or q.marketStale then
+        waitingCombineItems[id] = true
+        return
+    end
+    return q.value, result
+end
+
 local function combineCandidate(session, recipe, matches, refresh)
     local weapon, waiting = verifiedInput(recipe, matches)
     if not weapon then return nil, waiting end
-    local result = ns.Prices.GetItemMeta(nil, recipe.resultID)
-    if not result or not result.saleDataReady then
-        waitingCombineItems[recipe.resultID] = true
-        return nil, true
-    end
-    local enchanter = ns.Disenchant.IsEnchanter()
+    local total, result = resultValue(recipe.resultID, refresh)
+    if not total then return nil, true end
     local parts = 0
     for i = 1, #matches do
         local m = matches[i]
         local entry = session.items[m.key]
-        local q = ns.Prices.GetQuote(entry and entry.link, m.id, refresh)
-        if not q or not q.meta or not q.meta.saleDataReady then
-            waitingCombineItems[m.id] = true
-            return nil, true
-        end
-        if m.id == weapon.id then weapon.useName = q.meta.name end
-        local value = q.value or 0
-        local deExcluded = q.priceRule == "vendor" or q.priceRule == "vendor_sell"
-            or (q.priceRule == "custom" and (q.customCopper or 0) <= 0)
-        if enchanter and not deExcluded then
-            if q.deStatus or (not q.deValue and entry and entry.hadDE) then return nil, true end
-            value = math.max(value, q.deValue or 0)
-        end
+        local value, name = partValue(entry and entry.link, m.id, entry, refresh)
+        if not value then return nil, true end
+        if m.id == weapon.id then weapon.useName = name end
         parts = parts + value * (m.qty or 1)
     end
-    local total = ns.Prices.Evaluate(result.link, recipe.resultID, refresh)
     if total <= parts then return end
     weapon.recipe, weapon.resultID = recipe, recipe.resultID
     weapon.name = result.name or ("Item #" .. recipe.resultID)
@@ -1983,45 +2100,74 @@ local function evaluateCombine(allowPaused, refresh)
     return best, reservations, waiting
 end
 
-function BA.GetCombineHold(allowPaused, refresh)
-    local _, holdCounts, waitingCounts = evaluateCombine(allowPaused and true or false, refresh)
-    return holdCounts, waitingCounts
+function BA.GetSavedPairHold(saved, refresh)
+    if not saved or not next(saved) then return end
+    local pieces, ids = {}, {}
+    for guid, record in pairs(saved) do
+        if type(record) == "table" and record.guid == guid and record.stackCount == 1
+            and ns.Tracker.IsCombineInput(record.id) then
+            pieces[guid], ids[record.id] = record.id, true
+        end
+    end
+    if not next(pieces) then return end
+    local approved, rows = ID.ApprovedRows()
+    for guid in pairs(approved or {}) do
+        local row = rows[guid]
+        if row and ns.Tracker.IsCombineInput(row.id) and not pieces[guid] then
+            pieces[guid], ids[row.id] = row.id, true
+        end
+    end
+    local skips = ns.db.session.skipCombine
+    for resultID, recipe in pairs(ns.Tracker.CombineRecipes()) do
+        local complete = not (skips and skips[resultID])
+        for _, input in ipairs(recipe.inputs) do
+            if not ids[input.id] then
+                if complete and ID.HasCombineReceipt(input.id) then return pieces end
+                complete = false
+            end
+        end
+        if complete and combineEligible(recipe) then
+            if recipe.uniqueResult and C_Item and type(C_Item.GetItemCount) == "function" then
+                local ok, count = pcall(C_Item.GetItemCount, resultID, true)
+                if not ok or not ns.PlainNum(count) or count < 0 then return pieces end
+                if count > 0 then return end
+            end
+            local valid, links = pcall(swordLinks, pieces)
+            if not valid or not links then return pieces end
+            local total = resultValue(resultID, refresh)
+            if not total then return pieces end
+            local values = {}
+            -- With several receipts, keep the possible pairs out of both
+            -- queues. Never let a slot order or an unverified spare decide.
+            for guid, id in pairs(pieces) do
+                local link = links[guid]
+                local slot = not link and wornSword(guid, id)
+                if slot then
+                    local read, equipped = pcall(GetInventoryItemLink, "player", slot)
+                    if read and ns.PlainStr(equipped) then link = equipped end
+                end
+                if not ns.Tracker.HasGearVariant(link) or ID.Loading(guid) or not ID.EquipmentReady(id) then return pieces end
+                local record = saved[guid]
+                if record then
+                    if record.key ~= ns.Tracker.ItemKey(link, id) then return pieces end
+                else
+                    record = ID.Record(guid, itemKey(link, id), 1)
+                    if not record then return pieces end
+                end
+                local value = partValue(link, id, record, refresh)
+                if not value then return pieces end
+                values[id] = math.min(values[id] or value, value)
+            end
+            local parts = 0
+            for _, input in ipairs(recipe.inputs) do parts = parts + values[input.id] * input.qty end
+            if total > parts then return pieces end
+        end
+    end
 end
 
--- After New the swords wait in the saved sale list and the HUD button is gone.
--- Selling them one by one would still give away the finished sword's value.
--- The second sword may also have dropped in the session that followed.
-function BA.GetSavedPairHold(saved)
-    local hold
-    local function priceOf(id)
-        for _, row in pairs(saved) do
-            if type(row) == "table" and row.id == id then return ns.Prices.Evaluate(nil, id) or 0, true end
-        end
-        -- Only a sword in this character's bags can still be combined here.
-        if ID.HasApprovedID(id) then return ns.Prices.Evaluate(nil, id) or 0 end
-    end
-    for resultID, recipe in pairs(ns.Tracker.CombineRecipes()) do
-        local parts, complete, anySaved = 0, combineEligible(recipe), false
-        if complete and recipe.uniqueResult and C_Item and type(C_Item.GetItemCount) == "function" then
-            local ok, count = pcall(C_Item.GetItemCount, resultID, true)
-            complete = ok and ns.PlainNum(count) and count == 0
-        end
-        for _, input in ipairs(complete and recipe.inputs or {}) do
-            local price, wasSaved = priceOf(input.id)
-            if not price then complete = false; break end
-            anySaved = anySaved or wasSaved
-            parts = parts + price * (input.qty or 1)
-        end
-        local result = complete and anySaved and ns.Prices.GetItemMeta(nil, resultID)
-        local ready = result and result.saleDataReady
-        if complete and anySaved and (not ready or (ns.Prices.Evaluate(result.link, resultID) or 0) > parts) then
-            -- Without the finished sword's price, wait for it rather than sell.
-            if not ready then waitingItems[resultID] = true end
-            hold = hold or {}
-            for _, input in ipairs(recipe.inputs) do hold[input.id] = (hold[input.id] or 0) + (input.qty or 1) end
-        end
-    end
-    return hold
+function BA.GetCombineHold(allowPaused, refresh)
+    local _, holdCounts, waitingCounts = evaluateCombine(allowPaused and true or false, refresh)
+    return holdCounts, waitingCounts, BA.GetSavedPairHold(getPendingVendor(false), refresh)
 end
 
 local function readEquippedSlot(slot)
@@ -2809,7 +2955,7 @@ ns.On("LOGIN_DATA", function()
             opened[guid] = finishConsumption(receipt, 1)
         end
         if pendingDrop then pendingDrop = finishConsumption(pendingDrop, pendingDrop.item.stackCount) end
-        BA.PrunePendingVendor()
+        if BA.PrunePendingVendor() then ns.Disenchant.Scan() end
         BA.ScanHudActions()
         reconcileCombineRestore()
         if merchantOpen then

@@ -372,6 +372,8 @@ function M.CreateEnv(opts)
 
     env.RegisterStateDriver = function(frame, attr, cond)
         if state.combat then error("ADDON_ACTION_BLOCKED: RegisterStateDriver in combat", 2) end
+        if state.driverFailure == "error" then error("driver unavailable") end
+        if state.driverFailure == "false" then return false end
         state.stateDrivers[frame] = { attr = attr, cond = cond }
     end
     env.UnregisterStateDriver = function(frame)

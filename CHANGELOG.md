@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.6.1
+
+### English
+
+- **Zul'Farrak** — When combining the swords pays more, HIVE Farm keeps both out of the sell and disenchant lists, even if you hit **New** between drops.
+- **Disenchanting** — If you disenchant an old helm and immediately sell an identical drop, your session now counts the gold from the sale. The dust stays out of your loot.
+- **HUD** — If a button can't hide automatically in combat, it stays hidden until the next successful check.
+
+### Deutsch
+
+- **Zul'Farrak** — Lohnt sich das Kombinieren, bleiben beide Schwerter beim Verkaufen und Entzaubern außen vor. Das klappt auch, wenn du zwischen den Drops auf **Neu** klickst.
+- **Entzaubern** — Entzauberst du deinen alten Helm und verkaufst gleich darauf den gleichen Helm aus deiner Beute, zählt jetzt das Gold vom Händler. Der Staub bleibt aus der Beuteliste.
+- **HUD** — Lässt sich ein Knopf im Kampf nicht automatisch ausblenden, bleibt er bis zur nächsten erfolgreichen Prüfung verborgen.
+
 ## 1.6.0
 
 ### English

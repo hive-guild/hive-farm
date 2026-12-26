@@ -381,7 +381,9 @@ local function revokePendingVendor(id, rule)
         if type(saved) == "table" then
             for guid, record in pairs(saved) do
                 if type(record) == "table" and record.id == id and overrideKey(id, record.key) == rule then
-                    saved[guid] = nil
+                    -- Withdrawing a sale must not release the partner for disenchanting.
+                    if ns.Tracker.IsCombineInput(id) then record.pairOnly = true
+                    else saved[guid] = nil end
                 end
             end
         end

@@ -12,6 +12,21 @@ local min = math.min
 local usedScratch = {}
 Receipts.WINDOW = 1.5
 
+-- A spellbook cast at the merchant removes gear from the bags too.
+-- Retire only the observation that covered this cast, whether the bag
+-- event arrived before or after the spell and its material message.
+function Receipts.BeginDisenchant()
+    if not open or not before or pending then return end
+    before.cast = {}
+    return before.cast
+end
+
+function Receipts.FinishDisenchant(token)
+    if not token then return end
+    if before and before.cast == token then before = nil end
+    if pending and pending.cast == token then pending = nil end
+end
+
 -- Compare balances before repair costs. The two observers may see the same
 -- sale in different event orders, including one after the repair was booked.
 function Receipts.Balance()
@@ -276,7 +291,10 @@ local function observe()
     end
     if not old or old.session ~= current.session then return end
     old.sales = departed(old, current)
-    if not old.sales then return end
+    if not old.sales then
+        if before then before.cast = old.cast end
+        return
+    end
     old.price, old.matchedHistory = nil, nil
     -- Bags can arrive before either vendor update. Wait for those events,
     -- never poll or resubmit the click.

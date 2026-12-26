@@ -3418,7 +3418,9 @@ local function lootSource(s, link, id, qty)
             roll, token = nil, nil
         end
     end
-    if not (roll and roll.won) and not ns.LootIdentity.Blocked()
+    -- Purchases and buybacks are pushed loot and never reach this path.
+    -- A spellbook cast can finish with the merchant already open.
+    if not (roll and roll.won) and not ns.LootIdentity.Blocked(true)
         and ns.Disenchant.CaptureMaterial(s, link, id, qty) then return nil, true end
     if roll then rolls[token] = nil end
     return roll or container
