@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.10.2
+
+### English
+
+- When you compare routes in **Stats**, the dungeon’s icon now sits next to its name at the top. It’s the same one you see in the spot list.
+
+### Deutsch
+
+- Wenn du in der **Statistik** die Routen eines Dungeons vergleichst, steht oben neben seinem Namen jetzt auch sein Icon. Es ist dasselbe wie in der Liste deiner Spots.
+
+### 한국어
+
+- **통계**에서 인던 경로를 비교할 때 이제 위쪽의 인던 이름 옆에 아이콘도 보입니다. 장소 목록에 있는 것과 같은 아이콘입니다.
+
 ## 1.10.1
 
 ### English

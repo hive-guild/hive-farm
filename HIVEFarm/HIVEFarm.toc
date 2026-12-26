@@ -4,7 +4,7 @@
 ## Notes-deDE: Vergleiche Gold pro Stunde und Beute pro Run. Schau vor dem Reset nach, wie viele Instanzen schon zählen. Das Menü öffnest du mit /hf.
 ## Notes-koKR: 경로별 전리품 가치와 시간당 골드를 비교하세요. 인던을 초기화하기 전에 입장 횟수를 확인할 수 있습니다. /hf로 메뉴를 엽니다.
 ## Category: Gold
-## Version: 1.10.1
+## Version: 1.10.2
 ## Author: HIVE Guild
 ## X-License: MIT
 ## X-Curse-Project-ID: 1863739
