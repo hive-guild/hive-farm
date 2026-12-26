@@ -42,6 +42,21 @@ return function(test, eq, boot, registerItems)
         eq(btn:IsShown(), false)
     end
 
+    test("Broker locks on either sword cancel a pending equip or combine click", function()
+        for _, worn in ipairs({ false, true }) do
+            for locked = 1, worn and 1 or 2 do
+                local e, n, items, btn = pair()
+                if worn then equip(e, items, 16) end
+                n.db.prices.priority = { "vendor", "bbb" }
+                eq(n.BagActions.CanCombine(btn._target), true)
+                e.BootyBayBrokerAPI = { VERSION = 1, IsPlayerLocked = function(bag, slot) return bag == 0 and slot == locked end }
+                cancelled(btn)
+                eq(n.BagActions.ScanCombine(), nil)
+                eq(#n.BagActions.ScanMerchant(), 0)
+            end
+        end
+    end)
+
     test("The combine button uses the result icon even while its texture is missing", function()
         local e, n, _, btn = pair()
         local function check(icon, expected)

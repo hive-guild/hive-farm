@@ -24,6 +24,7 @@ function LootTip.SourceNames()
     if not sourceNames then
         local L = ns.L
         sourceNames = {
+            BBB = L.SRC_BBB_SCAN, BBBData = L.SRC_BBB_DATA,
             TSM = L.SRC_TSM, ATR = L.SRC_AUCTIONATOR, NF = L.SRC_NAOWH,
             GW = L.SRC_GOLDWRIGHT, AHDB = L.SRC_AHDB, AUC = L.SRC_AUCTIONEER, AUX = L.SRC_AUX, VND = L.SRC_CHIP_VND,
         }

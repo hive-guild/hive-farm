@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.7.0
+
+### English
+
+- **BootyBayBroker** — Choose it under **Prices** to use its auction prices. HIVE Farm leaves locked items alone even if you get prices elsewhere. Older versions of BootyBayBroker need an update before HIVE Farm can check locks and offer bag actions.
+- **Loot** — With **Newest** selected, another drop of the same item moves its stack to the top without sorting the whole list again. A burst of loot updates the open stats page in one go.
+- **Auto-pause** — If the HUD fails to load, your session can still pause when you leave a dungeon. Your data bar keeps updating too.
+
+### Deutsch
+
+- **BootyBayBroker** — Unter **Preise** kannst du jetzt BootyBayBroker als Quelle für AH-Preise wählen. Gesperrte Items lässt HIVE Farm in Ruhe, auch wenn du deine Preise woanders holst. Kann deine Version die Sperren noch nicht melden, brauchst du für die Taschenaktionen ein Update von BootyBayBroker.
+- **Beute** — Bei **Neueste** rückt ein Stapel mit jedem weiteren Drop nach oben, ohne dass die ganze Liste neu sortiert wird. Die offene Statistik aktualisiert sich bei mehreren gleichzeitigen Drops nur einmal.
+- **Auto-Pause** — Die Auto-Pause beim Verlassen der Instanz funktioniert jetzt auch dann, wenn das HUD beim Login ausfällt. Die Databar zeigt weiter den aktuellen Wert an.
+
 ## 1.6.2
 
 ### English

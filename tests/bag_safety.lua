@@ -34,6 +34,66 @@ return function(test, eq, boot)
         return { itemID = 7973, stackCount = 1, hyperlink = clam, hasLoot = true, iconFileID = 134433 }
     end
 
+    test("Broker locks veto sale, deletion, opening and disenchanting even after a preview", function()
+        for _, mode in ipairs({ "sell", "delete", "open", "disenchant" }) do
+            local e, n, b, btn = setup(mode == "disenchant")
+            local locked = false
+            e.BootyBayBrokerAPI = { VERSION = 1, IsPlayerLocked = function(bag, slot)
+                if bag == 0 and slot == 1 then return locked end
+            end }
+            n.db.prices.enabled.bbb = false
+            n.Tracker.StartSession()
+            if mode == "delete" then
+                local gray = "|cff9d9d9d|Hitem:40002::::::::60:::::::|h[Cracked Fang]|h|r"
+                e.state.items[40002] = { id = 40002, name = "Cracked Fang", link = gray, quality = 0, sellPrice = 75, bindType = 0, classID = 15 }
+                b[1] = { itemID = 40002, stackCount = 1, hyperlink = gray, quality = 0 }
+            elseif mode == "open" then
+                b[1] = shell(e)
+            else
+                b[1] = gear()
+            end
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(b[1].hyperlink))
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            if mode == "sell" then
+                e.FireEvent("MERCHANT_SHOW")
+                eq(#n.BagActions.GetMerchantQueue(), 1)
+                locked = true
+                eq(n.BagActions.SellBatch(), 0)
+                eq(#n.BagActions.ScanMerchant(), 0)
+                eq(#e.state.soldItems, 0)
+            elseif mode == "delete" then
+                local c = assert(n.BagActions.ScanJunk())
+                locked = true
+                eq(n.BagActions.DropJunk(c), false)
+                eq(n.BagActions.ScanJunk(), nil)
+                eq(#e.state.deletedItems, 0)
+            else
+                eq(btn:IsShown(), true, mode)
+                eq(btn:GetAttribute("type1"), mode == "open" and "macro" or "spell", mode)
+                locked = true
+                btn:Click()
+                eq(#e.state.secureClicks, 0, mode)
+                eq(btn:GetAttribute("type1"), nil)
+                eq(#n.Disenchant.Scan(true), 0)
+                eq(#n.BagActions.ScanOpenables(), 0)
+            end
+            assert(b[1] and not e.state.cursorItem)
+        end
+    end)
+
+    test("Broker locks are read again between individual sales", function()
+        local e, n, b = setup(false)
+        n.Tracker.StartSession()
+        for i = 1, 2 do b[i] = gear(); receipt(e) end
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        e.BootyBayBrokerAPI = { VERSION = 1, IsPlayerLocked = function() return #e.state.soldItems > 0 end }
+        e.FireEvent("MERCHANT_SHOW")
+        eq(#n.BagActions.GetMerchantQueue(), 2)
+        n.BagActions.SellBatch()
+        eq(#e.state.soldItems, 1)
+        assert(b[2])
+    end)
+
     test("Zul'Farrak: one unrelated unreadable slot cannot hide a new clam, vendor loot or disenchant", function()
         for _, fault in ipairs({ "guid", "count", "link", "equipment", "duplicate", "error", "secret" }) do
             local e, n, b, button = setup(false)

@@ -1,4 +1,4 @@
--- Prices.lua: ordered WoW Forever price-source cascade (TSM 4.15+, Auctionator v1, NaowhForever, Goldwright, AHDB/AuctionDB, Auctioneer, auxForever/Aux, Vendor).
+-- Prices.lua: ordered WoW Forever price-source cascade (TSM 4.15+, Auctionator v1, NaowhForever, Goldwright, AHDB/AuctionDB, Auctioneer, auxForever/Aux, BootyBayBroker, Vendor).
 -- Never uses KiwiFarm-style max() inflation; protects BoP items from AH pricing; pcall-guards all foreign APIs.
 local _, ns = ...
 
@@ -11,7 +11,8 @@ local type, tostring, tonumber, pairs, ipairs, next = type, tostring, tonumber, 
 local CALLER_ID = "HIVEFarm"
 Prices.DEMONIC_RUNE_ID = 12662
 Prices.DARK_RUNE_ID = 20520
-local DEFAULT_PRIORITY = { "tsm", "auctionator", "naowh", "goldwright", "ahdb", "auctioneer", "aux", "vendor" }
+local DEFAULT_PRIORITY = ns.PricePriority
+local Broker = ns.BootyBay
 local cache, otherProfession = {}, {}
 local priceRevision = 0
 local evtState = { depth = 0, scope = nil }
@@ -36,6 +37,7 @@ local function auctionatorAPI()
 end
 
 function Prices.IsAvailable(key)
+    if key == "bbb" then return Broker.Available() end
     if key == "vendor" then return true end
     if key == "tsm" then
         return type(TSM_API) == "table" and type(TSM_API.GetCustomPriceValue) == "function"
@@ -87,10 +89,11 @@ function Prices.IsAvailable(key)
     return false
 end
 
--- These three can be loaded without prices yet: fresh from the first scan, or still reading their data. They stay in
+-- These providers can be loaded without prices yet: fresh from the first scan, or still reading their data. They stay in
 -- the list meanwhile, where they can be sorted and switched off.
 local READY_LATER = { goldwright = "GoldwrightAPI", ahdb = "AuctionDB", aux = "AuxForeverAPI" }
 function Prices.IsInstalled(key)
+    if key == "bbb" then return Broker.Present() end
     return Prices.IsAvailable(key) or READY_LATER[key] ~= nil and type(_G[READY_LATER[key]]) == "table"
 end
 
@@ -256,6 +259,10 @@ local function registerAHDBCallback()
 end
 
 function Prices.OnAddonLoaded(addonName)
+    if addonName == "BootyBayBroker" then
+        if ns.loggedIn then Broker.Connect(true) end
+        return
+    end
     if addonName == "Auctionator" then
         registerAuctionatorCallback()
     elseif addonName == "NaowhForever" or addonName == "NaowhForever_QoL"
@@ -1288,7 +1295,7 @@ local function hasMaterialSource(db)
     for _, key in ipairs(db.priority or DEFAULT_PRIORITY) do
         if key == "vendor" then break end
         if not db.enabled or db.enabled[key] ~= false then
-            if Prices.IsAvailable(key) then return true end
+            if Prices.IsAvailable(key) or (key == "bbb" and Broker.Present()) then return true end
             -- A loading provider is not the same as opting into vendor-only prices.
             local gw, auxAPI, adb = _G.GoldwrightAPI, _G.AuxForeverAPI, _G.AuctionDB
             if key == "goldwright" and type(gw) == "table" and type(gw.GetPrice) == "function" then return true end
@@ -1332,7 +1339,10 @@ local function queryVariant(link, id, db, scope)
     for rank, key in ipairs(db.priority or DEFAULT_PRIORITY) do
         if key == "vendor" then break end
         if not db.enabled or db.enabled[key] ~= false then
-            if key == "auctionator" and auctionatorVariant(link, id) then
+            if key == "bbb" and link and ns.Tracker.HasGearVariant(link) then
+                local v, source, stale = Broker.Price(link, id, db.staleDays)
+                if v then return v, source, stale, rank end
+            elseif key == "auctionator" and auctionatorVariant(link, id) then
                 local v, stale = queryAuctionator(link, id, db.staleDays, true)
                 if v then return v, "ATR", stale, rank end
             elseif key == "naowh" and type(NaowhForever) == "table" and type(NaowhForever.AuctionSuffixPrice) == "function" then
@@ -1377,6 +1387,9 @@ local function queryAuction(itemLink, id, db, limit, scope)
                 end
                 local v, stale = queryAuctioneer(link)
                 if v then return v, "AUC", stale end
+            elseif srcKey == "bbb" then
+                local v, source, stale = Broker.Price(itemLink, id, db.staleDays)
+                if v then return v, source, stale end
             elseif srcKey == "aux" then
                 local v, stale = queryAux(itemLink, id, db.staleDays, scope)
                 if v then return v, "AUX", stale end
@@ -1633,11 +1646,14 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreR
     -- the current character's merchant or secure disenchant button.
     local quotes = cache
     if canDisenchant ~= nil and canDisenchant ~= ns.Disenchant.IsEnchanter() then quotes = otherProfession end
-    local cached = quotes[key]
+    -- PricesReady can turn false without an event. Older versions do not
+    -- offer updates at all. Read through on demand while the broker is active.
+    local db = ns.db and ns.db.prices or {}
+    local liveBroker = Broker.Present() and Broker.UsesPrices(db)
+    local cached = not liveBroker and quotes[key]
     if not refresh and cached and (not cached.retryAt or ns.Now() < cached.retryAt) then return cached end
     -- A cached or saved estimate is never sufficient for a hardware action.
     quotes[key] = nil
-    local db = ns.db and ns.db.prices or {}
     local scope = scan or evtState.scope
     local matScan = scan or (not refresh and evtState.scope) or nil
     local id = resolveItemID(itemLink, itemID)
@@ -1676,17 +1692,17 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreR
             local de, _, status = Prices.GetDisenchantValue(itemLink, id, meta, matScan)
             q.deValue, q.deStatus = de, status
         end
-        quotes[key] = q
+        if not liveBroker then quotes[key] = q end
         return q
     end
     if ruleMode == "vendor" and ruleSell then
         q.priceRule = "vendor_sell"
-        quotes[key] = q
+        if not liveBroker then quotes[key] = q end
         return q
     end
     if meta.bindType == 4 or (meta.quality == 0 and ruleMode ~= "market") then
         if ruleMode == "vendor" then q.priceRule = "vendor" end
-        quotes[key] = q
+        if not liveBroker then quotes[key] = q end
         return q
     end
     local vendorRule = ruleMode == "vendor" and not ruleSell
@@ -1706,7 +1722,7 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreR
         elseif not gross then
             q.retryAt = ns.Now() + 60
         end
-        quotes[key] = q
+        if not liveBroker then quotes[key] = q end
         return q
     end
     local lowDemand = false
@@ -1779,7 +1795,7 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreR
             q.value, q.source, q.isAH = de, src, false
         end
     end
-    quotes[key] = q
+    if not liveBroker then quotes[key] = q end
     return q
 end
 
@@ -1863,6 +1879,7 @@ function Prices.SetEnabled(key, on)
     ns.Emit("PRICES_UPDATED")
 end
 
+ns.On("LOGIN", Broker.Connect)
 ns.On("LOGIN", function()
     registerAuctionatorCallback()
     registerNaowhCallback()

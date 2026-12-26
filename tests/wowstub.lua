@@ -800,7 +800,7 @@ function M.LoadAddon(addonDir, opts)
     end
     env.pcall = function(fn, ...)
         local caller = debug.getinfo(2, "f").func
-        if caller == ns.Emit or (caller == event and fn ~= env.hooksecurefunc) then
+        if caller == ns.Emit or caller == ns.Guard or (caller == event and fn ~= env.hooksecurefunc) then
             return true, fn(...)
         end
         return pcall(fn, ...)

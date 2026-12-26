@@ -4,7 +4,7 @@ local ADDON_NAME, ns = ...
 
 ns.NAME = ADDON_NAME or "HIVEFarm"
 ns.TITLE = "HIVE Farm"
-ns.VERSION = "1.6.2"
+ns.VERSION = "1.7.0"
 ns.FOREVER_CAP = 5
 ns.LOCKOUT_WINDOW = 3600
 ns.DEFAULT_MIN_PROFIT_PCT = 5
@@ -359,7 +359,9 @@ end
 -- ---------------------------------------------------------------------------
 -- Defaults & Account-Wide SavedVariables (HIVEFarmDB)
 -- ---------------------------------------------------------------------------
-local DEFAULT_PRIORITY = { "tsm", "auctionator", "naowh", "goldwright", "ahdb", "auctioneer", "aux", "vendor" }
+local DEFAULT_PRIORITY = { "tsm", "auctionator", "naowh", "goldwright", "ahdb", "auctioneer", "aux", "bbb", "vendor" }
+
+ns.PricePriority = DEFAULT_PRIORITY
 
 local DEFAULTS = {
     schema = 5,
@@ -394,7 +396,7 @@ local DEFAULTS = {
     },
     prices = {
         priority = DEFAULT_PRIORITY,
-        enabled = { tsm = true, auctionator = true, naowh = true, goldwright = true, ahdb = true, auctioneer = true, aux = true, vendor = true },
+        enabled = { tsm = true, auctionator = true, naowh = true, goldwright = true, ahdb = true, auctioneer = true, aux = true, bbb = true, vendor = true },
         tsmSource = "DBMinBuyout",
         deductAHCut = true,
         deductRepairs = true,
@@ -445,7 +447,7 @@ local function mergeDefaults(target, defaults)
 end
 
 local function sanitizePriority(list)
-    local valid = { tsm = true, auctionator = true, naowh = true, goldwright = true, ahdb = true, auctioneer = true, aux = true, vendor = true }
+    local valid = { tsm = true, auctionator = true, naowh = true, goldwright = true, ahdb = true, auctioneer = true, aux = true, bbb = true, vendor = true }
     local seen, clean = {}, {}
     if type(list) == "table" then
         for _, key in ipairs(list) do
@@ -612,11 +614,31 @@ function ns.On(event, fn)
     listeners[event][#listeners[event] + 1] = fn
 end
 
+-- Only internal labels, never an exception, payload, item or player name.
+-- Keep at most eight counters for this login. No chat or SavedVariables.
+local errors, errorKinds = {}, 0
+ns.Diagnostics = errors
+local function failed(label)
+    local count = errors[label]
+    if count then
+        if count < 99 then errors[label] = count + 1 end
+    elseif errorKinds < 8 then
+        errorKinds = errorKinds + 1
+        errors[label] = 1
+    end
+end
+
+function ns.Guard(label, fn, ...)
+    local ok = pcall(fn, ...)
+    if not ok then failed(label) end
+    return ok
+end
+
 function ns.Emit(event, ...)
     local list = listeners[event]
     if not list then return end
     for i = 1, #list do
-        pcall(list[i], ...)
+        if not pcall(list[i], ...) then failed(event) end
     end
 end
 
@@ -690,7 +712,7 @@ local function onEvent(_, event, ...)
         if idScoped then id.BeginSnapshotScope() end
         if prScoped then pr.BeginEventScope() end
         for i = 1, #list do
-            pcall(list[i], event, ...)
+            if not pcall(list[i], event, ...) then failed(event) end
         end
         if prScoped then pr.EndEventScope() end
         if idScoped then id.EndSnapshotScope() end

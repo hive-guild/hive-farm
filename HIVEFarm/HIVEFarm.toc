@@ -3,13 +3,13 @@
 ## Notes: See gold per hour and loot for each run. Check the five-instance hourly limit before you reset. Open the menu with /hf.
 ## Notes-deDE: Vergleiche Gold pro Stunde und Beute pro Run. Schau vor dem Reset nach, wie viele Instanzen schon zählen. Das Menü öffnest du mit /hf.
 ## Category: Gold
-## Version: 1.6.2
+## Version: 1.7.0
 ## Author: HIVE Guild
 ## X-License: MIT
 ## X-Curse-Project-ID: 1863739
 ## IconTexture: Interface\AddOns\HIVEFarm\Media\Brand\icon
 ## SavedVariables: HIVEFarmDB
-## OptionalDeps: TradeSkillMaster, Auctionator, NaowhForever, NaowhForever_QoL, NaowhForever_Market, NaowhForever_AuctionData, Goldwright, AuctionDB, Auc-Advanced, auxForever, auxForever_AppData, aux-addon
+## OptionalDeps: TradeSkillMaster, Auctionator, NaowhForever, NaowhForever_QoL, NaowhForever_Market, NaowhForever_AuctionData, Goldwright, AuctionDB, Auc-Advanced, auxForever, auxForever_AppData, aux-addon, BootyBayBroker
 ## AddonCompartmentFunc: HIVEFarm_OnAddonCompartmentClick
 ## AddonCompartmentFuncOnEnter: HIVEFarm_OnAddonCompartmentEnter
 ## AddonCompartmentFuncOnLeave: HIVEFarm_OnAddonCompartmentLeave
@@ -20,18 +20,33 @@ Locale.lua
 Instances.lua
 Media.lua
 UI.lua
+BootyBayBroker.lua
 Prices.lua
 Lockouts.lua
+Clock.lua
 Tracker.lua
+LootLists.lua
+LootChat.lua
+Valuation.lua
+Lifetime.lua
+RunTimer.lua
 Routes.lua
 RunReview.lua
 LootIdentity.lua
 Disenchant.lua
 BagActions.lua
+BagCandidates.lua
+Merchant.lua
+BagHUD.lua
 VendorReceipts.lua
 LootTip.lua
 HUD.lua
+HUDCompact.lua
+HUDMicro.lua
 ItemRules.lua
 Window.lua
+SessionPage.lua
+StatsPage.lua
+SettingsPages.lua
 Tour.lua
 Minimap.lua

@@ -434,6 +434,7 @@ local function dismiss()
     recent, recentSession = nil, nil
 end
 
+ns.On("SESSION_RELEASED", dismiss)
 ns.On("INSTANCE_ENTERED", dismiss)
 ns.On("INSTANCE_REENTERED", dismiss)
 ns.On("RUN_FINISHED", function(run)

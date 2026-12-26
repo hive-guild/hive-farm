@@ -4520,7 +4520,7 @@ test("Highlight drop alert reliability: stopped session, NaowhForever, TSM DBMar
     eq(staleNF, true, "old NaowhForever scan timestamp flagged stale")
     eq(vNF, 712500, "AUCTION_HOUSE_CLOSED invalidated cache and picked up new 75g price (-5% cut)")
 
-    -- Scenario B: SavedVariables priority upgrade inserts "naowh", "goldwright" and "ahdb" BEFORE "vendor" + Prices tab shows all 8 rows
+    -- Scenario B: SavedVariables priority upgrade inserts "naowh", "goldwright" and "ahdb" BEFORE "vendor" + Prices tab shows all 9 rows
     local legacyDB = {
         schema = 3,
         prices = {
@@ -4529,11 +4529,12 @@ test("Highlight drop alert reliability: stopped session, NaowhForever, TSM DBMar
         },
     }
     local envU, nsU = boot({ now = 1700300000, locale = "enUS", savedDB = legacyDB })
-    eq(#nsU.db.prices.priority, 8, "upgraded priority list has 8 sources")
+    eq(#nsU.db.prices.priority, 9, "upgraded priority list has 9 sources")
     eq(nsU.db.prices.priority[5], "naowh", "upgrade inserts naowh before vendor")
     eq(nsU.db.prices.priority[6], "goldwright", "upgrade inserts goldwright before vendor")
     eq(nsU.db.prices.priority[7], "ahdb", "upgrade inserts ahdb before vendor")
-    eq(nsU.db.prices.priority[8], "vendor", "vendor remains last fallback")
+    eq(nsU.db.prices.priority[8], "bbb", "broker inserted before vendor")
+    eq(nsU.db.prices.priority[9], "vendor", "vendor remains last fallback")
     nsU.Window.Show("prices")
     local pPage
     for i = 1, #envU.state.frames do
@@ -4542,7 +4543,7 @@ test("Highlight drop alert reliability: stopped session, NaowhForever, TSM DBMar
             break
         end
     end
-    assert(pPage ~= nil and #pPage.srcRows == 8, "Prices tab renders all 8 price-source rows")
+    assert(pPage ~= nil and #pPage.srcRows == 9, "Prices tab renders all 9 price-source rows")
     eq(pPage.srcRows[1]._key, "vendor", "without a price addon only the vendor has a row")
     for _, name in ipairs({ "NaowhForever", "Goldwright", nsU.L.SRC_AHDB }) do
         assert(pPage.missing:GetText():find(name, 1, true), name .. " is named as not installed")
@@ -4780,6 +4781,7 @@ test("Highlight drop edge cases: paused session, UI guards, vendor-first migrati
     eq(nsVF.db.prices.priority[1], "vendor", "vendor-first user keeps vendor at #1 after migration")
     eq(nsVF.db.prices.priority[6], "naowh", "naowh appended at end when vendor is not last")
     eq(nsVF.db.prices.priority[7], "goldwright", "goldwright appended at end when vendor is not last")
+    eq(nsVF.db.prices.priority[9], "bbb", "broker also stays after vendor")
     eq(nsVF.db.prices.priority[8], "ahdb", "ahdb appended at end when vendor is not last")
 
     -- Async standalone failure (success=false) cleans up pending entry; >60s stale standalone entry is discarded
@@ -5596,10 +5598,10 @@ test("auxForever (AuxForeverAPI + stale + legacy fallback), GoldwrightAPI v3 + c
         eq(sAucDe, "AUC-DE", "Auctioneer DE fallback tagged AUC-DE")
     end
 
-    -- (d) sanitizePriority migration: 6/7-source -> 8-source & fresh default order
+    -- (d) sanitizePriority migration: 6/7/8-source -> 9-source & fresh default order
     do
         local _, nsFresh = boot({ locale = "enUS" })
-        eq(#nsFresh.db.prices.priority, 8, "fresh default priority has 8 sources")
+        eq(#nsFresh.db.prices.priority, 9, "fresh default priority has 9 sources")
         eq(nsFresh.db.prices.priority[1], "tsm", "fresh #1 tsm")
         eq(nsFresh.db.prices.priority[2], "auctionator", "fresh #2 auctionator")
         eq(nsFresh.db.prices.priority[3], "naowh", "fresh #3 naowh")
@@ -5607,7 +5609,8 @@ test("auxForever (AuxForeverAPI + stale + legacy fallback), GoldwrightAPI v3 + c
         eq(nsFresh.db.prices.priority[5], "ahdb", "fresh #5 ahdb")
         eq(nsFresh.db.prices.priority[6], "auctioneer", "fresh #6 auctioneer")
         eq(nsFresh.db.prices.priority[7], "aux", "fresh #7 aux")
-        eq(nsFresh.db.prices.priority[8], "vendor", "fresh #8 vendor")
+        eq(nsFresh.db.prices.priority[8], "bbb", "broker inserted before vendor")
+        eq(nsFresh.db.prices.priority[9], "vendor", "fresh #9 vendor")
         eq(nsFresh.db.prices.enabled.goldwright, true, "goldwright enabled by default")
         eq(nsFresh.db.prices.enabled.ahdb, true, "ahdb enabled by default")
 
@@ -5619,10 +5622,11 @@ test("auxForever (AuxForeverAPI + stale + legacy fallback), GoldwrightAPI v3 + c
             },
         }
         local _, nsMig = boot({ locale = "enUS", savedDB = v096DB })
-        eq(#nsMig.db.prices.priority, 8, "0.9.6 DB migrated to 8 sources")
+        eq(#nsMig.db.prices.priority, 9, "0.9.6 DB migrated to 9 sources")
         eq(nsMig.db.prices.priority[6], "goldwright", "goldwright inserted right before vendor")
         eq(nsMig.db.prices.priority[7], "ahdb", "ahdb inserted right before vendor")
-        eq(nsMig.db.prices.priority[8], "vendor", "vendor stays last fallback")
+        eq(nsMig.db.prices.priority[8], "bbb", "broker inserted before vendor")
+        eq(nsMig.db.prices.priority[9], "vendor", "vendor stays last fallback")
         eq(nsMig.db.prices.enabled.goldwright, true, "migrated DB enables goldwright by default")
         eq(nsMig.db.prices.enabled.ahdb, true, "migrated DB enables ahdb by default")
 
@@ -5634,21 +5638,23 @@ test("auxForever (AuxForeverAPI + stale + legacy fallback), GoldwrightAPI v3 + c
             },
         }
         local _, nsMig113 = boot({ locale = "enUS", savedDB = v113DB })
-        eq(#nsMig113.db.prices.priority, 8, "1.1.3 DB migrated to 8 sources")
+        eq(#nsMig113.db.prices.priority, 9, "1.1.3 DB migrated to 9 sources")
         eq(nsMig113.db.prices.priority[7], "ahdb", "1.1.3 migration inserts ahdb right before vendor")
-        eq(nsMig113.db.prices.priority[8], "vendor", "1.1.3 migration keeps vendor last")
+        eq(nsMig113.db.prices.priority[8], "bbb", "broker inserted before vendor")
+        eq(nsMig113.db.prices.priority[9], "vendor", "1.1.3 migration keeps vendor last")
         eq(nsMig113.db.prices.enabled.ahdb, true, "1.1.3 migration enables ahdb by default")
     end
 end)
 
 -- ===========================================================================
--- 39. All-8-sources cascade layout guard (no overlap with TSM row), vendor DE
+-- 39. All-9-sources cascade layout guard (no overlap with TSM row), vendor DE
 --     stop and run.char preservation across alt login
 -- ===========================================================================
-test("All-8-sources cascade fits cleanly above TSM label (EN + deDE), vendor stops DE lookup & run.char persists", function()
-    -- (a) Prices tab with all 8 sources active simultaneously in EN and deDE
+test("All-9-sources cascade fits cleanly above TSM label (EN + deDE), vendor stops DE lookup & run.char persists", function()
+    -- (a) Prices tab with all 9 sources active simultaneously in EN and deDE
     for _, loc in ipairs({ "enUS", "deDE" }) do
         local env, ns = boot({ locale = loc })
+        env.BootyBayBrokerAPI = { VERSION = 1, GetItemPrice = function() end }
         env.TSM_API = { GetCustomPriceValue = function() return nil end, IsCustomPriceValid = function() return true end }
         env.Auctionator = { API = { v1 = { GetAuctionPriceByItemLink = function() return nil end } } }
         env.NaowhForever = { AuctionPrice = function() return nil end }
@@ -5674,8 +5680,8 @@ test("All-8-sources cascade fits cleanly above TSM label (EN + deDE), vendor sto
         end
         assert(pricesPage, loc .. ": pricesPage with srcRows and tsmLbl found")
         local shown = {}
-        for i = 1, 8 do shown[pricesPage.srcRows[i].name:GetText()] = i end
-        for _, name in ipairs({ "auxForever", "Goldwright", ns.L.SRC_AHDB, ns.L.SRC_VENDOR }) do
+        for i = 1, 9 do shown[pricesPage.srcRows[i].name:GetText()] = i end
+        for _, name in ipairs({ "TradeSkillMaster", "Auctionator", "NaowhForever", "Auctioneer", "BootyBayBroker", "auxForever", "Goldwright", ns.L.SRC_AHDB, ns.L.SRC_VENDOR }) do
             assert(shown[name], loc .. ": the ordered list names " .. name)
         end
         eq(pricesPage.srcRows[1].rank:GetText(), "1")
@@ -5687,13 +5693,13 @@ test("All-8-sources cascade fits cleanly above TSM label (EN + deDE), vendor sto
             -- SetPoint("TOPLEFT", x, y) -> pt[3]; SetPoint("TOPLEFT", rel, relPt, x, y) -> pt[5]
             return tonumber(pt[#pt])
         end
-        local lastRow = pricesPage.srcRows[8]
-        assert(lastRow, loc .. ": 8th price source row exists")
-        local lastRowBottom = math.abs(assert(topOffsetY(lastRow), loc .. ": row 8 Y anchor missing")) + lastRow:GetHeight()
+        local lastRow = pricesPage.srcRows[9]
+        assert(lastRow, loc .. ": 9th price source row exists")
+        local lastRowBottom = math.abs(assert(topOffsetY(lastRow), loc .. ": row 9 Y anchor missing")) + lastRow:GetHeight()
             + math.abs(topOffsetY(pricesPage.srcBox))
         local tsmY = math.abs(assert(topOffsetY(pricesPage.tsmLbl), loc .. ": tsmLbl Y anchor missing"))
         assert(lastRowBottom < tsmY,
-            ("%s: row 8 bottom (%d) stays strictly above tsmLbl (%d)"):format(loc, lastRowBottom, tsmY))
+            ("%s: row 9 bottom (%d) stays strictly above tsmLbl (%d)"):format(loc, lastRowBottom, tsmY))
     end
 
     -- (b) Moving vendor above AH sources stops both direct DE and Forever DE fallback
@@ -7373,6 +7379,7 @@ test("AHDB direct pricing (Forever v2.x, suffixes, DE, live refresh, legacy) & T
     end
 end)
 
+dofile("tests/modern.lua")(test, eq, boot, stub, addonDir)
 dofile("tests/combine.lua")(test, eq, boot, registerSulthrazeItems)
 dofile("tests/bag_safety.lua")(test, eq, boot)
 dofile("tests/receipts.lua")(test, eq, boot)

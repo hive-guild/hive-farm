@@ -230,6 +230,10 @@ function ItemRules.HidePopover()
     if catcher and catcher:IsShown() then catcher:Hide() end
 end
 
+ns.On("SESSION_RELEASED", function()
+    if popover and popover._target and popover._target.session then ItemRules.HidePopover() end
+end)
+
 function ItemRules.HideHUDPopover()
     if popover and popover:IsShown() and popover._fromHUD then
         ItemRules.HidePopover()

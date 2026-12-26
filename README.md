@@ -22,7 +22,7 @@ Restart WoW once, then press **Start** before your first pull.
 - **Instance limit:** your visits in the last hour and when the next one drops off.
 - **Vendor button:** sells this session's loot after a preview. Older gear stays.
 
-Prices come from TradeSkillMaster, Auctionator, NaowhForever, Goldwright, AuctionDB, Auctioneer, auxForever or the vendor, in your order. Mail and auction house payouts aren't tracked. [Everything in detail](docs/guide.md)
+Prices come from TradeSkillMaster, Auctionator, NaowhForever, Goldwright, AuctionDB, Auctioneer, auxForever, BootyBayBroker or the vendor, in your order. Mail and auction house payouts aren't tracked. [Everything in detail](docs/guide.md)
 
 ## Commands
 

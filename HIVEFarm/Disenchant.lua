@@ -197,6 +197,7 @@ function DE.Scan(refresh)
         or not ID.HasApproved()
         or not C_Container
         or type(C_Container.GetContainerNumSlots) ~= "function" then
+        opt.lastSession = nil
         opt.lastAppVer = -1
         if #queue > 0 or next(byKey) or totalGain ~= 0 then
             queue, byKey, totalGain = {}, {}, 0
@@ -211,7 +212,7 @@ function DE.Scan(refresh)
     local freshSnap = ID.IsSnapshotFresh()
     local appVer = ID.ApprovedVersion and ID.ApprovedVersion() or -1
     local hasRecipes = ns.Tracker and ns.Tracker.GetSessionCombineRecipes and ns.Tracker.GetSessionCombineRecipes()
-    if refresh == false and freshSnap and not hasRecipes and not opt.hadCombineInput
+    if refresh == false and freshSnap and not ns.BootyBay.Present() and not hasRecipes and not opt.hadCombineInput
         and session == opt.lastSession and opt.lastEnch == true
         and appVer == opt.lastAppVer and opt.pricesVer == opt.lastPricesVer and opt.skipVer == opt.lastSkipVer then
         return DE.GetQueue()
@@ -283,7 +284,7 @@ function DE.Scan(refresh)
                     end
                 end
             end
-            if info and readable and not locked and info.stackCount == 1 then
+            if info and readable and not locked and info.stackCount == 1 and ns.BootyBay.Allows(bag, slot) then
                 local sessEntry = key and sessionItems[key] or nil
                 local allowed = ID.LootedCount(sessEntry)
                 local used = usedPerKey[key] or 0
@@ -1109,7 +1110,7 @@ function DE.CreateSecureButton(name, width, height)
         if not DE.IsEnchanter() or not isEquippableGear(item.link, item.id) then return false end
         if info.hasLoot or ID.QuestProtected(item.bag, item.slot) or ID.GearProtected(item.bag, item.slot, info.hyperlink) then return false end
         local _, de, alt = quote(item.link, item.id, info.isBound, ID.Origin(item), true)
-        return de == item.deValue and alt == item.altValue
+        return de == item.deValue and alt == item.altValue and ns.BootyBay.Allows(item.bag, item.slot)
     end
     local function cancelClick(self)
         local bagAct = self._mode == "open" or self._mode == "combine"

@@ -5,28 +5,28 @@ local _, ns = ...
 
 local Tracker = {}
 ns.Tracker = Tracker
+local state = {}
+ns.TrackerState = state
 
-local floor, max, min, strbyte = math.floor, math.max, math.min, string.byte
+local floor, max, min = math.floor, math.max, math.min
 
-local MIN_PB_SECONDS = 30
 local MAX_RECENT = 200
-local MAX_RUN_HISTORY = 20
 
 local perf = {
     itemKeys = {}, itemKeyN = 0,
     gearVariants = {}, gearVariantN = 0,
     bonusScratch = {},
     classCache = {}, classN = 0, classFn = nil,
-    sorted = {}, sortedSession = nil, sortedDirty = true, latest = {}, latestDirty = true,
     bestRuns = {}, bestDirty = true,
     runHist = {}, histDirty = true,
     statsScratch = {},
     internalEmit = false,
 }
+state.perf = perf
 
-local function emitTrackerUpdated()
+function state.emitTrackerUpdated(reason)
     perf.internalEmit = true
-    ns.Emit("TRACKER_UPDATED")
+    ns.Emit("TRACKER_UPDATED", reason)
     perf.internalEmit = false
 end
 
@@ -50,12 +50,11 @@ local inMail = false
 local inBank = false
 local inAuction = false
 local blockPushedUntil = 0
-local pendingItemLoads = {}
+state.pendingItemLoads = {}
 local pendingStandaloneAlerts = {}
-local openLoot, rolls = nil, {}
-local pendingMap
+local openLoot
+state.rolls = {}
 local pendingCombine, recentCombine = nil, nil
-local pbFlashUntil = 0
 local consumableSnap = nil
 local lastShareSentAt = -1000
 local SHARE_COOLDOWN_SEC = 5
@@ -94,6 +93,8 @@ local COMBINE_INPUT_ITEMS = {
 -- filtered drops and character-specific variants. A hit merely permits the
 -- full ownership check, never an action on the strength of the index alone.
 local combineRows = {}
+state.combineInputs = COMBINE_INPUT_ITEMS
+
 local function countCombineRow(id, delta)
     if COMBINE_INPUT_ITEMS[id] then
         combineRows[id] = (combineRows[id] or 0) + delta
@@ -124,39 +125,6 @@ end
 
 function Tracker.IsCombineResult(itemID)
     return ns.PlainNum(itemID) and COMBINE_RECIPES[itemID] ~= nil
-end
-
-local lootPatterns = nil
-local moneyPatterns = nil
-
--- ---------------------------------------------------------------------------
--- Locale-safe WoW CHAT_MSG_LOOT & CHAT_MSG_MONEY parsers (enUS, deDE, all locales)
--- Supports |cffRRGGBB, Forever 16001 |cnIQ2: links, bare |Hitem: links, and plain [Name].
--- ---------------------------------------------------------------------------
-local function extractItemFromCapture(raw)
-    if not ns.PlainStr(raw) or raw == "" then return nil, nil end
-    local link, idStr = raw:match("(|c[^|]+|Hitem:(%d+)[^|]*|h.-|h|r)")
-    if not link then
-        link, idStr = raw:match("(|Hitem:(%d+)[^|]*|h.-|h)")
-    end
-    if link then
-        local id = tonumber(idStr)
-        if id and id > 0 then
-            return link, id
-        end
-        return nil, nil
-    end
-    local plainName = raw:match("^%s*%[(.-)%]%s*$")
-    if plainName and plainName ~= "" then
-        local instFn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
-        if type(instFn) == "function" then
-            local ok, id = pcall(instFn, plainName)
-            if ok and ns.PlainNum(id) and id > 0 then
-                return "item:" .. tostring(id), id
-            end
-        end
-    end
-    return nil, nil
 end
 
 -- Forever gear may carry its random property in field 7 or as a bonus
@@ -325,145 +293,6 @@ local function restoreLooters(s)
     end
 end
 
-local function buildGlobalPattern(fmt, captureLink, captureQty)
-    if not ns.PlainStr(fmt) or fmt == "" then return nil, false, nil, nil end
-    local qtyFirst, tailLen = false, nil
-    if captureLink and captureQty then
-        local posS = fmt:find("%%%d+%$s") or fmt:find("%%s")
-        local posD, endD = fmt:find("%%%d+%$d")
-        if not posD then posD, endD = fmt:find("%%d") end
-        if posS and posD and posD < posS then
-            qtyFirst = true
-        elseif endD and not fmt:find("%%", endD + 1, true) then
-            tailLen = #fmt - endD
-        end
-    end
-    local firstPct = fmt:find("%%", 1, true)
-    local b1 = (firstPct and firstPct > 1) and strbyte(fmt, 1) or nil
-    local s = fmt:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1")
-    if captureLink then
-        s = s:gsub("%%%%%d+%%%$s", "(.+)", 1)
-        s = s:gsub("%%%%s", "(.+)", 1)
-    end
-    if captureQty then
-        s = s:gsub("%%%%%d+%%%$d", "(%%d+)", 1)
-        s = s:gsub("%%%%d", "(%%d+)", 1)
-    end
-    return "^" .. s .. "$", qtyFirst, b1, tailLen
-end
-
-local function ensureLootPatterns()
-    if lootPatterns then return lootPatterns end
-    lootPatterns = {}
-    local defs = {
-        { fmt = LOOT_ITEM_SELF_MULTIPLE,            multi = true,  pushed = false, created = false },
-        { fmt = LOOT_ITEM_PUSHED_SELF_MULTIPLE,     multi = true,  pushed = true,  created = false },
-        { fmt = LOOT_ITEM_BONUS_ROLL_SELF_MULTIPLE, multi = true,  pushed = false, created = false },
-        { fmt = LOOT_ITEM_CREATED_SELF_MULTIPLE,    multi = true,  pushed = false, created = true  },
-        { fmt = LOOT_ITEM_SELF,                     multi = false, pushed = false, created = false },
-        { fmt = LOOT_ITEM_PUSHED_SELF,              multi = false, pushed = true,  created = false },
-        { fmt = LOOT_ITEM_BONUS_ROLL_SELF,          multi = false, pushed = false, created = false },
-        { fmt = LOOT_ITEM_CREATED_SELF,             multi = false, pushed = false, created = true  },
-    }
-    local commonB1, hasCommon = nil, true
-    for i = 1, #defs do
-        local p, qtyFirst, b1, tailLen = buildGlobalPattern(defs[i].fmt, true, defs[i].multi)
-        if p then
-            if not b1 then
-                hasCommon = false
-            elseif commonB1 == nil then
-                commonB1 = b1
-            elseif commonB1 ~= b1 then
-                hasCommon = false
-            end
-            lootPatterns[#lootPatterns + 1] = {
-                pat = p,
-                multi = defs[i].multi,
-                pushed = defs[i].pushed,
-                created = defs[i].created,
-                qtyFirst = qtyFirst,
-                b1 = b1,
-                tailLen = tailLen,
-            }
-        end
-    end
-    if hasCommon and commonB1 then lootPatterns.commonB1 = commonB1 end
-    return lootPatterns
-end
-
-local function ensureMoneyPatterns()
-    if moneyPatterns then return moneyPatterns end
-    local function amtPat(fmt, fallbackWord)
-        if ns.PlainStr(fmt) and fmt ~= "" then
-            local s = fmt:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1")
-            s = s:gsub("%%%%%d+%%%$d", "(%%d+)", 1)
-            s = s:gsub("%%%%d", "(%%d+)", 1)
-            return s
-        end
-        return "(%d+)%s*" .. fallbackWord
-    end
-    moneyPatterns = {
-        gold   = amtPat(GOLD_AMOUNT, "Gold"),
-        silver = amtPat(SILVER_AMOUNT, "Silber"),
-        copper = amtPat(COPPER_AMOUNT, "Kupfer"),
-    }
-    return moneyPatterns
-end
-
-function Tracker.ResetPatterns()
-    lootPatterns = nil
-    moneyPatterns = nil
-end
-
-function Tracker.ParseSelfLoot(msg)
-    if not ns.PlainStr(msg) then return nil, nil, nil, false, false end
-    local pats = ensureLootPatterns()
-    local b1 = strbyte(msg, 1)
-    if pats.commonB1 and b1 ~= pats.commonB1 then return nil, nil, nil, false, false end
-    local msgLen = #msg
-    for i = 1, #pats do
-        local entry = pats[i]
-        if not entry.b1 or entry.b1 == b1 then
-            if entry.multi then
-                local skip = false
-                if entry.tailLen then
-                    local d = strbyte(msg, msgLen - entry.tailLen)
-                    if not d or d < 48 or d > 57 then skip = true end
-                end
-                if not skip then
-                    local a, b = msg:match(entry.pat)
-                    if a and b then
-                        local rawLink, qtyStr = a, b
-                        if entry.qtyFirst then rawLink, qtyStr = b, a end
-                        local link, id = extractItemFromCapture(rawLink)
-                        if link and id then
-                            return link, id, tonumber(qtyStr) or 1, entry.pushed, entry.created
-                        end
-                    end
-                end
-            else
-                local rawLink = msg:match(entry.pat)
-                if rawLink then
-                    local link, id = extractItemFromCapture(rawLink)
-                    if link and id then
-                        return link, id, 1, entry.pushed, entry.created
-                    end
-                end
-            end
-        end
-    end
-    return nil, nil, nil, false, false
-end
-
-function Tracker.ParseLootMoney(msg)
-    if not ns.PlainStr(msg) then return 0 end
-    local mp = ensureMoneyPatterns()
-    local g = tonumber(msg:match(mp.gold)) or 0
-    local s = tonumber(msg:match(mp.silver)) or 0
-    local c = tonumber(msg:match(mp.copper)) or 0
-    return g * 10000 + s * 100 + c
-end
-
 -- ---------------------------------------------------------------------------
 -- Session state (starts calmly Ready/Idle until user clicks Start; once running,
 -- persists silently across logout, group reset, /reload and char switches)
@@ -526,7 +355,7 @@ local function checkRuleVariant(entry, link, meta)
     if not class or class == 2 or class == 4 then entry.ambiguousVariant = true end
 end
 
-local function needsLooter(meta, link, id)
+function state.needsLooter(meta, link, id)
     if meta and meta.quality ~= 2 and meta.quality ~= 3 then return false end
     local class = meta and meta.classID or getItemClassID(link, id)
     return class == nil or class == 2 or class == 4
@@ -555,8 +384,10 @@ local function moveLegacyRow(s, entry, dest)
             if candidate == key then review[guid] = nil end
         end
     end
+    state.forgetPrice(entry)
     entry.key = dest
-    perf.sortedDirty = true
+    if entry.pendingRevalue or entry.pendingQualityCheck then state.waitForPrice(entry) end
+    state.clearLists()
 end
 
 local function upgradeLegacyGear(s)
@@ -566,7 +397,7 @@ local function upgradeLegacyGear(s)
         local exact = Tracker.ItemKey(entry.link, entry.id)
         local bonus = exact and type(key) == "string" and exact:sub(1, #key + 1) == key .. ":"
         local gear = entry.quality == 2 or entry.quality == 3 or entry.pendingQualityCheck
-        if type(key) == "string" and entry.key == key and (bonus or (gear and needsLooter(nil, entry.link, entry.id))) then
+        if type(key) == "string" and entry.key == key and (bonus or (gear and state.needsLooter(nil, entry.link, entry.id))) then
             entry.legacyLoot = true
             -- A combined row kept only its first link. Even a plain
             -- first copy could have hidden a different bonus on the next.
@@ -589,20 +420,23 @@ local function linkName(link)
     return ns.PlainStr(link) and link:match("|h%[([^|%]]+)%]|h") or nil
 end
 
-local function rememberPriceData(s, entry, meta)
+function state.rememberPriceData(s, entry, meta)
     if not meta then
         if entry.id then
             entry.pendingRevalue = true
-            pendingItemLoads[entry.id] = true
+            state.waitForPrice(entry)
         end
         return
     end
+    -- A vendor click can see metadata before the item event settles a
+    -- pending filter or drop alert. Keep that row reachable until then.
+    if not entry.pendingQualityCheck and not entry.pendingDropAlertQty then state.forgetPrice(entry) end
     entry.pendingRevalue = nil
     if meta.saleDataReady then entry.vendorPrice = meta.sellPrice end
     if meta.classID and meta.classID ~= 2 and meta.classID ~= 4 then
         entry.legacyLoot, entry.ambiguousVariant = nil, nil
     end
-    if not entry.looter or entry.variantKey or needsLooter(meta, entry.link, entry.id) then return end
+    if not entry.looter or entry.variantKey or state.needsLooter(meta, entry.link, entry.id) then return end
     -- If even instant metadata was missing at loot time, the item might
     -- have been gear. Don't split ordinary cloth or clams by character.
     -- Never invalidate a second row that already has its own receipts.
@@ -724,7 +558,7 @@ end
 
 local validatedSession
 
-local function ensureSession()
+function state.ensureSession()
     local db = ns.db
     if db and db.session and db.session == validatedSession then
         return validatedSession
@@ -763,7 +597,7 @@ local function ensureSession()
     return s
 end
 
-local function ensureLifetime()
+function state.ensureLifetime()
     if not ns.db then ns.InitDB() end
     if type(ns.db.lifetime) ~= "table" then
         ns.db.lifetime = {
@@ -843,7 +677,7 @@ local function recordZoneMeta(s, zk, zName, isInst)
     end
 end
 
-local function flushActiveZoneTime(s, now)
+function state.flushActiveZoneTime(s, now)
     if type(s) ~= "table" then return end
     local t = now or ns.Now()
     if s.running and s.activeZoneKey and ns.PlainNum(s.activeZoneSince) and t >= s.activeZoneSince then
@@ -860,10 +694,10 @@ end
 local function switchActiveZone(s, now, zk, zName, zInst)
     if type(s) ~= "table" then return end
     local t = now or ns.Now()
-    flushActiveZoneTime(s, t)
+    state.flushActiveZoneTime(s, t)
     -- ResolveMap owns the interval from the first uncertain activity,
     -- including any start or resume before the map has settled.
-    if not s.running or pendingMap or (Tracker.waitingForMap and ns.Lockouts.GetCurrentInstance()) then return end
+    if not s.running or state.pendingMap or (Tracker.waitingForMap and ns.Lockouts.GetCurrentInstance()) then return end
     if not zk then zk, zName, zInst = currentFarmZone() end
     recordZoneMeta(s, zk, zName, zInst)
     s.activeZoneKey = zk
@@ -880,19 +714,19 @@ function Tracker.ResumeSpot(id, name, now)
 end
 
 -- Keep only unpriced drops across snapshot boundaries. Resolved prices never change afterwards.
-local function deferPrice(dst, entry, count, zoneKey)
+function state.deferPrice(dst, entry, count, zoneKey)
     if not dst.pendingItems then dst.pendingItems = {} end
     dst.pendingItems[#dst.pendingItems + 1] = {
         id = entry.id, key = entry.key, link = entry.link, count = count, zoneKey = zoneKey,
         canDisenchant = entry.canDisenchant, ambiguousVariant = entry.ambiguousVariant,
         minQuality = ns.db.prices.minQuality or 0, forcedVendor = entry.forcedVendor,
     }
-    if entry.id then pendingItemLoads[entry.id] = true end
+    if entry.id then state.pendingItemLoads[entry.id] = true end
 end
 
 -- Historical loot stays in the list. Only copies still held by the player
 -- can acquire a different market value on the next scan.
-local function splitValue(entry, count, sold, paid)
+function state.splitValue(entry, count, sold, paid)
     sold = sold or 0
     local taken = min(count, sold)
     local fixed = taken > 0 and floor(paid * taken / sold + 0.5) or 0
@@ -901,7 +735,7 @@ local function splitValue(entry, count, sold, paid)
     return fixed, floating, fixed
 end
 
-local function ensureZoneRec(dst, s, zk)
+function state.ensureZoneRec(dst, s, zk)
     local z = dst.zones[zk]
     if not z then
         local meta = s.zoneNames and s.zoneNames[zk]
@@ -927,19 +761,19 @@ end
 
 local function addAccumulatedItems(dst, s, archive, entry, count, zoneKey)
     if count <= 0 then return end
-    local z = zoneKey and ensureZoneRec(dst, s, zoneKey)
+    local z = zoneKey and state.ensureZoneRec(dst, s, zoneKey)
     if entry.pendingQualityCheck then
         dst.pendingCount = (dst.pendingCount or 0) + count
-        if archive then deferPrice(dst, entry, count, zoneKey) end
+        if archive then state.deferPrice(dst, entry, count, zoneKey) end
         return
     end
     local sale = entry.soldByZone and entry.soldByZone[zoneKey or "__none__"]
-    local fixed, estimate = splitValue(entry, count, sale and sale.count, sale and sale.copper)
+    local fixed, estimate = state.splitValue(entry, count, sale and sale.count, sale and sale.copper)
     dst.vendorCopper, dst.ahEstCopper = dst.vendorCopper + fixed, dst.ahEstCopper + estimate
     if z then z.vendorCopper, z.ahEstCopper = z.vendorCopper + fixed, z.ahEstCopper + estimate end
 end
 
-local function accumulateSessionInto(dst, s, now, archive)
+function state.accumulateSessionInto(dst, s, now, archive)
     if type(s) ~= "table" then return end
     local trim = type(s.statsTrim) == "table" and s.statsTrim or nil
     local resumed = s.resumedAt
@@ -963,7 +797,7 @@ local function accumulateSessionInto(dst, s, now, archive)
                 if zk == activeKey then seenActive = true end
                 local netSec = max(0, tot - (tZoneEl and tZoneEl[zk] or 0))
                 if netSec > 0 then
-                    local z = ensureZoneRec(dst, s, zk)
+                    local z = state.ensureZoneRec(dst, s, zk)
                     z.elapsed = (z.elapsed or 0) + netSec
                 end
             end
@@ -972,7 +806,7 @@ local function accumulateSessionInto(dst, s, now, archive)
     if activeKey and not seenActive and activeDt > 0 then
         local netSec = max(0, activeDt - (tZoneEl and tZoneEl[activeKey] or 0))
         if netSec > 0 then
-            local z = ensureZoneRec(dst, s, activeKey)
+            local z = state.ensureZoneRec(dst, s, activeKey)
             z.elapsed = (z.elapsed or 0) + netSec
         end
     end
@@ -983,7 +817,7 @@ local function accumulateSessionInto(dst, s, now, archive)
             if type(amt) == "number" and amt > 0 then
                 local netAmt = max(0, amt - (tZoneRaw and tZoneRaw[zk] or 0))
                 if netAmt > 0 then
-                    local z = ensureZoneRec(dst, s, zk)
+                    local z = state.ensureZoneRec(dst, s, zk)
                     z.rawCopper = z.rawCopper + netAmt
                 end
             end
@@ -1021,15 +855,15 @@ local function commitSessionToLifetime(s, now)
     local el = (s.elapsed or 0) + live
     local gross = (s.rawCopper or 0) + (s.itemCopper or 0)
     if el <= 0 and gross <= 0 and (s.pendingCount or 0) == 0 and (s.repairCopper or 0) <= 0 and (s.consumableCopper or 0) <= 0 then return end
-    accumulateSessionInto(ensureLifetime(), s, now, true)
+    state.accumulateSessionInto(state.ensureLifetime(), s, now, true)
 end
 
-local function meetsQualityFilter(itemID, quality, minQ)
+function state.meetsQualityFilter(itemID, quality, minQ)
     if (quality or 0) >= (minQ or 0) then return true end
     return ns.Prices and ns.Prices.IsDemonicRuneProxy and ns.Prices.IsDemonicRuneProxy(itemID)
 end
 
-local function demonicRunePart(entry, est)
+function state.demonicRunePart(entry, est)
     if entry.id == ns.Prices.DEMONIC_RUNE_ID and not entry.pendingQualityCheck
         and not entry.forcedVendor and not ns.Prices.GetEntryRule(entry)
         and entry.source and entry.source ~= "VND" and entry.source ~= "CUSTOM" and est > 0 then
@@ -1039,20 +873,20 @@ local function demonicRunePart(entry, est)
     return 0, 0
 end
 
-local function recomputeItemTotal(s)
+function state.recomputeItemTotal(s)
     local vendor, estimate, pending, runeCount, runeCopper = 0, 0, 0, 0, 0
     local valuedSales = 0
     for _, entry in pairs(s.items) do
         if entry.pendingQualityCheck then
             pending = pending + (entry.count or 0)
         else
-            local fixed, est, received = splitValue(entry, entry.count or 0, entry.soldCount, entry.soldCopper)
+            local fixed, est, received = state.splitValue(entry, entry.count or 0, entry.soldCount, entry.soldCopper)
             entry.totalValue = fixed + est
             vendor, estimate = vendor + fixed, estimate + est
             -- Only these sales are part of the current valuation. Removing
             -- a row or filtering out grey drops can't undo an actual receipt.
             valuedSales = valuedSales + received
-            local rc, rv = demonicRunePart(entry, est)
+            local rc, rv = state.demonicRunePart(entry, est)
             runeCount, runeCopper = runeCount + rc, runeCopper + rv
         end
     end
@@ -1152,13 +986,13 @@ function Tracker.StartSession(auto)
     -- Pressing Start makes it the player's own session. A refused entrance may only take
     -- back what started, paused and resumed entirely by itself.
     if not auto then clearAutoStart() end
-    local s = ensureSession()
+    local s = state.ensureSession()
     local now = ns.Now()
     local changed = false
-    if pendingMap and pendingMap.pausedAt then
-        local paused = math.max(0, now - pendingMap.pausedAt)
-        pendingMap.pausedSec = (pendingMap.pausedSec or 0) + paused
-        pendingMap.pausedAt = nil
+    if state.pendingMap and state.pendingMap.pausedAt then
+        local paused = math.max(0, now - state.pendingMap.pausedAt)
+        state.pendingMap.pausedSec = (state.pendingMap.pausedSec or 0) + paused
+        state.pendingMap.pausedAt = nil
     end
     if not s.running then
         perf.doorResume = auto and s.inDungeon and s.autoPauseReason and ns.db.hud.autoPauseIdle and now or nil
@@ -1184,7 +1018,7 @@ function Tracker.StartSession(auto)
     end
     if ns.db.run and not ns.db.run.hadActivity and not ns.db.run.continuation then ns.db.run.measured = true end
     if changed then
-        emitTrackerUpdated()
+        state.emitTrackerUpdated()
     end
 end
 
@@ -1198,12 +1032,12 @@ end
 local isBetweenFarms = Tracker.IsBetweenFarms
 
 function Tracker.PauseSession(autoReason)
-    local s = ensureSession()
+    local s = state.ensureSession()
     local now = ns.Now()
     local wasRunning = s.running and true or false
-    local timer = pendingMap or ns.db.run
+    local timer = state.pendingMap or ns.db.run
     if timer and not timer.corpsePaused and not timer.loggedOutAt and (wasRunning or not autoReason) then
-        if pendingMap then timer.pausedAt = timer.pausedAt or now end
+        if state.pendingMap then timer.pausedAt = timer.pausedAt or now end
         -- Pausing during a pull need not produce another combat start.
         local engaged = InCombatLockdown and InCombatLockdown()
         if ns.Plain(engaged) and engaged == true then
@@ -1219,7 +1053,7 @@ function Tracker.PauseSession(autoReason)
         if autoReason ~= "afk" then s.parked = true end
     end
     if wasRunning then
-        flushActiveZoneTime(s, now)
+        state.flushActiveZoneTime(s, now)
         if ns.PlainNum(s.resumedAt) and now >= s.resumedAt then
             s.elapsed = (s.elapsed or 0) + (now - s.resumedAt)
         end
@@ -1228,7 +1062,7 @@ function Tracker.PauseSession(autoReason)
     end
     if wasRunning or autoReason == nil then
         pauseActiveRunForSession(now)
-        emitTrackerUpdated()
+        state.emitTrackerUpdated()
     end
 end
 
@@ -1319,7 +1153,7 @@ end
 
 function Tracker.CheckIdleAutoPause(inFarm, now)
     if Tracker.waitingForMap then return false end
-    local s = ensureSession()
+    local s = state.ensureSession()
     local resting = isPlayerInCityOrResting(inFarm)
     if resting and ns.db and ns.db.run then
         finishStaleRunOutside(now or ns.Now(), false)
@@ -1332,7 +1166,7 @@ function Tracker.CheckIdleAutoPause(inFarm, now)
                 return true
             end
             s.autoPauseReason, s.parked = nil, nil
-            emitTrackerUpdated()
+            state.emitTrackerUpdated()
             return true
         end
         return false
@@ -1363,7 +1197,7 @@ function Tracker.CheckIdleAutoPause(inFarm, now)
             if idleReason == "afk" then ns.LootIdentity.Pause(false) end
             s.autoPauseReason = idleReason
             if idleReason ~= "afk" then s.parked = true end
-            emitTrackerUpdated()
+            state.emitTrackerUpdated()
             return true
         end
     else
@@ -1376,7 +1210,7 @@ function Tracker.CheckIdleAutoPause(inFarm, now)
 end
 
 function Tracker.TogglePause()
-    local s = ensureSession()
+    local s = state.ensureSession()
     if s.running then
         Tracker.PauseSession()
     else
@@ -1400,7 +1234,7 @@ function Tracker.HasSessionContext()
 end
 
 -- The HUD reads this every second. Rebuild only after loot or a price change.
-local function runTotals(run, s, freeze)
+function state.runTotals(run, s, freeze)
     if not run.liveItems or freeze then
         local sum, vendor, pending = 0, 0, 0
         if run.items and s and s.items then
@@ -1409,10 +1243,10 @@ local function runTotals(run, s, freeze)
                 if entry and count > 0 then
                     if entry.pendingQualityCheck then
                         pending = pending + count
-                        if freeze then deferPrice(run, entry, count) end
+                        if freeze then state.deferPrice(run, entry, count) end
                     else
                         local sale = run.sold and run.sold[key]
-                        local fixed, est = splitValue(entry, count, sale and sale.count, sale and sale.copper)
+                        local fixed, est = state.splitValue(entry, count, sale and sale.count, sale and sale.copper)
                         sum, vendor = sum + fixed + est, vendor + fixed
                     end
                 end
@@ -1437,12 +1271,12 @@ end
 local function lootDestination(s, followup, isPushed)
     local zone
     if followup then
-        if pendingMap and followup.run and followup.run == pendingMap.lootSerial then return nil, pendingMap end
+        if state.pendingMap and followup.run and followup.run == state.pendingMap.lootSerial then return nil, state.pendingMap end
         zone = followup.zone
     elseif ns.Lockouts.IsItemLoot() then
         return
-    elseif pendingMap then
-        if not isPushed then return nil, pendingMap end
+    elseif state.pendingMap then
+        if not isPushed then return nil, state.pendingMap end
         return
     else
         local name, instance
@@ -1462,7 +1296,7 @@ end
 
 local function freezeSessionRun(run, session)
     if run.hadActivity then run.previousSession = run.previousSession or session.startedAt end
-    runTotals(run, session, true)
+    state.runTotals(run, session, true)
 end
 
 function Tracker.ResetSession(startImmediately)
@@ -1471,7 +1305,7 @@ function Tracker.ResetSession(startImmediately)
     clearAutoStart()
     if type(ns.db.session) == "table" then
         ns.RunReview.LogSession(ns.db.session, Tracker.FillStats(perf.statsScratch, now), now)
-        flushActiveZoneTime(ns.db.session, now)
+        state.flushActiveZoneTime(ns.db.session, now)
         commitSessionToLifetime(ns.db.session, now)
         if type(ns.db.run) == "table" then freezeSessionRun(ns.db.run, ns.db.session) end
         for _, parked in pairs(ns.db.parkedRuns or {}) do freezeSessionRun(parked, ns.db.session) end
@@ -1479,12 +1313,12 @@ function Tracker.ResetSession(startImmediately)
             ns.BagActions.PersistSessionVendorLoot()
         end
     end
-    openLoot, rolls, pendingMap = nil, {}, nil
+    openLoot, state.rolls, state.pendingMap = nil, {}, nil
     pendingCombine, recentCombine = nil, nil
     combineRows = {}
     perf.itemKeys, perf.itemKeyN = {}, 0
     perf.gearVariants, perf.gearVariantN = {}, 0
-    perf.sortedDirty = true
+    state.releaseSession()
     pendingRepairAmount, repairAllQuote, lastMerchantSpend, repairGraceUntil = 0, 0, nil, nil
     receiptRepairs, earlyRepair = 0, nil
     ns.db.sessionSerial = (ns.db.sessionSerial or 0) + 1
@@ -1498,13 +1332,13 @@ function Tracker.ResetSession(startImmediately)
     resumeActiveRunForSession(now)
     Tracker.SnapshotConsumables()
     ns.Emit("SESSION_ITEMS_CHANGED")
-    emitTrackerUpdated()
+    state.emitTrackerUpdated()
 end
 
 -- The New button. In the middle of a dungeon the farm goes on, so the fresh session takes over the running clock.
 -- One paused by hand waits for Start, unless sessions start by themselves in instances.
 function Tracker.NewSession()
-    local s = ensureSession()
+    local s = state.ensureSession()
     local inside = isInFarmInstance()
     if inside == nil then inside = ns.Lockouts.GetCurrentInstance() ~= nil end
     if not inside then
@@ -1516,339 +1350,6 @@ function Tracker.NewSession()
     if goesOn then ns.db.session.inDungeon = true end
 end
 
-local function sortZonesTotal(a, b)
-    if a.total ~= b.total then return a.total > b.total end
-    if (a.runs or 0) ~= (b.runs or 0) then return (a.runs or 0) > (b.runs or 0) end
-    return a.key < b.key
-end
-
-local function sortZonesGph(a, b)
-    local av, bv = a.gph or 0, b.gph or 0
-    if av ~= bv then return av > bv end
-    return sortZonesTotal(a, b)
-end
-
-local function sortZonesSafeGph(a, b)
-    local av, bv = a.safeGph or 0, b.safeGph or 0
-    if av ~= bv then return av > bv end
-    return sortZonesTotal(a, b)
-end
-
-local ZONE_SORTS = { total = sortZonesTotal, gph = sortZonesGph, safeGph = sortZonesSafeGph }
-
--- A rate can rise on the very first second and then fall as time passes.
--- Use the same tie breakers as a full refresh in either direction.
-function Tracker.ZoneMoved(zones, i, mode)
-    local before = ZONE_SORTS[mode]
-    return (i > 1 and before(zones[i], zones[i - 1]))
-        or (i < #zones and before(zones[i + 1], zones[i]))
-end
-
-local function sortItemsByValue(a, b)
-    if (a.totalValue or 0) ~= (b.totalValue or 0) then
-        return (a.totalValue or 0) > (b.totalValue or 0)
-    end
-    if (a.lastAt or 0) ~= (b.lastAt or 0) then return (a.lastAt or 0) > (b.lastAt or 0) end
-    return tostring(a.key) < tostring(b.key)
-end
-
--- One corpse can fill several rows in the same second, so the running number decides.
-local function sortItemsByLatest(a, b)
-    if (a.lastAt or 0) ~= (b.lastAt or 0) then return (a.lastAt or 0) > (b.lastAt or 0) end
-    if (a.lastSerial or 0) ~= (b.lastSerial or 0) then return (a.lastSerial or 0) > (b.lastSerial or 0) end
-    return sortItemsByValue(a, b)
-end
-
-local function sortBestRuns(a, b)
-    if a.bestSec ~= b.bestSec then return a.bestSec < b.bestSec end
-    return (a.name or "") < (b.name or "")
-end
-
-function Tracker.GetLifetimeStats(now, instancesOnly, sortBy)
-    local t = now or ns.Now()
-    local lt = ensureLifetime()
-    local snap = {
-        elapsed = lt.elapsed or 0,
-        rawCopper = lt.rawCopper or 0,
-        vendorCopper = lt.vendorCopper or 0,
-        ahEstCopper = lt.ahEstCopper or 0,
-        pendingCount = lt.pendingCount or 0,
-        repairCopper = lt.repairCopper or 0,
-        consumableCopper = lt.consumableCopper or 0,
-        zones = {},
-    }
-    for zk, z in pairs(lt.zones) do
-        if type(z) == "table" then
-            snap.zones[zk] = {
-                key = zk,
-                name = z.name or zk,
-                isInstance = z.isInstance and true or false,
-                rawCopper = z.rawCopper or 0,
-                vendorCopper = z.vendorCopper or 0,
-                ahEstCopper = z.ahEstCopper or 0,
-                runs = z.runs or 0,
-                elapsed = z.elapsed or 0,
-                runSec = z.runSec or 0,
-                measuredRuns = z.measuredRuns or 0,
-                measuredCopper = z.measuredCopper or 0,
-                measuredSec = z.measuredSec or 0,
-            }
-        end
-    end
-    accumulateSessionInto(snap, ns.db and ns.db.session, t)
-
-    local pcfg = ns.db and ns.db.prices or {}
-    local repairs = pcfg.deductRepairs and snap.repairCopper or 0
-    local consumables = pcfg.deductConsumables and snap.consumableCopper or 0
-    local costs = repairs + consumables
-    local confirmed = snap.rawCopper + snap.vendorCopper
-    local gross = snap.rawCopper + snap.vendorCopper + snap.ahEstCopper
-    local total = gross - costs
-    local avgGph = (snap.elapsed >= 60)
-        and math.floor(total * 3600 / snap.elapsed + 0.5) or 0
-
-    local zoneList = {}
-    for _, z in pairs(snap.zones) do
-        local zElapsed = z.elapsed or 0
-        local zConfirmed = z.rawCopper + z.vendorCopper
-        local zTotal = zConfirmed + z.ahEstCopper
-        if (not instancesOnly or z.isInstance) and (zTotal > 0 or (z.runs or 0) > 0) then
-            z.elapsed = zElapsed
-            z.confirmed = zConfirmed
-            z.total = zTotal
-            z.gph = (zTotal > 0 and zElapsed >= 60)
-                and math.floor(zTotal * 3600 / zElapsed + 0.5) or 0
-            z.safeGph = (zConfirmed > 0 and zElapsed >= 60)
-                and math.floor(zConfirmed * 3600 / zElapsed + 0.5) or 0
-            -- Compare complete observations only, never live loot against finished-run counts.
-            if z.isInstance and (z.measuredRuns or 0) > 0 then
-                z.avgPerRun = math.floor(z.measuredCopper / z.measuredRuns + 0.5)
-                z.avgRunSec = math.floor(z.measuredSec / z.measuredRuns + 0.5)
-                local seconds = math.max(z.measuredSec, z.measuredRuns * 3600 / ns.FOREVER_CAP)
-                z.capGph = math.floor(z.measuredCopper * 3600 / seconds + 0.5)
-            end
-            zoneList[#zoneList + 1] = z
-        end
-    end
-    local mode = (sortBy == "gph" or sortBy == "safeGph") and sortBy or "total"
-    table.sort(zoneList, ZONE_SORTS[mode])
-
-    return {
-        elapsed = snap.elapsed,
-        rawCopper = snap.rawCopper,
-        vendorCopper = snap.vendorCopper,
-        ahEstCopper = snap.ahEstCopper,
-        repairCopper = snap.repairCopper,
-        consumableCopper = snap.consumableCopper,
-        costs = costs,
-        confirmed = confirmed,
-        gross = gross,
-        pendingCount = snap.pendingCount or 0,
-        total = total,
-        avgGph = avgGph,
-        hasAH = snap.ahEstCopper > 0,
-        zones = zoneList,
-    }
-end
-
-local function ensureStatsTrim(s)
-    if type(s.statsTrim) ~= "table" then
-        s.statsTrim = {
-            elapsed = 0,
-            rawCopper = 0,
-            repairCopper = 0,
-            consumableCopper = 0,
-            zoneElapsed = {},
-            zoneRaw = {},
-            zoneItems = {},
-        }
-    end
-    local trim = s.statsTrim
-    if type(trim.zoneElapsed) ~= "table" then trim.zoneElapsed = {} end
-    if type(trim.zoneRaw) ~= "table" then trim.zoneRaw = {} end
-    if type(trim.zoneItems) ~= "table" then trim.zoneItems = {} end
-    return trim
-end
-
-local function flushRunningSessionForTrim(s, now)
-    if type(s) ~= "table" or not s.running then return end
-    if ns.PlainNum(s.resumedAt) and now >= s.resumedAt then
-        s.elapsed = (s.elapsed or 0) + (now - s.resumedAt)
-        s.resumedAt = now
-    end
-    local curKey = s.activeZoneKey
-    flushActiveZoneTime(s, now)
-    if curKey then
-        s.activeZoneKey = curKey
-        s.activeZoneSince = now
-    end
-end
-
-local function detachRunStats(zoneKey)
-    local function detach(r)
-        if type(r) == "table" and (not zoneKey or (r.key and "inst:" .. r.key == zoneKey)) then r.excludedFromStats = true end
-    end
-    detach(ns.db.run)
-    for _, r in pairs(ns.db.parkedRuns or {}) do detach(r) end
-    for _, slot in ipairs(ns.db.lockouts) do detach(slot.partial) end
-    for _, r in ipairs(ns.db.runHistory) do
-        detach(r)
-    end
-end
-
-function Tracker.ResetLifetime()
-    if not ns.db then ns.InitDB() end
-    local now = ns.Now()
-    detachRunStats()
-    ns.db.lifetime = {
-        elapsed = 0,
-        rawCopper = 0,
-        vendorCopper = 0,
-        ahEstCopper = 0,
-        repairCopper = 0,
-        consumableCopper = 0,
-        zones = {},
-    }
-    -- Also trim the current active/paused session's accumulated contribution from stats
-    -- without disrupting the live HUD/session itself (and prevent re-commit on session reset).
-    local s = ns.db.session
-    if type(s) == "table" then
-        flushRunningSessionForTrim(s, now)
-        local trim = {
-            elapsed = s.elapsed or 0,
-            rawCopper = s.rawCopper or 0,
-            repairCopper = s.repairCopper or 0,
-            consumableCopper = s.consumableCopper or 0,
-            zoneElapsed = {},
-            zoneRaw = {},
-            zoneItems = {},
-        }
-        if type(s.zoneElapsed) == "table" then
-            for zk, sec in pairs(s.zoneElapsed) do
-                if ns.PlainNum(sec) and sec > 0 then trim.zoneElapsed[zk] = sec end
-            end
-        end
-        if type(s.zoneRaw) == "table" then
-            for zk, amt in pairs(s.zoneRaw) do
-                if ns.PlainNum(amt) and amt > 0 then trim.zoneRaw[zk] = amt end
-            end
-        end
-        if type(s.items) == "table" then
-            for itemKey, entry in pairs(s.items) do
-                local map = {}
-                entry.soldByZone = nil
-                if type(entry.zoneCounts) == "table" then
-                    local sumZones = 0
-                    for zk, cnt in pairs(entry.zoneCounts) do
-                        if ns.PlainNum(cnt) and cnt > 0 then
-                            map[zk] = cnt
-                            sumZones = sumZones + cnt
-                        end
-                    end
-                    local unz = math.max(0, (entry.count or 0) - sumZones)
-                    if unz > 0 then map["__none__"] = unz end
-                else
-                    local zk = entry.zoneKey or "__none__"
-                    if (entry.count or 0) > 0 then map[zk] = entry.count end
-                end
-                if next(map) then trim.zoneItems[itemKey] = map end
-            end
-        end
-        s.statsTrim = trim
-        ns.LootIdentity.Trim(s)
-    end
-    emitTrackerUpdated()
-end
-
-function Tracker.RemoveLifetimeZone(zoneKey)
-    if not ns.PlainStr(zoneKey) or zoneKey == "" then return false end
-    if not ns.db then ns.InitDB() end
-    local now = ns.Now()
-    local lt = ensureLifetime()
-    local removed = false
-    if lt.pendingItems then
-        for i = #lt.pendingItems, 1, -1 do
-            local p = lt.pendingItems[i]
-            if p.zoneKey == zoneKey then
-                lt.pendingCount = lt.pendingCount - p.count
-                table.remove(lt.pendingItems, i)
-            end
-        end
-        if #lt.pendingItems == 0 then lt.pendingItems = nil end
-    end
-
-    -- Use the same time base on either side of New. Round the retained
-    -- cost once across both ledgers, even if a spot has no price yet.
-    local s = ns.db.session
-    flushRunningSessionForTrim(s, now)
-    local trim = s and ensureStatsTrim(s)
-    local before = (lt.elapsed or 0) + (s and max(0, s.elapsed - (trim.elapsed or 0)) or 0)
-    local z = lt.zones and lt.zones[zoneKey]
-    if type(z) == "table" then
-        lt.elapsed = max(0, (lt.elapsed or 0) - (z.elapsed or 0))
-        lt.rawCopper = math.max(0, (lt.rawCopper or 0) - (z.rawCopper or 0))
-        lt.vendorCopper = math.max(0, (lt.vendorCopper or 0) - (z.vendorCopper or 0))
-        lt.ahEstCopper = math.max(0, (lt.ahEstCopper or 0) - (z.ahEstCopper or 0))
-        lt.zones[zoneKey] = nil
-        removed = true
-    end
-
-    if s then
-        local sessEl = (type(s.zoneElapsed) == "table" and s.zoneElapsed[zoneKey]) or 0
-        local prevEl = trim.zoneElapsed[zoneKey] or 0
-        if sessEl > prevEl then
-            trim.zoneElapsed[zoneKey] = sessEl
-            trim.elapsed = math.min(s.elapsed or 0, (trim.elapsed or 0) + (sessEl - prevEl))
-            removed = true
-        end
-        local sessRaw = (type(s.zoneRaw) == "table" and s.zoneRaw[zoneKey]) or 0
-        local prevRaw = trim.zoneRaw[zoneKey] or 0
-        if sessRaw > prevRaw then
-            trim.zoneRaw[zoneKey] = sessRaw
-            trim.rawCopper = math.min(s.rawCopper or 0, (trim.rawCopper or 0) + (sessRaw - prevRaw))
-            removed = true
-        end
-        if type(s.items) == "table" then
-            for itemKey, entry in pairs(s.items) do
-                local cnt = 0
-                if entry.soldByZone then entry.soldByZone[zoneKey] = nil end
-                if type(entry.zoneCounts) == "table" then
-                    cnt = entry.zoneCounts[zoneKey] or 0
-                elseif entry.zoneKey == zoneKey then
-                    cnt = entry.count or 0
-                end
-                if cnt > 0 then
-                    local map = trim.zoneItems[itemKey]
-                    if type(map) ~= "table" then
-                        map = {}
-                        trim.zoneItems[itemKey] = map
-                    end
-                    if cnt > (map[zoneKey] or 0) then
-                        map[zoneKey] = cnt
-                        removed = true
-                    end
-                end
-            end
-        end
-    end
-
-    if removed then
-        local after = (lt.elapsed or 0) + (s and max(0, s.elapsed - (trim.elapsed or 0)) or 0)
-        if after < before then
-            local ratio = after / before
-            for _, field in ipairs({ "repairCopper", "consumableCopper" }) do
-                local archived = lt[field] or 0
-                local active = s and max(0, s[field] - (trim[field] or 0)) or 0
-                lt[field] = floor(archived * ratio + 0.5)
-                if s then trim[field] = s[field] - (floor((archived + active) * ratio + 0.5) - lt[field]) end
-            end
-        end
-        detachRunStats(zoneKey)
-        if s then ns.LootIdentity.Trim(s, zoneKey) end
-        emitTrackerUpdated()
-    end
-    return removed
-end
 
 -- ---------------------------------------------------------------------------
 -- Loot & gold recording, including outstanding rolls and verified containers
@@ -1859,9 +1360,9 @@ local function addSale(t, key, count, copper)
     sale.count, sale.copper = sale.count + count, sale.copper + copper
 end
 
-local function updateRecentPrice(row, entry)
+function state.updateRecentPrice(row, entry)
     local qty = row.qty or 1
-    local fixed, est = splitValue(entry, qty, row.soldCount, row.soldCopper)
+    local fixed, est = state.splitValue(entry, qty, row.soldCount, row.soldCopper)
     row.totalValue = fixed + est
     row.unitValue = math.floor(row.totalValue / qty + 0.5)
     row.source = row.soldCount == qty and "VND" or entry.source
@@ -1887,7 +1388,7 @@ local function recordSalePart(s, item, origin, qty)
             local take = math.min(qty, (row.qty or 1) - (row.soldCount or 0))
             row.soldCount = (row.soldCount or 0) + take
             row.soldCopper = (row.soldCopper or 0) + take * item.unitPrice
-            updateRecentPrice(row, entry)
+            state.updateRecentPrice(row, entry)
             qty = qty - take
             if qty == 0 then break end
         end
@@ -1937,14 +1438,14 @@ function Tracker.ConfirmSale(item)
         and type(s.demonicRuneCount) == "number" and type(s.demonicRuneCopper) == "number"
     local oldFixed, oldEst, oldRecv, oldRC, oldRV = 0, 0, 0, 0, 0
     if canInc then
-        oldFixed, oldEst, oldRecv = splitValue(entry, entry.count or 0, entry.soldCount, entry.soldCopper)
-        oldRC, oldRV = demonicRunePart(entry, oldEst)
+        oldFixed, oldEst, oldRecv = state.splitValue(entry, entry.count or 0, entry.soldCount, entry.soldCopper)
+        oldRC, oldRV = state.demonicRunePart(entry, oldEst)
     end
     entry.soldCount = (entry.soldCount or 0) + qty
     entry.soldCopper = (entry.soldCopper or 0) + item.unitPrice * qty
     if canInc then
-        local newFixed, newEst, newRecv = splitValue(entry, entry.count or 0, entry.soldCount, entry.soldCopper)
-        local newRC, newRV = demonicRunePart(entry, newEst)
+        local newFixed, newEst, newRecv = state.splitValue(entry, entry.count or 0, entry.soldCount, entry.soldCopper)
+        local newRC, newRV = state.demonicRunePart(entry, newEst)
         entry.totalValue = newFixed + newEst
         s.vendorCopper = s.vendorCopper + (newFixed - oldFixed)
         s.ahEstCopper = s.ahEstCopper + (newEst - oldEst)
@@ -1956,7 +1457,7 @@ function Tracker.ConfirmSale(item)
         if ns.db.parkedRuns then
             for _, run in pairs(ns.db.parkedRuns) do run.liveItems = nil end
         end
-        perf.sortedDirty = true
+        state.clearLists()
     else
         perf.salesNeedRecompute = true
     end
@@ -1977,18 +1478,18 @@ function Tracker.RefreshSales()
     local s = ns.db.session
     if perf.salesNeedRecompute or type(s.vendorCopper) ~= "number" or type(s.valuedSalesCopper) ~= "number" then
         perf.salesNeedRecompute = nil
-        recomputeItemTotal(s)
-        perf.sortedDirty = true
+        state.recomputeItemTotal(s)
+        state.clearLists()
     end
-    emitTrackerUpdated()
+    state.emitTrackerUpdated()
 end
 
 function Tracker.ForceVendorItem(key)
-    local s = ensureSession()
+    local s = state.ensureSession()
     local entry = key and s.items[key]
     if not entry then return end
     local meta = ns.Prices.GetItemMeta(entry.link, entry.id)
-    rememberPriceData(s, entry, meta)
+    state.rememberPriceData(s, entry, meta)
     if not entry.forcedVendor then entry.autoVendor = entry.source == "VND" and not entry.stale end
     entry.forcedVendor = true
     if entry.vendorPrice ~= nil then
@@ -1998,17 +1499,17 @@ function Tracker.ForceVendorItem(key)
     end
     for i = 1, #s.recent do
         if s.recent[i].key == key then
-            updateRecentPrice(s.recent[i], entry)
+            state.updateRecentPrice(s.recent[i], entry)
         end
     end
-    recomputeItemTotal(s)
-    perf.sortedDirty = true
+    state.recomputeItemTotal(s)
+    state.clearLists()
     ns.Emit("SESSION_ITEMS_CHANGED")
-    emitTrackerUpdated()
+    state.emitTrackerUpdated()
 end
 
 function Tracker.ToggleForceVendorItem(key)
-    local s = ensureSession()
+    local s = state.ensureSession()
     local entry = key and s.items[key]
     if not entry then return end
     if entry.forcedVendor then
@@ -2022,7 +1523,7 @@ function Tracker.ToggleForceVendorItem(key)
 end
 
 function Tracker.ToggleVendorOverride(key, itemID)
-    local s = ensureSession()
+    local s = state.ensureSession()
     local entry = key and s.items[key]
     if entry and entry.ambiguousVariant then return false end
     local id = itemID or (entry and entry.id)
@@ -2041,7 +1542,7 @@ function Tracker.ToggleVendorOverride(key, itemID)
 end
 
 function Tracker.SetItemRule(key, itemID, mode, copper, sell, itemLink)
-    local s = ensureSession()
+    local s = state.ensureSession()
     local entry = key and s.items[key]
     if entry and entry.ambiguousVariant then return false, "ambiguous" end
     local id = itemID or (entry and entry.id)
@@ -2066,8 +1567,9 @@ function Tracker.SetItemRule(key, itemID, mode, copper, sell, itemLink)
 end
 
 function Tracker.RemoveItem(key, filtered)
-    local s = ensureSession()
+    local s = state.ensureSession()
     if not key or not s.items[key] then return end
+    state.forgetPrice(s.items[key])
     if s.items[key].missingVisit then ns.RunReview.CloseMissing(nil, key) end
     if filtered then
         local entry = s.items[key]
@@ -2081,7 +1583,7 @@ function Tracker.RemoveItem(key, filtered)
         s.items[key] = nil
     end
     if s.statsTrim and s.statsTrim.zoneItems then s.statsTrim.zoneItems[key] = nil end
-    if pendingMap then pendingMap.items[key] = nil end
+    if state.pendingMap then state.pendingMap.items[key] = nil end
     for _, parked in pairs(ns.db.parkedRuns or {}) do
         if parked.items then parked.items[key] = nil end
         if parked.sold then parked.sold[key] = nil end
@@ -2095,10 +1597,10 @@ function Tracker.RemoveItem(key, filtered)
         if s.recent[i].key ~= key then kept[#kept + 1] = s.recent[i] end
     end
     s.recent = kept
-    recomputeItemTotal(s)
-    perf.sortedDirty = true
+    state.recomputeItemTotal(s)
+    state.clearLists()
     ns.Emit("SESSION_ITEMS_CHANGED")
-    emitTrackerUpdated()
+    state.emitTrackerUpdated()
 end
 
 local function removeLootPart(s, key, entry, drop, origin)
@@ -2114,7 +1616,7 @@ local function removeLootPart(s, key, entry, drop, origin)
                 table.remove(s.recent, i)
             elseif take > 0 then
                 row.qty = qtyLeft - take
-                updateRecentPrice(row, entry)
+                state.updateRecentPrice(row, entry)
             end
             remaining = remaining - take
             if remaining == 0 then break end
@@ -2122,7 +1624,7 @@ local function removeLootPart(s, key, entry, drop, origin)
     end
     entry.count = entry.count - drop
     local run = ns.db and ns.db.run
-    if pendingMap and origin and origin.run and origin.run == pendingMap.lootSerial then run = pendingMap end
+    if state.pendingMap and origin and origin.run and origin.run == state.pendingMap.lootSerial then run = state.pendingMap end
     if run and run.items and run.items[key] and (not origin or (origin.run and origin.run == run.lootSerial)) then
         local nextRunCnt = run.items[key] - drop
         run.items[key] = (nextRunCnt > 0) and nextRunCnt or nil
@@ -2162,7 +1664,7 @@ local function removeLootPart(s, key, entry, drop, origin)
 end
 
 function Tracker.DecrementItem(key, qty, origin)
-    local s = ensureSession()
+    local s = state.ensureSession()
     local entry = key and s.items[key]
     if not entry then return end
     local drop = math.min(math.max(1, tonumber(qty) or 1), ns.LootIdentity.LootedCount(entry))
@@ -2191,295 +1693,10 @@ function Tracker.DecrementItem(key, qty, origin)
     else
         removeLootPart(s, key, entry, drop, origin)
     end
-    recomputeItemTotal(s)
-    perf.sortedDirty = true
+    state.recomputeItemTotal(s)
+    state.clearLists()
     ns.Emit("SESSION_ITEMS_CHANGED")
-    emitTrackerUpdated()
-end
-
-local function maybeEmitBigDrop(name, quality, icon, qty, dropValue, source)
-    if not ns.db or not ns.db.hud or not ns.db.hud.dropAlert then return end
-    local minCopper = (tonumber(ns.db.hud.dropAlertGold) or 20) * 10000
-    if ns.PlainNum(dropValue) and dropValue >= minCopper then
-        ns.Emit("BIG_DROP", {
-            name = name or "Item",
-            quality = quality or 1,
-            icon = icon or 134400,
-            qty = qty or 1,
-            totalValue = dropValue,
-            source = source or "VND",
-        })
-    end
-end
-
-local function addMeasuredRun(z, duration, copper, confirmed, at, visit)
-    ns.RunReview.Record(z, at, copper, confirmed, visit)
-    z.measuredRuns = (z.measuredRuns or 0) + 1
-    z.measuredSec = (z.measuredSec or 0) + duration
-    z.measuredCopper = (z.measuredCopper or 0) + copper
-end
-
--- A finished run is a price snapshot. A roll initiated inside it is still
--- part of that snapshot even when the outcome arrives after the portal.
--- Never add another duration, run or sample for that late piece.
-local function commitRunValue(run)
-    if run.partial or not run.measured or run.excludedFromStats or run.pendingCount > 0 then return end
-    local z = ns.db.lifetime.zones["inst:" .. run.key]
-    if not z then return end
-    if run.countedCopper then
-        z.measuredCopper = z.measuredCopper + run.copper - run.countedCopper
-        ns.RunReview.Amend(z, run)
-        run.countedCopper = nil
-    else
-        addMeasuredRun(z, run.duration, run.copper, run.confirmed, run.at, run.visit)
-    end
-end
-
--- Only settle previously missing prices, once. A later market change
--- cannot rewrite the first leg of a visit, even after another return.
-local function settleVisit(run, key)
-    if not run or not run.continuation then return end
-    local prev = ns.RunReview.Previous(run)
-    if not prev or not prev.missing or prev.ledger ~= ns.db.sessionSerial
-        or (key and not prev.missing[key]) then return end
-    local changed
-    for k, part in pairs(prev.missing) do
-        local entry = ns.db.session.items[k]
-        if (not key or k == key) and entry and not entry.missingPrice and not entry.pendingQualityCheck then
-            local fixed, est = splitValue(entry, part.count)
-            local delta, safe = fixed + est - part.total, fixed - part.fixed
-            if not changed and prev.pendingCount == 0 then prev.countedCopper = prev.copper end
-            prev.copper, prev.confirmed = prev.copper + delta, prev.confirmed + safe
-            local gear = prev.combineValues and prev.combineValues[k]
-            if gear then gear.total, gear.fixed = gear.total + delta, gear.fixed + safe end
-            prev.missing[k], changed = nil, true
-        end
-    end
-    if changed then commitRunValue(prev) end
-end
-
-local function addLateRoll(run, entry, qty)
-    if run.pendingCount == 0 then run.countedCopper = run.copper end
-    if entry.pendingQualityCheck then
-        run.pendingCount = run.pendingCount + qty
-        deferPrice(run, entry, qty)
-    else
-        local fixed, est = splitValue(entry, qty)
-        ns.RunReview.RememberMissing(run, entry.key, entry, qty)
-        run.copper, run.confirmed = run.copper + fixed + est, run.confirmed + fixed
-        commitRunValue(run)
-    end
-end
-
--- A pending drop may still belong to the live session, a finished run and/or
--- committed lifetime totals. Each snapshot receives its own value exactly once.
-local function resolveDeferred(dst, itemID)
-    local pending = type(dst) == "table" and dst.pendingItems
-    if not pending then return false end
-    local resolved = false
-    local refresh = itemID ~= nil
-    for i = #pending, 1, -1 do
-        local p = pending[i]
-        if not itemID or p.id == itemID then
-            local unit, source, _, _, _, meta = ns.Prices.Evaluate(p.link, p.id, refresh, nil, p.canDisenchant, p.ambiguousVariant)
-            if meta then
-                resolved = true
-                if p.forcedVendor then unit, source = meta.sellPrice, "VND" end
-                local included = meetsQualityFilter(p.id, meta.quality, p.minQuality)
-                local value = included and unit * p.count or 0
-                local vendor = source == "VND" and value or 0
-                if dst.zones then
-                    local field = source == "VND" and "vendorCopper" or "ahEstCopper"
-                    dst[field] = (dst[field] or 0) + value
-                    local z = dst.zones[p.zoneKey]
-                    if z then z[field] = (z[field] or 0) + value end
-                elseif dst.duration then
-                    if included and not p.forcedVendor then
-                        local entry = ns.db.session.items[p.key]
-                        if entry and dst.ledger == ns.db.sessionSerial then
-                            ns.RunReview.RememberMissing(dst, p.key, entry, p.count)
-                        end
-                    end
-                    dst.copper = dst.copper + value
-                    dst.confirmed = dst.confirmed + vendor
-                    if (COMBINE_INPUT_ITEMS[p.id] or needsLooter(meta, p.link, p.id)) and p.key and value > 0 then
-                        dst.combineValues = dst.combineValues or {}
-                        local rec = dst.combineValues[p.key]
-                        if rec then
-                            rec.count = rec.count + p.count
-                            rec.total = rec.total + value
-                            rec.fixed = rec.fixed + vendor
-                        else
-                            dst.combineValues[p.key] = { count = p.count, total = value, fixed = vendor }
-                        end
-                    end
-                else
-                    dst.frozenItemCopper = dst.frozenItemCopper + value
-                    dst.frozenVendorCopper = dst.frozenVendorCopper + vendor
-                end
-                dst.pendingCount = dst.pendingCount - p.count
-                table.remove(pending, i)
-            elseif p.id then
-                pendingItemLoads[p.id] = true
-            end
-        end
-    end
-    if #pending == 0 then
-        dst.pendingItems = nil
-        if dst.duration then commitRunValue(dst) end
-    end
-    return resolved
-end
-
-local function resolveSnapshots(itemID)
-    local changed = resolveDeferred(ns.db.lifetime, itemID)
-    if resolveDeferred(ns.db.run, itemID) then changed = true end
-    if ns.db.parkedRuns then
-        for _, r in pairs(ns.db.parkedRuns) do
-            if resolveDeferred(r, itemID) then changed = true end
-        end
-    end
-    for _, slot in ipairs(ns.db.lockouts) do
-        if resolveDeferred(slot.partial, itemID) then changed = true end
-    end
-    local hist = ns.db.runHistory
-    for i = 1, #hist do
-        if resolveDeferred(hist[i], itemID) then changed = true end
-    end
-    return changed
-end
-
--- A left click changes the displayed estimate only. Keep the automatic
--- decision current for a later session reset on a different character.
-local function sessionPrice(entry, link, id, scan, canDE, refresh)
-    local value, source, _, stale, rate, meta, quote =
-        ns.Prices.Evaluate(link, id, refresh == true, scan, canDE, entry and entry.ambiguousVariant)
-    if entry and entry.forcedVendor and meta and not (quote and quote.priceRule) then
-        entry.autoVendor = source == "VND" and not stale
-        return meta.sellPrice or 0, "VND", false, nil, meta, quote
-    end
-    return value, source, stale, rate, meta, quote
-end
-
-function Tracker.RevalueAllItems(pendingOnly, itemID)
-    local s = ensureSession()
-    local looter = s.looters and s.looters[ns.CharKey()]
-    local minQ = (ns.db and ns.db.prices and ns.db.prices.minQuality) or 0
-    local toRemove
-    local changed = not pendingOnly
-    local scan = not pendingOnly and {} or nil
-    local refresh = (pendingOnly and itemID ~= nil) and true or false
-    local canInc = pendingOnly
-        and type(s.vendorCopper) == "number" and type(s.ahEstCopper) == "number"
-        and type(s.pendingCount) == "number" and type(s.valuedSalesCopper) == "number"
-        and type(s.demonicRuneCount) == "number" and type(s.demonicRuneCopper) == "number"
-    local changedKey, changedKeys
-    for key, entry in pairs(s.items) do
-        local waiting = entry.pendingQualityCheck or entry.pendingDropAlertQty or entry.pendingRevalue
-        -- Filtered drops stay out of the totals but still need evidence
-        -- of earlier prices before the merchant can review them.
-        if ns.LootIdentity.LootedCount(entry) > 0 and (not pendingOnly or (waiting and (not itemID or entry.id == itemID))) then
-            local oldFixed, oldEst, oldRecv, oldPending, oldRC, oldRV = 0, 0, 0, 0, 0, 0
-            if canInc then
-                if entry.pendingQualityCheck then
-                    oldPending = entry.count or 0
-                else
-                    oldFixed, oldEst, oldRecv = splitValue(entry, entry.count or 0, entry.soldCount, entry.soldCopper)
-                    oldRC, oldRV = demonicRunePart(entry, oldEst)
-                end
-            end
-            if looter and entry.looter == looter then entry.canDisenchant = ns.Disenchant.IsEnchanter() end
-            local unitVal, src, stale, saleRate, meta, quote =
-                sessionPrice(entry, entry.link, entry.id, scan, entry.canDisenchant, refresh)
-            rememberPriceData(s, entry, meta)
-            if meta then
-                changed = true
-                if quote and quote.priceRule and entry.forcedVendor then
-                    entry.forcedVendor, entry.autoVendor = nil, nil
-                end
-                entry.name, entry.quality, entry.icon = meta.name, meta.quality, meta.icon
-                entry.unitValue, entry.source, entry.stale, entry.saleRate = unitVal, src, stale, saleRate
-                if quote then ns.Prices.RememberQuotes(entry, quote) end
-                if entry.pendingQualityCheck and not meetsQualityFilter(entry.id, meta.quality, minQ) then
-                    if not toRemove then toRemove = {} end
-                    toRemove[#toRemove + 1] = key
-                    canInc = false
-                else
-                    entry.pendingQualityCheck = nil
-                    if canInc then
-                        local newFixed, newEst, newRecv = splitValue(entry, entry.count or 0, entry.soldCount, entry.soldCopper)
-                        local newRC, newRV = demonicRunePart(entry, newEst)
-                        entry.totalValue = newFixed + newEst
-                        s.vendorCopper = s.vendorCopper + (newFixed - oldFixed)
-                        s.ahEstCopper = s.ahEstCopper + (newEst - oldEst)
-                        s.valuedSalesCopper = s.valuedSalesCopper + (newRecv - oldRecv)
-                        s.itemCopper = s.vendorCopper + s.ahEstCopper
-                        s.pendingCount = s.pendingCount - oldPending
-                        s.demonicRuneCount = s.demonicRuneCount + (newRC - oldRC)
-                        s.demonicRuneCopper = s.demonicRuneCopper + (newRV - oldRV)
-                        if not changedKey then
-                            changedKey = key
-                        else
-                            if not changedKeys then changedKeys = { [changedKey] = true } end
-                            changedKeys[key] = true
-                        end
-                    end
-                    if entry.pendingDropAlertQty then
-                        local q = entry.pendingDropAlertQty
-                        entry.pendingDropAlertQty = nil
-                        local eRule = ns.Prices.GetEntryRule(entry)
-                        if not entry.forcedVendor and not (eRule and eRule.mode == "vendor") then
-                            maybeEmitBigDrop(entry.name, entry.quality, entry.icon, q, unitVal * q, src)
-                        end
-                    end
-                end
-            end
-        end
-    end
-    if toRemove then
-        for i = 1, #toRemove do
-            Tracker.RemoveItem(toRemove[i], true)
-        end
-    end
-    if changed then
-        settleVisit(ns.db.run)
-        if canInc then
-            for i = 1, #s.recent do
-                local r = s.recent[i]
-                if (changedKeys and changedKeys[r.key]) or r.key == changedKey then
-                    local entry = s.items[r.key]
-                    if entry then
-                        r.name = entry.name
-                        r.quality = entry.quality
-                        r.icon = entry.icon
-                        updateRecentPrice(r, entry)
-                    end
-                end
-            end
-            if ns.db.run then ns.db.run.liveItems = nil end
-            if ns.db.parkedRuns then
-                for _, run in pairs(ns.db.parkedRuns) do run.liveItems = nil end
-            end
-        else
-            for i = 1, #s.recent do
-                local r = s.recent[i]
-                local entry = s.items[r.key]
-                if entry then
-                    r.name = entry.name
-                    r.quality = entry.quality
-                    r.icon = entry.icon
-                    updateRecentPrice(r, entry)
-                end
-            end
-            recomputeItemTotal(s)
-        end
-        perf.sortedDirty = true
-    end
-    local snapChanged = resolveSnapshots(itemID)
-    if changed or snapChanged or toRemove then
-        if pendingOnly then ns.Emit("SESSION_ITEMS_CHANGED") end
-        emitTrackerUpdated()
-    end
+    state.emitTrackerUpdated()
 end
 
 local function runSerial(s, run)
@@ -2494,41 +1711,41 @@ end
 -- actual loot immediately (including the original bag match deadline).
 -- Until the map settles it belongs only to the session, never the old run.
 function Tracker.HoldMapActivity(doorOnly)
-    local s = ensureSession()
+    local s = state.ensureSession()
     -- The reset alt may have parked the shared session in town. WoW can
     -- already confirm a dungeon pull before the map number is available.
     local dungeon, _, kind = isInFarmInstance()
     if not dungeon and not s.running and not s.startedAt then
-        pendingMap = nil
+        state.pendingMap = nil
         return
     end
     if isBetweenFarms(s) and dungeon and not isPlayerResting() and not isPlayerAFK() then
         Tracker.StartSession()
     end
-    if not pendingMap then
+    if not state.pendingMap then
         local now = ns.Now()
         -- An unreadable instance state may have kept the previous spot
         -- active. Close it once before timing the unresolved interval.
-        pendingMap = {
+        state.pendingMap = {
             previousZone = s.activeZoneKey, since = now, items = {}, rawCopper = 0, measured = s.running,
             sessionElapsed = Tracker.GetElapsed(now),
             -- A saved clock has not resumed yet. An active clock already
             -- includes the interval before the player's first quiet pause.
             countingRun = ns.db.run and ns.db.run.resumedAt and ns.db.run,
         }
-        flushActiveZoneTime(s, now)
+        state.flushActiveZoneTime(s, now)
     end
-    pendingMap.doorOnly = doorOnly
+    state.pendingMap.doorOnly = doorOnly
     if dungeon then
-        pendingMap.dungeon = true
+        state.pendingMap.dungeon = true
         if ns.db.hud.autoStart and not s.startedAt and not s.running and not s.autoPauseReason then
-            pendingMap.auto = true
-            pendingMap.kind = kind
+            state.pendingMap.auto = true
+            state.pendingMap.kind = kind
         end
     end
     if not s.running and (s.startedAt or s.autoPauseReason) then
-        pendingMap.missedActivity = true
-        pendingMap.pausedAt = pendingMap.pausedAt or pendingMap.since
+        state.pendingMap.missedActivity = true
+        state.pendingMap.pausedAt = state.pendingMap.pausedAt or state.pendingMap.since
     end
 end
 
@@ -2537,29 +1754,29 @@ end
 function Tracker.ObserveMap(id, name, kind)
     if not ns.PlainStr(kind) or (kind ~= "party" and kind ~= "raid") then kind = nil end
     if name == "" or name == "Instance" then name = nil end
-    if pendingMap and pendingMap.auto and ((pendingMap.kind and pendingMap.kind ~= kind)
-        or (pendingMap.name and name and pendingMap.name ~= name)) then
-        pendingMap = nil
+    if state.pendingMap and state.pendingMap.auto and ((state.pendingMap.kind and state.pendingMap.kind ~= kind)
+        or (state.pendingMap.name and name and state.pendingMap.name ~= name)) then
+        state.pendingMap = nil
     end
-    if not pendingMap and kind and (not id or id <= 0) and ns.db.hud.autoStart then
-        local s = ensureSession()
+    if not state.pendingMap and kind and (not id or id <= 0) and ns.db.hud.autoStart then
+        local s = state.ensureSession()
         if not s.startedAt and not s.running and not s.autoPauseReason then Tracker.HoldMapActivity(true) end
     end
-    if pendingMap and pendingMap.auto then
-        pendingMap.kind, pendingMap.name = kind, name or pendingMap.name
+    if state.pendingMap and state.pendingMap.auto then
+        state.pendingMap.kind, state.pendingMap.name = kind, name or state.pendingMap.name
     end
 end
 
 function Tracker.PendingMapStart()
-    return pendingMap and pendingMap.since
+    return state.pendingMap and state.pendingMap.since
 end
 
 function Tracker.PendingVisit()
-    return pendingMap
+    return state.pendingMap
 end
 
 function Tracker.ClearPendingMap()
-    pendingMap = nil
+    state.pendingMap = nil
 end
 
 -- Assign the unresolved interval once. A quiet pause must not charge
@@ -2589,10 +1806,10 @@ local function resolveMapTime(s, pending, zone, name, run)
 end
 
 function Tracker.ResolveMap(id, name)
-    local pending = pendingMap
-    pendingMap = nil
+    local pending = state.pendingMap
+    state.pendingMap = nil
     if not pending then return end
-    local s = ensureSession()
+    local s = state.ensureSession()
     local zone, run
     if id then
         run = ns.db.run
@@ -2649,12 +1866,12 @@ function Tracker.ResolveMap(id, name)
         end
         ns.LootIdentity.AssignMap(from, zone, to)
     end
-    emitTrackerUpdated()
+    state.emitTrackerUpdated()
 end
 
 function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed, valueOnly)
     if not ns.PlainNum(qty) or qty <= 0 then return end
-    local s = ensureSession()
+    local s = state.ensureSession()
     if followup and followup.session ~= s then return end
     if not s.running and not (followup and (isBetweenFarms(s) or followup.disenchant or followup.combine)) then return end
     clearAutoStart()
@@ -2662,14 +1879,14 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed, valueO
     local key = Tracker.LootKey(itemLink, itemID)
     if not key then return end
     local existing = s.items[key]
-    if existing and existing.legacyLoot and needsLooter(nil, itemLink, itemID) then
+    if existing and existing.legacyLoot and state.needsLooter(nil, itemLink, itemID) then
         -- No trustworthy owner on the old gear. The next actual receipt
         -- gets its own character and profession, in either bag/chat order.
         if not existing.ambiguousVariant then existing.variantKey = key end
         moveLegacyRow(s, existing, key .. "@legacy")
         existing = nil
     end
-    local unitVal, src, stale, saleRate, meta, quote = sessionPrice(existing, itemLink, itemID)
+    local unitVal, src, stale, saleRate, meta, quote = state.sessionPrice(existing, itemLink, itemID)
 
     local minQ = (ns.db and ns.db.prices and ns.db.prices.minQuality) or 0
     if existing and existing.pendingQualityCheck and meta then
@@ -2700,18 +1917,18 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed, valueO
             zoneCounts = {},
             pendingQualityCheck = (meta == nil) and true or nil,
         }
-        if needsLooter(meta, itemLink, itemID) then
+        if state.needsLooter(meta, itemLink, itemID) then
             rememberLooter(s, entry, ns.CharKey(), ns.Disenchant.IsEnchanter())
         end
         s.items[key] = entry
         countCombineRow(itemID, 1)
     end
     if not existing or itemLink ~= entry.link then checkRuleVariant(entry, itemLink, meta) end
-    rememberPriceData(s, entry, meta)
+    state.rememberPriceData(s, entry, meta)
     -- A quest reward can arrive via PUSHED anywhere. Keep the session
     -- value, but it proves neither a dungeon visit nor permission to sell.
     local serial = followup and followup.run or (activeRun and runSerial(s, activeRun))
-    if meta and not meetsQualityFilter(itemID, meta.quality, minQ) then
+    if meta and not state.meetsQualityFilter(itemID, meta.quality, minQ) then
         entry.filteredCount = (entry.filteredCount or 0) + qty
         if entry.count == 0 then
             entry.quality, entry.unitValue, entry.source, entry.stale = meta.quality, unitVal, src, stale
@@ -2734,12 +1951,12 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed, valueO
         if prevPending then
             oldPending = oldCount
         else
-            oldFixed, oldEst = splitValue(entry, oldCount, entry.soldCount, entry.soldCopper)
-            oldRuneCount, oldRuneCopper = demonicRunePart(entry, oldEst)
+            oldFixed, oldEst = state.splitValue(entry, oldCount, entry.soldCount, entry.soldCopper)
+            oldRuneCount, oldRuneCopper = state.demonicRunePart(entry, oldEst)
         end
     end
     if not meta and itemID then
-        pendingItemLoads[itemID] = true
+        state.waitForPrice(entry)
         entry.pendingDropAlertQty = (entry.pendingDropAlertQty or 0) + qty
     end
     entry.count = oldCount + qty
@@ -2747,14 +1964,13 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed, valueO
     if quote then ns.Prices.RememberQuotes(entry, quote) end
     entry.source = src
     if entry.missingVisit and not entry.missingPrice then
-        settleVisit(ns.db.run, key)
+        state.settleVisit(ns.db.run, key)
     end
     entry.stale = stale
     entry.saleRate = saleRate
     entry.lastAt = now
     s.dropSerial = (s.dropSerial or 0) + 1
     entry.lastSerial = s.dropSerial
-    perf.latestDirty = true
 
     table.insert(s.recent, 1, {
         key = key,
@@ -2782,9 +1998,9 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed, valueO
             newPending = entry.count
             entry.totalValue = entry.unitValue * entry.count
         else
-            newFixed, newEst = splitValue(entry, entry.count, entry.soldCount, entry.soldCopper)
+            newFixed, newEst = state.splitValue(entry, entry.count, entry.soldCount, entry.soldCopper)
             entry.totalValue = newFixed + newEst
-            newRuneCount, newRuneCopper = demonicRunePart(entry, newEst)
+            newRuneCount, newRuneCopper = state.demonicRunePart(entry, newEst)
         end
         s.vendorCopper = s.vendorCopper + (newFixed - oldFixed)
         s.ahEstCopper = s.ahEstCopper + (newEst - oldEst)
@@ -2794,7 +2010,7 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed, valueO
         s.pendingCount = s.pendingCount + (newPending - oldPending)
         if not priceSame then
             for _, row in ipairs(s.recent) do
-                if row.key == key then updateRecentPrice(row, entry) end
+                if row.key == key then state.updateRecentPrice(row, entry) end
             end
             if ns.db.run then ns.db.run.liveItems = nil end
             if ns.db.parkedRuns then
@@ -2804,7 +2020,7 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed, valueO
             ns.db.run.liveItems = nil
         end
     else
-        recomputeItemTotal(s)
+        state.recomputeItemTotal(s)
         priceSame = false
     end
     if activeRun then
@@ -2817,8 +2033,8 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed, valueO
                 activeRun.livePending = (activeRun.livePending or 0) + qty
             else
                 local sale = activeRun.sold and activeRun.sold[key]
-                local oldF, oldE = splitValue(entry, oldRunCnt, sale and sale.count, sale and sale.copper)
-                local newF, newE = splitValue(entry, newRunCnt, sale and sale.count, sale and sale.copper)
+                local oldF, oldE = state.splitValue(entry, oldRunCnt, sale and sale.count, sale and sale.copper)
+                local newF, newE = state.splitValue(entry, newRunCnt, sale and sale.count, sale and sale.copper)
                 activeRun.liveItems = activeRun.liveItems + (newF + newE - oldF - oldE)
                 activeRun.liveVendor = activeRun.liveVendor + (newF - oldF)
             end
@@ -2826,37 +2042,14 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed, valueO
             activeRun.liveItems = nil
         end
     elseif followup and followup.finished then
-        addLateRoll(followup.finished, entry, qty)
+        state.addLateRoll(followup.finished, entry, qty)
     end
-    if not perf.sortedDirty and perf.sortedSession == s then
-        local arr = perf.sorted
-        local idx
-        if existing and oldCount > 0 then
-            for i = 1, #arr do
-                if arr[i] == entry then idx = i; break end
-            end
-            if not idx then perf.sortedDirty = true end
-        else
-            idx = #arr + 1
-            arr[idx] = entry
-        end
-        if idx then
-            while idx > 1 and sortItemsByValue(arr[idx], arr[idx - 1]) do
-                arr[idx], arr[idx - 1] = arr[idx - 1], arr[idx]
-                idx = idx - 1
-            end
-            local n = #arr
-            while idx < n and sortItemsByValue(arr[idx + 1], arr[idx]) do
-                arr[idx], arr[idx + 1] = arr[idx + 1], arr[idx]
-                idx = idx + 1
-            end
-        end
-    end
+    state.rowChanged(entry)
     if not followup and not isPushed then Tracker.MarkRunActivity() end
     local entryRule = ns.Prices.GetEntryRule(entry)
     local isVndRule = entryRule and entryRule.mode == "vendor"
     if meta and not isVndRule and not (existing and existing.forcedVendor) then
-        maybeEmitBigDrop(entry.name, entry.quality, entry.icon, qty, unitVal * qty, src)
+        state.maybeEmitBigDrop(entry.name, entry.quality, entry.icon, qty, unitVal * qty, src)
     end
     -- Most loot messages precede a single delayed bag event. Nothing in
     -- the bags can be acted on yet unless the matching slot arrived first.
@@ -2864,7 +2057,7 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed, valueO
         ns.Emit("SESSION_ITEMS_CHANGED")
     end
     ns.Emit("LOOT_ADDED", entry, qty)
-    emitTrackerUpdated()
+    state.emitTrackerUpdated("loot")
 end
 
 local function monoNow()
@@ -2880,7 +2073,7 @@ local function isNonFarmUIActive()
 end
 
 local function checkConsumablesDiff()
-    local s = ensureSession()
+    local s = state.ensureSession()
     if not s.running or not ns.db.prices.deductConsumables then
         consumableSnap = nil
         return false
@@ -2981,8 +2174,8 @@ local function evaluateStandaloneDropAlert(itemLink, itemID, qty)
         return
     end
     local minQ = (ns.db and ns.db.prices and ns.db.prices.minQuality) or 0
-    if not meetsQualityFilter(itemID, meta.quality, minQ) then return end
-    maybeEmitBigDrop(meta.name, meta.quality, meta.icon, qty, unitVal * qty, src)
+    if not state.meetsQualityFilter(itemID, meta.quality, minQ) then return end
+    state.maybeEmitBigDrop(meta.name, meta.quality, meta.icon, qty, unitVal * qty, src)
 end
 
 -- The clock stays paused in town. Only a container opened from this
@@ -3020,7 +2213,7 @@ local ROLL_GRACE = 3
 local function watchRoll(_, id, rollTime, handle)
     local s, run = ns.db.session, ns.db.run
     if not ns.PlainNum(id) then return end
-    rolls[id] = nil
+    state.rolls[id] = nil
     if not (s and s.running and run and ns.PlainNum(rollTime) and rollTime >= 0 and GetLootRollItemLink) then return end
     local ok, link = pcall(GetLootRollItemLink, id)
     if not ok or not ns.PlainStr(link) or not link:find("|Hitem:", 1, true) then return end
@@ -3030,8 +2223,8 @@ local function watchRoll(_, id, rollTime, handle)
         if read and ns.PlainNum(count) and count > 0 then quantity = count end
     end
     local now = ns.Now()
-    for token, roll in pairs(rolls) do if roll.expires < now then rolls[token] = nil end end
-    rolls[id] = {
+    for token, roll in pairs(state.rolls) do if roll.expires < now then state.rolls[token] = nil end end
+    state.rolls[id] = {
         session = s, key = Tracker.LootKey(link), zone = "inst:" .. run.key,
         run = runSerial(s, run), roll = true, expires = now + rollTime / 1000 + ROLL_GRACE,
         handle = ns.PlainNum(handle) and handle or nil, quantity = quantity,
@@ -3043,22 +2236,22 @@ end
 -- open bag item, and never infer an unknown stack size from chat alone.
 local function matchingRoll(s, key, qty, confirming, confirmedOnly)
     local now, best = ns.Now()
-    for token, roll in pairs(rolls) do
+    for token, roll in pairs(state.rolls) do
         if roll.expires < now then
-            rolls[token] = nil
+            state.rolls[token] = nil
         elseif roll.session == s and roll.key == key and (not confirming or not roll.won)
             and (not confirmedOnly or roll.won)
             and (roll.quantity == qty or (not roll.quantity and (confirming or qty == 1))) then
-            local chosen = rolls[best]
+            local chosen = state.rolls[best]
             if not chosen or (roll.won and not chosen.won)
                 or (roll.won == chosen.won and token < best) then best = token end
         end
     end
-    if best then return rolls[best], best end
+    if best then return state.rolls[best], best end
 end
 
 local function rollWon(_, link, qty)
-    if not next(rolls) or not ns.PlainStr(link) or not ns.PlainNum(qty) or qty <= 0 then return end
+    if not next(state.rolls) or not ns.PlainStr(link) or not ns.PlainNum(qty) or qty <= 0 then return end
     local roll = matchingRoll(ns.db.session, Tracker.LootKey(link), qty, true)
     if roll then roll.won, roll.quantity = true, qty end
 end
@@ -3066,7 +2259,7 @@ end
 local function rollsComplete(_, handle)
     if not ns.PlainNum(handle) then return end
     local limit = ns.Now() + ROLL_GRACE
-    for _, roll in pairs(rolls) do
+    for _, roll in pairs(state.rolls) do
         if roll.handle == handle then roll.expires = math.min(roll.expires, limit) end
     end
 end
@@ -3080,8 +2273,8 @@ function Tracker.AwaitingLoot(s, key, rollOnly)
     if not s.running and not isBetweenFarms(s) then return false end
     local now = ns.Now()
     if not rollOnly and liveContainer(s, now) then return true end
-    for token, roll in pairs(rolls) do
-        if roll.expires < now then rolls[token] = nil
+    for token, roll in pairs(state.rolls) do
+        if roll.expires < now then state.rolls[token] = nil
         elseif roll.session == s and (not key or key == roll.key) then return true end
     end
     return false
@@ -3138,8 +2331,8 @@ local function reconstructItemOrigin(s, key, entry, need)
     if activeRun and activeRun.items and (activeRun.items[key] or 0) >= need then
         return { zone = activeRun.key and ("inst:" .. activeRun.key) or nil, run = activeRun.lootSerial }
     end
-    if pendingMap and pendingMap.items and (pendingMap.items[key] or 0) >= need then
-        return { zone = nil, run = pendingMap.lootSerial }
+    if state.pendingMap and state.pendingMap.items and (state.pendingMap.items[key] or 0) >= need then
+        return { zone = nil, run = state.pendingMap.lootSerial }
     end
     if type(entry.zoneCounts) == "table" then
         local bestZone
@@ -3269,7 +2462,7 @@ local function combineDestination(matches)
     local activeRun = ns.db and ns.db.run
     local activeSerial = activeRun and activeRun.lootSerial
     local activeZone = activeRun and activeRun.key and ("inst:" .. activeRun.key) or nil
-    local pendingSerial = pendingMap and pendingMap.lootSerial
+    local pendingSerial = state.pendingMap and state.pendingMap.lootSerial
     local bestZone, bestRun = nil, nil
     for i = 1, #matches do
         local origin = matches[i].origin
@@ -3309,7 +2502,7 @@ local function amendFinishedRunDelta(hist, deltaCopper, deltaConfirmed)
     if (hist.pendingCount or 0) == 0 then hist.countedCopper = hist.copper end
     hist.copper = math.max(0, (hist.copper or 0) + deltaCopper)
     hist.confirmed = math.max(0, math.min(hist.copper, (hist.confirmed or 0) + deltaConfirmed))
-    commitRunValue(hist)
+    state.commitRunValue(hist)
 end
 
 local function removeDeferredInput(hist, entry, qty)
@@ -3328,7 +2521,7 @@ local function removeDeferredInput(hist, entry, qty)
     end
     if #hist.pendingItems == 0 then
         hist.pendingItems = nil
-        commitRunValue(hist)
+        state.commitRunValue(hist)
     end
     return rem < qty
 end
@@ -3361,7 +2554,7 @@ local function applyCombine(s, link, id, qty, matches)
                     if frozen.count <= 0 then hist.combineValues[m.key] = nil end
                     if not next(hist.combineValues) then hist.combineValues = nil end
                 elseif not entry.pendingQualityCheck then
-                    local f, e = splitValue(entry, m.qty)
+                    local f, e = state.splitValue(entry, m.qty)
                     total, fixed = f + e, f
                 end
                 finishedDeductions[#finishedDeductions + 1] = {
@@ -3421,7 +2614,7 @@ end
 local function tryFinishPendingCombine()
     local cast = pendingCombine
     if not cast then return end
-    local s = ensureSession()
+    local s = state.ensureSession()
     if cast.session ~= s or monoNow() > cast.expires then
         pendingCombine = nil
         return
@@ -3452,7 +2645,7 @@ local function onCombineSpell(event, unit, castGUID, spellID)
     local guid = ns.PlainStr(castGUID) and castGUID ~= "" and castGUID or nil
     if event == "UNIT_SPELLCAST_SENT" or event == "UNIT_SPELLCAST_START" then
         if pendingCombine and guid and pendingCombine.guid == guid then return end
-        local s = ensureSession()
+        local s = state.ensureSession()
         if not s or (not s.running and not s.startedAt) then return end
         local recipe = COMBINE_RECIPES[resultID]
         local matches = matchCombineInputs(s, recipe, 1)
@@ -3476,7 +2669,7 @@ local function onCombineSpell(event, unit, castGUID, spellID)
     elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
         local cast = pendingCombine
         if not cast or cast.spellID ~= spellID or (cast.guid and guid and cast.guid ~= guid) then return end
-        if cast.session ~= ensureSession() then pendingCombine = nil; return end
+        if cast.session ~= state.ensureSession() then pendingCombine = nil; return end
         cast.succeeded = true
         cast.expires = monoNow() + 4
         tryFinishPendingCombine()
@@ -3491,7 +2684,7 @@ end
 local function lootSource(s, link, id, qty)
     local container = openLoot and liveContainer(s, ns.Now())
     local roll, token
-    if next(rolls) and not ns.LootIdentity.Blocked(true) then
+    if next(state.rolls) and not ns.LootIdentity.Blocked(true) then
         local itemLoot = ns.Lockouts.IsItemLoot()
         roll, token = matchingRoll(s, Tracker.LootKey(link, id), qty, false, container or itemLoot)
         -- A fresh pull can drop the same thing as an outstanding roll.
@@ -3506,14 +2699,14 @@ local function lootSource(s, link, id, qty)
     -- A spellbook cast can finish with the merchant already open.
     if not (roll and roll.won) and not ns.LootIdentity.Blocked(true)
         and ns.Disenchant.CaptureMaterial(s, link, id, qty) then return nil, true end
-    if roll then rolls[token] = nil end
+    if roll then state.rolls[token] = nil end
     return roll or container
 end
 
 function Tracker.OnChatLoot(msg)
     local link, id, qty, isPushed, isCreated = Tracker.ParseSelfLoot(msg)
     if not link or not qty or qty <= 0 then return end
-    local s = ensureSession()
+    local s = state.ensureSession()
     if isCreated then
         if COMBINE_RECIPES[id] then
             handleCombinedItem(s, link, id, qty)
@@ -3544,10 +2737,10 @@ function Tracker.OnChatLoot(msg)
         Tracker.StartSession()
     end
     if not isPushed and not followup then ns.Lockouts.OnActivity("loot") end
-    if not s.running and pendingMap and pendingMap.auto and not isPushed and not followup and not ns.Lockouts.IsItemLoot() then
-        local drops = pendingMap.drops or {}
+    if not s.running and state.pendingMap and state.pendingMap.auto and not isPushed and not followup and not ns.Lockouts.IsItemLoot() then
+        local drops = state.pendingMap.drops or {}
         drops[#drops + 1] = { link = link, id = id, qty = qty }
-        pendingMap.drops = drops
+        state.pendingMap.drops = drops
         return
     end
     if s.running or (followup and isBetweenFarms(s)) then
@@ -3563,7 +2756,7 @@ end
 function Tracker.OnChatMoney(msg)
     local copper = Tracker.ParseLootMoney(msg)
     if copper <= 0 then return end
-    local s = ensureSession()
+    local s = state.ensureSession()
     settleAfk(s)
     local container = openLoot and liveContainer(s, ns.Now())
     if container then
@@ -3573,7 +2766,7 @@ function Tracker.OnChatMoney(msg)
         if not s.running and canAutoResumeOnLoot(s) then Tracker.StartSession() end
         ns.Lockouts.OnActivity("loot")
         if not s.running then
-            if pendingMap and pendingMap.auto then pendingMap.coins = (pendingMap.coins or 0) + copper end
+            if state.pendingMap and state.pendingMap.auto then state.pendingMap.coins = (state.pendingMap.coins or 0) + copper end
             return
         end
     end
@@ -3583,7 +2776,7 @@ function Tracker.OnChatMoney(msg)
     s.rawCopper = s.rawCopper + copper
     if zk then s.zoneRaw[zk] = (s.zoneRaw[zk] or 0) + copper end
     if run then run.rawCopper = (run.rawCopper or 0) + copper end
-    emitTrackerUpdated()
+    state.emitTrackerUpdated()
 end
 
 local function readRepairCost()
@@ -3718,9 +2911,9 @@ end
 function Tracker.AddRepairCost(copper)
     if not ns.PlainNum(copper) or copper <= 0 then return end
     clearAutoStart()
-    local s = ensureSession()
+    local s = state.ensureSession()
     s.repairCopper = s.repairCopper + floor(copper + 0.5)
-    emitTrackerUpdated()
+    state.emitTrackerUpdated()
 end
 
 function Tracker.OnItemDataLoaded(itemID, success)
@@ -3731,7 +2924,7 @@ function Tracker.OnItemDataLoaded(itemID, success)
         return
     end
     if not success then return end
-    local waiting = pendingItemLoads[itemID]
+    local waiting = state.pendingItemLoads[itemID]
     local standalone = pendingStandaloneAlerts[itemID]
     local darkProxyRefresh = false
     if itemID == ns.Prices.DARK_RUNE_ID and ns.db and ns.db.prices and ns.db.prices.demonicRuneAsDarkRune == true then
@@ -3752,10 +2945,10 @@ function Tracker.OnItemDataLoaded(itemID, success)
     -- remembered from before they were ready gets replaced.
     ns.Prices.InvalidateCache()
     if darkProxyRefresh then
-        pendingItemLoads[itemID] = nil
+        state.pendingItemLoads[itemID] = nil
         Tracker.RevalueAllItems(false)
     elseif waiting then
-        pendingItemLoads[itemID] = nil
+        state.pendingItemLoads[itemID] = nil
         Tracker.RevalueAllItems(true, itemID)
     end
     if standalone then
@@ -3768,8 +2961,8 @@ function Tracker.OnItemDataLoaded(itemID, success)
             pendingStandaloneAlerts[itemID] = nil
             local isVndRule = ns.Prices.IsVendorValued(itemID, Tracker.ItemKey(standalone.link, itemID))
             local minQ = (ns.db and ns.db.prices and ns.db.prices.minQuality) or 0
-            if not isVndRule and meetsQualityFilter(itemID, meta.quality, minQ) then
-                maybeEmitBigDrop(meta.name, meta.quality, meta.icon, standalone.qty, unitVal * standalone.qty, src)
+            if not isVndRule and state.meetsQualityFilter(itemID, meta.quality, minQ) then
+                state.maybeEmitBigDrop(meta.name, meta.quality, meta.icon, standalone.qty, unitVal * standalone.qty, src)
             end
         end
     end
@@ -3785,7 +2978,7 @@ local function elapsedTime(s, now)
 end
 
 function Tracker.GetElapsed(now)
-    return elapsedTime(ensureSession(), now)
+    return elapsedTime(state.ensureSession(), now)
 end
 
 local function sessionHasData(s, elapsed, gross)
@@ -3815,11 +3008,11 @@ local function liveRates(s, now)
 end
 
 function Tracker.GetLiveRates(now)
-    return liveRates(ensureSession(), now)
+    return liveRates(state.ensureSession(), now)
 end
 
 function Tracker.FillStats(dst, now)
-    local s = ensureSession()
+    local s = state.ensureSession()
     local running, elapsed, gph, netGph, gross, net, hasData, ahEst, autoPause, costs = liveRates(s, now)
     local raw = s.rawCopper or 0
     local sales = s.salesCopper
@@ -3867,448 +3060,6 @@ function Tracker.GetSessionDotState()
     local gross = (s.rawCopper or 0) + (s.itemCopper or 0)
     if s.autoPauseReason ~= nil or sessionHasData(s, s.elapsed or 0, gross) then return "paused" end
     return "ready"
-end
-
-function Tracker.GetSortedItems()
-    local s = ensureSession()
-    if not perf.sortedDirty and perf.sortedSession == s then
-        return perf.sorted
-    end
-    local out = perf.sorted
-    local prevN = #out
-    local n = 0
-    for _, entry in pairs(s.items) do
-        if entry.count > 0 then
-            n = n + 1
-            out[n] = entry
-        end
-    end
-    for i = n + 1, prevN do out[i] = nil end
-    if n > 1 then table.sort(out, sortItemsByValue) end
-    perf.sortedSession = s
-    perf.sortedDirty = false
-    perf.latestDirty = true
-    return out
-end
-
--- The same rows with the newest drop on top.
-function Tracker.GetLatestItems()
-    local src = Tracker.GetSortedItems()
-    local out = perf.latest
-    if not perf.latestDirty and #out == #src then return out end
-    for i = 1, math.max(#src, #out) do out[i] = src[i] end
-    if #out > 1 then table.sort(out, sortItemsByLatest) end
-    perf.latestDirty = false
-    return out
-end
-
--- ---------------------------------------------------------------------------
--- Instance Run Timer & Personal Best (PB) comparison per instance
--- ---------------------------------------------------------------------------
-local function instanceKey(instID, name)
-    if ns.PlainNum(instID) and instID > 0 then
-        return tostring(instID)
-    end
-    return tostring(name or "instance")
-end
-
-function Tracker.MarkRunActivity()
-    perf.doorResume = nil
-    perf.autoStartAgain = nil -- a pull or a corpse proves we were let in
-    if pendingMap then return end
-    local r = ns.db and ns.db.run
-    if r and not r.corpsePaused and not ns.Lockouts.IsItemLoot() then
-        r.hadActivity = true
-        -- Ready times the entire dungeon. A stopped clock during a pull
-        -- cannot supply a full run time even if the player resumes later.
-        if r.sessionPaused then r.missedActivity = true end
-        if not (ns.db.session and ns.db.session.running) then r.measured = false end
-    end
-end
-
-function Tracker.StartRun(instID, name, now, returning)
-    if not ns.db then ns.InitDB() end
-    perf.quietExit = nil
-    local t = now or ns.Now()
-    local s = ns.db.session
-    local startPaused = (type(s) == "table" and not s.running and (s.startedAt ~= nil or s.autoPauseReason ~= nil))
-    local owner, startChar = ns.CharKey()
-    local cur = ns.Lockouts.GetCurrentInstance()
-    ns.db.run = {
-        visit = cur and cur.instanceID == instID and cur.visit or nil,
-        key = instanceKey(instID, name),
-        instanceID = instID or 0,
-        name = name or "Instance",
-        char = startChar,
-        owner = owner,
-        measured = s and s.running == true or false,
-        elapsed = 0,
-        resumedAt = (not startPaused) and t or nil,
-        hadActivity = false,
-        corpsePaused = false,
-        sessionPaused = startPaused and true or false,
-        rawCopper = 0,
-        frozenItemCopper = 0,
-        items = {},
-    }
-    if returning then
-        ns.RunReview.Resume(ns.db.run)
-        ns.db.run.returnedAt = ns.Now()
-        settleVisit(ns.db.run)
-        pbFlashUntil = 0
-    end
-    emitTrackerUpdated()
-end
-
-function Tracker.PauseRunForCorpse(now)
-    if not ns.db or type(ns.db.run) ~= "table" then return end
-    local r = ns.db.run
-    local t = now or ns.Now()
-    if ns.PlainNum(r.resumedAt) and t >= r.resumedAt then
-        r.elapsed = (r.elapsed or 0) + (t - r.resumedAt)
-    end
-    r.resumedAt = nil
-    r.corpsePaused = true
-    emitTrackerUpdated()
-end
-
-function Tracker.ResumeRun(now)
-    if not ns.db or type(ns.db.run) ~= "table" then return end
-    local r = ns.db.run
-    r.loggedOutAt = nil
-    r.corpsePaused = false
-    if not r.resumedAt and not r.sessionPaused then
-        r.resumedAt = now or ns.Now()
-    end
-    emitTrackerUpdated()
-end
-
-local function recordRunTime(key, run, duration, t)
-    if run.missedActivity or run.noRecord then return nil, nil, false end
-    local rec = ns.db.bestRuns[key]
-    if type(rec) ~= "table" then
-        rec = { key = key }
-        ns.db.bestRuns[key] = rec
-    end
-    rec.name = run.name or rec.name or "Instance"
-    rec.lastSec = duration
-    local best, prevBest, isNewPB = ns.Routes.Record(rec, run, duration, t)
-    if run.continuation and not prevBest then isNewPB = false end
-    if prevBest and isNewPB and not (run.continuation and not run.hadActivity) then
-        pbFlashUntil = t + 12
-        if ns.L and ns.L.MSG_NEW_PB then
-            local diff = prevBest - duration
-            local diffStr = ns.FormatDurationShort and ns.FormatDurationShort(diff) or ns.FormatDuration(diff)
-            ns.Print(ns.L.MSG_NEW_PB:format(rec.name, ns.FormatDuration(duration), diffStr))
-        end
-    end
-    return best, prevBest, isNewPB
-end
-
-function Tracker.FinishRun(now, forceIfActivity)
-    if not ns.db or type(ns.db.run) ~= "table" then return false end
-    local run = ns.db.run
-    local t = now or ns.Now()
-    local live = (ns.PlainNum(run.resumedAt) and t >= run.resumedAt) and (t - run.resumedAt) or 0
-    local duration = math.floor((run.elapsed or 0) + live + 0.5)
-    ns.db.run = nil
-
-    local prev, index, slot = ns.RunReview.Previous(run)
-    local partial = duration < MIN_PB_SECONDS and not forceIfActivity
-    local extended = run.continuation and prev and not run.refused and duration > prev.duration
-    if (not run.hadActivity and not extended) or (run.continuation and not prev) or (partial and not slot) then
-        emitTrackerUpdated()
-        return false
-    end
-
-    local s = ensureSession()
-    local serial = run.lootSerial
-    local quiet = extended and not run.hadActivity and run.returnedAt and t - run.returnedAt <= 10
-        and ns.RunReview.QuietExit(run, prev)
-    local missing = prev and prev.ledger == ns.db.sessionSerial and prev.missing
-    if missing then run.missing = missing end
-    local frozenCombineValues = nil
-    if type(run.items) == "table" and s and type(s.items) == "table" then
-        for key, count in pairs(run.items) do
-            local entry = s.items[key]
-            if entry and entry.missingPrice and not entry.pendingQualityCheck then
-                local sale = run.sold and run.sold[key]
-                ns.RunReview.RememberMissing(run, key, entry, count - (sale and sale.count or 0))
-            end
-            if entry and count > 0 and (COMBINE_INPUT_ITEMS[entry.id] or entry.looter) and not entry.pendingQualityCheck then
-                local sale = run.sold and run.sold[key]
-                local soldCount = (sale and sale.count) or 0
-                local unsold = count - soldCount
-                if unsold > 0 then
-                    local fAll, eAll = splitValue(entry, count, soldCount, sale and sale.copper)
-                    local soldPaid = math.min(count, soldCount) > 0 and ((sale and sale.copper) or 0) or 0
-                    local totalUnsold = math.max(0, (fAll + eAll) - soldPaid)
-                    local fixedUnsold = math.max(0, fAll - soldPaid)
-                    frozenCombineValues = frozenCombineValues or {}
-                    frozenCombineValues[key] = { count = unsold, total = totalUnsold, fixed = fixedUnsold }
-                end
-            end
-        end
-    end
-    local runCopper, confirmed, pending = runTotals(run, s, true)
-    local measured = run.measured == true and not run.missedActivity
-    local serials
-    if prev then
-        if index then
-            ns.RunReview.Withdraw(prev, index)
-            ns.Routes.Withdraw(prev, run)
-        else
-            slot.partial = nil
-        end
-        runCopper, confirmed = runCopper + prev.copper, confirmed + prev.confirmed
-        pending = pending + prev.pendingCount
-        frozenCombineValues = ns.RunReview.MergeLoot(prev, run, frozenCombineValues)
-        if prev.ledger == ns.db.sessionSerial then
-            serials = prev.serials
-            if prev.lootSerial and serial then
-                serials = serials or {}
-                serials[prev.lootSerial] = true
-            end
-            serial = serial or prev.lootSerial
-        end
-        if not prev.partial or prev.ledger ~= ns.db.sessionSerial then
-            run.previousSession = prev.sessionStart or run.previousSession
-        end
-    end
-    local counted = prev and prev.countedSession
-    if not partial and not counted and measured and not run.previousSession and s.startedAt and t >= s.startedAt then
-        s.runsCompleted = (s.runsCompleted or 0) + 1
-        counted = true
-    end
-
-    local key = run.key or instanceKey(run.instanceID, run.name)
-    local lt = ensureLifetime()
-    local lzk = "inst:" .. key
-    local pb, prevBest, isNewPB
-    if not partial then
-        if measured and not run.excludedFromStats then
-            local lz = ensureZoneRec(lt, s, lzk)
-            lz.name = run.name or lz.name
-            lz.runs = (lz.runs or 0) + 1
-            lz.runSec = (lz.runSec or 0) + duration
-            if pending == 0 then addMeasuredRun(lz, duration, runCopper, confirmed, t, run.visit) end
-        end
-        pb, prevBest, isNewPB = recordRunTime(key, run, duration, t)
-    end
-
-    if type(ns.db.runHistory) ~= "table" then ns.db.runHistory = {} end
-    local _, fallbackChar = ns.CharKey()
-    local charName = (ns.PlainStr(run.char) and run.char ~= "") and run.char or fallbackChar
-    local hist = {
-        visit = run.visit, bosses = run.bosses, lastBoss = run.lastBoss, missedActivity = run.missedActivity,
-        partial = partial or nil, countedSession = counted, ledger = ns.db.sessionSerial, serials = serials,
-        key = key,
-        instanceID = run.instanceID or 0,
-        name = run.name or "Instance",
-        duration = duration,
-        copper = runCopper,
-        confirmed = confirmed,
-        measured = measured,
-        pendingCount = pending,
-        pendingItems = run.pendingItems,
-        excludedFromStats = run.excludedFromStats,
-        pb = pb,
-        isNewPB = isNewPB,
-        delta = prevBest and (duration - prevBest) or nil,
-        at = t,
-        char = charName,
-        owner = run.owner,
-        lootSerial = serial,
-        sessionStart = run.previousSession or s.startedAt,
-        -- New may be pressed mid-run. Only the new loot ledger owns this serial.
-        lootSessionStart = run.previousSession and serial and s.startedAt or nil,
-        combineValues = frozenCombineValues,
-        missing = run.missing,
-    }
-    if serial or prev then
-        for _, roll in pairs(rolls) do
-            if roll.session == s and roll.expires >= t and (roll.run == serial or (prev and roll.finished == prev)) then
-                roll.finished = hist
-            end
-        end
-    end
-    if quiet then
-        quiet.hist, quiet.rev = hist, ns.Routes.rev
-        perf.quietExit = quiet
-    end
-    if partial then
-        slot.partial = hist
-        emitTrackerUpdated()
-        return false
-    end
-    table.insert(ns.db.runHistory, 1, hist)
-    while #ns.db.runHistory > MAX_RUN_HISTORY do
-        local evicted = table.remove(ns.db.runHistory)
-        if quiet then quiet.evicted = evicted end
-    end
-
-    perf.bestDirty = true
-    perf.histDirty = true
-    ns.Emit("RUN_FINISHED", ns.db.runHistory[1])
-    emitTrackerUpdated()
-    return true
-end
-
-function Tracker.HasPBFlash(now)
-    if pbFlashUntil == 0 then return false end
-    if (now or ns.Now()) < pbFlashUntil then return true end
-    pbFlashUntil = 0
-    return false
-end
-
-function Tracker.GetLiveRunClock(now)
-    local t = now or ns.Now()
-    local pbFlash = pbFlashUntil > 0 and t < pbFlashUntil
-    local run = ns.db and ns.db.run
-    if type(run) ~= "table" then
-        return false, 0, nil, nil, false, pbFlash, nil
-    end
-    local resumed = run.resumedAt
-    local live = (type(resumed) == "number" and t >= resumed) and (t - resumed) or 0
-    local elapsed = max(0, (run.elapsed or 0) + live)
-    local rec = not run.missedActivity and ns.db.bestRuns and ns.Routes.LiveRow(ns.db.bestRuns[run.key], run)
-    local pb = rec and rec.bestSec or nil
-    local delta = pb and (elapsed - pb) or nil
-    return true, elapsed, pb, delta, (resumed == nil), pbFlash, run.key
-end
-
-function Tracker.FillRunState(dst, now)
-    local t = now or ns.Now()
-    local run = ns.db and ns.db.run
-    if type(run) ~= "table" then
-        dst.active = false
-        dst.pbFlash = t < pbFlashUntil
-        dst.key, dst.paused, dst.sessionPaused, dst.name, dst.instanceID = nil, nil, nil, nil, nil
-        dst.elapsed, dst.pb, dst.last, dst.avg, dst.count = nil, nil, nil, nil, nil
-        dst.delta, dst.pace, dst.copper, dst.confirmed, dst.pendingCount, dst.measured = nil, nil, nil, nil, nil, nil
-        return dst
-    end
-    local resumed = run.resumedAt
-    local live = (type(resumed) == "number" and t >= resumed) and (t - resumed) or 0
-    local elapsed = max(0, (run.elapsed or 0) + live)
-    local saved = not run.missedActivity and ns.db.bestRuns and ns.db.bestRuns[run.key]
-    local rec = saved and ns.Routes.LiveRow(saved, run)
-    local pb = rec and rec.bestSec or nil
-    local pace, delta = "first", nil
-    if pb then
-        delta = elapsed - pb
-        pace = (elapsed <= pb) and "ahead" or "behind"
-    end
-    local copper, confirmed, pending = runTotals(run, ns.db.session)
-    local prev = run.continuation and ns.RunReview.Previous(run)
-    if prev then
-        copper, confirmed, pending = copper + prev.copper, confirmed + prev.confirmed, pending + prev.pendingCount
-    end
-    dst.active = true
-    dst.key = run.key
-    dst.paused = (resumed == nil)
-    dst.sessionPaused = run.sessionPaused and true or false
-    dst.name = run.name
-    dst.instanceID = run.instanceID
-    dst.elapsed = elapsed
-    dst.pb = pb
-    dst.last = saved and saved.lastSec or nil
-    dst.avg = (rec and rec.count and rec.count > 0) and floor(rec.totalSec / rec.count + 0.5) or nil
-    dst.count = rec and rec.count or 0
-    dst.delta = delta
-    dst.pace = pace
-    dst.copper = copper
-    dst.confirmed = confirmed
-    dst.pendingCount = pending
-    dst.measured = run.measured == true
-    dst.pbFlash = t < pbFlashUntil
-    return dst
-end
-
-function Tracker.GetRunState(now)
-    return Tracker.FillRunState({}, now)
-end
-
-function Tracker.GetBestRuns()
-    if not ns.db or type(ns.db.bestRuns) ~= "table" then return {} end
-    if not perf.bestDirty and perf.bestRef == ns.db.bestRuns then return perf.bestRuns end
-    local out = {}
-    ns.Routes.AddRows(out)
-    if #out > 1 then table.sort(out, sortBestRuns) end
-    perf.bestRuns = out
-    perf.bestRef = ns.db.bestRuns
-    perf.bestDirty = false
-    return out
-end
-
-function Tracker.ClearBestRun(key, row)
-    if ns.db and ns.db.bestRuns and key then
-        ns.Routes.Clear(key, row)
-        perf.bestDirty = true
-        emitTrackerUpdated()
-    end
-end
-
-local function setSkipped(hist, skip, snapshot)
-    if not ns.Routes.SetSkipped(hist, skip, snapshot) then return end
-    if skip then
-        hist.kept = { pb = hist.pb, delta = hist.delta, isNewPB = hist.isNewPB }
-        hist.pb, hist.delta, hist.isNewPB = nil, nil, false
-        pbFlashUntil = 0
-    elseif type(hist.kept) == "table" then
-        hist.pb, hist.delta, hist.isNewPB = hist.kept.pb, hist.kept.delta, hist.kept.isNewPB
-        hist.kept = nil
-    end
-end
-
--- Take a listed run out of the best times by hand, or put it back.
-function Tracker.ToggleRunSkipped(hist)
-    local status = ns.Routes.Status(hist)
-    if not status then return false end
-    local skip = status ~= "skip"
-    local exit = perf.quietExit
-    local pending = exit and exit.rev == ns.Routes.rev and ns.Now() - exit.door <= 10
-    if pending and exit.routes and hist.key == exit.hist.key then
-        -- Apply the click to both possible outcomes of this transfer.
-        if hist == exit.hist then
-            setSkipped(exit.prior, skip, exit.routes)
-        else
-            ns.Routes.SetSkipped(hist, skip, exit.routes)
-        end
-    end
-    setSkipped(hist, skip)
-    if pending then exit.rev = ns.Routes.rev end
-    perf.bestDirty = true
-    emitTrackerUpdated()
-    return true
-end
-
-function Tracker.GetRunHistory()
-    if not ns.db or type(ns.db.runHistory) ~= "table" then return {} end
-    local src = ns.db.runHistory
-    if not perf.histDirty and perf.histRef == src and perf.histLen == #src and perf.histHead == src[1] then
-        return perf.runHist
-    end
-    local out, n = {}, 0
-    for i = 1, #src do
-        local rec = src[i]
-        if type(rec) == "table" and ns.PlainNum(rec.duration) then
-            n = n + 1
-            out[n] = rec
-        end
-    end
-    perf.runHist = out
-    perf.histRef, perf.histLen, perf.histHead = src, #src, src[1]
-    perf.histDirty = false
-    return out
-end
-
-function Tracker.ClearRunHistory()
-    if not ns.db then ns.InitDB() end
-    ns.db.runHistory = {}
-    for _, slot in ipairs(ns.db.lockouts) do slot.partial = nil end
-    perf.histDirty = true
-    emitTrackerUpdated()
 end
 
 -- ---------------------------------------------------------------------------
@@ -4498,8 +3249,8 @@ end
 function Tracker.OnLogout()
     clearAutoStart()
     local now = ns.Now()
-    local s = ensureSession()
-    flushActiveZoneTime(s, now)
+    local s = state.ensureSession()
+    state.flushActiveZoneTime(s, now)
     if s.running and ns.PlainNum(s.resumedAt) and now >= s.resumedAt then
         s.elapsed = (s.elapsed or 0) + (now - s.resumedAt)
     end
@@ -4555,9 +3306,10 @@ end
 
 function Tracker.OnLogin()
     local now = ns.Now()
-    local s = ensureSession()
+    local s = state.ensureSession()
     combineRows = {}
-    perf.sortedDirty, perf.bestDirty, perf.histDirty = true, true, true
+    state.clearLists()
+    perf.bestDirty, perf.histDirty = true, true
     clearAutoStart()
     restoreCharacterRun(s)
     -- Older sessions recorded the selected source but not separate evidence
@@ -4589,12 +3341,12 @@ function Tracker.OnLogin()
     end
     -- Rebuild event subscriptions for unresolved items, without re-pricing
     -- already valued drops using a bank alt's profession or price sources.
-    recomputeItemTotal(s)
+    state.recomputeItemTotal(s)
     if s.pendingCount > 0 or retryPrices then
         for _, entry in pairs(s.items) do entry.pendingDropAlertQty = nil end
         Tracker.RevalueAllItems(true)
     else
-        resolveSnapshots()
+        state.resolveSnapshots()
     end
     -- Silent persistence: ONLY resume if a session was actively running before logout!
     s.activeZoneSince = nil
@@ -4610,7 +3362,7 @@ function Tracker.OnLogin()
     lastMoney = nil
     Tracker.SnapshotConsumables()
 
-    emitTrackerUpdated()
+    state.emitTrackerUpdated()
 end
 
 -- A blank realm is not enough to transfer a character's bags. A matching
@@ -4681,16 +3433,16 @@ function Tracker.ReconcileLoginRun(now, checkExit)
         end
     end
 
-    emitTrackerUpdated()
+    state.emitTrackerUpdated()
 end
 
 -- Optional: a session that has not begun yet starts at the dungeon's door. One paused by hand
 -- stays paused, and one paused for rest or AFK resumes by itself anyway.
 local function autoStart(instID, enteredAt, awaitActivity, again)
     if awaitActivity then return end
-    local s = ensureSession()
+    local s = state.ensureSession()
     if ns.db.hud.autoStart ~= true or s.running or s.startedAt or s.autoPauseReason ~= nil then return end
-    if pendingMap and pendingMap.auto then pendingMap.started = true end
+    if state.pendingMap and state.pendingMap.auto then state.pendingMap.started = true end
     Tracker.StartSession()
     if instID then
         perf.autoStartSession = s
@@ -4705,7 +3457,7 @@ function Tracker.OnInstanceConfirmed(_, _)
 end
 
 function Tracker.OnEntryDenied(instID, enteredAt, now)
-    local s = ensureSession()
+    local s = state.ensureSession()
     local changed = false
     local returning = ns.db.run
     local recent = perf.quietExit
@@ -4718,7 +3470,7 @@ function Tracker.OnEntryDenied(instID, enteredAt, now)
         end
         ns.RunReview.RestoreTime(recent, s)
         perf.doorResume, perf.bestDirty, perf.histDirty = nil, true, true
-        emitTrackerUpdated()
+        state.emitTrackerUpdated()
     elseif returning and returning.continuation and not returning.hadActivity then
         returning.refused = true
         -- Only roll back a clock resumed automatically at this door.
@@ -4753,7 +3505,7 @@ function Tracker.OnEntryDenied(instID, enteredAt, now)
         ns.db.session = newSession(false, t)
         validatedSession = ns.db.session
         consumableSnap = nil
-        perf.sortedDirty = true
+        state.releaseSession()
         if ns.LootIdentity then ns.LootIdentity.Start(ns.db.session) end
         changed = true
     end
@@ -4763,12 +3515,12 @@ function Tracker.OnEntryDenied(instID, enteredAt, now)
         changed = true
     end
     if changed then
-        emitTrackerUpdated()
+        state.emitTrackerUpdated()
     end
 end
 
 ns.On("INSTANCE_ENTERED", function(instID, name, now, awaitActivity)
-    switchActiveZone(ensureSession(), now, "inst:" .. instanceKey(instID, name), name or "Instance", true)
+    switchActiveZone(state.ensureSession(), now, "inst:" .. state.instanceKey(instID, name), name or "Instance", true)
     Tracker.CheckIdleAutoPause(true, now)
     local r = ns.db and ns.db.run
     if type(r) == "table" and r.instanceID == instID and not r.corpsePaused and (r.resumedAt or r.sessionPaused) then
@@ -4782,7 +3534,7 @@ ns.On("INSTANCE_ENTERED", function(instID, name, now, awaitActivity)
 end)
 
 ns.On("INSTANCE_REENTERED", function(instID, name, now, previouslyActive)
-    switchActiveZone(ensureSession(), now, "inst:" .. instanceKey(instID, name), name or "Instance", true)
+    switchActiveZone(state.ensureSession(), now, "inst:" .. state.instanceKey(instID, name), name or "Instance", true)
     Tracker.CheckIdleAutoPause(true, now)
     local r = ns.db and ns.db.run
     if type(r) == "table" and r.instanceID == instID then
@@ -4796,7 +3548,7 @@ ns.On("INSTANCE_REENTERED", function(instID, name, now, previouslyActive)
 end)
 
 ns.On("INSTANCE_EXITED", function(_, _, _, now, isDeadOrGhost)
-    switchActiveZone(ensureSession(), now)
+    switchActiveZone(state.ensureSession(), now)
     if isDeadOrGhost then
         Tracker.PauseRunForCorpse(now)
     else
@@ -4817,7 +3569,7 @@ end)
 
 ns.On("TRACKER_UPDATED", function()
     if not perf.internalEmit then
-        perf.sortedDirty = true
+        state.clearLists()
         perf.bestDirty = true
         perf.histDirty = true
     end
@@ -4835,14 +3587,14 @@ ns.On("LOGIN_DATA", function()
             local visit = ns.Lockouts.GetCurrentInstance()
             Tracker.ReconcileLoginRun(now, visit and not visit.resetOffline and not visit.refused)
         end
-        switchActiveZone(ensureSession(), now)
+        switchActiveZone(state.ensureSession(), now)
         finishStaleRunOutside(now, true)
         Tracker.RefreshBagSpace()
         Tracker.SnapshotConsumables()
         Tracker.CheckIdleAutoPause()
         -- After teleports (e.g. Hearthstone/Portal to Orgrimmar), IsResting() can flip slightly
         -- after PLAYER_ENTERING_WORLD; schedule a single follow-up check only when auto-pause is on.
-        local curSess = ensureSession()
+        local curSess = state.ensureSession()
         if (curSess.running or curSess.autoPauseReason ~= nil)
             and ns.db and ns.db.hud and ns.db.hud.autoPauseIdle
             and C_Timer and type(C_Timer.After) == "function" then
@@ -4852,10 +3604,10 @@ ns.On("LOGIN_DATA", function()
                 end
             end)
         end
-        emitTrackerUpdated()
+        state.emitTrackerUpdated()
     end)
     ns.RegisterEvent("ZONE_CHANGED_NEW_AREA", function()
-        switchActiveZone(ensureSession(), ns.Now())
+        switchActiveZone(state.ensureSession(), ns.Now())
         Tracker.CheckIdleAutoPause()
     end)
     ns.RegisterEvent("ZONE_CHANGED", function()
@@ -4869,7 +3621,7 @@ ns.On("LOGIN_DATA", function()
     ns.RegisterEvent("LOOT_CLOSED", closeContainer)
     ns.RegisterEvent("PLAYER_LEAVING_WORLD", function()
         closeContainer()
-        pendingMap = nil
+        state.pendingMap = nil
         pendingCombine = nil
         inMerchant, inTrade, inMail, inBank, inAuction = false, false, false, false, false
         pendingRepairAmount, repairGraceUntil, lastMerchantSpend, repairAllQuote = 0, nil, nil, 0
@@ -4886,13 +3638,13 @@ ns.On("LOGIN_DATA", function()
     ns.RegisterEvent("START_LOOT_ROLL", watchRoll)
     ns.RegisterEvent("LOOT_ITEM_ROLL_WON", rollWon)
     ns.RegisterEvent("LOOT_ROLLS_COMPLETE", rollsComplete)
-    ns.RegisterEvent("CANCEL_LOOT_ROLL", function(_, id) if ns.PlainNum(id) then rolls[id] = nil end end)
-    ns.RegisterEvent("CANCEL_ALL_LOOT_ROLLS", function() rolls = {} end)
+    ns.RegisterEvent("CANCEL_LOOT_ROLL", function(_, id) if ns.PlainNum(id) then state.rolls[id] = nil end end)
+    ns.RegisterEvent("CANCEL_ALL_LOOT_ROLLS", function() state.rolls = {} end)
     ns.RegisterEvent("CHAT_MSG_MONEY", function(_, msg) Tracker.OnChatMoney(msg) end)
     ns.RegisterEvent("BAG_UPDATE_DELAYED", function()
         tryFinishPendingCombine()
         if Tracker.RefreshBagSpace() then
-            emitTrackerUpdated()
+            state.emitTrackerUpdated()
         end
     end)
     ns.RegisterEvent("PLAYER_FLAGS_CHANGED", function(_, unit)
@@ -4966,7 +3718,7 @@ end)
 ns.On("LOGIN", function()
     ns.RegisterEvent("BAG_UPDATE_DELAYED", function()
         if checkConsumablesDiff() then
-            emitTrackerUpdated()
+            state.emitTrackerUpdated()
         end
     end)
 end)
