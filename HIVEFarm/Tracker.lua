@@ -1504,7 +1504,7 @@ function Tracker.ForceVendorItem(key)
     if not entry then return end
     local meta = ns.Prices.GetItemMeta(entry.link, entry.id)
     state.rememberPriceData(s, entry, meta)
-    if not entry.forcedVendor then entry.autoVendor = entry.source == "VND" and not entry.stale end
+    if not entry.forcedVendor then entry.autoVendor = ns.Prices.PrefersVendor(entry.source, entry.stale, meta) end
     entry.forcedVendor = true
     if entry.vendorPrice ~= nil then
         entry.unitValue = entry.vendorPrice
@@ -3369,7 +3369,10 @@ function Tracker.OnLogin()
         if materials then
             entry.hadDE = true
         elseif entry.stale or (entry.source and entry.source ~= "VND") then
-            entry.hadQuote = true
+            -- Sessions from before 1.10.3 did not note how high the price was.
+            local market = entry.source and entry.source ~= "VND" and entry.source ~= "CUSTOM"
+            if market and ns.Prices.FarAboveVendor(entry.unitValue, entry.vendorPrice) then entry.hadQuote = "high" end
+            entry.hadQuote = entry.hadQuote or true
         end
         -- 0.9.7 had no receipt ledger. An unknown owner must not borrow
         -- the bank alt's profession during the first auction scan.

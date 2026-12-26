@@ -112,7 +112,7 @@ function ID.Record(guid, key, count)
         -- Pricing can change while the slot is locked or before the bag event.
         -- Only inherit evidence to withhold an action, never to authorize one.
         local entry = session.items[key]
-        if entry.hadQuote then record.hadQuote = true end
+        if entry.hadQuote then record.hadQuote = entry.hadQuote end
         if entry.hadDE then record.hadDE = true end
         return record
     end
@@ -705,7 +705,7 @@ local function combineStacks(current, key, target)
                 local donor = approved[guid]
                 record.parts = mergedParts(record, donor, moved)
                 record.count = record.count + moved
-                record.hadQuote = record.hadQuote or donor.hadQuote
+                record.hadQuote = donor.hadQuote == "high" and "high" or record.hadQuote or donor.hadQuote
                 record.hadDE = record.hadDE or donor.hadDE
                 markApprovedDirty(false)
             end

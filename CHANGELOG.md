@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.10.3
+
+### English
+
+- With an auction scan two days old or more, recipes, crafting materials and other loot that isn’t a weapon or armor stayed in your bags, even when that scan showed the auction house wasn’t worth it. Those now show up in the vendor offer, while anything that looked worth auctioning stays with you.
+
+### Deutsch
+
+- War dein AH-Scan mindestens zwei Tage alt, blieben Rezepte, Handwerksmaterialien und andere Beute außer Waffen und Rüstung in der Tasche, selbst wenn sich das AH laut diesem Scan nicht gelohnt hat. Die stehen jetzt im Verkaufsangebot beim Händler, und was sich im AH gelohnt hat, bleibt weiter bei dir.
+
+### 한국어
+
+- 경매장 검색 결과가 이틀 이상 지나면, 제조법이나 전문 기술 재료처럼 무기와 방어구가 아닌 전리품은 그 시세로 경매에 올릴 이유가 없어도 가방에 남아 있었습니다. 이제 이런 전리품은 상점 판매 목록에 나오고, 경매에 올릴 만했던 아이템은 그대로 남겨 둡니다.
+
 ## 1.10.2
 
 ### English

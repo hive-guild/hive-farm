@@ -3103,7 +3103,7 @@ test("A fresh quote can clear farmed recipes, miscellaneous items and trade good
     local ahPrices = {
         [cheapRecipe]      = { price = 2400, age = 0 },  -- fresh AH < vendor (25s) -> confirmed vendor
         [noAHRecipe]       = nil,                        -- NO AH listing -> MUST stay protected!
-        [staleRecipe]      = { price = 2000, age = 5 },  -- stale AH (>= 2 days) -> MUST stay protected!
+        [staleRecipe]      = { price = 2000, age = 5 },  -- old scan already below vendor -> vendor
         [rareCheapRecipe]  = { price = 4025, age = 0 },  -- blue recipe 40s 25c vs 40s vendor (+0.6%) -> confirmed vendor!
         [bopRecipe]        = { price = 2000, age = 0 },  -- BoP recipe -> MUST stay protected!
         [miscJunk]         = { price = 1200, age = 0 },  -- fresh AH == vendor -> confirmed vendor
@@ -3143,8 +3143,8 @@ test("A fresh quote can clear farmed recipes, miscellaneous items and trade good
     env.FireEvent("MERCHANT_SHOW")
 
     local cands, totalVal = ns.BagActions.GetMerchantQueue()
-    eq(#cands, 6, "all new drops with confirmed low prices qualify across item classes")
-    eq(totalVal, 14100, "six qualifying stacks pay 1g 41s")
+    eq(#cands, 7, "all new drops with confirmed low prices qualify across item classes")
+    eq(totalVal, 16600, "seven qualifying stacks pay 1g 66s")
     local ids = {}
     for i = 1, #cands do ids[cands[i].id] = true end
     eq(ids[40001], true, "cheap green recipe with fresh AH <= vendor included")
@@ -3152,7 +3152,7 @@ test("A fresh quote can clear farmed recipes, miscellaneous items and trade good
     eq(ids[40006], true, "white Misc->Junk with fresh AH <= vendor included")
     eq(ids[40010], true, "near-vendor margin recipe (+3.3% / +1s 33c net) included")
     eq(ids[40002], nil, "unlisted recipe protected")
-    eq(ids[40003], nil, "stale-AH recipe protected")
+    eq(ids[40003], true, "recipe with an old AH price below vendor included")
     eq(ids[40005], nil, "BoP recipe protected")
     eq(ids[40007], true, "confirmed below-vendor misc item included")
     eq(ids[40008], true, "confirmed below-vendor trade goods included")

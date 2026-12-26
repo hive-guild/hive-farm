@@ -145,13 +145,19 @@ local function holdForValue(link, id, meta, bound, record, entry, refreshedQuote
     if not live or not live.saleDataReady or live.sellPrice ~= meta.sellPrice then return "waiting" end
     if q.priceRule == "market" or q.priceRule == "custom" or q.priceRule == "vendor" then return "protected" end
     ns.Prices.RememberQuotes(record, q)
+    -- The row hands its evidence to every receipt, so it needs the latest.
+    if entry then entry.hadQuote = record.hadQuote or entry.hadQuote end
     local reviewPrice
     if not bound then
-        if q.stale or q.marketStale then return "unknown" end
+        local old = q.stale or q.marketStale
+        -- An old scan that already lost to the vendor settles recipes, materials
+        -- and the like. Gear prices swing too much, and a higher old price still protects.
+        if old and (gear or q.missingAuction or q.saleValue > meta.sellPrice or record.hadQuote == "high"
+            or ns.Prices.OtherSourceHigher(link, id, meta.sellPrice, refreshedQuotes)) then return "unknown" end
         if q.saleValue > meta.sellPrice then return "better" end
         -- A current quote below the vendor threshold counts for all tradeable
         -- classes. An outage must never downgrade a prior quote into a sale.
-        if not q.hasQuote then
+        if not q.hasQuote and not old then
             if record.hadQuote then return "unknown" end
             -- Missing listings need consent for this visit. A material
             -- estimate can still rule out a green item before it is shown.
@@ -311,13 +317,14 @@ local function carryOffer(s, owner, guid, row)
     if rule and (rule.mode == "market" or rule.mode == "custom" or (rule.mode == "vendor" and not rule.sell)) then return end
     local manual = ns.Prices.IsVendorOverride(entry.id, variant)
     -- Either a live offer or an updated vendor valuation can preserve
-    -- the receipt. Only fresh prices on the owner can release it for sale.
-    local eligible = entry.source == "VND" and not entry.stale
+    -- the receipt. Only the owner's own price check can release it for sale.
+    local eligible = ns.Prices.PrefersVendor(entry.source, entry.stale,
+        entry.stale and ns.Prices.GetItemMeta(entry.link, entry.id))
     if entry.forcedVendor then eligible = entry.autoVendor end
     if not manual and not row.vendorOffer and not eligible then return end
     candidates.getPendingVendor(true, owner)[guid] = {
         guid = guid, key = variant, id = entry.id, stackCount = row.count, manual = manual,
-        hadQuote = row.hadQuote or entry.hadQuote, hadDE = row.hadDE or entry.hadDE,
+        hadQuote = entry.hadQuote or row.hadQuote, hadDE = row.hadDE or entry.hadDE,
     }
 end
 

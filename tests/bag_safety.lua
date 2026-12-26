@@ -931,7 +931,7 @@ return function(test, eq, boot)
             local button = e.HIVEFarmMerchantSellBtn
             local review = button.label:GetText() == n.L.MERCHANT_REVIEW_PRICE
             eq(review, when == "noSource", when)
-            eq(row.hadQuote, when ~= "noSource" or nil, when)
+            eq(row.hadQuote, when == "low" or when ~= "noSource" and "high" or nil, when)
             eq(row.quality, meta.quality, when)
             eq(row.source, (when == "noSource" or when == "low") and "VND" or "ATR", when)
             eq(row.totalValue, 0, when)
@@ -5191,6 +5191,153 @@ return function(test, eq, boot)
         n.Prices.RememberQuotes = remember
         stale = true
         eq(#n.BagActions.ScanMerchant(),0,"new scan does not reuse expired material quote")
+    end)
+
+    test("An old auction price below the vendor sells recipes and materials but never gear", function()
+        for _, class in ipairs({ 9, 7, 0, 4 }) do
+            for _, mode in ipairs({ "below", "margin", "above", "lost", "unknownAge", "rises" }) do
+                local e, n, b = setup(false)
+                local api, meta = e.Auctionator.API.v1, e.state.items[10002]
+                meta.classID, meta.quality, meta.bindType = class, 3, class == 4 and 2 or 0
+                local vendor = meta.sellPrice
+                local price = mode == "above" and vendor * 2 or mode == "margin" and math.floor(vendor * 1.07) or vendor - 1
+                api.GetAuctionPriceByItemLink = function() return price end
+                api.GetAuctionAgeByItemLink = function() return mode ~= "unknownAge" and 3 or nil end
+                n.Tracker.StartSession()
+                b[1] = gear()
+                receipt(e)
+                e.FireEvent("BAG_UPDATE_DELAYED")
+                if mode == "lost" then price = nil end
+                e.FireEvent("MERCHANT_SHOW")
+                local sells = class ~= 4 and mode ~= "above" and mode ~= "lost"
+                local label = class .. " " .. mode
+                eq(#n.BagActions.GetMerchantQueue(), sells and 1 or 0, label)
+                if mode == "rises" then price, sells = vendor * 2, false end
+                e.HIVEFarmMerchantSellBtn:Click()
+                eq(#e.state.soldItems, sells and 1 or 0, label)
+            end
+        end
+    end)
+
+    test("An old low price never hides a far higher or lost quote from another source", function()
+        for _, mode in ipairs({ "fresh", "old", "slightly", "disabled", "lost", "cleared", "aux",
+            "newSource", "upgrade" }) do
+            local e, n, b = setup(false)
+            local api, meta = e.Auctionator.API.v1, e.state.items[10002]
+            meta.classID, meta.bindType = 9, 0
+            local first, age, second = 7000, 3, 50000
+            if mode == "slightly" then second = 9800 end -- like 49s against a vendor paying 40s
+            if mode == "newSource" then first, second = nil, 9800 end
+            if mode == "lost" or mode == "cleared" or mode == "upgrade" then first, age, second = 50000, 0, 7000 end
+            api.GetAuctionPriceByItemLink = function() return first end
+            api.GetAuctionAgeByItemLink = function() return age end
+            if mode == "aux" then
+                e.AuxForeverAPI = {
+                    GetLatestPrice = function() return 50000, 5 end,
+                    GetUsualPrice = function() return 7000, 5 end,
+                }
+            else
+                e.NaowhForever = { AuctionPrice = function()
+                    return second, e.state.now - (mode == "fresh" and 0 or mode == "slightly" and 86400 or 3 * 86400)
+                end }
+            end
+            if mode == "disabled" then n.db.prices.enabled.naowh = false end
+            n.Tracker.StartSession()
+            b[1] = gear()
+            receipt(e)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            if mode == "cleared" then
+                first = 7000
+                e.FireEvent("AUCTION_HOUSE_CLOSED")
+                age = 3
+            elseif mode == "lost" then first = nil
+            elseif mode == "newSource" then first = 7000
+            elseif mode == "upgrade" then
+                for _, entry in pairs(n.db.session.items) do entry.hadQuote = true end
+                for _, records in pairs(n.db.session.lootGuids) do
+                    for _, record in pairs(records) do record.hadQuote = true end
+                end
+                e.FireEvent("PLAYER_LOGOUT")
+                local naowh = e.NaowhForever
+                e, n = setup(false, n.db, nil, b)
+                e.state.items[10002].classID, e.state.items[10002].bindType = 9, 0
+                e.NaowhForever = naowh
+                e.Auctionator = nil
+                finishLoad(e)
+            end
+            e.FireEvent("AUCTION_HOUSE_CLOSED")
+            e.FireEvent("MERCHANT_SHOW")
+            local sells = mode == "slightly" or mode == "disabled" or mode == "cleared"
+                or mode == "newSource"
+            eq(#n.BagActions.GetMerchantQueue(), sells and 1 or 0, mode)
+        end
+    end)
+
+    test("New on an alt passes on the newest price evidence, not the farmer's older note", function()
+        for _, mode in ipairs({ "rose", "fell" }) do
+            local e, n, b = setup(false, nil, "Farm")
+            local price, age = mode == "rose" and 7000 or 50000, 0
+            local function prices(env)
+                env.state.items[10002].classID, env.state.items[10002].bindType = 9, 0
+                env.Auctionator.API.v1.GetAuctionPriceByItemLink = function() return price end
+                env.Auctionator.API.v1.GetAuctionAgeByItemLink = function() return age end
+            end
+            prices(e)
+            n.Tracker.StartSession()
+            b[1] = gear()
+            b[1].guid = "FarmedRecipe"
+            receipt(e)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            if mode == "fell" then
+                e.FireEvent("MERCHANT_SHOW")
+                e.FireEvent("MERCHANT_CLOSED")
+            end
+            e.FireEvent("PLAYER_LOGOUT")
+            local a, x = setup(false, n.db, "Bank")
+            prices(a)
+            price = mode == "rose" and 50000 or 7000
+            a.FireEvent("AUCTION_HOUSE_CLOSED")
+            price, age = 7000, 3
+            if mode == "rose" then a.FireEvent("AUCTION_HOUSE_CLOSED") end
+            x.Tracker.ResetSession(false)
+            a.FireEvent("PLAYER_LOGOUT")
+            local f, y = setup(false, x.db, "Farm", b)
+            prices(f)
+            finishLoad(f)
+            f.FireEvent("MERCHANT_SHOW")
+            eq(#y.BagActions.GetMerchantQueue(), mode == "fell" and 1 or 0, mode)
+        end
+    end)
+
+    test("New on an alt keeps a farmed recipe on offer when the scan there is old", function()
+        for _, case in ipairs({ { 9 }, { 4 }, { 9, "noData" }, { 4, "noData" }, { 9, "forced" }, { 4, "forced" } }) do
+            local class, mode = case[1], case[2]
+            local e, n, b = setup(false, nil, "Farm")
+            local function recipe(env)
+                local meta = env.state.items[10002]
+                meta.classID, meta.bindType = class, class == 4 and 2 or 0
+                env.Auctionator.API.v1.GetAuctionAgeByItemLink = function() return 3 end
+            end
+            recipe(e)
+            n.Tracker.StartSession()
+            b[1] = gear()
+            b[1].guid = "FarmedRecipe"
+            receipt(e)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            if mode == "forced" then n.Tracker.ForceVendorItem(n.Tracker.ItemKey(link, 10002)) end
+            e.FireEvent("PLAYER_LOGOUT")
+            local a, x = setup(false, n.db, "Bank")
+            recipe(a)
+            if mode == "noData" then a.state.items[10002] = nil
+            else a.FireEvent("AUCTION_HOUSE_CLOSED") end
+            x.Tracker.ResetSession(false)
+            a.FireEvent("PLAYER_LOGOUT")
+            local f, y = setup(false, x.db, "Farm", b)
+            recipe(f)
+            finishLoad(f)
+            f.FireEvent("MERCHANT_SHOW")
+            eq(#y.BagActions.GetMerchantQueue(), class == 9 and 1 or 0, class .. " " .. (mode or "plain"))
+        end
     end)
 
     test("White consumables without quotes require one-time consent for the exact fresh stack", function()

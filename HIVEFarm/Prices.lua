@@ -1357,10 +1357,10 @@ local function queryVariant(link, id, db, scope)
     end
 end
 
-local function queryAuction(itemLink, id, db, limit, scope)
+local function queryAuction(itemLink, id, db, limit, scope, first)
     local prio = db.priority or DEFAULT_PRIORITY
     local enabled = db.enabled or {}
-    for i = 1, limit or #prio do
+    for i = first or 1, limit or #prio do
         local srcKey = prio[i]
         if srcKey == "vendor" then break end
         if enabled[srcKey] ~= false then
@@ -1835,12 +1835,40 @@ function Prices.Evaluate(itemLink, itemID, refresh, scan, canDisenchant, ignoreR
     return q.value, q.source, q.isAH, q.stale, q.saleRate, q.meta, q
 end
 
+-- An old quote below the vendor still counts for everything but gear.
+function Prices.PrefersVendor(source, stale, meta)
+    return source == "VND" and (not stale or not meta or (meta.classID ~= 2 and meta.classID ~= 4))
+end
+
+function Prices.FarAboveVendor(net, vendor)
+    return ns.PlainNum(net) and ns.PlainNum(vendor) and net > vendor and net * 2 >= vendor * 3
+end
+
+-- The first source wins, but an old low price of it must not sell something another
+-- source values far higher. A little more is no reason to hold the item back.
+function Prices.OtherSourceHigher(link, id, vendor, scan)
+    local db = ns.db and ns.db.prices or {}
+    local enabled = db.enabled or {}
+    local function high(gross) return gross and Prices.FarAboveVendor(auctionProceeds(gross), vendor) end
+    for i, key in ipairs(db.priority or DEFAULT_PRIORITY) do
+        if key == "vendor" then break end
+        if high((queryAuction(link, id, db, i, scan, i))) then return true end
+        local api = key == "aux" and enabled.aux ~= false and _G.AuxForeverAPI
+        if type(api) == "table" and type(api.GetLatestPrice) == "function"
+            and high((callAuxForever(api.GetLatestPrice, link, id))) then return true end
+    end
+    return false
+end
+
 -- A low quote can become profitable after a margin change. Remember that a
 -- price existed even if the current estimate is vendor, but never reuse it.
 function Prices.RememberQuotes(record, quote)
     record.missingPrice = quote.retryAt and quote.priceRule ~= "vendor" or nil
-    if quote.hasQuote or quote.stale or (quote.missingAuction and quote.saleValue > quote.meta.sellPrice) then
-        record.hadQuote = true
+    -- "high" is a price far above the vendor. Only a current quote clears it.
+    local vendor = quote.meta.sellPrice
+    if quote.hasQuote or quote.stale or (quote.missingAuction and quote.saleValue > vendor) then
+        if Prices.FarAboveVendor(quote.saleValue, vendor) then record.hadQuote = "high"
+        elseif quote.hasQuote or not record.hadQuote then record.hadQuote = true end
     end
     if quote.deValue then record.hadDE = true end
 end

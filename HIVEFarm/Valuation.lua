@@ -188,7 +188,7 @@ function state.sessionPrice(entry, link, id, scan, canDE, refresh)
     local value, source, _, stale, rate, meta, quote =
         ns.Prices.Evaluate(link, id, refresh == true, scan, canDE, entry and entry.ambiguousVariant)
     if entry and entry.forcedVendor and meta and not (quote and quote.priceRule) then
-        entry.autoVendor = source == "VND" and not stale
+        entry.autoVendor = ns.Prices.PrefersVendor(source, stale, meta)
         return meta.sellPrice or 0, "VND", false, nil, meta, quote
     end
     return value, source, stale, rate, meta, quote
