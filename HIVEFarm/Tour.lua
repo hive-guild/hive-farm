@@ -218,7 +218,7 @@ local function buildSample(parent, micro)
     local rate = ns.FormatGPH(960000) .. L.GPH_SUFFIX .. "*"
     local total = ns.FormatGold(480000, true) .. "*"
 
-    local zone, rowY = "Stratholme", micro and -45 or -128
+    local zone, rowY = L.TOUR_ZONE, micro and -45 or -128
     d.timeSize = micro and 12 or 13
     d.runTime = UI.Text(example, d.timeSize, C.text, "num")
     d.runTime:SetPoint("LEFT", d, "TOPLEFT", micro and 30 or 37, rowY)

@@ -2,6 +2,14 @@
 
 How each part counts, what the vendor button protects and all commands. The short version is in the [README](../README.md).
 
+## Language
+
+HIVE Farm uses English, German or Korean according to your WoW client. Other languages fall back to English. Korean uses WoW’s own fonts. You don’t need a font download.
+
+**Deutsch** · Gib vor dem ersten Pull `/hf start` ein. Klick in der Statistik auf einen Dungeon, um deine Routen zu vergleichen. Prüfe beim Händler auch die grauen Items, die schon vor dem Run in der Tasche waren.
+
+**한국어** · 첫 전투 전에 `/hf start`를 입력하세요. 통계에서 인던을 선택하면 경로별 전리품 가치와 시간당 골드를 비교할 수 있습니다. 별표(`*`)는 경매 또는 마력 추출 예상액이 포함된 금액입니다. `/hf gold`로 획득한 골드와 상점 판매액을 확인하세요. 원래 가방에 있던 회색 아이템도 판매 목록에 포함되니 판매 전에 확인하세요.
+
 ## Getting started
 
 1. **Start your session:** On first login, choose **Show & start** to count loot right away. **Show HUD** leaves the session ready. You can also press **Start** or type `/hf start` before your first pull. The dungeon timer starts automatically at the portal, while loot tracking only runs after you start a session. If you'd rather not think about it, turn on **HUD → Start in instances** (off by default). HIVE Farm waits until at least 60 seconds have passed before projecting gold per hour.

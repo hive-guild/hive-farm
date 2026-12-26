@@ -197,7 +197,7 @@ function Window.Pages.stats(parent)
         if r.name.SetMaxLines then r.name:SetMaxLines(2) end
 
         r.when = UI.Text(r, 12, C.text3, "body")
-        r.when:SetPoint("BOTTOMLEFT", r.badgeBg, "BOTTOMRIGHT", 9, -2)
+        r.when:SetPoint("BOTTOMLEFT", r.badgeBg, "BOTTOMRIGHT", 9, ns.isKorean and -5 or -2)
         r.when:SetWidth(180)
         r.when:SetJustifyH("LEFT")
         r.when:SetWordWrap(false)
@@ -730,7 +730,7 @@ function Window.Pages.stats(parent)
                     r._isLogAnchor = isLog
                     r.name:ClearAllPoints()
                     if isLog then
-                        r.name:SetPoint("TOPLEFT", r.badgeBg, "TOPRIGHT", 9, 2)
+                        r.name:SetPoint("TOPLEFT", r.badgeBg, "TOPRIGHT", 9, ns.isKorean and 5 or 2)
                     else
                         r.name:SetPoint("LEFT", r.badgeBg, "RIGHT", 9, 0)
                     end

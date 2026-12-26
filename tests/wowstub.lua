@@ -349,6 +349,20 @@ function M.CreateEnv(opts)
         env.GOLD_AMOUNT = "%d Gold"
         env.SILVER_AMOUNT = "%d Silber"
         env.COPPER_AMOUNT = "%d Kupfer"
+    elseif loc == "koKR" then
+        -- Localized fixtures, including an item link before its quantity.
+        env.LOOT_ITEM_SELF = "전리품을 획득했습니다: %s"
+        env.LOOT_ITEM_SELF_MULTIPLE = "전리품을 획득했습니다: %sx%d"
+        env.LOOT_ITEM_PUSHED_SELF = "아이템을 획득했습니다: %s"
+        env.LOOT_ITEM_PUSHED_SELF_MULTIPLE = "아이템을 획득했습니다: %sx%d"
+        env.LOOT_ITEM_BONUS_ROLL_SELF = "추가 전리품을 획득했습니다: %s"
+        env.LOOT_ITEM_BONUS_ROLL_SELF_MULTIPLE = "추가 전리품을 획득했습니다: %sx%d"
+        env.LOOT_ITEM_CREATED_SELF = "아이템을 만들었습니다: %s"
+        env.LOOT_ITEM_CREATED_SELF_MULTIPLE = "아이템을 만들었습니다: %sx%d"
+        env.GOLD_AMOUNT, env.SILVER_AMOUNT, env.COPPER_AMOUNT = "%d골드", "%d실버", "%d코퍼"
+        env.INSTANCE_RESET_SUCCESS = "%s 초기화 완료"
+        env.INSTANCE_RESET_FAILED = "%s 초기화 실패: 아직 안에 플레이어가 있습니다."
+        env.ERR_TOO_MANY_INSTANCES = "최근에 너무 많은 인스턴스에 입장했습니다."
     else
         env.LOOT_ITEM_SELF = "You receive loot: %s."
         env.LOOT_ITEM_SELF_MULTIPLE = "You receive loot: %sx%d."

@@ -557,13 +557,19 @@ return function(test, eq, boot)
     local CLIENTS = { { "takes the face", false, false }, { "takes it without a font", false, true }, { "refuses it", true, true } }
 
     -- Three items of a paused session, saved and loaded again.
-    local function relog(client, warm)
-        local e, n, _, loot = setup()
+    local function relog(client, warm, locale)
+        local e, n, _, loot = setup({ locale = locale })
+        if locale == "koKR" then
+            for id, name in pairs({ [14047] = "룬무늬 옷감", [4338] = "마법 옷감", [14344] = "눈부신 큰 결정" }) do
+                local item = e.state.items[id]
+                item.name, item.link = name, item.link:gsub("%[.-%]", "[" .. name .. "]")
+            end
+        end
         loot(14047, 4); loot(4338, 3); loot(14344)
         n.Tracker.PauseSession()
         e.FireEvent("PLAYER_LOGOUT")
         for _, face in ipairs(warm(n.Media)) do client.ready[face] = true end
-        local e2, n2 = boot({ savedDB = e.HIVEFarmDB, onFontString = client.hook })
+        local e2, n2 = boot({ savedDB = e.HIVEFarmDB, onFontString = client.hook, locale = locale })
         local fired = 0
         local function tick()
             local last = #e2.state.timers
@@ -587,6 +593,25 @@ return function(test, eq, boot)
         return table.concat(out, ", ")
     end
     local THREE = "Large Brilliant Shard, Runecloth, Mageweave Cloth"
+
+    test("Korean loot waits for Hangul even if a Latin fallback has width, then returns after login", function()
+        for _, c in ipairs(CLIENTS) do
+            local client = coldClient(c[2], c[3])
+            local _, n, tile, tick = relog(client, function() return { GAME } end, "koKR")
+            eq(tile.lootBlock:IsShown(), false, c[1])
+            local fallback = "Fonts\\K_Pagetext.ttf"
+            assert(client.wanted[n.Media.FONT_BODY] and client.wanted[fallback])
+            client.ready[fallback] = true
+            tick()
+            eq(tile.lootBlock:IsShown(), true, c[1])
+            eq(tile.lootRows[1].name._font[1], fallback)
+            eq(shownNames(tile), "눈부신 큰 결정, 룬무늬 옷감, 마법 옷감")
+            client.ready[n.Media.FONT_BODY] = true
+            tick()
+            eq(tile.lootRows[1].name._font[1], "Fonts\\2002.ttf")
+            eq(shownNames(tile), "눈부신 큰 결정, 룬무늬 옷감, 마법 옷감")
+        end
+    end)
 
     test("After a login the item names stand in another face until the client has read theirs", function()
         for _, c in ipairs(CLIENTS) do

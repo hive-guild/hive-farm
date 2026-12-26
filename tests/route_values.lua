@@ -2,16 +2,16 @@ return function(test, eq, boot)
     local zf = "Zul'Farrak"
     local function portal(e, inside)
         e.state.inInstance, e.state.instanceType = inside, inside and "party" or "none"
-        e.state.instanceID, e.state.instanceName = inside and 209 or 0, inside and zf or ""
+        e.state.instanceID, e.state.instanceName = inside and 209 or 0, inside and (e.GetLocale() == "koKR" and "줄파락" or zf) or ""
         e.FireEvent("ZONE_CHANGED_NEW_AREA")
     end
     local function reset(e)
-        e.FireEvent("CHAT_MSG_SYSTEM", e.INSTANCE_RESET_SUCCESS:format(zf))
+        e.FireEvent("CHAT_MSG_SYSTEM", e.INSTANCE_RESET_SUCCESS:format(e.GetLocale() == "koKR" and "줄파락" or zf))
     end
     local function lap(e, bosses, seconds, gold, finish)
         portal(e, true)
         for i = 1, bosses do e.FireEvent("BOSS_KILL", i, "Boss " .. i) end
-        e.FireEvent("CHAT_MSG_MONEY", (e.GetLocale() == "deDE" and "Ihr plündert %d Gold." or "You loot %d Gold"):format(gold))
+        e.FireEvent("CHAT_MSG_MONEY", (e.GetLocale() == "deDE" and "Ihr plündert %d Gold." or e.GetLocale() == "koKR" and "획득: %d골드" or "You loot %d Gold"):format(gold))
         e.state.now = e.state.now + seconds
         if finish then finish() end
         portal(e, false)
@@ -37,7 +37,7 @@ return function(test, eq, boot)
     end
 
     test("Zul'Farrak compares matched routes only at a confirmed fresh door", function()
-        for _, locale in ipairs({ "deDE", "enUS" }) do
+        for _, locale in ipairs({ "deDE", "enUS", "koKR" }) do
             local e, n = runs(locale)
             local rows = n.RouteValues.Rows("209")
             eq(#rows, 2)
@@ -49,7 +49,7 @@ return function(test, eq, boot)
             eq(rows[2].est, 0)
             local now = e.state.now
             eq(n.Lockouts.Forecast(now), nil)
-            e.FireEvent("CHAT_MSG_SYSTEM", e.INSTANCE_RESET_FAILED:format(zf))
+            e.FireEvent("CHAT_MSG_SYSTEM", e.INSTANCE_RESET_FAILED:format(locale == "koKR" and "줄파락" or zf))
             eq(n.Lockouts.Forecast(now), nil)
             reset(e)
             local list, count = n.Lockouts.GetSlots()
@@ -82,6 +82,14 @@ return function(test, eq, boot)
             n.Lockouts.ShowLockoutTooltip(e.UIParent)
             assert(not table.concat(e.GameTooltip.lines):find("7g", 1, true))
         end
+    end)
+
+    test("A Korean reset failure clears an existing last-entry forecast", function()
+        local e, n = runs("koKR")
+        reset(e)
+        assert(n.Lockouts.Forecast(e.state.now))
+        e.FireEvent("CHAT_MSG_SYSTEM", e.INSTANCE_RESET_FAILED:format("줄파락"))
+        eq(n.Lockouts.Forecast(e.state.now), nil)
     end)
 
     test("Route medians use per-run rates and keep the latest five apart from best times", function()

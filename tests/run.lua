@@ -6241,7 +6241,7 @@ test("Ordinary crafting, pre-existing/partial swords, sold copies, and other cha
 end)
 
 test("Guided HUD combine flow: Equip -> 30s cooldown countdown -> Combine (/use 16) + merchant hold & combat safety", function()
-    for _, locale in ipairs({ "deDE", "enUS" }) do
+    for _, locale in ipairs({ "deDE", "enUS", "koKR" }) do
         local env, ns = boot({ now = 1700710000, locale = locale, class = "PALADIN", level = 60 })
         ns.HUD.SetShown(true)
         local sangLink, jangLink, sulLink = registerSulthrazeItems(env)
@@ -6302,7 +6302,7 @@ test("Guided HUD combine flow: Equip -> 30s cooldown countdown -> Combine (/use 
         eq(act2.spec.disabled, true, locale .. ": button disabled during equip cooldown")
         eq(btn:GetAttribute("type1"), nil, locale .. ": secure type1 cleared during cooldown")
         eq(btn:GetAttribute("macrotext1"), nil, locale .. ": secure macrotext1 cleared during cooldown")
-        eq(btn.valFs:GetText(), "30s", locale .. ": HUD button displays 30s countdown")
+        eq(btn.valFs:GetText(), locale == "koKR" and "30초" or "30s", locale .. ": HUD button displays 30s countdown")
 
         -- Clicking during cooldown stays quiet without hiding the button
         btn._scripts.PreClick(btn, "LeftButton")
@@ -6311,7 +6311,7 @@ test("Guided HUD combine flow: Equip -> 30s cooldown countdown -> Combine (/use 
         -- Tick 12 seconds forward -> live HUD tick refreshes countdown to 18s
         env.state.now = env.state.now + 12
         ns.HUD.Refresh(true, env.state.now)
-        eq(btn.valFs:GetText(), "18s", locale .. ": 1s HUD tick updates countdown live to 18s")
+        eq(btn.valFs:GetText(), locale == "koKR" and "18초" or "18s", locale .. ": 1s HUD tick updates countdown live to 18s")
         ns.BagActions.ShowCombineTooltip(btn)
         assert(#env.GameTooltip.lines >= 4, locale .. ": combine cooldown tooltip renders cleanly")
 
@@ -7403,6 +7403,7 @@ dofile("tests/sessions.lua")(test, eq, boot)
 dofile("tests/actions.lua")(test, eq, boot, registerSulthrazeItems)
 dofile("tests/perf_regressions.lua")(test, eq, boot)
 dofile("tests/costs.lua")(test, eq, boot)
+dofile("tests/korean.lua")(test, eq, boot)
 dofile("tests/loot_list.lua")(test, eq, boot)
 dofile("tests/databar.lua")(test, eq, boot)
 

@@ -88,7 +88,7 @@ function DE.RefreshSpellCache()
         local ok, s = pcall(GetSpellInfo, DISENCHANT_SPELL_ID)
         if ok and ns.PlainStr(s) and s ~= "" then name = s end
     end
-    cachedSpellName = name or ((type(GetLocale) == "function" and GetLocale() == "deDE") and "Entzaubern" or "Disenchant")
+    cachedSpellName = name or ns.L.DE_BTN_NAME
     cachedSpellIcon = nil
 end
 

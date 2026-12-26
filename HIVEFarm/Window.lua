@@ -37,11 +37,13 @@ local function hideTip()
     if _G.GameTooltip then _G.GameTooltip:Hide() end
 end
 
+local DE_WIDTH = ns.isKorean and 144 or 104
+
 local function ensureWinDeBtn()
     if winDeBtn then return winDeBtn end
     if type(InCombatLockdown) == "function" and InCombatLockdown() then return nil end
     if ns.Disenchant and ns.Disenchant.CreateSecureButton then
-        winDeBtn = ns.Disenchant.CreateSecureButton("HIVEFarmWinDisenchantBtn", 104, 26)
+        winDeBtn = ns.Disenchant.CreateSecureButton("HIVEFarmWinDisenchantBtn", DE_WIDTH, 26)
     end
     return winDeBtn
 end
@@ -74,11 +76,15 @@ local function kpiCard(parent, i, title, valCol)
         UI.SetColor(sep, C.edge, 0.70)
     end
     box.lbl = UI.Caption(box, title)
-    box.lbl:SetPoint("TOPLEFT", 14, -10)
+    box.lbl:SetPoint("TOPLEFT", 14, ns.isKorean and -5 or -10)
     box.lbl:SetWidth(KPI_CELL_W - 22)
 
     box.val = UI.Text(box, 22, valCol, "num")
-    box.val:SetPoint("TOPLEFT", 14, -24)
+    if ns.isKorean then
+        box.val:SetPoint("LEFT", 14, 0)
+    else
+        box.val:SetPoint("TOPLEFT", 14, -24)
+    end
     function box:SetAmount(text)
         if self._amount == text then return end
         self._amount = text
@@ -88,7 +94,7 @@ local function kpiCard(parent, i, title, valCol)
     end
 
     box.sub = UI.Text(box, 12, C.text3, "body")
-    box.sub:SetPoint("BOTTOMLEFT", 14, 8)
+    box.sub:SetPoint("BOTTOMLEFT", 14, ns.isKorean and 5 or 8)
     box.sub:SetWidth(KPI_CELL_W - 22)
     box.sub:SetJustifyH("LEFT")
     box.sub:SetWordWrap(false)
@@ -187,6 +193,7 @@ local pageBuilders = {}
 Window.Pages = pageBuilders
 Window.Layout = {
     CAP = CAP,
+    DE_WIDTH = DE_WIDTH,
     CONTENT_W = CONTENT_W,
     HEAD_H = HEAD_H,
     KPI_CELL_W = KPI_CELL_W,

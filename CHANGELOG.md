@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.10.0
+
+### English
+
+- HIVE Farm now uses Korean on Korean WoW clients, from the loot list to dungeon routes and vendor offers. Thanks to the community for the translation.
+
+### Deutsch
+
+- Wer WoW auf Koreanisch spielt, sieht jetzt auch die Lootliste, den Routenvergleich und das Händlerangebot auf Koreanisch. Danke für die Übersetzung aus der Community.
+
+### 한국어
+
+- 한국어 클라이언트에서 전리품 목록, 인던 경로 비교, 상점 판매 목록을 비롯한 모든 메뉴가 한국어로 표시됩니다. 번역을 보내 주셔서 감사합니다.
+
 ## 1.9.0
 
 ### English

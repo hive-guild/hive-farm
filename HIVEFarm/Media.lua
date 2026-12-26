@@ -16,6 +16,16 @@ Media.LARGE_FROM  = 16
 Media.FONT_TITLE  = BASE .. "Fonts\\BigShouldersDisplay-Black.ttf"
 Media.FONT_SECTION = BASE .. "Fonts\\BarlowCondensed-BoldCaps.ttf"
 
+-- Both Korean faces belong to the client (Blizzard_Fonts_Shared/Shared/Fonts.xml).
+-- Even number fields can contain a unit, a pause reason or a player name.
+local korean = ns.isKorean
+local koreanFallback = "Fonts\\K_Pagetext.ttf"
+if korean then
+    local game = "Fonts\\2002.ttf"
+    Media.FONT_BODY, Media.FONT_STRONG, Media.FONT_LARGE = game, game, game
+    Media.FONT_TITLE, Media.FONT_SECTION = game, game
+end
+
 Media.ICON = BASE .. "Brand\\icon"
 Media.ICON_ROUND = BASE .. "Brand\\icon-round"
 Media.ICON_FRAMELESS = BASE .. "Brand\\icon-frameless"
@@ -131,49 +141,73 @@ local ICON_PREFIX = "Interface\\Icons\\"
 local ZONE_ICONS = {
     -- Open-World Farm Zones
     ["mount hyjal"] = "Achievement_Zone_Mount Hyjal",
+    ["하이잘 산"] = "Achievement_Zone_Mount Hyjal",
     ["hyjal"] = "Achievement_Zone_Mount Hyjal",
     ["berg hyjal"] = "Achievement_Zone_Mount Hyjal",
     ["winterspring"] = "Spell_Frost_FrostNova",
+    ["여명의 설원"] = "Spell_Frost_FrostNova",
     ["winterquell"] = "Spell_Frost_FrostNova",
     ["eastern plaguelands"] = "Spell_Shadow_PlagueCloud",
+    ["동부 역병지대"] = "Spell_Shadow_PlagueCloud",
     ["östliche pestländer"] = "Spell_Shadow_PlagueCloud",
     ["western plaguelands"] = "INV_Misc_Herb_PlagueBloom",
+    ["서부 역병지대"] = "INV_Misc_Herb_PlagueBloom",
     ["westliche pestländer"] = "INV_Misc_Herb_PlagueBloom",
     ["silithus"] = "Spell_Nature_InsectSwarm",
+    ["실리더스"] = "Spell_Nature_InsectSwarm",
     ["felwood"] = "INV_Misc_Herb_08",
+    ["악령의 숲"] = "INV_Misc_Herb_08",
     ["teufelswald"] = "INV_Misc_Herb_08",
     ["burning steppes"] = "INV_Ore_Thorium_02",
+    ["불타는 평원"] = "INV_Ore_Thorium_02",
     ["brennende steppe"] = "INV_Ore_Thorium_02",
     ["searing gorge"] = "INV_Ingot_07",
+    ["이글거리는 협곡"] = "INV_Ingot_07",
     ["sengende schlucht"] = "INV_Ingot_07",
     ["blasted lands"] = "INV_Misc_Gem_Bloodstone_02",
+    ["저주받은 땅"] = "INV_Misc_Gem_Bloodstone_02",
     ["verwüstete lande"] = "INV_Misc_Gem_Bloodstone_02",
     ["un'goro crater"] = "Ability_Hunter_Pet_Raptor",
+    ["운고로 분화구"] = "Ability_Hunter_Pet_Raptor",
     ["krater von un'goro"] = "Ability_Hunter_Pet_Raptor",
     ["azshara"] = "INV_Misc_Herb_17",
+    ["아즈샤라"] = "INV_Misc_Herb_17",
     ["tanaris"] = "INV_Misc_Dust_02",
+    ["타나리스"] = "INV_Misc_Dust_02",
     ["feralas"] = "INV_Misc_Herb_14",
+    ["페랄라스"] = "INV_Misc_Herb_14",
     ["deadwind pass"] = "Spell_Shadow_Charm",
+    ["죽음의 고개"] = "Spell_Shadow_Charm",
     ["gebirgspass der totenwinde"] = "Spell_Shadow_Charm",
     ["swamp of sorrows"] = "Spell_Nature_Acid_01",
+    ["슬픔의 늪"] = "Spell_Nature_Acid_01",
     ["sümpfe des elends"] = "Spell_Nature_Acid_01",
     ["badlands"] = "INV_Stone_10",
+    ["황야의 땅"] = "INV_Stone_10",
     ["ödland"] = "INV_Stone_10",
     ["the hinterlands"] = "INV_Feather_05",
+    ["동부 내륙지"] = "INV_Feather_05",
     ["hinterlands"] = "INV_Feather_05",
     ["hinterland"] = "INV_Feather_05",
     ["stranglethorn vale"] = "Ability_Mount_JungleTiger",
+    ["가시덤불 골짜기"] = "Ability_Mount_JungleTiger",
     ["schlingendorntal"] = "Ability_Mount_JungleTiger",
     ["arathi highlands"] = "Spell_Nature_Cyclone",
+    ["아라시 고원"] = "Spell_Nature_Cyclone",
     ["arathihochland"] = "Spell_Nature_Cyclone",
     ["dustwallow marsh"] = "INV_Misc_MonsterScales_15",
+    ["먼지진흙 습지대"] = "INV_Misc_MonsterScales_15",
     ["düstermarschen"] = "INV_Misc_MonsterScales_15",
     ["desolace"] = "Spell_Shadow_Contagion",
+    ["잊혀진 땅"] = "Spell_Shadow_Contagion",
     ["thousand needles"] = "INV_Stone_06",
+    ["버섯구름 봉우리"] = "INV_Stone_06",
     ["tausend nadeln"] = "INV_Stone_06",
     ["alterac mountains"] = "Spell_Frost_IceStorm",
+    ["알터랙 산맥"] = "Spell_Frost_IceStorm",
     ["alteracgebirge"] = "Spell_Frost_IceStorm",
     ["hillsbrad foothills"] = "INV_Misc_Herb_03",
+    ["힐스브래드 구릉지"] = "INV_Misc_Herb_03",
     ["vorgebirge des hügellands"] = "INV_Misc_Herb_03",
 }
 
@@ -282,16 +316,6 @@ local function Lay(fs, face, sz, flags)
     return Rewrite(fs)
 end
 
-local function StandIn(fs, face, sz, flags)
-    if face ~= Media.FONT_STRONG and Lay(fs, Media.FONT_STRONG, sz, flags) then return true end
-    local object = _G.GameFontNormal
-    local game = object and object:GetFont()
-    if game and Lay(fs, game, sz, flags) then return true end
-    -- Another addon's file may stand behind the game's font and be refused as well. The object itself never is.
-    if not object or fs:GetFont() or not pcall(fs.SetFontObject, fs, object) then return false end
-    return Rewrite(fs)
-end
-
 local function FaceReady(face)
     local wait = faces[face]
     if not wait then
@@ -305,9 +329,30 @@ local function FaceReady(face)
         -- The text comes after the face, even a refused one: it is what makes the client read the file.
         pcall(wait.probe.SetFont, wait.probe, face, 12, "")
         Write(wait.probe, "")
-        wait.ready = Write(wait.probe, "HIVE Farm")
+        wait.ready = Write(wait.probe, korean and "전리품" or "HIVE Farm")
     end
     return wait.ready
+end
+
+local function StandIn(fs, face, sz, flags)
+    -- A Latin replacement can give a mixed name a positive width while losing all of its Hangul.
+    if korean then
+        local ready = FaceReady(koreanFallback)
+        fs._farmNoHangul = true
+        if Lay(fs, koreanFallback, sz, flags) and ready then
+            fs._farmNoHangul = nil
+            return true
+        end
+        if not fs:GetFont() and _G.GameFontNormal then pcall(fs.SetFontObject, fs, _G.GameFontNormal) end
+        return false
+    end
+    if face ~= Media.FONT_STRONG and Lay(fs, Media.FONT_STRONG, sz, flags) then return true end
+    local object = _G.GameFontNormal
+    local game = object and object:GetFont()
+    if game and Lay(fs, game, sz, flags) then return true end
+    -- Another addon's file may stand behind the game's font and be refused as well. The object itself never is.
+    if not object or fs:GetFont() or not pcall(fs.SetFontObject, fs, object) then return false end
+    return Rewrite(fs)
 end
 
 local function AskAgain(face)
@@ -322,9 +367,10 @@ local function AskAgain(face)
         local ready, changed = FaceReady(face), false
         for fs, want in pairs(wait.texts) do
             if ready and Lay(fs, face, want[1], want[2]) then
+                fs._farmNoHangul = nil
                 wait.texts[fs] = nil
                 changed = true
-            elseif not Stands(fs) and StandIn(fs, face, want[1], want[2]) then
+            elseif (fs._farmNoHangul or not Stands(fs)) and StandIn(fs, face, want[1], want[2]) then
                 changed = true
             end
         end
@@ -356,14 +402,15 @@ function Media.SetFont(fs, size, style, flags)
     fs._farmFace, fs._farmSz, fs._farmFlags = face, sz, fl
     for _, wait in pairs(faces) do wait.texts[fs] = nil end
     local ready = FaceReady(face)
+    fs._farmNoHangul = nil
     local laid = Lay(fs, face, sz, fl)
-    if not laid then StandIn(fs, face, sz, fl) end
+    if not laid or (korean and not ready) then StandIn(fs, face, sz, fl) end
     if not laid or not ready then WaitFor(fs, face, sz, fl) end
 end
 
 -- For a text that must not go missing: false if the client cannot draw it in any face right now.
 function Media.SetText(fs, text)
-    if Write(fs, text) then return true end
+    if Write(fs, text) and not fs._farmNoHangul then return true end
     local face, sz, fl = fs._farmFace, fs._farmSz, fs._farmFlags
     if not face then return false end
     WaitFor(fs, face, sz, fl)
@@ -373,6 +420,7 @@ end
 
 -- As early as the client allows, so that the files are there when the HUD is built
 ns.On("DB_READY", function()
+    if korean then FaceReady(Media.FONT_BODY); return end
     for _, face in ipairs({ Media.FONT_BODY, Media.FONT_STRONG, Media.FONT_LARGE, Media.FONT_TITLE, Media.FONT_SECTION }) do
         FaceReady(face)
     end

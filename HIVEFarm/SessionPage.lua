@@ -172,7 +172,7 @@ function Window.Pages.session(parent)
 
     -- Non-secure slot for UIParent-parented 1-click Disenchant overlay (zero combat taint)
     p.deSlot = CreateFrame("Frame", nil, p)
-    p.deSlot:SetSize(104, 26)
+    p.deSlot:SetSize(Window.Layout.DE_WIDTH, 26)
     p.deSlot:SetPoint("RIGHT", p.playBtn, "LEFT", -8, 0)
     p.deSlot:Hide()
 
