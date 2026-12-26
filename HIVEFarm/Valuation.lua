@@ -28,6 +28,7 @@ end
 -- part of that snapshot even when the outcome arrives after the portal.
 -- Never add another duration, run or sample for that late piece.
 function state.commitRunValue(run)
+    ns.RouteValues.Update(run)
     if run.partial or not run.measured or run.excludedFromStats or run.pendingCount > 0 then return end
     local z = ns.db.lifetime.zones["inst:" .. run.key]
     if not z then return end
@@ -42,16 +43,19 @@ end
 
 -- Only settle previously missing prices, once. A later market change
 -- cannot rewrite the first leg of a visit, even after another return.
-function state.settleVisit(run, key)
-    if not run or not run.continuation then return end
-    local prev = ns.RunReview.Previous(run)
-    if not prev or not prev.missing or prev.ledger ~= ns.db.sessionSerial
+local function settle(prev, key)
+    if not prev or not prev.missing
         or (key and not prev.missing[key]) then return end
     local changed
     for k, part in pairs(prev.missing) do
-        local entry = ns.db.session.items[k]
-        if (not key or k == key) and entry and not entry.missingPrice and not entry.pendingQualityCheck then
-            local fixed, est = state.splitValue(entry, part.count)
+        local entry = prev.ledger == ns.db.sessionSerial and ns.db.session.items[k]
+        if (not key or k == key) and (part.quote or (entry and not entry.missingPrice and not entry.pendingQualityCheck)) then
+            local fixed, est
+            if part.quote then
+                fixed, est = part.safe, part.quote - part.safe
+            else
+                fixed, est = state.splitValue(entry, part.count)
+            end
             local delta, safe = fixed + est - part.total, fixed - part.fixed
             if not changed and prev.pendingCount == 0 then prev.countedCopper = prev.copper end
             prev.copper, prev.confirmed = prev.copper + delta, prev.confirmed + safe
@@ -61,6 +65,26 @@ function state.settleVisit(run, key)
         end
     end
     if changed then state.commitRunValue(prev) end
+end
+
+function state.settleVisit(run, key)
+    if run and run.continuation then settle(ns.RunReview.Previous(run), key) end
+    -- Preserve the exit receipt. A first quote after leaving can complete
+    -- the comparison without repricing a finished run in Recent.
+    for _, hist in ipairs(ns.db.runHistory) do
+        if hist.routeMeasured and hist.ledger == ns.db.sessionSerial and hist.missing then
+            local changed
+            for k, part in pairs(hist.missing) do
+                local entry = ns.db.session.items[k]
+                if (not key or k == key) and not part.quote and entry and not entry.missingPrice
+                    and not entry.pendingQualityCheck then
+                    local fixed, est = state.splitValue(entry, part.count)
+                    part.quote, part.safe, changed = fixed + est, fixed, true
+                end
+            end
+            if changed then ns.RouteValues.Update(hist) end
+        end
+    end
 end
 
 function state.addLateRoll(run, entry, qty)
@@ -86,7 +110,7 @@ local function resolveDeferred(dst, itemID)
     for i = #pending, 1, -1 do
         local p = pending[i]
         if not itemID or p.id == itemID then
-            local unit, source, _, _, _, meta = ns.Prices.Evaluate(p.link, p.id, refresh, nil, p.canDisenchant, p.ambiguousVariant)
+            local unit, source, _, _, _, meta, quote = ns.Prices.Evaluate(p.link, p.id, refresh, nil, p.canDisenchant, p.ambiguousVariant)
             if meta then
                 resolved = true
                 if p.forcedVendor then unit, source = meta.sellPrice, "VND" end
@@ -103,6 +127,8 @@ local function resolveDeferred(dst, itemID)
                         local entry = ns.db.session.items[p.key]
                         if entry and dst.ledger == ns.db.sessionSerial then
                             ns.RunReview.RememberMissing(dst, p.key, entry, p.count)
+                        elseif quote and quote.retryAt and quote.priceRule ~= "vendor" and ns.Prices.HasMarketSource() then
+                            dst.routeMeasured = nil
                         end
                     end
                     dst.copper = dst.copper + value
@@ -119,6 +145,8 @@ local function resolveDeferred(dst, itemID)
                         end
                     end
                 else
+                    if included and not p.forcedVendor and quote and quote.retryAt and quote.priceRule ~= "vendor"
+                        and ns.Prices.HasMarketSource() then dst.routeMeasured = nil end
                     dst.frozenItemCopper = dst.frozenItemCopper + value
                     dst.frozenVendorCopper = dst.frozenVendorCopper + vendor
                 end

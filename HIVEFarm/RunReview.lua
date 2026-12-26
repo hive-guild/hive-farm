@@ -94,7 +94,12 @@ function Review.CloseMissing(serial, key, qty)
         if not Review.Owns(hist, serial) then return end
         if qty >= part.count then
             hist.missing[key] = nil
+            if not part.quote then ns.RouteValues.Update(hist) end
         else
+            if part.quote then
+                part.quote = part.quote - floor(part.quote * qty / part.count + 0.5)
+                part.safe = part.safe - floor(part.safe * qty / part.count + 0.5)
+            end
             part.total = part.total - floor(part.total * qty / part.count + 0.5)
             part.fixed = part.fixed - floor(part.fixed * qty / part.count + 0.5)
             part.count = part.count - qty
@@ -163,6 +168,7 @@ function Review.QuietExit(run, prior)
     local zone = ns.db.lifetime.zones["inst:" .. run.key]
     return {
         prior = prior, door = run.returnedAt, routes = ns.CopyValue(ns.db.bestRuns[run.key]),
+        book = zone and ns.CopyValue(zone.routeBook),
         tail = prior.partial and zone and zone.samples and zone.samples[SAMPLE],
     }
 end
@@ -196,6 +202,11 @@ function Review.RestoreTime(exit, session)
     end
     hist.duration, hist.at, hist.pb, hist.delta = prior.duration, prior.at, prior.pb, prior.delta
     hist.isNewPB, hist.kept = prior.isNewPB, prior.kept
+    local zone = ns.db.lifetime.zones["inst:" .. hist.key]
+    if zone and not hist.excludedFromStats then
+        zone.routeBook, hist.valueRoute = exit.book, prior.valueRoute
+        if not hist.partial then ns.RouteValues.Update(hist) end
+    end
 end
 
 function Review.MergeLoot(prev, run, values)
@@ -346,6 +357,7 @@ function Review.LogSession(s, stats, now)
     local _, char = ns.CharKey()
     local log = ns.db.sessionLog
     tinsert(log, 1, {
+        effective = ns.RouteValues.EffectiveTime(s, stats.elapsed, now),
         at = now, elapsed = stats.elapsed, copper = stats.gross, confirmed = stats.confirmed,
         received = stats.receivedCopper, repair = stats.repairCopper, consumables = stats.consumableCopper,
         pending = pending, runs = stats.runsCompleted, char = char, spots = spots,
@@ -367,6 +379,8 @@ function Review.SessionRow(rec)
         runs = rec.runs or 0, elapsed = rec.elapsed, total = total,
         repairCopper = repair, consumableCopper = consumables,
         confirmed = rec.confirmed, ahEstCopper = max(0, rec.copper - rec.confirmed),
+        effectiveGph = ns.PlainNum(rec.effective) and rec.effective >= seconds and seconds >= 60
+            and (rec.pending or 0) == 0 and floor(total * 3600 / rec.effective + 0.5) or nil,
         gph = seconds >= 60 and floor(total * 3600 / seconds + 0.5) or 0,
         safeGph = seconds >= 60 and floor((rec.confirmed - costs) * 3600 / seconds + 0.5) or 0,
     }

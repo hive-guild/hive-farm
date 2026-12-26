@@ -25,6 +25,7 @@ function Window.Pages.stats(parent)
     local confirmSpotKey = nil
     local confirmSpotUntil = 0
     local statsOffset = 0
+    local dungeon
     local UPPER_KPI_NET = ns.Upper(L.KPI_NET)
     local UPPER_STATS_TOTAL = ns.Upper(L.STATS_TOTAL)
     local UPPER_SESSIONS_HEAD = ns.Upper(L.SESSIONS_HEAD)
@@ -95,9 +96,18 @@ function Window.Pages.stats(parent)
     end)
     p.clearBtn:SetPoint("TOPRIGHT", -PAD, -15)
 
+    local function showRoutes(z)
+        hideTip()
+        dungeon = z
+        confirmSpotKey, confirmClearUntil = nil, 0
+        if z and not p.routes then p.routes = Window.RoutePanel(p, function() showRoutes(nil) end) end
+        p:Refresh()
+    end
+
     -- A pending confirmation belongs to the list it was given for.
     function p.SetView(v)
         statsOffset, confirmClearUntil, confirmSpotKey = 0, 0, nil
+        dungeon = nil
         view = v
         if v ~= "log" then spotView = v end
         sortBy = v == "log" and "gph" or spotSort
@@ -221,6 +231,12 @@ function Window.Pages.stats(parent)
         r.gph:SetWidth(90)
         r.gph:SetJustifyH("RIGHT")
 
+        r.effective = UI.Text(r, 13, C.sky, "num")
+        r.effective:SetPoint("RIGHT", -225, 0)
+        r.effective:SetWidth(102)
+        r.effective:SetJustifyH("RIGHT")
+        r.effective:SetWordWrap(false)
+
         r.val = UI.Text(r, 13, C.gold, "num")
         r.val:SetPoint("RIGHT", -26, 0)
         r.val:SetWidth(92)
@@ -290,6 +306,8 @@ function Window.Pages.stats(parent)
                 requestRemoveSpot()
             elseif self._zone and self._zone.log and type(IsShiftKeyDown) == "function" and IsShiftKeyDown() then
                 ns.Tracker.ShareSummary(nil, "log", self._zone.log)
+            elseif self._zone and self._zone.isInstance and not self._zone.log and not IsShiftKeyDown() then
+                showRoutes(self._zone)
             end
         end)
 
@@ -307,6 +325,10 @@ function Window.Pages.stats(parent)
             end
             UI.TipSpacer(tip)
             UI.TipRow(tip, L.KPI_TIME, ns.FormatDuration(rec.elapsed, true), C.text2, C.text)
+            if z.effectiveGph then
+                UI.TipRow(tip, L.EFFECTIVE, ns.FormatDuration(rec.effective, true), C.text2, C.sky)
+                tip:AddLine(L.EFFECTIVE_NOTE, C.text3[1], C.text3[2], C.text3[3], true)
+            end
             if rec.spots and #rec.spots > 1 then
                 for _, spot in ipairs(rec.spots) do
                     UI.TipRow(tip, spot.name, ns.FormatDuration(spot.sec, true), C.text3, C.text2)
@@ -374,6 +396,7 @@ function Window.Pages.stats(parent)
                     tip:AddLine(L.TIP_TYPICAL, C.text3[1], C.text3[2], C.text3[3], true)
                 end
                 UI.TipSpacer(tip)
+                if z.isInstance then UI.TipHint(tip, L.TIP_KEY_LCLICK, L.ROUTE_COMPARE) end
                 UI.TipHint(tip, L.TIP_KEY_RCLICK, L.TIP_ACT_REMOVE_SPOT)
                 tip:Show()
             end
@@ -407,6 +430,10 @@ function Window.Pages.stats(parent)
     p.footnote = footnote
     footnote:SetPoint("RIGHT", zBox, "BOTTOMRIGHT", -10, 17)
     footnote:SetJustifyH("RIGHT")
+
+    local estNote = UI.Text(zBox, 12, C.text3, "body")
+    estNote:SetPoint("BOTTOMLEFT", 10, 11)
+    estNote:SetText("* " .. L.STATS_LEGEND_AH:gsub("%*$", ""))
 
     local function updateRowBars(r, z, maxMetric)
         local safeMetric, ahMetric
@@ -552,6 +579,12 @@ function Window.Pages.stats(parent)
         end
 
         local isLog = view == "log"
+        zBox:SetShown(not dungeon)
+        p.clearBtn:SetShown(not dungeon)
+        if p.routes then
+            p.routes:SetShown(dungeon ~= nil)
+            if dungeon then p.routes:Refresh(dungeon.key:match("^inst:(.*)$"), dungeon.name) end
+        end
         local st = ns.Tracker.GetLifetimeStats(now, view == "inst", sortBy)
         local spotCount = st.spotCount
         if isLog then st.zones = ns.RunReview.SessionRows() end
@@ -608,6 +641,17 @@ function Window.Pages.stats(parent)
         zBox.head:SetText(isLog and UPPER_SESSIONS_HEAD or UPPER_STATS_BY_ZONE)
         p.colHeads[1]:SetText(isLog and L.SESSION_LABEL or L.STATS_COL_SPOT)
         p.colHeads[4]:SetText(isLog and L.GOLD_RECEIVED or L.STATS_COL_TYPICAL)
+        p.colHeads[5]:SetText(isLog and L.ROUTE_ACTIVE or L.STATS_COL_RATE)
+        p.colHeads[4]:ClearAllPoints()
+        p.colHeads[4]:SetPoint("RIGHT", zBox, "TOPRIGHT", isLog and -335 or -225, -HEAD_H - 16)
+        colSplit:ClearAllPoints()
+        if isLog then colSplit:SetPoint("RIGHT", zBox, "TOPRIGHT", -225, -HEAD_H - 16)
+        else colSplit:SetPoint("LEFT", zBox, "TOPLEFT", 270, -HEAD_H - 16) end
+        estNote:SetShown(isLog)
+        dotSafe:SetShown(not isLog)
+        dotAH:SetShown(not isLog)
+        lblSafe:SetShown(not isLog)
+        lblAH:SetShown(not isLog)
         p.sortSeg:SetShown(not isLog)
         p.filterSeg:SetShown(not isLog)
 
@@ -619,7 +663,7 @@ function Window.Pages.stats(parent)
             valueHeading = L.STATS_BEFORE_COSTS
         end
         colTotal:SetText(safeOnly and L.STATS_SORT_SAFE or valueHeading)
-        colSplit:SetText(safeOnly and L.STATS_CONFIRMED or L.STATS_COL_SPLIT)
+        colSplit:SetText(isLog and L.EFFECTIVE or safeOnly and L.STATS_CONFIRMED or L.STATS_COL_SPLIT)
         local topMetric = zones[1] and (zones[1][sortBy] or 0) or 0
         if isLog then
             local best
@@ -705,7 +749,18 @@ function Window.Pages.stats(parent)
                 end
 
                 r._lastSafeW, r._lastAhW, r._lastAhOff = nil, nil, nil
-                updateRowBars(r, z, maxMetric)
+                r.barBg:SetShown(not isLog)
+                r.effective:SetShown(isLog)
+                r.typical:ClearAllPoints()
+                r.typical:SetPoint("RIGHT", isLog and -334 or -225, 0)
+                if isLog then
+                    r.fillAH:Hide()
+                    r.fillSafe:Hide()
+                    local star = z.ahEstCopper > 0 and "*" or ""
+                    r.effective:SetText(z.effectiveGph and ns.FormatGPH(z.effectiveGph) .. L.GPH_UNIT_SHORT .. star or "–")
+                else
+                    updateRowBars(r, z, maxMetric)
+                end
 
                 local sample = not isLog and z.isInstance and ns.RunReview.Typical(z.key:match("^inst:(.*)$"))
                 local typical, sampleCol = "–", C.textDim
@@ -728,6 +783,7 @@ function Window.Pages.stats(parent)
                 local shownGph = (sortBy == "safeGph") and (z.safeGph or 0) or (z.gph or 0)
                 local gKey = UI.GphDisplayKey(shownGph)
                 local gStr = z.elapsed >= 60 and (UI.TickGPH(shownGph, gKey) .. L.GPH_UNIT_SHORT) or "--"
+                if isLog and z.elapsed >= 60 and z.ahEstCopper > 0 then gStr = gStr .. "*" end
                 if isLog and (z.log.pending or 0) > 0 then gStr = L.PRICE_OPEN end
                 r.gph:SetText(gStr)
                 local gCol = (sortBy == "safeGph") and C.okText

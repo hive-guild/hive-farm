@@ -23,6 +23,14 @@ local scheduledForTime = nil
 local reconcileGen = 0
 local latestTransfer, lootingItem, currentVisit, warnedAlt
 local awaitingZone, loadingVisit
+local exitDoor, freshDoor, forecastOwner
+
+local function clearDoor()
+    exitDoor, freshDoor = nil, nil
+    local tip = _G.GameTooltip
+    if forecastOwner and tip and tip:IsOwned(forecastOwner) then tip:Hide() end
+    forecastOwner = nil
+end
 
 local function escapeGlobalPattern(globalStr)
     if not ns.PlainStr(globalStr) or globalStr == "" then return nil end
@@ -348,6 +356,7 @@ end
 function Lockouts.ReconcileZone(inFarm)
     if not ns.db then return false end
     if inFarm == nil then inFarm = isFarmInstance() end
+    if inFarm ~= false and (freshDoor or exitDoor) then clearDoor() end
     if inFarm == nil then return waitForZone() end
     local cur = getActive()
     local trackedInside = (cur ~= nil and cur.inside == true)
@@ -511,6 +520,7 @@ function Lockouts.OnZoneCheck()
     local changed = (ns.db and ((type(ns.db.lockouts) == "table" and #ns.db.lockouts or 0) ~= beforeLen
         or ns.db.entryDeniedUntil ~= beforeDenied)) or false
     local inFarm, _, instanceType = isFarmInstance()
+    if inFarm ~= false and (freshDoor or exitDoor) then clearDoor() end
     if inFarm == nil then return waitForZone() end
     local instID, name
     if inFarm then
@@ -621,6 +631,7 @@ function Lockouts.OnZoneCheck()
             closeActiveVisit(cur, now)
             cur.inside = false
             local dead = isDeadOrGhost()
+            if not dead and not cur.loggedOutAt and not ns.Tracker.InCityOrResting(false) then exitDoor = cur end
             cur.exitedAt = ns.PlainNum(cur.loggedOutAt) and cur.loggedOutAt or now
             cur.loggedOutAt = nil
             cur.wasReload = false
@@ -683,11 +694,19 @@ local function resolveInstanceID(name, active)
     return ns.Instances.ID(name)
 end
 
-local function applyResetSuccess(now)
+local function applyResetSuccess(now, id)
     if ns.db then
         latestTransfer = nil
         local cur = getActive()
-        if cur then markReset(cur.instanceID) end
+        if cur then
+            if cur == exitDoor and cur.instanceID == id and id > 0 and ns.Instances.ID(cur.name) == id
+                and not cur.inside and cur.exitedAt and now - cur.exitedAt <= 60 and cur.dirty
+                and cur.visit and not cur.refused and not ns.db.entryDeniedUntil then
+                freshDoor = cur
+            end
+            exitDoor = nil
+            markReset(cur.instanceID)
+        end
         closeVisit(now)
         if cur and cur.dirty and not cur.counted then
             cur.counted = true
@@ -772,7 +791,7 @@ function Lockouts.OnAddonMessage(prefix, msg, channel, sender)
             return
         end
     end
-    applyResetSuccess(ns.Now())
+    applyResetSuccess(ns.Now(), sentID)
 end
 
 local lastDenial
@@ -790,6 +809,7 @@ local function handleDenial(msg)
     end
     local now = ns.Now()
     if lastDenial == now then return true end -- chat and UI error can report the same refusal
+    clearDoor()
     lastDenial = now
     ns.Tracker.ClearPendingMap()
     -- One rolling hour is the maximum lifetime of this observation, NOT a
@@ -844,6 +864,7 @@ function Lockouts.OnSystemMessage(msg)
     local p2 = cachedGlobalPattern(INSTANCE_RESET_FAILED_OFFLINE)
     local p3 = cachedGlobalPattern(INSTANCE_RESET_FAILED_ZONING)
     if (p1 and msg:match(p1)) or (p2 and msg:match(p2)) or (p3 and msg:match(p3)) then
+        if freshDoor then clearDoor() end
         ns.Emit("LOCKOUTS_CHANGED")
         return
     end
@@ -863,7 +884,7 @@ function Lockouts.OnSystemMessage(msg)
                 or (resetName == "")
                 or (cur.name == resetName)
             if matchesCur then
-                applyResetSuccess(now)
+                applyResetSuccess(now, resetID)
             end
             broadcastLeaderReset(resetID, resetName)
         end
@@ -902,6 +923,23 @@ function Lockouts.CanReset(allowCapOverride, knownCount, knownNextIn, knownInsid
     return true, "ok", nextIn
 end
 
+-- The map ID alone cannot distinguish a fresh copy. Only a recent
+-- confirmed reset at this character's exit supplies that evidence.
+function Lockouts.Forecast(now)
+    now = now or ns.Now()
+    local door = freshDoor
+    if not door or now < door.exitedAt or now - door.exitedAt > 60 or getActive()
+        or ns.db.run or ns.Tracker.waitingForMap or isDeadOrGhost() then return end
+    local _, inside = isFarmInstance()
+    if inside ~= false or ns.Tracker.InCityOrResting(false) then return end
+    local list, count, _, nextIn, denied = Lockouts.GetSlots(now)
+    if denied or count ~= 4 then return end
+    local last = list[#list]
+    if not last or not last.reset or last.visit ~= door.visit or last.owner ~= ns.CharKey()
+        or last.instanceID ~= door.instanceID then return end
+    return ns.RouteValues.Compare(tostring(door.instanceID), nextIn), door.name
+end
+
 function Lockouts.ShowLockoutTooltip(owner)
     local tip = _G.GameTooltip
     local L = ns.L
@@ -930,6 +968,17 @@ function Lockouts.ShowLockoutTooltip(owner)
         local right = inside and L.VISIT_ACTIVE or L.TIP_LOCKOUT_SLOT_FREE:format(ns.FormatDuration(leftSec))
         local first = i == math.max(1, #list - CAP + 1)
         UI.TipRow(tip, label, right, first and C.text or C.text2, first and C.gold or C.text3)
+    end
+    if count == 4 then
+        local forecast, name = Lockouts.Forecast(now)
+        if forecast then
+            ns.RouteValues.AddForecast(tip, name, forecast)
+            local door = freshDoor
+            forecastOwner = owner
+            C_Timer.After(math.min(nextIn, door.exitedAt + 61 - now), function()
+                if door == freshDoor then clearDoor() end
+            end)
+        end
     end
     UI.TipSpacer(tip)
     tip:AddLine(L.TIP_LOCKOUT_RULE, C.text2[1], C.text2[2], C.text2[3], true)
@@ -1011,6 +1060,7 @@ function Lockouts.TriggerReset(allowCapOverride)
 end
 
 function Lockouts.ClearAll()
+    clearDoor()
     if not ns.db then return end
     slotTimerGen = slotTimerGen + 1
     reconcileGen = reconcileGen + 1
@@ -1086,7 +1136,15 @@ ns.On("LOGIN", function()
         scheduleZoneReconcile(not ns.IsSecret(initial) and not ns.IsSecret(reload) and initial == false and reload == false)
     end)
     ns.RegisterEvent("LOADING_SCREEN_DISABLED", confirmZone)
-    ns.RegisterEvent("ZONE_CHANGED_NEW_AREA", function() Lockouts.OnZoneCheck() end)
+    ns.RegisterEvent("ZONE_CHANGED_NEW_AREA", function()
+        local door = freshDoor or exitDoor
+        if door and (door.exitedAt ~= ns.Now() or ns.Tracker.InCityOrResting(false)) then clearDoor() end
+        Lockouts.OnZoneCheck()
+    end)
+    ns.RegisterEvent("PLAYER_LEAVING_WORLD", clearDoor)
+    ns.RegisterEvent("PLAYER_UPDATE_RESTING", function()
+        if (freshDoor or exitDoor) and ns.Tracker.InCityOrResting(false) then clearDoor() end
+    end)
     ns.RegisterEvent("ZONE_CHANGED", function() Lockouts.ReconcileZone() end)
     ns.RegisterEvent("ZONE_CHANGED_INDOORS", function() Lockouts.ReconcileZone() end)
     ns.RegisterEvent("PLAYER_REGEN_DISABLED", function() Lockouts.OnActivity() end)

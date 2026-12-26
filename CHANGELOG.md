@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.9.0
+
+### English
+
+- **Dungeon routes** — Click a dungeon in **Stats** to compare loot per run and gold per hour. After three fully priced runs on a route, you’ll see how it fares on active time and at five runs an hour.
+- **Last entry** — At 4/5, hover over the instance count after a reset. If you have a clear shortcut and a longer route, you’ll see how much each would leave you waiting if you started now.
+- **Past sessions** — **With waits** includes travel and time between runs. Older sessions keep their original rate.
+
+### Deutsch
+
+- **Routen** — Klick in der **Statistik** auf einen Dungeon. Sobald für eine Route drei Runs mit allen Preisen vorliegen, siehst du die Beute pro Run und Gold pro Stunde, einmal für die aktive Zeit und einmal mit dem 5er-Limit.
+- **Letzter Eintritt** — Fahr bei 4/5 nach dem Reset mit der Maus über den Instanzzähler. Wenn die Abkürzung und die lange Route eindeutig sind, siehst du, wie lange du nach jeder Route warten müsstest, wenn du jetzt loslegst.
+- **Letzte Sessions** — In der Spalte **Mit Wartezeit** zählen auch die Wege und die Zeit zwischen den Runs mit. Ältere Sessions behalten ihre bisherige Rate.
+
 ## 1.8.0
 
 ### English

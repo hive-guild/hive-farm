@@ -18,8 +18,8 @@ Restart WoW once, then press **Start** before your first pull.
 
 - **Gold per hour:** looted coins and vendor value as safe gold, auction estimates marked with `*`.
 - **Loot list:** one row per item, worth most first, with WoW's own tooltip.
-- **Best farms:** a typical run for every dungeon, from your last three to five full ones.
-- **Instance limit:** your visits in the last hour and when the next one drops off.
+- **Dungeon routes:** click a dungeon in Stats to compare your shortcuts and longer runs at five entries per hour.
+- **Instance limit:** at 4/5, hover after a reset to compare how long you’d wait after each route.
 - **Vendor button:** sells this session's loot after a preview. Older gear stays.
 
 Prices come from TradeSkillMaster, Auctionator, NaowhForever, Goldwright, AuctionDB, Auctioneer, auxForever, BootyBayBroker or the vendor, in your order. Mail and auction house payouts aren't tracked. [Everything in detail](docs/guide.md)

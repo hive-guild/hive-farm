@@ -317,6 +317,8 @@ function Routes.Record(rec, run, sec, at)
     end
     table.insert(rec.runs, 1, s)
     if not s.skip then assign(rec, rows, s, bosses) end
+    run.valueRoute = s.route or (s.skip and cache[rec].bySig[s.bosses]
+        and not cache[rec].bySig[s.bosses].provisional and s.bosses or nil)
     updateLegacy(rec, s)
     fold(rec)
     changed(rec)

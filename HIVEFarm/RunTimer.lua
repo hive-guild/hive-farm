@@ -51,6 +51,7 @@ function Tracker.StartRun(instID, name, now, returning)
         name = name or "Instance",
         char = startChar,
         owner = owner,
+        routeMeasured = true,
         measured = s and s.running == true or false,
         elapsed = 0,
         resumedAt = (not startPaused) and t or nil,
@@ -164,6 +165,9 @@ function Tracker.FinishRun(now, forceIfActivity)
     local measured = run.measured == true and not run.missedActivity
     local serials
     if prev then
+        if not prev.routeMeasured or (prev.ledger ~= ns.db.sessionSerial and prev.missing and next(prev.missing)) then
+            run.routeMeasured = nil
+        end
         if index then
             ns.RunReview.Withdraw(prev, index)
             ns.Routes.Withdraw(prev, run)
@@ -218,7 +222,7 @@ function Tracker.FinishRun(now, forceIfActivity)
         duration = duration,
         copper = runCopper,
         confirmed = confirmed,
-        measured = measured,
+        measured = measured, routeMeasured = run.routeMeasured, valueRoute = run.valueRoute,
         pendingCount = pending,
         pendingItems = run.pendingItems,
         excludedFromStats = run.excludedFromStats,
@@ -237,11 +241,20 @@ function Tracker.FinishRun(now, forceIfActivity)
     }
     if serial or prev then
         for _, roll in pairs(state.rolls) do
-            if roll.session == s and roll.expires >= t and (roll.run == serial or (prev and roll.finished == prev)) then
-                roll.finished = hist
+            local transfer = prev and roll.finished == prev
+            if roll.session == s and (transfer or (serial and roll.run == serial)) then
+                if transfer then ns.RouteValues.Received(roll) end
+                if roll.expires >= t then
+                    if roll.won and not transfer then run.unpaidWins = (run.unpaidWins or 1) - 1 end
+                    ns.RouteValues.Watch(roll, hist)
+                elseif roll.won then
+                    hist.routeMeasured = nil
+                end
             end
         end
     end
+    if (prev and prev.openRolls) or (run.unpaidWins or 0) > 0 then hist.routeMeasured = nil end
+    ns.RouteValues.Update(hist)
     if quiet then
         quiet.hist, quiet.rev = hist, ns.Routes.rev
         state.perf.quietExit = quiet
@@ -387,6 +400,7 @@ function Tracker.ToggleRunSkipped(hist)
         end
     end
     setSkipped(hist, skip)
+    ns.RouteValues.Assign(hist.key)
     if pending then exit.rev = ns.Routes.rev end
     state.perf.bestDirty = true
     state.emitTrackerUpdated()

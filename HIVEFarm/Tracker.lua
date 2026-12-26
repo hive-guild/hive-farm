@@ -529,6 +529,7 @@ local function newSession(startRunning, now)
         autoPauseReason = nil,
         elapsed = 0,
         resumedAt = startRunning and t or nil,
+        waitSec = startRunning and 0 or nil,
         startedAt = startRunning and t or nil,
         rawCopper = 0,
         salesCopper = 0,
@@ -997,9 +998,10 @@ function Tracker.StartSession(auto)
     if not s.running then
         perf.doorResume = auto and s.inDungeon and s.autoPauseReason and ns.db.hud.autoPauseIdle and now or nil
         if not s.startedAt then
-            s.startedAt = now
+            s.startedAt, s.waitSec = now, 0
             if ns.LootIdentity then ns.LootIdentity.Start(s) end
         end
+        ns.RouteValues.Wait(s, now, false)
         s.running = true
         s.autoPauseReason, s.parked = nil, nil
         -- Where the session farms decides where it may resume by itself. Start in the open world is the player's word
@@ -1052,6 +1054,7 @@ function Tracker.PauseSession(autoReason)
         s.autoPauseReason = autoReason
         if autoReason ~= "afk" then s.parked = true end
     end
+    ns.RouteValues.Wait(s, now, BETWEEN_FARMS[s.autoPauseReason])
     if wasRunning then
         state.flushActiveZoneTime(s, now)
         if ns.PlainNum(s.resumedAt) and now >= s.resumedAt then
@@ -1132,6 +1135,8 @@ function isPlayerInCityOrResting(inFarm)
     return isPlayerResting() or isCapitalCityZone(inFarm)
 end
 
+Tracker.InCityOrResting = isPlayerInCityOrResting
+
 local function isPlayerDeadOrGhost()
     if type(UnitIsDeadOrGhost) ~= "function" then return false end
     local ok, v = pcall(UnitIsDeadOrGhost, "player")
@@ -1165,6 +1170,7 @@ function Tracker.CheckIdleAutoPause(inFarm, now)
                 Tracker.StartSession(true)
                 return true
             end
+            ns.RouteValues.Wait(s, now or ns.Now(), false)
             s.autoPauseReason, s.parked = nil, nil
             state.emitTrackerUpdated()
             return true
@@ -1195,6 +1201,7 @@ function Tracker.CheckIdleAutoPause(inFarm, now)
             return true
         elseif s.autoPauseReason ~= nil and s.autoPauseReason ~= idleReason then
             if idleReason == "afk" then ns.LootIdentity.Pause(false) end
+            ns.RouteValues.Wait(s, now or ns.Now(), BETWEEN_FARMS[idleReason])
             s.autoPauseReason = idleReason
             if idleReason ~= "afk" then s.parked = true end
             state.emitTrackerUpdated()
@@ -1296,6 +1303,13 @@ end
 
 local function freezeSessionRun(run, session)
     if run.hadActivity then run.previousSession = run.previousSession or session.startedAt end
+    for key in pairs(run.items or {}) do
+        local entry = session.items[key]
+        if entry and entry.missingPrice and not entry.forcedVendor and ns.Prices.HasMarketSource() then run.routeMeasured = nil end
+    end
+    for _, roll in pairs(state.rolls) do
+        if roll.run == run.lootSerial and roll.expires >= ns.Now() then run.routeMeasured = nil end
+    end
     state.runTotals(run, session, true)
 end
 
@@ -2042,7 +2056,9 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed, valueO
             activeRun.liveItems = nil
         end
     elseif followup and followup.finished then
-        state.addLateRoll(followup.finished, entry, qty)
+        local hist = followup.finished
+        ns.RouteValues.Received(followup)
+        state.addLateRoll(hist, entry, qty)
     end
     state.rowChanged(entry)
     if not followup and not isPushed then Tracker.MarkRunActivity() end
@@ -2210,10 +2226,17 @@ end
 -- START_LOOT_ROLL gives milliseconds. Leave a short grace period for the
 -- winning chat line, even if the group finished ahead of the timer.
 local ROLL_GRACE = 3
+local function discardRoll(id)
+    local roll = state.rolls[id]
+    if not roll then return end
+    state.rolls[id] = nil
+    ns.RouteValues.Expire(roll)
+end
+
 local function watchRoll(_, id, rollTime, handle)
     local s, run = ns.db.session, ns.db.run
     if not ns.PlainNum(id) then return end
-    state.rolls[id] = nil
+    discardRoll(id)
     if not (s and s.running and run and ns.PlainNum(rollTime) and rollTime >= 0 and GetLootRollItemLink) then return end
     local ok, link = pcall(GetLootRollItemLink, id)
     if not ok or not ns.PlainStr(link) or not link:find("|Hitem:", 1, true) then return end
@@ -2223,7 +2246,9 @@ local function watchRoll(_, id, rollTime, handle)
         if read and ns.PlainNum(count) and count > 0 then quantity = count end
     end
     local now = ns.Now()
-    for token, roll in pairs(state.rolls) do if roll.expires < now then state.rolls[token] = nil end end
+    for token, roll in pairs(state.rolls) do
+        if roll.expires < now then discardRoll(token) end
+    end
     state.rolls[id] = {
         session = s, key = Tracker.LootKey(link), zone = "inst:" .. run.key,
         run = runSerial(s, run), roll = true, expires = now + rollTime / 1000 + ROLL_GRACE,
@@ -2238,7 +2263,7 @@ local function matchingRoll(s, key, qty, confirming, confirmedOnly)
     local now, best = ns.Now()
     for token, roll in pairs(state.rolls) do
         if roll.expires < now then
-            state.rolls[token] = nil
+            discardRoll(token)
         elseif roll.session == s and roll.key == key and (not confirming or not roll.won)
             and (not confirmedOnly or roll.won)
             and (roll.quantity == qty or (not roll.quantity and (confirming or qty == 1))) then
@@ -2253,14 +2278,23 @@ end
 local function rollWon(_, link, qty)
     if not next(state.rolls) or not ns.PlainStr(link) or not ns.PlainNum(qty) or qty <= 0 then return end
     local roll = matchingRoll(ns.db.session, Tracker.LootKey(link), qty, true)
-    if roll then roll.won, roll.quantity = true, qty end
+    if roll then
+        roll.won, roll.quantity = true, qty
+        local run = ns.db.run
+        if not roll.finished and run and run.lootSerial == roll.run then
+            run.unpaidWins = (run.unpaidWins or 0) + 1
+        end
+    end
 end
 
 local function rollsComplete(_, handle)
     if not ns.PlainNum(handle) then return end
     local limit = ns.Now() + ROLL_GRACE
     for _, roll in pairs(state.rolls) do
-        if roll.handle == handle then roll.expires = math.min(roll.expires, limit) end
+        if roll.handle == handle and roll.expires > limit then
+            roll.expires = limit
+            ns.RouteValues.Schedule(roll)
+        end
     end
 end
 
@@ -2274,7 +2308,7 @@ function Tracker.AwaitingLoot(s, key, rollOnly)
     local now = ns.Now()
     if not rollOnly and liveContainer(s, now) then return true end
     for token, roll in pairs(state.rolls) do
-        if roll.expires < now then state.rolls[token] = nil
+        if roll.expires < now then discardRoll(token)
         elseif roll.session == s and (not key or key == roll.key) then return true end
     end
     return false
@@ -2699,7 +2733,13 @@ local function lootSource(s, link, id, qty)
     -- A spellbook cast can finish with the merchant already open.
     if not (roll and roll.won) and not ns.LootIdentity.Blocked(true)
         and ns.Disenchant.CaptureMaterial(s, link, id, qty) then return nil, true end
-    if roll then state.rolls[token] = nil end
+    if roll then
+        local run = ns.db.run
+        if roll.won and not roll.finished and run and run.lootSerial == roll.run and run.unpaidWins then
+            run.unpaidWins = run.unpaidWins - 1
+        end
+        state.rolls[token] = nil
+    end
     return roll or container
 end
 
@@ -3250,6 +3290,7 @@ function Tracker.OnLogout()
     clearAutoStart()
     local now = ns.Now()
     local s = state.ensureSession()
+    ns.RouteValues.Wait(s, now, false)
     state.flushActiveZoneTime(s, now)
     if s.running and ns.PlainNum(s.resumedAt) and now >= s.resumedAt then
         s.elapsed = (s.elapsed or 0) + (now - s.resumedAt)
@@ -3263,6 +3304,9 @@ function Tracker.OnLogout()
         end
         r.resumedAt = nil
         r.loggedOutAt = now
+        for _, roll in pairs(state.rolls) do
+            if roll.run == r.lootSerial and roll.expires >= now then r.routeMeasured = nil end
+        end
     end
 end
 
@@ -3307,6 +3351,7 @@ end
 function Tracker.OnLogin()
     local now = ns.Now()
     local s = state.ensureSession()
+    s.waitSince = s.waitSec and isBetweenFarms(s) and now or nil
     combineRows = {}
     state.clearLists()
     perf.bestDirty, perf.histDirty = true, true
@@ -3465,7 +3510,9 @@ function Tracker.OnEntryDenied(instID, enteredAt, now)
     if not returning and recent and now - recent.door <= 10 then
         if perf.doorResume and not s.running and s.autoPauseReason then
             local key = "inst:" .. recent.hist.key
-            s.elapsed = max(0, s.elapsed - (recent.hist.at - perf.doorResume))
+            local rejected = max(0, recent.hist.at - perf.doorResume)
+            if s.waitSec then s.waitSec = s.waitSec + rejected end
+            s.elapsed = max(0, s.elapsed - rejected)
             s.zoneElapsed[key] = max(0, (s.zoneElapsed[key] or 0) - (recent.hist.at - recent.door))
         end
         ns.RunReview.RestoreTime(recent, s)
@@ -3484,6 +3531,7 @@ function Tracker.OnEntryDenied(instID, enteredAt, now)
                 s.zoneElapsed[key] = max(0, (s.zoneElapsed[key] or 0) - flushed)
                 s.activeZoneSince = now
             end
+            if s.waitSec then s.waitSec = s.waitSec + max(0, now - resumed) end
             s.resumedAt, returning.resumedAt = now, nil
             Tracker.PauseSession("outside")
         end
@@ -3638,8 +3686,10 @@ ns.On("LOGIN_DATA", function()
     ns.RegisterEvent("START_LOOT_ROLL", watchRoll)
     ns.RegisterEvent("LOOT_ITEM_ROLL_WON", rollWon)
     ns.RegisterEvent("LOOT_ROLLS_COMPLETE", rollsComplete)
-    ns.RegisterEvent("CANCEL_LOOT_ROLL", function(_, id) if ns.PlainNum(id) then state.rolls[id] = nil end end)
-    ns.RegisterEvent("CANCEL_ALL_LOOT_ROLLS", function() state.rolls = {} end)
+    ns.RegisterEvent("CANCEL_LOOT_ROLL", function(_, id) if ns.PlainNum(id) then discardRoll(id) end end)
+    ns.RegisterEvent("CANCEL_ALL_LOOT_ROLLS", function()
+        for id in pairs(state.rolls) do discardRoll(id) end
+    end)
     ns.RegisterEvent("CHAT_MSG_MONEY", function(_, msg) Tracker.OnChatMoney(msg) end)
     ns.RegisterEvent("BAG_UPDATE_DELAYED", function()
         tryFinishPendingCombine()
