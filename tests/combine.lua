@@ -434,10 +434,7 @@ return function(test, eq, boot, registerItems)
     test("A delayed layout callback cannot restore a macro over the junk action", function()
         local e, n, items, btn = pair()
         n.HUD.SetMode("compact")
-        local slot
-        for _, f in ipairs(e.state.frames) do
-            if f.goalRow and f.lootRows and f.runIco then slot = f.deSlot end
-        end
+        local slot = n.HUD.View.compact.deSlot
         local left = slot.GetLeft
         slot.GetLeft = function() return nil end
         n.HUD.Refresh()

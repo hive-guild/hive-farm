@@ -17,6 +17,13 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ADDON = "HIVEFarm"
 
 
+# The faces tools/build_fonts.py builds, then titles and small caps.
+FONTS = ("Inter-Regular.ttf", "Inter-SemiBold.ttf", "Inter-SemiBold-Large.ttf", "Inter-Regular-12.ttf",
+         "Inter-Regular-13.ttf",
+         *("Inter-SemiBold-%d.ttf" % size for size in (12, 13, 14, 16, 18, 24, 26, 28)),
+         "BigShouldersDisplay-Black.ttf", "BarlowCondensed-BoldCaps.ttf")
+
+
 def fail(message):
     raise SystemExit("package: " + message)
 
@@ -85,23 +92,17 @@ def check_addon(root):
             fail("the TOC lists a file that is not there: " + name)
 
     fonts_dir = os.path.join(addon_dir, "Media", "Fonts")
-    for req in ("Inter-Regular.ttf", "Inter-SemiBold.ttf", "Inter-SemiBold-Large.ttf", "BigShouldersDisplay-Black.ttf",
-                "BarlowCondensed-BoldCaps.ttf", "OFL.txt"):
+    for req in (*FONTS, "OFL.txt"):
         if not os.path.isfile(os.path.join(fonts_dir, req)):
             fail("required font/licence file missing: Media/Fonts/" + req)
 
-    known_fonts = {"inter-regular.ttf", "inter-semibold.ttf", "inter-semibold-large.ttf",
-                   "bigshouldersdisplay-black.ttf", "barlowcondensed-boldcaps.ttf"}
+    known_fonts = {name.lower() for name in FONTS}
     toc_set = {name.replace("\\", "/") for name in listed}
     doc_allow = {
         ADDON + ".toc",
         "LICENSE.txt",
         "Media/Fonts/OFL.txt",
-        "Media/Fonts/Inter-Regular.ttf",
-        "Media/Fonts/Inter-SemiBold.ttf",
-        "Media/Fonts/Inter-SemiBold-Large.ttf",
-        "Media/Fonts/BigShouldersDisplay-Black.ttf",
-        "Media/Fonts/BarlowCondensed-BoldCaps.ttf",
+        *("Media/Fonts/" + name for name in FONTS),
     }
 
     corpus_parts = [Path(toc_path).read_text(encoding="utf-8", errors="ignore")]

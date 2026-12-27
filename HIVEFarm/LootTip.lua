@@ -39,12 +39,9 @@ local function priceSource(it)
     if (it.soldCount or 0) >= it.count then return L.SRC_CHIP_SOLD, C.okText end
     local rule = ns.Prices.GetEntryRule(it)
     local mode = rule and rule.mode
-    if mode == "custom" then
-        if (rule.copper or 0) == 0 then return L.RULE_MODE_IGNORE, C.textDim end
-        return L.RULE_MODE_CUSTOM, C.sky
-    elseif mode == "vendor" then
-        if rule.sell then return L.LOOT_RULE_PRICE, C.amber, true end
-        return L.RULE_MODE_VENDOR, C.gold, true
+    if mode == "custom" or mode == "vendor" then
+        local _, label, color = ns.UI.RuleLabel(mode, rule.sell, rule.copper)
+        return label, color, mode == "vendor"
     elseif it.forcedVendor then
         return L.RULE_MODE_VENDOR, C.gold, true
     end

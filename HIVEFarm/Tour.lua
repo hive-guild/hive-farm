@@ -9,17 +9,19 @@ ns.Tour = Tour
 local UI = ns.UI
 local C = UI.COLOR
 
-local CARD_W = 484
+local CARD_W = 512
 local CARD_MIN_H = 300
 local PAD_X = 20
-local SEG_H = 28
-local STAGE_H_COMPACT = 172
-local STAGE_H_MICRO = 78
+local SEG_H = 32
+local STAGE_H = 300
+local STAGE_Y = 66 + SEG_H + 6
 
 local frame
 local built = false
 local pendingOnCombatEnd = false
 local selectedMode = "compact"
+local preview = "run" -- run, paused or ready. Never a real session.
+local buildSample
 
 local function markSeen()
     if ns.db then
@@ -51,6 +53,7 @@ local function fresh()
 end
 
 local function start()
+    if not fresh() then return end
     Tour.Dismiss(true)
     if fresh() then ns.Tracker.StartSession() end
 end
@@ -59,43 +62,42 @@ local function layoutCard()
     if not frame then return end
     local L = ns.L
     local isMicro = (selectedMode == "micro")
-    local stageH = isMicro and STAGE_H_MICRO or STAGE_H_COMPACT
-
-    local y = 98
-    frame.modeSeg:ClearAllPoints()
-    frame.modeSeg:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD_X, -y)
-    y = y + SEG_H + 10
 
     local ready = fresh()
     frame.startBtn:SetShown(ready)
+    frame.showHudBtn:SetStyle(ready and "stone" or "go")
     frame.showHudBtn:ClearAllPoints()
     if ready then
-        frame.showHudBtn:SetPoint("RIGHT", frame.startBtn, "LEFT", -6, 0)
+        frame.showHudBtn:SetPoint("RIGHT", frame.startBtn, "LEFT", -8, 0)
     else
-        frame.showHudBtn:SetPoint("RIGHT", frame.foot, "RIGHT", -14, 0)
+        frame.showHudBtn:SetPoint("RIGHT", frame.foot, "RIGHT", -16, 0)
     end
-    if ready and isMicro then stageH = 56 end
-    frame.demo:SetHeight(stageH)
-    frame.demo:ClearAllPoints()
-    frame.demo:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD_X, -y)
-    y = y + stageH + 12
-
+    local showReady = preview == "ready"
     frame.hint:SetText(ready and L.TOUR_START or L.TOUR_EXAMPLE)
-    frame.hint:ClearAllPoints()
-    frame.hint:SetPoint("TOPLEFT", frame, "TOPLEFT", PAD_X, -y)
-    y = y + textH(frame.hint, 17) + 6
 
-    frame.demoCompact:SetShown(not isMicro)
-    frame.demoMicro:SetShown(isMicro)
-    -- Inter SemiBold's hinted digits sit one physical pixel high at these
-    -- sizes. Recheck on every open in case the player changed the UI scale.
-    local sample = isMicro and frame.demoMicro or frame.demoCompact
-    sample:SetHeight(isMicro and (ready and 34 or 58) or 152)
-    sample.ready:SetShown(ready)
-    sample.example:SetShown(not ready)
+    local key = isMicro and "demoMicro" or "demoCompact"
+    if not frame[key] then frame[key] = buildSample(frame.demo, isMicro) end
+    local sample = frame[key]
+    if frame.active and frame.active ~= sample then frame.active:Hide() end
+    frame.active = sample
+    sample:Show()
+    sample:SetHeight(isMicro and (showReady and 34 or 58) or (showReady and 146 or 268))
+    sample.ready:SetShown(showReady)
+    sample.example:SetShown(not showReady)
+    UI.StylePlayback(sample.playBtn, preview == "run", preview == "paused", false, isMicro)
+    if not isMicro then
+        sample.newBtn:SetSoftDisabled(showReady)
+        local state = preview == "paused" and C.amber or C.ok
+        UI.Tint(sample.dot, state)
+        UI.Tint(sample.stateLine, state, 0.9)
+        sample.time:SetText(preview == "paused" and L.PAUSED or "00:30:00")
+    end
+
+    -- Center the run portrait on the hinted digits at the current UI scale.
     local px = UI.Pixel(sample)
     local fontPixels = math.floor(sample.timeSize / px + 0.5)
-    local lift = (fontPixels == 13 or fontPixels == 26) and px or 0
+    -- Our own cut for 13 px already stands lower, the Korean game font does not.
+    local lift = (fontPixels == 26 or fontPixels == 13 and ns.isKorean) and px or 0
     -- At 24 px the micro digits span 17 rows. Give the 34 px portrait one
     -- extra pixel below its top edge so both centers fall on a pixel center.
     local extra = isMicro and fontPixels == 24 and px or 0
@@ -106,13 +108,11 @@ local function layoutCard()
         frame.modeSeg:Sync()
     end
 
-    local height = math.max(CARD_MIN_H, y + 16 + 46)
+    local height = STAGE_Y + STAGE_H + 8 + textH(frame.hint, 17) + 15 + 56
     frame:SetHeight(height)
     if not frame.placed then
-        -- Center the taller layout. Grow downwards so the selector does not
-        -- move away from the mouse when switching back and forth.
-        local fullHeight = height + STAGE_H_COMPACT - stageH
-        frame:SetPoint("TOP", UIParent, "CENTER", 0, fullHeight / 2)
+        -- Switching the example keeps the selector and both actions in place.
+        frame:SetPoint("TOP", UIParent, "CENTER", 0, height / 2)
         frame.placed = true
     end
 end
@@ -144,127 +144,151 @@ local function openMenu()
     ns.Window.Show()
 end
 
--- Keep this deliberately small. The sample never touches a real timer, creates
--- a secure button or reads the player's bags. Both styles use the same numbers.
-local function buildSample(parent, micro)
+local function playSample()
+    preview = preview == "run" and "paused" or "run"
+    layoutCard()
+end
+
+local function resetSample()
+    preview = "ready"
+    layoutCard()
+end
+
+-- Client icons and fixed examples, independent of the item cache, bags and
+-- price sources. The little sort button only moves these three rows.
+local function sampleLoot(d, parent)
+    local L = ns.L
+    local title = UI.Text(parent, 12, C.text2, "strong")
+    title:SetPoint("LEFT", parent, "TOPLEFT", 12, -180)
+    title:SetText(L.SEC_LOOT)
+    local function row(icon, name, quality, count, value)
+        local line = CreateFrame("Frame", nil, parent)
+        line:SetSize(262, 22)
+        local item = UI.ItemIcon(line, 18)
+        item:SetPoint("LEFT")
+        ns.Media.SetTex(item, icon)
+        local label = UI.Text(line, 12, C.text, "body")
+        label:SetPoint("LEFT", item, "RIGHT", 7, 0)
+        label:SetTextColor(UI.QualityTextColor(quality))
+        ns.Media.SetText(label, name .. (count and "  |cffafb9c8×" .. count .. "|r" or ""))
+        local amount = UI.Text(line, 13, C.gold, "num")
+        amount:SetPoint("RIGHT")
+        amount:SetText(ns.FormatGold(value, true))
+        return line
+    end
+    local gem = row(134104, L.TOUR_EMERALD, 3, nil, 45000)
+    local cloth = row(132903, L.TOUR_CLOTH, 1, 34, 40800)
+    local ruby = row(134129, L.TOUR_RUBY, 2, 2, 36000)
+    local function order(latest)
+        local first, last = latest and ruby or gem, latest and gem or ruby
+        first:ClearAllPoints()
+        last:ClearAllPoints()
+        first:SetPoint("LEFT", parent, "TOPLEFT", 12, -203)
+        last:SetPoint("LEFT", parent, "TOPLEFT", 12, -249)
+        d.sortBtn:Sync(latest)
+    end
+    cloth:SetPoint("LEFT", parent, "TOPLEFT", 12, -226)
+    d.sortBtn = UI.LootSortButton(parent, false, order)
+    d.sortBtn:SetPoint("LEFT", title, "RIGHT", 1, 0)
+    order(false)
+end
+
+local function sampleTip(self)
+    ns.HUD.View.showTip(self, ns.L.TOUR_PREVIEW, ns.L.TOUR_EXAMPLE)
+end
+
+local function markSample(b)
+    b:HookScript("OnEnter", sampleTip)
+    b:HookScript("OnLeave", ns.HUD.View.hideTip)
+end
+
+-- Keep real menu and dismiss actions outside the example.
+function buildSample(parent, micro)
     local L = ns.L
     local d = CreateFrame("Frame", nil, parent)
-    local w, h = micro and 272 or 286, micro and 58 or 152
-    d:SetSize(w, h)
-    local midY = micro and 17 or 21
-    d:SetPoint("TOP", parent, "TOP", 0, midY - 31)
-    UI.OuterKeyline(d, 0.75)
-    UI.Slab(d, C.night, 0.99, C.edge)
-
+    local w = micro and 272 or 286
+    d:SetWidth(w)
+    d:SetPoint("CENTER", parent, "CENTER")
+    UI.OuterKeyline(d, 0.90)
+    UI.Slab(d, C.void, 0.97, C.edge)
+    UI.Sheen(d, micro and 30 or 42)
     local example = CreateFrame("Frame", nil, d)
     example:SetAllPoints(d)
     d.example = example
-    local function bar(x, y, width, height, color)
-        local tex = example:CreateTexture(nil, "ARTWORK")
-        tex:SetPoint("TOPLEFT", x, -y)
-        tex:SetSize(width, height)
-        UI.SetColor(tex, color, 0.95)
-    end
-    local function text(x, y, label, size, color, style)
-        local fs = UI.Text(example, size, color, style or "num")
-        local point = x < 0 and "TOPRIGHT" or "TOPLEFT"
-        fs:SetPoint(point, d, point, x, -y)
-        fs:SetText(label)
-    end
-    local function icon(x, y, name, color, size)
-        local tex = UI.Unsnap((name == "close" and d or example):CreateTexture(nil, "ARTWORK"))
-        tex:SetSize(size or 12, size or 12)
-        tex:SetPoint("TOPLEFT", x, -y)
-        ns.Media.SetIcon(tex, name)
-        tex:SetVertexColor(color[1], color[2], color[3], 1)
-    end
-    local logo = UI.Unsnap(d:CreateTexture(nil, "ARTWORK"))
-    logo:SetPoint("TOPLEFT", 8, -8)
-    if micro then ns.Media.SetHeader(d, logo, nil, "micro") end
-    -- Both headers share the same click targets despite their different sizes.
-    local swapX = 68
-    d.swapBtn = UI.IconButton(d, 22, micro and "expand" or "collapse", C.text2, C.white, swapPreview, true)
-    d.swapBtn:SetPoint("CENTER", d, "TOP", swapX, -midY)
-    d.menuBtn = UI.IconButton(d, 22, "gear", C.text2, C.white, openMenu, true)
-    d.menuBtn:SetPoint("LEFT", d.swapBtn, "RIGHT", 4, 0)
-    icon(w / 2 + swapX + 52 - 7, midY - 7, "close", C.text3, 14)
-
     local ready = CreateFrame("Frame", nil, d)
     ready:SetAllPoints(d)
     d.ready = ready
-    local status = UI.Text(ready, micro and 14 or 13, C.text, "strong")
-    status:SetPoint("TOPLEFT", micro and 66 or 14, micro and -9 or -49)
-    status:SetText(L.READY)
-    if micro then
-        ready.start = UI.IconButton(ready, 20, "play", C.okText, C.white, start, false)
-        ready.start:SetPoint("TOPLEFT", 33, -7)
-        ready.start:SetPalette(C.okBg, 0.95, C.ok, C.okText, C.okText, C.white, 0.72)
-        status:SetText(L.READY .. "  ·  0g")
-    else
-        ready.start = UI.ActionButton(ready, 170, 28, "play", L.BTN_START, "stone", start)
-        ready.start:SetPoint("TOPLEFT", 12, -110)
-        ready.start:SetPalette(C.okBg, ns.HUD.View.PLAY_HOVER_OK, C.ok, C.okText, C.white, C.okText, 0.75)
-        local amount = UI.Text(ready, 26, C.text3, "num")
-        amount:SetPoint("TOPLEFT", 13, -68)
-        amount:SetText("0g")
-        local new = UI.ActionButton(ready, 86, 28, "plus", L.BTN_NEW_SHORT, "stone")
-        new:SetPoint("LEFT", ready.start, "RIGHT", 6, 0)
-        new:SetSoftDisabled(true)
-        local sub = UI.Text(ready, 17, C.gold, "title")
-        sub:SetPoint("TOPLEFT", 107, -12)
-        sub:SetText(L.ADDON_SUB)
+    local function rule(y)
+        local tex = example:CreateTexture(nil, "ARTWORK")
+        tex:SetPoint("TOPLEFT", 10, -y)
+        tex:SetSize(w - 20, 1)
+        UI.SetColor(tex, C.edge, 0.8)
     end
+    local function text(owner, x, y, label, size, color, style)
+        local fs = UI.Text(owner, size, color, style or "num")
+        local point = x < 0 and "RIGHT" or "LEFT"
+        fs:SetPoint(point, d, x < 0 and "TOPRIGHT" or "TOPLEFT", x, -y)
+        ns.Media.SetText(fs, label)
+        return fs
+    end
+    local midY = micro and 17 or 20
+    local logo = UI.Unsnap(d:CreateTexture(nil, "ARTWORK"))
+    logo:SetPoint("LEFT", d, "TOPLEFT", 8, -midY)
+    d.swapBtn = UI.IconButton(d, 24, micro and "expand" or "collapse", C.text2, C.white, swapPreview, true)
+    d.swapBtn:SetPoint("RIGHT", d, "TOPRIGHT", -5, -midY)
+    local marker = UI.Caption(d, L.TOUR_PREVIEW, C.text3)
+    marker:SetPoint("RIGHT", d.swapBtn, "LEFT", -6, 0)
 
-    local rate = ns.FormatGPH(960000) .. L.GPH_SUFFIX .. "*"
-    local total = ns.FormatGold(480000, true) .. "*"
-
-    local zone, rowY = L.TOUR_ZONE, micro and -45 or -128
-    d.timeSize = micro and 12 or 13
-    d.runTime = UI.Text(example, d.timeSize, C.text, "num")
-    d.runTime:SetPoint("LEFT", d, "TOPLEFT", micro and 30 or 37, rowY)
-    d.runTime:SetText("09:42")
-    d.iconSize = micro and 17 or 19
-    d.runIcon = UI.ItemIcon(example, d.iconSize)
-    ns.Media.SetZone(d.runIcon, zone, 329)
-    local count = UI.Text(example, d.timeSize, C.amber, "num")
-    count:SetPoint("RIGHT", d, "TOPRIGHT", micro and -42 or -14, rowY)
-    count:SetText("4/5")
-
+    local total = ns.FormatGold(180000, true) .. "*"
+    local rate = ns.FormatGPH(360000)
     if micro then
-        icon(37, 11, "pause", C.gold)
-        bar(56, 10, 1, 14, C.edge2)
-        text(64, 8, rate, 15, C.gold)
-        text(131, 10, total, 12, C.goldCoin)
-        bar(8, 31, w - 16, 1, C.edge)
-        for i = 1, 5 do bar(131 + 12 * i, 42, 10, 6, i < 5 and C.gold or C.edge) end
-        icon(w - 26, 39, "lock", C.text3)
+        ns.Media.SetHeader(d, logo, nil, "micro")
+        d.playBtn = UI.IconButton(d, 20, "play", C.emberRim, C.white, playSample, false)
+        d.playBtn:SetPoint("TOPLEFT", 33, -7)
+        text(ready, 65, 17, L.READY .. "  ·  0g", 14, C.text)
+        text(example, 63, 17, rate .. L.GPH_SUFFIX .. "*", 16, C.gold)
+        text(example, 130, 17, total, 12, C.goldCoin)
+        rule(32)
     else
         local wm = UI.Unsnap(d:CreateTexture(nil, "ARTWORK"))
         wm:SetPoint("LEFT", logo, "RIGHT", 7, 0)
         ns.Media.SetHeader(d, logo, wm, "compact")
-        text(107, 12, L.ADDON_SUB, 17, C.gold, "title")
-        bar(1, 40, w - 2, 1, C.edge)
-        bar(12, 51, 6, 6, C.ok)
-        text(25, 46, "00:30:00", 13, C.text)
-        text(12, 65, "96g", 26, C.gold)
-        text(67, 76, L.GPH_SUFFIX .. "*", 13, C.text3, "body")
-        text(-12, 67, total, 16, C.goldCoin)
-        bar(12, 106, w - 24, 1, C.edge)
-        local name = UI.Text(example, 13, C.text2, "body")
-        name:SetPoint("LEFT", d.runTime, "RIGHT", 10, 0)
-        name:SetText(zone)
+        text(d, 106, 20, L.ADDON_SUB, 17, C.gold, "title")
+        text(ready, 12, 54, L.READY, 13, C.text)
+        text(ready, 12, 77, "0g", 28, C.text3)
+        d.dot = UI.Disc(example, 6)
+        d.dot:SetPoint("LEFT", d, "TOPLEFT", 12, -54)
+        d.time = text(example, 25, 54, "00:30:00", 13, C.text)
+        text(example, -12, 54, L.BAGS_LOW:format(4), 12, C.amber)
+        local gph = text(example, 12, 78, rate, 28, C.gold)
+        local unit = UI.Text(example, 13, C.text3, "body")
+        unit:SetPoint("BOTTOMLEFT", gph, "BOTTOMRIGHT", 2, 4)
+        unit:SetText(L.GPH_SUFFIX .. "*")
+        text(example, -12, 78, total, 18, C.goldCoin)
+        d.playBtn = UI.ActionButton(d, 170, 28, "pause", L.BTN_PAUSE, "stone", playSample)
+        d.playBtn:SetPoint("TOPLEFT", 12, -103)
+        d.newBtn = UI.ActionButton(d, 86, 28, "plus", L.BTN_NEW_SHORT, "stone", resetSample)
+        d.newBtn:SetPoint("LEFT", d.playBtn, "RIGHT", 6, 0)
+        rule(40)
+        d.stateLine = UI.StateLine(example)
+        d.stateLine:SetPoint("TOPLEFT", 10, -40)
+        rule(138)
+        rule(166)
+        sampleLoot(d, example)
     end
+
+    markSample(d.playBtn)
+    if d.newBtn then markSample(d.newBtn) end
+    local y = micro and 45 or 152
+    d.timeSize = micro and 12 or 13
+    d.runTime = text(example, micro and 30 or 37, y, "09:42", d.timeSize, C.text)
+    d.iconSize = micro and 17 or 19
+    d.runIcon = UI.ItemIcon(example, d.iconSize)
+    ns.Media.SetZone(d.runIcon, L.TOUR_ZONE, 289)
+    if not micro then text(example, 83, y, L.TOUR_ZONE, 12, C.text2, "body") end
+    text(example, -12, y, "4/5", d.timeSize, C.amber)
+    ns.HUD.View.updatePips(ns.HUD.View.makePips(example, true, "TOPLEFT", w - 99, -y), 4, false)
     return d
-end
-
-local function buildPreviewStage(parent, width)
-    local stage = CreateFrame("Frame", nil, parent)
-    stage:SetSize(width, STAGE_H_COMPACT)
-
-    local compact = buildSample(stage, false)
-    local micro = buildSample(stage, true)
-
-    return stage, compact, micro
 end
 
 local function build()
@@ -298,6 +322,7 @@ local function build()
     head:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
     head:SetPoint("TOPRIGHT", f, "TOPRIGHT", -1, -1)
     head:SetHeight(52)
+    UI.Sheen(head, 50)
     local headRule = head:CreateTexture(nil, "ARTWORK")
     headRule:SetPoint("BOTTOMLEFT", 0, 0)
     headRule:SetPoint("BOTTOMRIGHT", 0, 0)
@@ -323,30 +348,36 @@ local function build()
     -- Compact single-page body
     local contentW = CARD_W - PAD_X * 2
 
-    f.heading = UI.Text(f, 26, C.text, "title")
-    f.heading:SetPoint("TOPLEFT", f, "TOPLEFT", PAD_X, -62)
+    f.heading = UI.Text(f, 25, C.text, "title")
+    f.heading:SetPoint("CENTER", head, "CENTER", 24, 0)
     f.heading:SetText((ns.Upper(L.TOUR_TITLE)))
 
     f.modeSeg = UI.Segmented(f, contentW, SEG_H, {
-        { value = "compact", label = L.MODE_COMPACT },
-        { value = "micro",   label = L.MODE_MICRO },
+        { value = "compact", label = L.MODE_COMPACT, icon = "tile" },
+        { value = "micro",   label = L.MODE_MICRO, icon = "micro" },
     }, function() return selectedMode end, function(v)
         Tour.SelectMode(v)
     end)
 
-    -- Interactive frameless HUD preview stage
-    f.demo, f.demoCompact, f.demoMicro = buildPreviewStage(f, contentW)
+    f.demo = CreateFrame("Frame", nil, f)
+    f.demo:SetSize(CARD_W - 2, STAGE_H)
+    f.modeSeg:SetPoint("TOPLEFT", PAD_X, -66)
+    f.demo:SetPoint("TOPLEFT", 1, -STAGE_Y)
+    local scene = UI.Unsnap(f.demo:CreateTexture(nil, "BACKGROUND"))
+    scene:SetAllPoints(f.demo)
+    ns.Media.SetTex(scene, ns.Media.TOUR)
 
     f.hint = UI.Text(f, 13, C.text2, "body")
-    f.hint:SetWidth(contentW)
-    f.hint:SetJustifyH("LEFT")
     f.hint:SetWordWrap(true)
+    f.hint:SetPoint("TOPLEFT", PAD_X, -STAGE_Y - STAGE_H - 8)
+    f.hint:SetWidth(contentW - 116)
+    f.hint:SetJustifyH("LEFT")
 
     -- Opening the menu leaves the current HUD and session untouched.
     local foot = CreateFrame("Frame", nil, f)
     foot:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 1, 1)
     foot:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -1, 1)
-    foot:SetHeight(46)
+    foot:SetHeight(56)
 
     local footRule = foot:CreateTexture(nil, "ARTWORK")
     footRule:SetPoint("TOPLEFT", 0, 0)
@@ -354,21 +385,21 @@ local function build()
     footRule:SetHeight(1)
     UI.SetColor(footRule, C.edge, 0.50)
 
-    f.menuBtn = shortcut(foot, 104, "gear", L.TOUR_MENU, "/hf", openMenu)
-    f.menuBtn:SetPoint("LEFT", foot, "LEFT", 15, 0)
+    f.menuBtn = shortcut(f, 104, "gear", L.TOUR_MENU, "/hf", openMenu)
+    f.menuBtn:SetPoint("LEFT", f.hint, "RIGHT", 12, 0)
 
     f.foot = foot
-    f.startBtn = UI.Button(foot, 160, 28, L.TOUR_GO, "ember", start)
-    f.startBtn:SetPoint("RIGHT", foot, "RIGHT", -14, 0)
-    f.showHudBtn = UI.Button(foot, 100, 28, L.TOUR_SHOW_HUD, "stone", function()
+    f.startBtn = UI.Button(foot, 178, 32, L.TOUR_GO, "go", start)
+    f.startBtn:SetPoint("RIGHT", foot, "RIGHT", -16, 0)
+    f.showHudBtn = UI.Button(foot, 120, 32, L.TOUR_SHOW_HUD, "stone", function()
         Tour.Dismiss(true)
     end)
     f.showHudBtn:SetPoint("RIGHT", foot, "RIGHT", -14, 0)
 
-    f.laterBtn = UI.Button(foot, 62, 28, L.TOUR_LATER, "ghost", function()
+    f.laterBtn = UI.Button(foot, 72, 32, L.TOUR_LATER, "ghost", function()
         Tour.Dismiss(false)
     end)
-    f.laterBtn:SetPoint("RIGHT", f.showHudBtn, "LEFT", -8, 0)
+    f.laterBtn:SetPoint("LEFT", foot, "LEFT", 16, 0)
 
     frame = f
     built = true
@@ -385,6 +416,7 @@ function Tour.SelectMode(mode)
 end
 
 function Tour.Show()
+    preview = "run"
     pendingOnCombatEnd = false
     if ns.db and ns.db.hud and (ns.db.hud.mode == "compact" or ns.db.hud.mode == "micro") then
         selectedMode = ns.db.hud.mode

@@ -13,18 +13,19 @@ local CAP = ns.FOREVER_CAP or 5
 local frame, body, pages, tabButtons, winDeBtn, statusPill, shareBtn
 local activeTab = "session"
 local built = false
+local statsQueued, statsDirty = false, false
 
 -- Window geometry. The body lies between the 53px topbar and the 29px footer.
 local WIN_W, WIN_H = 752, 596
 local BODY_H = WIN_H - 82
 local PAD = 16
 local CONTENT_W = WIN_W - PAD * 2
-local PAGE_Y = 56 -- content starts below the page title
+local PAGE_Y = 52 -- content starts below the page title
 local KPI_CELL_W = math.floor(CONTENT_W / 4)
 local LEFT_W = 408
 local RIGHT_W = CONTENT_W - LEFT_W - 16
-local KPI_H = 72
-local ROW_Y = -(PAGE_Y + KPI_H + 14)
+local KPI_H = 80
+local ROW_Y = -(PAGE_Y + KPI_H + 10)
 local LOWER_H = BODY_H + ROW_Y - PAD
 local HEAD_H = 28 -- a card's caption line, above its box
 
@@ -60,7 +61,7 @@ local function kpiPanel(parent)
     local box = CreateFrame("Frame", nil, parent)
     box:SetSize(CONTENT_W, KPI_H)
     box:SetPoint("TOPLEFT", PAD, -PAGE_Y)
-    UI.Panel(box)
+    UI.Panel(box, 0, C.night)
     return box
 end
 
@@ -75,26 +76,46 @@ local function kpiCard(parent, i, title, valCol)
         sep:SetWidth(1)
         UI.SetColor(sep, C.edge, 0.70)
     end
-    box.lbl = UI.Caption(box, title)
-    box.lbl:SetPoint("TOPLEFT", 14, ns.isKorean and -5 or -10)
+    box.lbl = UI.Caption(box, title, nil, 13)
+    box.lbl:SetPoint("TOPLEFT", 14, ns.isKorean and -7 or -9)
     box.lbl:SetWidth(KPI_CELL_W - 22)
 
-    box.val = UI.Text(box, 22, valCol, "num")
-    if ns.isKorean then
-        box.val:SetPoint("LEFT", 14, 0)
-    else
-        box.val:SetPoint("TOPLEFT", 14, -24)
+    local size = i == 1 and 26 or 24
+    box.val = UI.Text(box, size, valCol, "num")
+    box.val:SetPoint("LEFT", 14, ns.isKorean and (i == 1 and 2 or 1) or 1)
+    box.val:SetWordWrap(false)
+    -- Gold carries the meaning. Silver and copper stay exact, but small beside it.
+    box.rest = UI.Text(box, 14, C.text2, "num")
+    box.rest:SetPoint("BOTTOMLEFT", box.val, "BOTTOMRIGHT", 5, i == 1 and 3 or 2)
+    function box:GetText()
+        local rest = self.rest:GetText()
+        return self.val:GetText() .. (rest and rest ~= "" and " " .. rest or "")
     end
-    function box:SetAmount(text)
-        if self._amount == text then return end
-        self._amount = text
-        local size = #text > 16 and 14 or #text > 13 and 16 or #text > 11 and 18 or 22
+    function box:SetAmount(text, unit)
+        if self._amount == text and self._unit == unit then return end
+        if self.unit and self._unit ~= unit then ns.Media.SetText(self.unit, unit) end
+        self._amount, self._unit = text, unit
         ns.Media.SetFont(self.val, size, "num")
-        ns.Media.SetText(self.val, text)
+        local main, rest
+        if not unit then main, rest = text:match("^(%S+) (.+)$") end
+        ns.Media.SetText(self.val, main or text)
+        ns.Media.SetText(self.rest, rest or "")
+        -- Normal values fit without a layout pass. Large custom stacks can
+        -- have two grouping separators and an estimate marker beside /h.
+        if #text < 8 then return end
+        local room = KPI_CELL_W - 24
+        if unit and unit ~= "" then room = room - 2 - UI.TextWidth(self.unit) end
+        if rest then room = room - 5 - UI.TextWidth(self.rest) end
+        local width, fitted = UI.TextWidth(self.val), size
+        while width > room and fitted > 12 do
+            fitted = math.max(12, math.floor(fitted * room / width))
+            ns.Media.SetFont(self.val, fitted, "num")
+            width = UI.TextWidth(self.val)
+        end
     end
 
-    box.sub = UI.Text(box, 12, C.text3, "body")
-    box.sub:SetPoint("BOTTOMLEFT", 14, ns.isKorean and 5 or 8)
+    box.sub = UI.Text(box, 12, C.text2, "body")
+    box.sub:SetPoint("BOTTOMLEFT", 14, ns.isKorean and 6 or 9)
     box.sub:SetWidth(KPI_CELL_W - 22)
     box.sub:SetJustifyH("LEFT")
     box.sub:SetWordWrap(false)
@@ -109,6 +130,24 @@ local function sectionCard(parent, w, h, title)
     box.head = UI.Caption(box, title)
     box.head:SetPoint("TOPLEFT", 0, -9)
     return box
+end
+
+local function emptyList(owner, box, empty, label, art)
+    if empty then
+        if not owner.empty then
+            owner.empty = UI.Hint(box, 14, C.text2)
+            owner.empty:SetPoint("CENTER", 0, -48)
+            owner.emptyArt = UI.EmptyArt(box, owner.empty, 60, 10, art)
+        elseif art ~= owner.emptyTexture then
+            ns.Media.SetTex(owner.emptyArt, art)
+        end
+        owner.emptyTexture = art
+        ns.Media.SetText(owner.empty, label)
+    end
+    if owner.empty then
+        owner.empty:SetShown(empty)
+        owner.emptyArt:SetShown(empty)
+    end
 end
 
 local function refreshStatusPill(clockOnly, now)
@@ -152,7 +191,7 @@ local function refreshStatusPill(clockOnly, now)
             return
         end
         if statusPill._state ~= "run" then
-            UI.SetColor(statusPill.dot, C.ok, 1)
+            UI.Tint(statusPill.dot, C.ok, 1)
         end
         statusPill._state, statusPill._gph, statusPill._gphKey, statusPill._hasAH, statusPill._rateStr =
             "run", pillGph, pillKey, hasAH, rateStr
@@ -167,22 +206,29 @@ local function refreshStatusPill(clockOnly, now)
         statusPill._state, statusPill._gph, statusPill._gphKey, statusPill._hasAH, statusPill._rateStr =
             state, nil, nil, nil, nil
         if state == "pause" then
-            UI.SetColor(statusPill.dot, C.amber, 1)
+            UI.Tint(statusPill.dot, C.amber, 1)
             statusPill.fs:SetText(L.PAUSED)
             statusPill._col = C.amber
             statusPill.fs:SetTextColor(C.amber[1], C.amber[2], C.amber[3], 1)
         else
-            UI.SetColor(statusPill.dot, C.textDim, 1)
+            UI.Tint(statusPill.dot, C.textDim, 1)
             statusPill.fs:SetText(L.READY)
             statusPill._col = C.text3
             statusPill.fs:SetTextColor(C.text3[1], C.text3[2], C.text3[3], 1)
         end
     end
-    local tw = statusPill.fs.GetStringWidth and statusPill.fs:GetStringWidth() or 0
-    if not ns.PlainNum(tw) or tw <= 0 then
-        tw = #(statusPill.fs:GetText() or "") * 6.5
+    -- The four tabs leave 156px to the close button's gutter. Keep the
+    -- green running indicator and the entire number on unusually long rates.
+    local tw = UI.TextWidth(statusPill.fs)
+    if tw > 126 and statusPill._rateStr then
+        ns.Media.SetText(statusPill.fs, statusPill._rateStr)
+        tw = UI.TextWidth(statusPill.fs)
+        if tw > 126 then
+            ns.Media.SetText(statusPill.fs, (statusPill._rateStr:gsub("[.,]", "")))
+            tw = UI.TextWidth(statusPill.fs)
+        end
     end
-    local pillW = math.max(66, math.min(132, math.ceil(tw) + 26))
+    local pillW = math.max(66, math.min(152, tw + 26))
     if statusPill._w ~= pillW then
         statusPill._w = pillW
         statusPill:SetWidth(pillW)
@@ -213,6 +259,7 @@ Window.Layout = {
     kpiPanel = kpiPanel,
     pageTitle = pageTitle,
     sectionCard = sectionCard,
+    emptyList = emptyList,
 }
 
 function Window.SessionVisible()
@@ -224,30 +271,35 @@ function Window.SessionOverlay(show)
     return winDeBtn
 end
 
-function Window.SelectTab(id)
+function Window.SelectTab(id, target)
     if not built or not pageBuilders[id] then return end
     if ns.ItemRules then ns.ItemRules.HidePopover() end
     if not pages[id] then pages[id] = pageBuilders[id](body) end
     activeTab = id
+    statsDirty = false
     if id ~= "session" and winDeBtn then
         ns.Disenchant.HideSecureOverlay(winDeBtn)
     end
     for k, btn in pairs(tabButtons) do
         local on = (k == id)
-        if pages[k] then pages[k]:SetShown(on) end
-        if btn then
+        if pages[k] and pages[k]:IsShown() ~= on then pages[k]:SetShown(on) end
+        if btn._active ~= on then
             btn.line:SetShown(on)
+            btn.glow:SetShown(on)
+            UI.Tint(btn.icon, on and C.emberRim or C.text3)
             btn._active = on
             if on then
-                UI.SetColor(btn.hover, C.stone2, 0)
+                UI.SetColor(btn.hover, C.emberBg, 0.44)
                 btn.fs:SetTextColor(C.white[1], C.white[2], C.white[3], 1)
             else
+                UI.SetColor(btn.hover, C.stone2, 0)
                 btn.fs:SetTextColor(C.text2[1], C.text2[2], C.text2[3], 1)
             end
         end
     end
     refreshStatusPill()
-    if pages[id].Refresh then pages[id]:Refresh() end
+    local page = pages[id]
+    if target and page.OpenDetail then page.OpenDetail(target) else page:Refresh() end
 end
 
 local function build()
@@ -266,6 +318,7 @@ local function build()
         if winDeBtn then ns.Disenchant.HideSecureOverlay(winDeBtn) end
     end)
     frame:HookScript("OnHide", function()
+        statsDirty = false
         if ns.ItemRules then ns.ItemRules.HidePopover() end
         if pages and pages[activeTab] then pages[activeTab]:Hide() end
         if winDeBtn then ns.Disenchant.HideSecureOverlay(winDeBtn) end
@@ -280,6 +333,7 @@ local function build()
     top:SetPoint("TOPLEFT", 1, -1)
     top:SetPoint("TOPRIGHT", -1, -1)
     top:SetHeight(52)
+    UI.Sheen(top, 28)
     local topDiv = top:CreateTexture(nil, "ARTWORK")
     topDiv:SetPoint("BOTTOMLEFT", 0, 0)
     topDiv:SetPoint("BOTTOMRIGHT", 0, 0)
@@ -300,16 +354,14 @@ local function build()
 
     -- Clickable live status pill right before Close (toggles Start / Pause)
     statusPill = CreateFrame("Button", nil, top)
-    statusPill:SetSize(84, 22)
+    statusPill:SetSize(84, 30)
     statusPill:SetPoint("RIGHT", close, "LEFT", -8, 0)
     statusPill.bg = statusPill:CreateTexture(nil, "BACKGROUND")
     statusPill.bg:SetAllPoints(statusPill)
-    UI.SetColor(statusPill.bg, C.stone, 0.65)
-    statusPill.border = UI.Border(statusPill, C.edge, 0.55)
-    statusPill.dot = statusPill:CreateTexture(nil, "ARTWORK")
-    statusPill.dot:SetSize(6, 6)
+    UI.SetColor(statusPill.bg, C.stone, 0)
+    statusPill.dot = UI.Disc(statusPill, 6)
     statusPill.dot:SetPoint("LEFT", 8, 0)
-    UI.SetColor(statusPill.dot, C.textDim, 1)
+    UI.Tint(statusPill.dot, C.textDim, 1)
     statusPill.fs = UI.Text(statusPill, 12, C.text3, "num")
     statusPill.fs:SetPoint("LEFT", statusPill.dot, "RIGHT", 6, 0)
     statusPill:SetScript("OnClick", function()
@@ -317,7 +369,6 @@ local function build()
     end)
     statusPill:SetScript("OnEnter", function(self)
         UI.SetColor(self.bg, C.stone2, 0.90)
-        self.border:SetColor(C.edge2, 0.90)
         local tip = _G.GameTooltip
         if not tip then return end
         local st = ns.Tracker and ns.Tracker.GetStats()
@@ -340,44 +391,38 @@ local function build()
         tip:Show()
     end)
     statusPill:SetScript("OnLeave", function(self)
-        UI.SetColor(self.bg, C.stone, 0.65)
-        self.border:SetColor(C.edge, 0.55)
+        UI.SetColor(self.bg, C.stone, 0)
         hideTip()
     end)
     frame.statusPill = statusPill
 
     -- Calm borderless ghost Share button shown in topbar on Session tab (replaces hidden statusPill slot)
     shareBtn = CreateFrame("Button", nil, top)
-    shareBtn:SetHeight(22)
+    shareBtn:SetHeight(30)
     shareBtn:SetPoint("RIGHT", close, "LEFT", -8, 0)
     if shareBtn.RegisterForClicks then shareBtn:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
     shareBtn.bg = shareBtn:CreateTexture(nil, "BACKGROUND")
     shareBtn.bg:SetAllPoints(shareBtn)
     UI.SetColor(shareBtn.bg, C.stone2, 0)
-    shareBtn.border = UI.Border(shareBtn, C.edge2, 0)
-    shareBtn.fs = UI.Text(shareBtn, 12, C.text2, "strong")
-    shareBtn.fs:SetPoint("CENTER", 0, 0)
-    shareBtn.fs:SetText(L.BTN_SHARE)
-    local sw = shareBtn.fs.GetStringWidth and shareBtn.fs:GetStringWidth() or 0
-    if not ns.PlainNum(sw) or sw <= 0 then sw = #tostring(L.BTN_SHARE or "Share") * 7 end
-    shareBtn:SetWidth(math.max(58, math.ceil(sw) + 20))
+    shareBtn.fs = UI.Text(shareBtn, 13, C.text2, "strong")
+    shareBtn.fs:SetPoint("CENTER", 11, 0)
+    ns.Media.SetText(shareBtn.fs, L.BTN_SHARE)
+    local shareIcon = UI.Unsnap(shareBtn:CreateTexture(nil, "ARTWORK"))
+    shareIcon:SetSize(16, 16)
+    shareIcon:SetPoint("RIGHT", shareBtn.fs, "LEFT", -6, 0)
+    ns.Media.SetIcon(shareIcon, "share")
+    local sw = shareBtn.fs:GetStringWidth()
+    if not ns.PlainNum(sw) or sw <= 0 then sw = 60 end
+    shareBtn:SetWidth(math.max(76, math.ceil(sw) + 42))
     shareBtn._disabled = false
     shareBtn._hovered = false
 
     function shareBtn:Paint(hover)
-        if self._disabled then
-            UI.SetColor(self.bg, C.stone2, 0)
-            self.border:SetColor(C.edge, 0)
-            self.fs:SetTextColor(C.textDim[1], C.textDim[2], C.textDim[3], 1)
-        elseif hover then
-            UI.SetColor(self.bg, C.stone2, 0.85)
-            self.border:SetColor(C.edge2, 0.80)
-            self.fs:SetTextColor(C.white[1], C.white[2], C.white[3], 1)
-        else
-            UI.SetColor(self.bg, C.stone2, 0)
-            self.border:SetColor(C.edge, 0)
-            self.fs:SetTextColor(C.text2[1], C.text2[2], C.text2[3], 1)
-        end
+        local on = hover and not self._disabled
+        local c = self._disabled and C.textDim or on and C.white or C.text2
+        UI.SetColor(self.bg, C.stone2, on and 0.85 or 0)
+        UI.Tint(shareIcon, c)
+        self.fs:SetTextColor(c[1], c[2], c[3])
     end
     shareBtn:Paint(false)
 
@@ -432,50 +477,67 @@ local function build()
     end)
     frame.shareBtn = shareBtn
 
-    -- 4 clean text-only tabs (Session / Stats / Prices / HUD)
+    -- The icon never replaces the label.
     tabButtons = {}
     local tabDefs = {
-        { id = "session", label = L.TAB_SESSION },
-        { id = "stats",   label = L.TAB_STATS },
-        { id = "prices",  label = L.TAB_PRICES },
-        { id = "hud",     label = L.TAB_HUD },
+        { id = "session", label = L.TAB_SESSION, icon = "stopwatch" },
+        { id = "stats",   label = L.TAB_STATS, icon = "chart" },
+        { id = "prices",  label = L.TAB_PRICES, icon = "tag" },
+        { id = "hud",     label = L.TAB_HUD, icon = "layout" },
     }
-    local tabX = 138
+    local tabX = 140
     for i = 1, #tabDefs do
         local def = tabDefs[i]
         local b = CreateFrame("Button", nil, top)
-        b.fs = UI.Text(b, 13, C.text2, "strong")
-        b.fs:SetPoint("CENTER", 0, 1)
-        b.fs:SetText(def.label)
-        local tw = b.fs.GetStringWidth and b.fs:GetStringWidth() or 0
-        if not ns.PlainNum(tw) or tw <= 0 then tw = #tostring(def.label) * 7 end
-        local bw = math.max(64, math.ceil(tw) + 28)
-        b:SetSize(bw, 52)
+        b.fs = UI.Text(b, 14, C.text2, "strong")
+        b.fs:SetPoint("CENTER", 13, 1)
+        b.icon = UI.Unsnap(b:CreateTexture(nil, "ARTWORK"))
+        b.icon:SetSize(18, 18)
+        b.icon:SetPoint("RIGHT", b.fs, "LEFT", -8, -1)
+        ns.Media.SetIcon(b.icon, def.icon)
+        ns.Media.SetText(b.fs, def.label)
+        local width = i < 3 and 108 or 94
+        b:SetSize(width, 52)
         b:SetPoint("LEFT", tabX, 0)
-        tabX = tabX + bw + 2
+        tabX = tabX + width + 2
 
         b.hover = b:CreateTexture(nil, "BACKGROUND", nil, 1)
-        b.hover:SetPoint("TOPLEFT", 2, -5)
-        b.hover:SetPoint("BOTTOMRIGHT", -2, 2)
+        b.hover:SetPoint("TOPLEFT", 1, -1)
+        b.hover:SetPoint("BOTTOMRIGHT", -1, 2)
         UI.SetColor(b.hover, C.stone2, 0)
+        b.glow = UI.Sheen(b, 30, C.ember)
+        b.glow:ClearAllPoints()
+        b.glow:SetPoint("BOTTOMLEFT", 1, 2)
+        b.glow:SetPoint("BOTTOMRIGHT", -1, 2)
+        b.glow:SetTexCoord(0, 1, 1, 0)
 
         b.line = b:CreateTexture(nil, "ARTWORK")
-        b.line:SetPoint("BOTTOMLEFT", 8, 0)
-        b.line:SetPoint("BOTTOMRIGHT", -8, 0)
+        b.line:SetPoint("BOTTOMLEFT", 10, 0)
+        b.line:SetPoint("BOTTOMRIGHT", -10, 0)
         b.line:SetHeight(2)
         UI.SetColor(b.line, C.ember, 1)
         b.line:Hide()
 
-        b:SetScript("OnClick", function() Window.SelectTab(def.id) end)
+        b:SetScript("OnClick", function()
+            local page = pages[def.id]
+            if def.id == activeTab and page and page.Back then
+                ns.ItemRules.HidePopover()
+                page.Back()
+            else
+                Window.SelectTab(def.id)
+            end
+        end)
         b:SetScript("OnEnter", function(self)
             if not self._active then
                 UI.SetColor(self.hover, C.stone2, 0.65)
+                UI.Tint(self.icon, C.white)
                 self.fs:SetTextColor(C.text[1], C.text[2], C.text[3], 1)
             end
         end)
         b:SetScript("OnLeave", function(self)
-            UI.SetColor(self.hover, C.stone2, 0)
             if not self._active then
+                UI.SetColor(self.hover, C.stone2, 0)
+                UI.Tint(self.icon, C.text3)
                 self.fs:SetTextColor(C.text2[1], C.text2[2], C.text2[3], 1)
             end
         end)
@@ -498,7 +560,7 @@ local function build()
     footDiv:SetPoint("TOPLEFT", 0, 0)
     footDiv:SetPoint("TOPRIGHT", 0, 0)
     footDiv:SetHeight(1)
-    UI.SetColor(footDiv, C.edge, 0.80)
+    UI.SetColor(footDiv, C.edge, 0.42)
 
     local footTxt = UI.Text(foot, 12, C.text3, "body")
     footTxt:SetPoint("LEFT", PAD - 1, 0)
@@ -529,19 +591,22 @@ local function build()
     built = true
 end
 
-function Window.Show(tab)
-    if ns.ItemRules and ns.ItemRules.HidePopover then ns.ItemRules.HidePopover() end
+function Window.Show(tab, target)
     if not built then build() end
     if not frame then return end
     frame:Show()
-    Window.SelectTab(pageBuilders[tab] and tab or activeTab)
+    Window.SelectTab(pageBuilders[tab] and tab or activeTab, target)
 end
 
 function Window.ShowItemRules()
-    Window.Show("prices")
-    if pages and pages.prices and pages.prices.SetView then
-        pages.prices.SetView("rules")
-    end
+    Window.Show("prices", "rules")
+end
+
+function Window.ShowRoutes(run, fromSession)
+    local spot = run and run.key and run.name and {
+        key = "inst:" .. run.key, name = run.name, fromSession = fromSession,
+    }
+    Window.Show("stats", spot)
 end
 
 function Window.RequestNew()
@@ -564,12 +629,16 @@ function Window.SetRunsView(mode)
     pages.session.SetRunsView(mode)
 end
 
-function Window.Refresh(clockOnly, now, knownInside)
+function Window.Refresh(clockOnly, now, knownInside, changedItem)
     if not built or not frame or not frame:IsShown() then return end
+    -- A manual refresh or the clock may get here before the queued paint.
+    if activeTab == "stats" and statsDirty then
+        statsDirty, clockOnly = false, false
+    end
     local t = now or ns.Now()
     refreshStatusPill(clockOnly, t)
     if clockOnly and activeTab ~= "session" and activeTab ~= "stats" then return end
-    if pages[activeTab] then pages[activeTab]:Refresh(clockOnly, t, knownInside) end
+    if pages[activeTab] then pages[activeTab]:Refresh(clockOnly, t, knownInside, changedItem) end
 end
 
 local function refreshIfTabs(t1, t2, pillOnlyOther)
@@ -586,25 +655,40 @@ ns.On("LOGIN_UI", function()
     ns.RegisterEvent("PLAYER_REGEN_ENABLED", function() refreshIfTabs("session") end)
 end)
 
--- Coalesce only statistics paint. Session rows and secure buttons stay synchronous.
-local statsQueued = false
+-- Loot and delayed item data often arrive in the same frame. Only
+-- statistics may wait. Session rows and secure buttons stay synchronous.
 local function paintStats()
     statsQueued = false
-    refreshIfTabs("stats")
+    if statsDirty then refreshIfTabs("stats") end
 end
 
-ns.On("TRACKER_UPDATED", function(reason)
-    if reason == "loot" and activeTab == "stats" and frame and frame:IsShown() then
-        if not statsQueued then
-            statsQueued = true
-            C_Timer.After(0, paintStats)
+ns.On("TRACKER_UPDATED", function(reason, changedItem)
+    if (reason == "loot" or reason == "itemData") and frame and frame:IsShown() then
+        if activeTab == "session" and reason == "loot" then
+            Window.Refresh(false, nil, nil, changedItem)
+            return
+        elseif activeTab == "stats" then
+            statsDirty = true
+            if not statsQueued then
+                statsQueued = true
+                C_Timer.After(0, paintStats)
+            end
+            return
         end
-        return
     end
     refreshIfTabs("session", "stats", true)
 end)
 ns.On("LOCKOUTS_CHANGED", function() refreshIfTabs("session") end)
-ns.On("FONTS_CHANGED", function() Window.Refresh() end)
+ns.On("FONTS_CHANGED", function()
+    if not pages then return end
+    for _, page in pairs(pages) do
+        if page.kpis then
+            for _, box in ipairs(page.kpis) do box._amount = nil end
+        end
+        if page.ResetWidths then page:ResetWidths() end
+    end
+    Window.Refresh()
+end)
 ns.On("DISENCHANT_UPDATED", function() refreshIfTabs("session") end)
 -- Revaluation already emitted TRACKER_UPDATED for the session and stats.
 local function refreshPrices() refreshIfTabs("prices") end

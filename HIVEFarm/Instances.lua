@@ -89,6 +89,20 @@ add(533, { zone = "naxxramas", icon = 254094 }, "Naxxramas", "낙스라마스")
 add(2981, { zone = "hyjal-summit" }, "Hyjal Summit", "Mount Hyjal", "Hyjalgipfel", "Gipfel des Hyjal", "Berg Hyjal", "Hyjal", "하이잘 정상")
 add(3052, { zone = "barrow-deeps" }, "The Barrow Deeps", "Barrow Deeps", "Die Barrow Deeps")
 
+-- Short display names only. Keys, history and tooltips keep the original.
+local shortRunNames = {
+    ["Die Höhlen des Wehklagens"] = "Höhlen des Wehklagens",
+    ["Die Schwarzschlundfeste"] = "Schwarzschlundfeste",
+    ["Der Tempel von Atal'Hakkar"] = "Versunkener Tempel",
+    ["The Temple of Atal'Hakkar"] = "Sunken Temple",
+    ["Excavation Site: Wetlands"] = "Excavation Site",
+    ["Ausgrabungsstätte: Sumpfland"] = "Ausgrabungsstätte",
+}
+
+function Instances.ShortName(name)
+    return shortRunNames[name] or name
+end
+
 function Instances.Find(name, key)
     if ns.PlainNum(key) then
         local hit = byID[key]

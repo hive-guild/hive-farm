@@ -1,6 +1,4 @@
--- HUD.lua: Refined obsidian farming HUD with crisp Inter typography (>= 12px),
--- 26x26 HIVE Farm 2C brand icon, borderless ghost header icons (incl. gear),
--- taint-free 1-click Disenchant overlay, quiet 20g+ Big-Drop toast, and zero-alloc idle ticker.
+-- HUD.lua: shared HUD state, clock, interaction, and positioning of the secure action overlay.
 local _, ns = ...
 
 local HUD = {}
@@ -10,9 +8,8 @@ local UI = ns.UI
 local C = UI.COLOR
 local CAP = ns.FOREVER_CAP or 5
 local TILE_W = 286
-local TOAST_W = 392
 
-local root, compactBox, microBox, deBtn, dropToast
+local root, compactBox, microBox, deBtn
 local view = {}
 HUD.View = view
 local built = false
@@ -20,40 +17,40 @@ view.inCombat = false
 local confirmSession
 view.confirmResetUntil = 0
 local lastEffScale = nil
-local dropQueue = {}
-local dropShowing = false
-local dropShownAt = 0
-local dropStopping = false
-local PLAY_HOVER_OK = { 0.11, 0.27, 0.18 }
 local FRAMELESS_META_COL = { 0.82, 0.86, 0.92 }
-local TOAST_QCOL = { 0, 0, 0 }
 local statsBuf, runBuf = {}, {}
 local hudCache = {}
 
-local function makePipTrack(parent, w, h, bdAlpha, pt, relTo, relPt, x, y)
-    local bg = parent:CreateTexture(nil, "BACKGROUND")
-    bg:SetSize(w, h)
-    bg:SetPoint(pt, relTo, relPt, x, y)
-    UI.SetColor(bg, C.void, 0.90)
-    local bd = UI.RectBorder(parent, bg, C.edge, bdAlpha)
-    local fill = parent:CreateTexture(nil, "ARTWORK")
-    fill:SetPoint("TOPLEFT", bg, "TOPLEFT", 0, 0)
-    fill:SetPoint("BOTTOMRIGHT", bg, "BOTTOMRIGHT", 0, 0)
-    fill._bg = bg
-    fill._bd = bd
-    fill._bdAlpha = bdAlpha
-    fill._track = {
-        _shown = true,
-        SetShown = function(self, v)
-            local nv = v and true or false
-            if self._shown == nv then return end
-            self._shown = nv
-            bg:SetShown(nv)
-            bd:SetShown(nv)
-            fill:SetShown(nv)
-        end,
-    }
-    return fill
+-- Whole pixels at any scale. Otherwise marks in one row differ by a pixel in width and gap.
+function view.fitPips(marks)
+    local unit = UI.Pixel(marks.owner)
+    local function whole(v) return math.max(1, math.floor(v / unit + 0.5)) * unit end
+    local step, gap = whole(marks.micro and 11 or 24), whole(marks.micro and 2 or 3)
+    local height = 2 * whole(marks.micro and 2 or 3)
+    for i, mark in ipairs(marks) do
+        mark:SetSize(step - gap, height)
+        mark:ClearAllPoints()
+        mark:SetPoint("LEFT", marks.owner, marks.anchor, marks.x + (i - 1) * step, marks.y)
+        mark.edge:ClearAllPoints()
+        mark.edge:SetPoint("TOPLEFT", mark, "TOPLEFT", -unit, unit)
+        mark.edge:SetPoint("BOTTOMRIGHT", mark, "BOTTOMRIGHT", unit, -unit)
+    end
+end
+
+local function makePips(parent, micro, anchor, x, y)
+    local marks = { owner = parent, micro = micro, anchor = anchor, x = x, y = y }
+    for i = 1, CAP do
+        -- Plain rectangles with an even height sit on whole pixels. A slanted
+        -- texture this small only ever shows half-covered edges.
+        local mark = parent:CreateTexture(nil, "ARTWORK")
+        local edge = parent:CreateTexture(nil, "BORDER")
+        edge:SetColorTexture(0, 0, 0, 0.88)
+        edge:Hide()
+        mark.edge = edge
+        marks[i] = mark
+    end
+    view.fitPips(marks)
+    return marks
 end
 
 local function showTip(owner, title, body, titleCol)
@@ -175,6 +172,86 @@ local function stopRootDrag()
     end
 end
 
+-- The gear keeps its familiar toggle. Its secondary click always leads
+-- to HUD settings, even when a different tab is already open.
+function view.menuButton(parent, size)
+    local b = UI.IconButton(parent, size, "gear", C.text2, C.white, function(_, button)
+        hideTip()
+        if button == "RightButton" then ns.Window.Show("hud") else ns.Window.Toggle() end
+    end, true)
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    b:HookScript("OnEnter", function(self)
+        local tip, L = _G.GameTooltip, ns.L
+        if not tip then return end
+        tip:SetOwner(self, UI.TipAnchor(self))
+        tip:ClearLines()
+        UI.TipHeader(tip, ns.TITLE, C.gold)
+        UI.TipHint(tip, L.TIP_KEY_LCLICK, L.TIP_OPEN_WINDOW)
+        UI.TipHint(tip, L.TIP_KEY_RCLICK, L.NAV_HUD)
+        tip:Show()
+    end)
+    b:HookScript("OnLeave", hideTip)
+    return b
+end
+
+-- Give the two navigation targets a highlight only while they accept clicks.
+-- Keep it off transparent HUDs, where the game supplies the background.
+local function showTarget(button)
+    local cfg = ns.db.hud
+    if not view.lastMousePass and not cfg.frameless and (cfg.bgAlpha or 0.9) >= 0.4 then
+        view.lit = button
+        if not button.light then
+            button.light = button:CreateTexture(nil, "BACKGROUND")
+            button.light:SetAllPoints(button)
+            UI.SetColor(button.light, C.white, 0.07)
+        end
+        button.light:Show()
+    end
+    button.tip(button)
+end
+
+local function clearTarget(button)
+    if view.lit == button then view.lit = nil end
+    if button.light then button.light:Hide() end
+end
+
+local function leaveTarget(button)
+    clearTarget(button)
+    hideTip()
+end
+
+-- A drag should never open a page on release, even with a locked HUD.
+function view.navigate(button, routes, editGoal)
+    button.tip = routes and view.showRunTooltip or view.showGphTooltip
+    button:SetScript("OnEnter", showTarget)
+    button:SetScript("OnLeave", leaveTarget)
+    button:SetScript("OnHide", function(self)
+        clearTarget(self)
+        if _G.GameTooltip and _G.GameTooltip:IsOwned(self) then hideTip() end
+    end)
+    if editGoal then button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    else button:RegisterForClicks("LeftButtonUp") end
+    button:RegisterForDrag("LeftButton")
+    button:SetScript("OnMouseDown", function(self) self.dragged = nil end)
+    button:SetScript("OnDragStart", function(self)
+        self.dragged = true
+        startRootDrag()
+    end)
+    button:SetScript("OnDragStop", stopRootDrag)
+    button:SetScript("OnClick", function(self, key)
+        if self.dragged or view.lastMousePass then return end
+        hideTip()
+        if editGoal and key ~= "RightButton" then
+            if not view.inCombat then editGoal() end
+        elseif routes then
+            local run = ns.RunReview.Latest() or ns.db.run
+            if run then ns.Window.ShowRoutes(run) end
+        else
+            ns.Window.Show("session")
+        end
+    end)
+end
+
 local function showRunTooltip(owner)
     local tip = _G.GameTooltip
     local L = ns.L
@@ -189,11 +266,16 @@ local function showRunTooltip(owner)
         UI.TipHeader(tip, last.name or L.RUN_LAST, C.gold, ns.FormatDuration(last.duration), C.text, icon, icon ~= nil)
         ns.RunReview.AddValue(tip, last)
         ns.RunReview.AddTypical(tip, last.key)
-        if last.pb then UI.TipRow(tip, L.PB_LABEL, ns.FormatDuration(last.pb), C.text2, C.text) end
+        if last.isNewPB and last.delta and last.delta < 0 then
+            UI.TipRow(tip, L.NEW_PB, ns.FormatDelta(last.delta), C.gold, C.okText)
+        elseif last.pb then
+            UI.TipRow(tip, L.PB_LABEL, ns.FormatDuration(last.pb), C.text2, C.text)
+        end
         ns.Routes.AddStatus(tip, last)
         if count > 0 then
             UI.TipRow(tip, L.LOCKOUTS_LABEL, ns.Lockouts.CountText(count, cooldown), C.text2, count >= CAP and C.amber or C.text)
         end
+        if not view.lastMousePass then UI.TipHint(tip, L.TIP_KEY_LCLICK, L.ROUTE_COMPARE) end
         tip:Show()
         return
     end
@@ -242,6 +324,7 @@ local function showRunTooltip(owner)
             tip:AddLine(L.TIP_PACING_OK, C.okText[1], C.okText[2], C.okText[3], true)
         end
     end
+    if not view.lastMousePass then UI.TipHint(tip, L.TIP_KEY_LCLICK, L.ROUTE_COMPARE) end
     tip:Show()
 end
 
@@ -289,7 +372,7 @@ local function showGphTooltip(owner)
     local goalGold = tonumber(cfg.goldGoal) or 0
     if goalGold > 0 then
         local goalCopper = goalGold * 10000
-        local pct = math.floor(math.max(0, math.min(100, (shownTotal / goalCopper) * 100)) + 0.5)
+        local pct = UI.GoalPercent(shownTotal, goalCopper)
         UI.TipSpacer(tip)
         UI.TipRow(
             tip,
@@ -312,12 +395,32 @@ local function showGphTooltip(owner)
         UI.TipSpacer(tip)
         UI.TipHint(tip, L.TIP_KEY_LCLICK or "Left-click", goalGold > 0 and L.TIP_GOAL_CLICK or L.TIP_GOAL_SET)
     end
+    if not view.lastMousePass then
+        if compactBox and owner == compactBox.gphBlock then UI.TipHint(tip, L.TIP_KEY_LCLICK, L.NAV_SESSION) end
+        if microBox and owner == microBox.gphHit then UI.TipHint(tip, L.TIP_KEY_RCLICK, L.NAV_SESSION) end
+    end
     tip:Show()
 end
 
-local function createGoalEditBox(parent, width, height, onClose)
+local function setEditing(f, active)
+    if f.goalRow then
+        f.goalTxt:SetShown(not active)
+        f.goalTargetFs:SetShown(not active)
+        f.goalPct:SetShown(not active)
+    else
+        local show = not active and ns.db.hud.showSessionTotal
+        f.dotSep:SetShown(show)
+        f.total:SetShown(show)
+    end
+end
+
+local function createGoalEditBox(f)
+    local compact = f.goalRow ~= nil
+    local parent, hit = f.goalRow or f.row1, f.goalRow or f.gphHit
     local eb = CreateFrame("EditBox", nil, parent)
-    eb:SetSize(width, height)
+    eb:SetSize(compact and 86 or 66, compact and 17 or 18)
+    eb:SetPoint("LEFT", f.goalIco or f.gphUnit, "RIGHT", compact and 4 or 6, 0)
+    eb:SetFrameLevel(hit:GetFrameLevel() + 5)
     eb:SetAutoFocus(false)
     if eb.SetNumeric then eb:SetNumeric(true) end
     if eb.SetMaxLetters then eb:SetMaxLetters(6) end
@@ -342,7 +445,8 @@ local function createGoalEditBox(parent, width, height, onClose)
         if commit then
             ns.SetGoldGoal(txt)
         end
-        if onClose then onClose() end
+        setEditing(f, false)
+        if not compact then HUD.Refresh() end
     end
     eb:SetScript("OnEnterPressed", function() finish(true) end)
     eb:SetScript("OnEscapePressed", function() finish(false) end)
@@ -350,32 +454,25 @@ local function createGoalEditBox(parent, width, height, onClose)
     return eb
 end
 
-local function openGoalEdit(eb, onOpen)
-    if view.inCombat or not eb or not ns.db or not ns.db.hud then return end
-    local cur = tonumber(ns.db.hud.goldGoal) or 0
+function view.editGoal(f)
+    if view.inCombat or not ns.db then return end
+    if not f.goalEdit then f.goalEdit = createGoalEditBox(f) end
+    local eb, cur = f.goalEdit, ns.db.hud.goldGoal or 0
+    eb._initial = cur
     eb:SetText(cur > 0 and tostring(cur) or "")
-    if onOpen then onOpen() end
+    setEditing(f, true)
     eb:Show()
-    if eb.SetFocus then eb:SetFocus() end
-    if eb.HighlightText then eb:HighlightText() end
+    eb:SetFocus()
+    eb:HighlightText()
+    if not f.goalRow then HUD.Refresh() end
 end
 
-local function closeGoalEditors()
-    if compactBox and compactBox.goalEdit and compactBox.goalEdit:IsShown() then
-        compactBox.goalEdit:Hide()
-        if compactBox.goalEdit.ClearFocus then compactBox.goalEdit:ClearFocus() end
-        compactBox.goalTxt:Show()
-        compactBox.goalTargetFs:Show()
-        compactBox.goalPct:Show()
-    end
-    if microBox and microBox.goalEdit and microBox.goalEdit:IsShown() then
-        microBox.goalEdit:Hide()
-        if microBox.goalEdit.ClearFocus then microBox.goalEdit:ClearFocus() end
-        if ns.db and ns.db.hud and ns.db.hud.showSessionTotal then
-            microBox.dotSep:Show()
-            microBox.total:Show()
-        end
-    end
+local function closeGoalEditor(f)
+    local eb = f and f.goalEdit
+    if not eb or not eb:IsShown() then return end
+    eb:Hide()
+    eb:ClearFocus()
+    setEditing(f, false)
 end
 
 local function handleNewSessionClick(btn)
@@ -411,26 +508,53 @@ end
 local function shouldShowInstances(lockCount, run)
     local mode = ns.db and ns.db.hud and ns.db.hud.lockoutDisplay or "auto"
     if mode == "off" then return false end
-    if mode == "always" then return true end
+    if mode == "always" or lockCount > 0 or (run and (run.active or run.pbFlash)) then return true end
     local inInst = ns.Lockouts and ns.Lockouts.GetCurrentInstance() ~= nil
-    local unreset = ns.Lockouts and ns.Lockouts.HasUnresetInstance and ns.Lockouts.HasUnresetInstance() or false
-    return inInst or unreset or (lockCount > 0) or (run and (run.active or run.pbFlash))
+    return inInst or (ns.Lockouts and ns.Lockouts.HasUnresetInstance and ns.Lockouts.HasUnresetInstance()) or false
 end
 
-local function applyRunIcon(f, record, isPaused, vecSize, iconSize)
-    if record and ns.Media.SetZone(f.runZoneIco, record.name, record.key) then
+function view.recordIcon(parent, time)
+    local icon = UI.Unsnap(parent:CreateTexture(nil, "ARTWORK"))
+    icon:SetSize(12, 12)
+    icon:SetPoint("RIGHT", time, "LEFT", -4, 0)
+    ns.Media.SetIcon(icon, "trophy")
+    icon:SetVertexColor(C.gold[1], C.gold[2], C.gold[3], 0.82)
+    return icon
+end
+
+local function applyRunIcon(f, record, isPaused, vecSize, iconSize, best)
+    local host = f.runBlock or f.row2
+    local lit = best and not view.lastFrameless
+    if lit then
+        if not f.bestLine then
+            f.bestLine = UI.StateLine(host)
+            f.bestLine:SetPoint("LEFT", f.runLine or f.rowRule, "LEFT")
+            UI.Tint(f.bestLine, C.gold)
+        end
+        if f._bestAt ~= record.at then
+            f._bestAt = record.at
+            UI.ReflectOnce(f.bestLine)
+        end
+    end
+    if f.bestLine then f.bestLine:SetShown(lit or false) end
+    if not best and record and ns.Media.SetZone(f.runZoneIco, record.name, record.key) then
         f.runZoneIco:SetSize(iconSize, iconSize)
         local shade = isPaused and 0.72 or 1
         f.runZoneIco:SetVertexColor(shade, shade, shade, 1)
         f.runZoneIco:Show()
         if f.runIcoKey then f.runIcoKey:Show() end
         f.runVecIco:Hide()
+        if f.runVecIco._farmShade then f.runVecIco._farmShade:Hide() end
         f.runIco = f.runZoneIco
         return iconSize
     end
+    if best then
+        vecSize = iconSize + 2
+    end
     f.runVecIco:SetSize(vecSize, vecSize)
-    ns.Media.SetIcon(f.runVecIco, "dungeon")
-    local col = isPaused and C.amber or C.gold
+    ns.Media.SetIcon(f.runVecIco, best and "record" or "dungeon")
+    UI.FloatingShade(host, f.runVecIco, view.lastFrameless and not best)
+    local col = best and C.white or (isPaused and C.amber or C.gold)
     f.runVecIco:SetVertexColor(col[1], col[2], col[3], 1)
     f.runVecIco:Show()
     f.runZoneIco:Hide()
@@ -503,12 +627,7 @@ end
 local MICRO_BASE_W = 256
 local MICRO_MAX_W = 312
 
-local function measureTextW(fs, fallback)
-    local w = fs and (fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs.GetStringWidth and fs:GetStringWidth()) or 0
-    if ns.PlainNum(w) and w > 0 then return math.ceil(w) end
-    local txt = fs and fs.GetText and fs:GetText() or ""
-    return math.max(fallback or 20, math.ceil(#txt * 7))
-end
+local measureTextW = UI.TextWidth
 
 local RUN_SLOT_SAMPLES = {
     mmss   = { "00:00", "44:44", "88:88" },
@@ -521,6 +640,7 @@ local RUN_SLOT_SAMPLES = {
 }
 
 local function clearRunSlotCache(f)
+    if f then f._zoneWidth = nil end
     local cache = f and f._runSlotCache
     if not cache then return end
     for k in pairs(cache) do cache[k] = nil end
@@ -592,245 +712,31 @@ local function runDeltaSlotW(f, deltaSec, actualW)
 end
 
 -- ---------------------------------------------------------------------------
--- Quiet, high-craft Big-Drop Toast (20g+ default, native AnimationGroup, 0 OnUpdate)
--- ---------------------------------------------------------------------------
-local showNextDrop
-
-local function buildDropToast()
-    if dropToast or type(CreateFrame) ~= "function" then return end
-    local t = CreateFrame("Frame", "HIVEFarmDropToast", UIParent)
-    t:SetSize(TOAST_W, 64)
-    t:SetPoint("TOP", UIParent, "TOP", 0, -148)
-    t:SetFrameStrata("HIGH")
-    t:EnableMouse(false)
-    t:Hide()
-
-    t.keyline = UI.OuterKeyline(t, 0.85)
-    t.bg = t:CreateTexture(nil, "BACKGROUND")
-    t.bg:SetAllPoints(t)
-    UI.SetColor(t.bg, C.night, 0.96)
-    t.border = UI.Border(t, C.edge2, 0.88)
-
-    t.iconBox = CreateFrame("Frame", nil, t)
-    t.iconBox:SetSize(44, 44)
-    t.iconBox:SetPoint("LEFT", 14, 0)
-    t.iconBorder = UI.Border(t.iconBox, C.gold, 0.90)
-    -- Separate Blizzard-icon vs addon-TRILINEAR texture objects so neither ever switches filter mode
-    t.addonIcon = UI.Unsnap(t.iconBox:CreateTexture(nil, "ARTWORK"))
-    t.addonIcon:SetPoint("TOPLEFT", 1, -1)
-    t.addonIcon:SetPoint("BOTTOMRIGHT", -1, 1)
-    t.addonIcon:SetTexCoord(0, 1, 0, 1)
-    t.addonIcon:Hide()
-    t.itemIcon = UI.Unsnap(t.iconBox:CreateTexture(nil, "ARTWORK"))
-    t.itemIcon:SetPoint("TOPLEFT", 1, -1)
-    t.itemIcon:SetPoint("BOTTOMRIGHT", -1, 1)
-    t.itemIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-    t.itemIcon:Hide()
-    t.icon = t.itemIcon
-
-    t.val = UI.Text(t, 18, C.gold, "num")
-    t.val:SetPoint("RIGHT", -16, 0)
-
-    t.name = UI.Text(t, 18, C.text, "strong")
-    t.name:SetPoint("LEFT", t.iconBox, "RIGHT", 14, 0)
-    t.name:SetJustifyH("LEFT")
-    t.name:SetWordWrap(false)
-
-    if t.CreateAnimationGroup then
-        local ag = t:CreateAnimationGroup()
-        local fadeIn = ag:CreateAnimation("Alpha")
-        fadeIn:SetFromAlpha(0)
-        fadeIn:SetToAlpha(1)
-        fadeIn:SetDuration(0.22)
-        fadeIn:SetOrder(1)
-
-        local hold = ag:CreateAnimation("Alpha")
-        hold:SetFromAlpha(1)
-        hold:SetToAlpha(1)
-        hold:SetDuration(3.8)
-        hold:SetOrder(2)
-
-        local fadeOut = ag:CreateAnimation("Alpha")
-        fadeOut:SetFromAlpha(1)
-        fadeOut:SetToAlpha(0)
-        fadeOut:SetDuration(0.45)
-        fadeOut:SetOrder(3)
-
-        ag:SetScript("OnFinished", function()
-            if dropStopping then return end
-            dropShowing = false
-            dropShownAt = 0
-            t:Hide()
-            showNextDrop()
-        end)
-        ag:SetScript("OnStop", function()
-            if dropStopping then return end
-            dropShowing = false
-            dropShownAt = 0
-            t:Hide()
-            if #dropQueue > 0 and C_Timer and type(C_Timer.After) == "function" then
-                C_Timer.After(0.5, function() showNextDrop() end)
-            end
-        end)
-        t.anim = ag
-    end
-
-    t:SetScript("OnHide", function()
-        if dropStopping or not dropShowing then return end
-        dropShowing = false
-        dropShownAt = 0
-        dropStopping = true
-        if t.anim and t.anim.Stop then
-            t.anim:Stop()
-        end
-        if t:IsShown() then
-            t:Hide()
-        end
-        dropStopping = false
-        if #dropQueue > 0 and C_Timer and type(C_Timer.After) == "function" then
-            C_Timer.After(0.5, function() showNextDrop() end)
-        end
-    end)
-
-    dropToast = t
-end
-
-local function toastNow()
-    if type(GetTime) == "function" then
-        local ok, nowT = pcall(GetTime)
-        if ok and ns.PlainNum(nowT) then return nowT end
-    end
-    return ns.Now()
-end
-
-showNextDrop = function()
-    if dropShowing and dropToast then
-        local hidden = dropToast.IsShown and not dropToast:IsShown()
-        local stopped = dropToast.anim and dropToast.anim.IsPlaying and not dropToast.anim:IsPlaying()
-        local timedOut = dropShownAt > 0 and (toastNow() - dropShownAt) >= 6
-        if hidden or stopped or timedOut then
-            dropShowing = false
-            dropShownAt = 0
-        end
-    end
-    if dropShowing or #dropQueue == 0 then return end
-    if not dropToast then buildDropToast() end
-    if not dropToast then
-        dropQueue = {}
-        return
-    end
-    local entry = table.remove(dropQueue, 1)
-    local t = dropToast
-    if entry.kind == "notice" then
-        local ac = entry.accentColor or C.ok
-        local tc = entry.titleColor or C.text
-        t.border:SetColor(C.edge2, 0.88)
-        local nIcon = entry.icon or (ns.Media and ns.Media.ICON) or 134400
-        local isAddonTex = type(nIcon) == "string" and nIcon:find("AddOns\\HIVEFarm\\Media\\", 1, true) ~= nil
-        local activeTex = isAddonTex and t.addonIcon or t.itemIcon
-        local otherTex = isAddonTex and t.itemIcon or t.addonIcon
-        ns.Media.SetTex(activeTex, nIcon)
-        activeTex:SetVertexColor(1, 1, 1, 1)
-        activeTex:Show()
-        otherTex:Hide()
-        t.icon = activeTex
-        t.iconBorder:SetColor(ac, 0.90)
-        t.name:SetText(entry.title or "")
-        t.name:SetTextColor(tc[1], tc[2], tc[3], 1)
-        t.val:SetText(entry.rightText or "")
-        t.val:SetTextColor(ac[1], ac[2], ac[3], 1)
-    else
-        local qr, qg, qb = UI.QualityTextColor(entry.quality)
-        local rr, rg, rb = UI.QualityColor(entry.quality)
-        t.border:SetColor(C.edge2, 0.88)
-        ns.Media.SetTex(t.itemIcon, entry.icon or 134400)
-        t.itemIcon:SetVertexColor(1, 1, 1, 1)
-        t.itemIcon:Show()
-        t.addonIcon:Hide()
-        t.icon = t.itemIcon
-        TOAST_QCOL[1], TOAST_QCOL[2], TOAST_QCOL[3] = rr, rg, rb
-        t.iconBorder:SetColor(TOAST_QCOL, 0.90)
-        local qtyStr = (entry.qty and entry.qty > 1) and (" " .. entry.qty .. "×") or ""
-        t.name:SetText((entry.name or "Item") .. qtyStr)
-        t.name:SetTextColor(qr, qg, qb, 1)
-        t.val:SetText(ns.FormatGold(entry.totalValue or 0, true))
-        local vc = UI.MoneyColor(entry.totalValue or 0, true)
-        t.val:SetTextColor(vc[1], vc[2], vc[3], 1)
-    end
-
-    -- Name uses all space left of the value (no early "..." cut-off)
-    local vw = (t.val.GetUnboundedStringWidth and t.val:GetUnboundedStringWidth())
-        or (t.val.GetStringWidth and t.val:GetStringWidth()) or 0
-    if not ns.PlainNum(vw) or vw <= 0 then vw = 60 end
-    t.name:SetWidth(math.max(140, TOAST_W - 14 - 44 - 14 - math.ceil(vw) - 16 - 12))
-
-    dropShowing = true
-    dropShownAt = toastNow()
-    t:SetAlpha(1)
-    t:Show()
-    if entry.sound ~= false and type(PlaySound) == "function" then
-        local sid = (type(entry.sound) == "number" and entry.sound)
-            or (type(SOUNDKIT) == "table" and SOUNDKIT.LOOT_WINDOW_COIN_SOUND) or 8959
-        pcall(PlaySound, sid)
-    end
-    if t.anim then
-        dropStopping = true
-        t.anim:Stop()
-        dropStopping = false
-        t.anim:Play()
-    elseif C_Timer and type(C_Timer.After) == "function" then
-        local myShownAt = dropShownAt
-        C_Timer.After(4.2, function()
-            if dropShowing and dropShownAt == myShownAt then
-                if dropToast then dropToast:Hide() end
-                dropShowing = false
-                dropShownAt = 0
-                showNextDrop()
-            end
-        end)
-    else
-        dropShowing = false
-        dropShownAt = 0
-    end
-end
-
-function HUD.ShowDropAlert(drop)
-    if type(drop) ~= "table" then return end
-    if #dropQueue >= 5 then table.remove(dropQueue, 1) end
-    dropQueue[#dropQueue + 1] = drop
-    showNextDrop()
-end
-
-function HUD.ShowNoticeToast(opts)
-    if type(opts) ~= "table" then return end
-    if #dropQueue >= 5 then table.remove(dropQueue, 1) end
-    dropQueue[#dropQueue + 1] = {
-        kind = "notice",
-        title = opts.title,
-        rightText = opts.rightText,
-        accentColor = opts.accentColor,
-        titleColor = opts.titleColor,
-        icon = opts.icon,
-        sound = opts.sound,
-    }
-    showNextDrop()
-end
-
--- ---------------------------------------------------------------------------
 -- Shared styling helpers
 -- ---------------------------------------------------------------------------
+local function shadeHeader(f, frameless)
+    UI.FloatingShade(f.swapBtn, f.swapBtn.ico, frameless)
+    UI.FloatingShade(f.winBtn, f.winBtn.ico, frameless)
+    UI.FloatingShade(f.closeBtn, f.closeBtn.ico, frameless)
+    UI.FloatingShade(f.head or f.row1, f.icon, frameless, f.head and "horse" or "sack")
+end
+
 local function applyFloatingLegibility(frameless)
     if view.lastFrameless == frameless then return end
     view.lastFrameless = frameless
     local cf = compactBox
     if cf then
+        shadeHeader(cf, frameless)
+        UI.FloatingShade(cf.head, cf.title, frameless, "wordmark")
+        UI.FloatingShade(cf.gphBlock, cf.dot, frameless, "dot")
         UI.SetFloatingShadow(cf.sub, frameless)
         UI.SetFloatingLegibility(cf.clock, frameless, 13, "num")
         UI.SetFloatingLegibility(cf.bagWarn, frameless, 13, "strong")
         UI.SetFloatingLegibility(cf.received, frameless, 13, "num")
-        UI.SetFloatingLegibility(cf.gph, frameless, 26, "num")
+        cf._fitRate, cf._tightRate = nil, nil
+        UI.SetFloatingLegibility(cf.gph, frameless, 28, "num")
         UI.SetFloatingLegibility(cf.gphUnit, frameless, 13, "body")
-        UI.SetFloatingLegibility(cf.totalVal, frameless, 16, "num")
+        UI.SetFloatingLegibility(cf.totalVal, frameless, 18, "num")
         UI.SetFloatingShadow(cf.totalLbl, frameless)
         UI.SetFloatingShadow(cf.readyHint, frameless)
         UI.SetFloatingShadow(cf.splitLbl1, frameless)
@@ -845,18 +751,8 @@ local function applyFloatingLegibility(frameless)
         end
         UI.SetFloatingShadow(cf.splitLbl2, frameless)
         UI.SetFloatingLegibility(cf.splitVal2, frameless, 13, "num")
-        UI.SetFloatingLegibility(cf.goalTxt, frameless, 12, "num")
-        UI.SetFloatingLegibility(cf.goalTargetFs, frameless, 12, "body")
-        UI.SetFloatingLegibility(cf.goalPct, frameless, 12, "num")
-        UI.SetFloatingLegibility(cf.runTime, frameless, 13, "num")
-        UI.SetFloatingLegibility(cf.runZone, frameless, 13, "body")
-        UI.SetFloatingLegibility(cf.runPb, frameless, 13, "num")
-        UI.SetFloatingLegibility(cf.runDelta, frameless, 13, "num")
-        UI.SetFloatingLegibility(cf.runMeasure, frameless, 13, "num")
         clearRunSlotCache(cf)
-        UI.SetFloatingLegibility(cf.lockCountFs, frameless, 13, "num")
-        UI.SetFloatingLegibility(cf.lockMeta, frameless, 12, "body")
-        UI.SetFloatingLegibility(cf.lootTitle, frameless, 12, "strong")
+        UI.SetFloatingLegibility(cf.lootTitle, frameless, 13, "strong")
         UI.SetFloatingShadow(cf.lootEmpty, frameless)
         for i = 1, #cf.lootRows do
             UI.SetFloatingLegibility(cf.lootRows[i].name, frameless, 12, "body")
@@ -868,16 +764,19 @@ local function applyFloatingLegibility(frameless)
             UI.SetFloatingLegibility(cf.lootRestLbl, frameless, 12, "body")
             UI.SetFloatingLegibility(cf.lootRestVal, frameless, 12, "num")
             local c = frameless and FRAMELESS_META_COL or C.text3
+            UI.FloatingShade(cf.lootSortBtn, cf.lootSortBtn.ico, frameless)
             cf.lootSortBtn.tint = c
             cf.lootSortBtn.ico:SetVertexColor(c[1], c[2], c[3], 1)
         end
         if cf.lootExpandBtn and cf.lootExpandBtn.lbl then
+            UI.FloatingShade(cf.lootExpandBtn, cf.lootExpandBtn.ico, frameless)
             UI.SetFloatingLegibility(cf.lootExpandBtn.lbl, frameless, 12, "strong")
         end
     end
     local mf = microBox
     if mf then
-        UI.SetFloatingLegibility(mf.gph, frameless, 15, "num")
+        shadeHeader(mf, frameless)
+        mf._gphSize = nil
         UI.SetFloatingLegibility(mf.gphUnit, frameless, 12, "body")
         ns.Media.SetFont(mf.dotSep, 12, "strong", "")
         if frameless then
@@ -898,19 +797,16 @@ end
 local function updatePips(pips, count, frameless)
     if pips._lastCount == count and pips._lastFl == frameless then return end
     pips._lastCount, pips._lastFl = count, frameless
-    local isFull = count >= CAP
-    local isWarn = not isFull and count >= CAP - 1
+    local used = count >= CAP - 1 and C.amber or C.gold
     for i = 1, CAP do
-        local p = pips[i]
-        if i <= count then
-            UI.SetColor(p, isFull and C.ember or (isWarn and C.amber or C.gold), 1)
-            if p._bg then UI.SetColor(p._bg, C.void, 0) end
-            if p._bd then p._bd:SetColor(C.edge, 0) end
-        else
-            UI.SetColor(p, C.void, 0)
-            if p._bg then UI.SetColor(p._bg, C.void, frameless and 0 or 0.90) end
-            if p._bd then
-                p._bd:SetColor(frameless and C.text2 or C.edge, frameless and 0.65 or (p._bdAlpha or 0.55))
+        local mark = pips[i]
+        mark:SetShown(count < CAP)
+        mark.edge:SetShown(frameless and count < CAP)
+        if count < CAP then
+            if i <= count then
+                UI.SetColor(mark, used)
+            else
+                UI.SetColor(mark, frameless and C.text2 or C.edge2, frameless and 0.65 or 1)
             end
         end
     end
@@ -948,36 +844,6 @@ end
 local function goalProgress(pct, minutes)
     if not minutes then return ("%d%%"):format(pct) end
     return ("%d%% · ~%s"):format(pct, ns.FormatMinutes(minutes))
-end
-
-local function checkGoldGoalAlert(stats)
-    local db = ns.db
-    if not db or not db.hud or type(db.session) ~= "table" then return end
-    local goalGold = tonumber(db.hud.goldGoal) or 0
-    local s = db.session
-    if goalGold <= 0 then
-        s.goalAlerted = false
-        s.goalAlertedGold = 0
-        return
-    end
-    if s.goalAlerted and ns.PlainNum(s.goalAlertedGold) and goalGold > s.goalAlertedGold then
-        s.goalAlerted = false
-    end
-    local useNet = db.prices and (db.prices.deductRepairs or db.prices.deductConsumables)
-    local current = useNet and stats.net or stats.gross
-    local goalCopper = goalGold * 10000
-    if current >= goalCopper and not s.goalAlerted then
-        s.goalAlerted = true
-        s.goalAlertedGold = goalGold
-        local L = ns.L or {}
-        HUD.ShowNoticeToast({
-            title = L.NOTICE_GOLD_GOAL or "Gold goal reached",
-            rightText = ns.FormatGoal(goalGold),
-            accentColor = C.ok,
-            titleColor = C.gold,
-            icon = ns.Media and ns.Media.ICON or nil,
-        })
-    end
 end
 
 local function getHudAction(cfg)
@@ -1051,6 +917,7 @@ end
 local function hoverMouse(frame, clicks)
     frame:SetMouseMotionEnabled(true)
     frame:SetMouseClickEnabled(clicks)
+    if not clicks and frame.light then clearTarget(frame) end
 end
 
 function HUD.ApplyCombatMouse()
@@ -1063,8 +930,14 @@ function HUD.ApplyCombatMouse()
     -- taint). The surface between them passes clicks on, so turning the camera or picking a target never gets stuck.
     root:EnableMouse(on)
     if compactBox then
-        for _, frame in ipairs({ compactBox.gphBlock, compactBox.runBlock, compactBox.lockTipHit, compactBox.goalRow,
-            compactBox.junkBtn, compactBox.resetBtn }) do hoverMouse(frame, on) end
+        hoverMouse(compactBox.gphBlock, on)
+        hoverMouse(compactBox.runBlock, on)
+        hoverMouse(compactBox.goalRow, on)
+        hoverMouse(compactBox.junkBtn, on)
+        if compactBox.lockTipHit then
+            hoverMouse(compactBox.lockTipHit, on)
+            hoverMouse(compactBox.resetBtn, on)
+        end
         compactBox.lootBlock:EnableMouse(on)
         for i = 1, #compactBox.lootRows do hoverMouse(compactBox.lootRows[i], on) end
     end
@@ -1092,8 +965,9 @@ function view.finishLayout(f, w, h, action, floating, showAction)
         root._lastW, root._lastH = w, h
         root:SetSize(w, h)
     end
-    local other = f == compactBox and microBox or compactBox
-    if other.junkBtn and other.junkBtn:IsShown() then other.junkBtn:Hide() end
+    local other = compactBox
+    if f == compactBox then other = microBox end
+    if other and other.junkBtn:IsShown() then other.junkBtn:Hide() end
     syncHudActionButton(f, action, floating)
     if changed and showAction and C_Timer and C_Timer.After and not root._overlayResyncPending then
         root._overlayResyncPending = true
@@ -1114,6 +988,7 @@ local function tickHUD(now, knownInside)
     end
     -- Another addon can rescale the whole UI without an event.
     if ((root.GetEffectiveScale and root:GetEffectiveScale()) or scale) ~= lastEffScale then return false end
+    if view.lit and (cfg.frameless or not cfg.shown or (cfg.bgAlpha or 0.9) < 0.4) then clearTarget(view.lit) end
     if confirmSession and (confirmSession ~= ns.db.session or cfg.mode == "micro" or view.confirmResetUntil == 0) then
         return false
     end
@@ -1247,12 +1122,12 @@ local function tickHUD(now, knownInside)
                     hudCache.gphStr = gphStr
                     compactBox.gph:SetText(gphStr)
                 end
+                view.fitRate(compactBox, fl)
                 local isLiveOrData = running or hasData
                 local gc = (isLiveOrData and shownGph ~= 0) and UI.MoneyColorNum(shownGph, true) or (fl and C.text2 or C.textDim)
                 if gc ~= compactBox._gphCol then
-                    compactBox._gphCol = gc
                     hudCache.gphCol = gc
-                    compactBox.gph:SetTextColor(gc[1], gc[2], gc[3], 1)
+                    view.colorRate(compactBox, gc)
                 end
             end
             if (cfg.goldGoal or 0) > 0 then
@@ -1272,6 +1147,7 @@ local function tickHUD(now, knownInside)
                 hudCache.runTimeClass = tc
             end
             if runPb then
+                view.showPace(compactBox, runElapsed, runPb, runPaused, fl)
                 local deltaSec = runDelta or 0
                 local deltaStr = ns.FormatDelta(deltaSec)
                 if deltaStr ~= hudCache.runDeltaStr then
@@ -1322,17 +1198,32 @@ ns.On("SESSION_RELEASED", function()
     confirmSession, view.confirmResetUntil = nil, 0
 end)
 
-function HUD.Refresh(clockOnly, now, knownInside)
+-- Only the shared root and secure overlay must exist before a pull.
+-- Both layouts contain ordinary frames and can be opened in combat.
+local function ensureLayout(micro)
+    if micro then
+        if microBox then return end
+        microBox = view.buildMicro(root)
+    else
+        if compactBox then return end
+        compactBox = view.buildCompact(root)
+        view.compact = compactBox
+    end
+    lastEffScale, view.lastFrameless, view.lastMousePass = nil, nil, nil
+end
+
+function HUD.Refresh(clockOnly, now, knownInside, lootOnly)
     if not built or not ns.db then return end
     local t = now or ns.Now()
     if view.confirmResetUntil > 0 and t >= view.confirmResetUntil then view.confirmResetUntil = 0 end
     if clockOnly and tickHUD(t, knownInside) then return end
     local cfg = ns.db.hud
+    if view.lit and (cfg.frameless or not cfg.shown or (cfg.bgAlpha or 0.9) < 0.4) then clearTarget(view.lit) end
     if confirmSession and (confirmSession ~= ns.db.session or not cfg.shown or cfg.mode == "micro" or view.confirmResetUntil == 0) then
         confirmSession, view.confirmResetUntil = nil, 0
     end
     local stats = ns.Tracker.FillStats and ns.Tracker.FillStats(statsBuf, t) or ns.Tracker.GetStats(t)
-    checkGoldGoalAlert(stats)
+    view.checkGoldGoalAlert(stats)
     root:SetShown(cfg.shown and true or false)
     if not cfg.shown then
         hudCache.valid, hudCache.shown = false, false
@@ -1341,6 +1232,8 @@ function HUD.Refresh(clockOnly, now, knownInside)
         return
     end
 
+    local isMicro = cfg.mode == "micro"
+    ensureLayout(isMicro)
     local scale = cfg.scale or 1.0
     if root._lastScale ~= scale then
         root._lastScale = scale
@@ -1349,9 +1242,13 @@ function HUD.Refresh(clockOnly, now, knownInside)
     local effScale = (root.GetEffectiveScale and root:GetEffectiveScale()) or scale
     local floating = cfg.frameless and true or false
     if effScale ~= lastEffScale or floating ~= view.lastFrameless then
+        lootOnly = false
         lastEffScale = effScale
-        ns.Media.SetHeader(root, compactBox.icon, compactBox.title, "compact")
-        ns.Media.SetHeader(root, microBox.icon, nil, "micro")
+        ns.Media.Refit()
+        if compactBox and compactBox.pips then view.fitPips(compactBox.pips) end
+        if microBox then view.fitPips(microBox.pips) end
+        if compactBox then ns.Media.SetHeader(root, compactBox.icon, compactBox.title, "compact") end
+        if microBox then ns.Media.SetHeader(root, microBox.icon, nil, "micro") end
         clearRunSlotCache(compactBox)
         clearRunSlotCache(microBox)
         applyFloatingLegibility(floating)
@@ -1361,15 +1258,21 @@ function HUD.Refresh(clockOnly, now, knownInside)
     local run = ns.Tracker.FillRunState and ns.Tracker.FillRunState(runBuf, t) or ns.Tracker.GetRunState(t)
     local lockSlots, lockCount, _, nextFreeIn, denied = ns.Lockouts.GetSlots(t)
 
-    local isMicro = (cfg.mode == "micro")
-    microBox:SetShown(isMicro)
-    compactBox:SetShown(not isMicro)
+    if microBox then microBox:SetShown(isMicro) end
+    if compactBox then compactBox:SetShown(not isMicro) end
     if isMicro or not cfg.showLootTicker then ns.LootTip.Hide() end
 
+    -- A burst can change values, bag actions and available space without
+    -- changing the clock drawn by the last event or the one-second tick.
+    local burst = lootOnly and hudCache.valid and hudCache.mode == cfg.mode
+    local sameRun = burst and cfg.showRunTimer and hudCache.showRun and run.active and hudCache.runActive
+        and hudCache.runName == run.name and hudCache.runKey == run.key
+        and hudCache.runElapsed == run.elapsed and hudCache.runPb == run.pb and hudCache.runPaused == run.paused
+    local sameCount = burst and hudCache.showInst and hudCache.lockCount == lockCount
     if isMicro then
-        view.layoutMicro(microBox, stats, run, lockCount, nextFreeIn, t)
+        view.layoutMicro(microBox, stats, run, lockCount, nextFreeIn, t, sameRun, sameCount)
     else
-        view.layoutCompact(compactBox, stats, run, lockCount, nextFreeIn, t)
+        view.layoutCompact(compactBox, stats, run, lockCount, nextFreeIn, t, sameRun, sameCount)
     end
     hudCache.valid = true
     hudCache.shown = true
@@ -1392,6 +1295,7 @@ function HUD.Refresh(clockOnly, now, knownInside)
     hudCache.runActive = run.active
     hudCache.runPaused = run.paused and true or false
     hudCache.runKey = run.key
+    hudCache.runName = run.name
     hudCache.runPb = run.pb
     hudCache.pbFlash = run.pbFlash
     hudCache.combineSig = ns.BagActions and ns.BagActions.GetCombineTickSig and ns.BagActions.GetCombineTickSig() or ""
@@ -1455,12 +1359,8 @@ local function build()
         if deBtn then ns.Disenchant.HideSecureOverlay(deBtn) end
     end)
 
-    compactBox = view.buildCompact(root)
-    microBox = view.buildMicro(root)
     deBtn = ns.Disenchant.CreateSecureButton("HIVEFarmHUDDisenchantBtn", TILE_W - 20, 26)
-    buildDropToast()
     built = true
-    view.compact = compactBox
 
     HUD.Refresh()
 end
@@ -1470,7 +1370,8 @@ ns.On("LOGIN_UI", function()
     build()
     ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
         view.inCombat = true
-        closeGoalEditors()
+        closeGoalEditor(compactBox)
+        closeGoalEditor(microBox)
         HUD.ApplyCombatMouse()
         HUD.Refresh()
     end)
@@ -1484,27 +1385,27 @@ end)
 
 ns.On("FONTS_CHANGED", function()
     if not built then return end
-    for i = 1, #compactBox.lootRows do compactBox.lootRows[i]._cQty = nil end
-    compactBox._lootRest = nil
+    if compactBox then
+        for i = 1, #compactBox.lootRows do compactBox.lootRows[i]._cQty = nil end
+        compactBox._lootRest = nil
+        compactBox._fitRate = nil
+    end
     clearRunSlotCache(compactBox)
     clearRunSlotCache(microBox)
     HUD.Refresh()
 end)
-ns.On("TRACKER_UPDATED", function() HUD.Refresh() end)
+ns.On("TRACKER_UPDATED", function(reason) HUD.Refresh(false, nil, nil, reason == "loot") end)
 ns.On("LOCKOUTS_CHANGED", function() HUD.Refresh() end)
 ns.On("DISENCHANT_UPDATED", function() HUD.Refresh() end)
 ns.On("BAG_ACTIONS_UPDATED", function() HUD.Refresh() end)
-ns.On("HUD_CHANGED", function() HUD.Refresh() end)
-ns.On("BIG_DROP", function(drop) HUD.ShowDropAlert(drop) end)
-ns.On("LOCKOUT_SLOT_FREED", function(count, cap)
-    local L = ns.L or {}
-    HUD.ShowNoticeToast({
-        title = L.NOTICE_SLOT_FREED or "Estimated count",
-        rightText = ("%d/%d"):format(count or 0, cap or CAP),
-        accentColor = C.amber,
-        titleColor = C.gold,
-        icon = ns.Media and ns.Media.ICON or nil,
-    })
+ns.On("HUD_CHANGED", function()
+    local cfg = ns.db.hud
+    -- Never commit a hidden draft over a goal just set elsewhere.
+    if compactBox and compactBox.goalEdit and (not cfg.shown or cfg.mode == "micro"
+        or compactBox.goalEdit._initial ~= cfg.goldGoal) then closeGoalEditor(compactBox) end
+    if microBox and microBox.goalEdit and (not cfg.shown or cfg.mode ~= "micro"
+        or microBox.goalEdit._initial ~= cfg.goldGoal) then closeGoalEditor(microBox) end
+    HUD.Refresh()
 end)
 
 -- Shared drawing, input and tooltip helpers.
@@ -1512,20 +1413,17 @@ view.CAP = CAP
 view.FRAMELESS_META_COL = FRAMELESS_META_COL
 view.MICRO_BASE_W = MICRO_BASE_W
 view.MICRO_MAX_W = MICRO_MAX_W
-view.PLAY_HOVER_OK = PLAY_HOVER_OK
 view.TILE_W = TILE_W
 view.applyRunIcon = applyRunIcon
 view.clearJunk = clearJunk
 view.clickJunk = clickJunk
-view.createGoalEditBox = createGoalEditBox
 view.getHudAction = getHudAction
 view.goalProgress = goalProgress
 view.handleNewSessionClick = handleNewSessionClick
 view.hideTip = hideTip
+view.hoverMouse = hoverMouse
 view.hudCache = hudCache
-view.makePipTrack = makePipTrack
-view.measureTextW = measureTextW
-view.openGoalEdit = openGoalEdit
+view.makePips = makePips
 view.resetTooltip = resetTooltip
 view.runDeltaClass = runDeltaClass
 view.runDeltaSlotW = runDeltaSlotW

@@ -11,6 +11,15 @@ Media.FONT_STRONG = BASE .. "Fonts\\Inter-SemiBold.ttf"
 -- The two above are fitted to small text (tools/build_fonts.py); from this size on Inter stands as it was drawn.
 Media.FONT_LARGE  = BASE .. "Fonts\\Inter-SemiBold-Large.ttf"
 Media.LARGE_FROM  = 16
+-- One more cut for each size that is used often, by the pixels it covers. Its strokes end on whole pixels
+-- there and nowhere else, so any other size on screen stays with the faces above.
+local fitted = {
+    body = { [12] = BASE .. "Fonts\\Inter-Regular-12.ttf", [13] = BASE .. "Fonts\\Inter-Regular-13.ttf" },
+    strong = {},
+}
+for _, size in ipairs({ 12, 13, 14, 16, 18, 24, 26, 28 }) do
+    fitted.strong[size] = BASE .. "Fonts\\Inter-SemiBold-" .. size .. ".ttf"
+end
 -- Titles and small caps of the window, as in HIVE Guild Tools and HIVE Combat. Only for HIVE's own
 -- words: item, zone and player names stay on Inter.
 Media.FONT_TITLE  = BASE .. "Fonts\\BigShouldersDisplay-Black.ttf"
@@ -24,6 +33,7 @@ if korean then
     local game = "Fonts\\2002.ttf"
     Media.FONT_BODY, Media.FONT_STRONG, Media.FONT_LARGE = game, game, game
     Media.FONT_TITLE, Media.FONT_SECTION = game, game
+    fitted.body, fitted.strong = {}, {}
 end
 
 Media.ICON = BASE .. "Brand\\icon"
@@ -33,6 +43,16 @@ Media.SIGNET = BASE .. "Brand\\signet"
 Media.CHAT_ICON = BASE .. "Brand\\icon-64"
 Media.HEADER = BASE .. "Brand\\header"
 Media.WORDMARK = BASE .. "Brand\\wordmark"
+Media.TOUR = BASE .. "Shapes\\instance"
+Media.LIGHT = BASE .. "Shapes\\light"
+Media.CONTOUR = BASE .. "Shapes\\contour"
+Media.GLYPHS = BASE .. "Shapes\\glyphs"
+Media.GOAL = BASE .. "Shapes\\goal"
+Media.GATE = BASE .. "Shapes\\gate"
+Media.RECORD = BASE .. "Shapes\\record"
+Media.CHEST = BASE .. "Shapes\\chest"
+Media.COMPASS = BASE .. "Shapes\\compass"
+Media.SATCHEL = BASE .. "Shapes\\satchel"
 Media.SHEEN = BASE .. "Shapes\\sheen"
 Media.CIRCLE = BASE .. "Shapes\\circle"
 Media.RING = BASE .. "Shapes\\ring"
@@ -50,12 +70,16 @@ local TRILINEAR_OK = {
     [Media.CHAT_ICON] = true,
     [Media.HEADER] = true,
     [Media.WORDMARK] = true,
+    [Media.TOUR] = true,
     [Media.SHEEN] = true,
+    [Media.LIGHT] = true,
+    [Media.CONTOUR] = true,
     [Media.CIRCLE] = true,
     [Media.RING] = true,
 }
 
-local iconCache = {}
+-- Colored or plain shapes with a drawing on the glyph sheet, beside the icons.
+local iconCache = { record = Media.RECORD, disc = Media.CIRCLE }
 function Media.Icon(name)
     if not name then return nil end
     local path = iconCache[name]
@@ -84,8 +108,105 @@ function Media.SetTex(tex, path)
     return tex:SetTexture(path)
 end
 
-function Media.SetIcon(tex, name)
+-- Grid positions shared with build_contours in build_media.py.
+local glyphCells = {
+    play = 0, pause = 1, plus = 2, clear = 3, reset = 4, lock = 5, bag = 6, target = 7,
+    gear = 8, close = 9, collapse = 10, expand = 11, trophy = 12, dungeon = 13,
+    ["chevron-up"] = 14, ["chevron-down"] = 15, ["sort-latest"] = 16, ["sort-value"] = 17,
+}
+local specialCells = {
+    dot = { 130, 66, 11, 11 }, wordmark = { 128, 98, 64, 18 },
+    horse = { 194, 97, 30, 30 }, sack = { 228, 98, 24, 24 },
+}
+
+function Media.SetContour(tex, name)
+    local i = glyphCells[name]
+    if i then
+        local x, y = (i % 8) * 32, math.floor(i / 8) * 32
+        tex:SetTexCoord(x / 256, (x + 32) / 256, y / 128, (y + 32) / 128)
+        return
+    end
+    local c = specialCells[name]
+    if c then
+        tex:SetTexCoord(c[1] / 256, (c[1] + c[3]) / 256, c[2] / 128, (c[2] + c[4]) / 128)
+    else
+        -- Empty cell while the loot sort button waits for its first item.
+        tex:SetTexCoord(0.75, 0.875, 0.5, 0.75)
+    end
+end
+
+-- Every symbol is drawn for each number of pixels it can cover, so no edge gets
+-- filtered away. Same order and same walk as locate() in tools/pixel_icons.py.
+local SHEET, FIRST, LAST = 512, 6, 23
+local glyphIndex, shelf = {}, {}
+do
+    local names = { "bag", "chart", "check", "chevron-down", "chevron-right", "chevron-up", "clear", "close", "coins",
+        "collapse", "disenchant", "dungeon", "expand", "gear", "grip", "layout", "lock", "micro", "open",
+        "pause", "play", "plus", "radio", "reset", "share", "sort-latest", "sort-value", "stopwatch", "tag",
+        "target", "tile", "trophy", "world", "record", "disc" }
+    for i, name in ipairs(names) do glyphIndex[name] = i - 1 end
+    local y = 0
+    for size = FIRST, LAST do
+        shelf[size] = y
+        y = y + math.ceil(#names / math.floor(SHEET / (size + 1))) * (size + 1)
+    end
+end
+
+local glyphs = setmetatable({}, { __mode = "k" })
+
+-- Call again after resizing a symbol. Beyond the sheet the regular artwork is scaled.
+function Media.FitIcon(tex)
+    local name = tex._farmGlyph
+    if not name then return end
+    local width, unit = tex:GetWidth(), ns.UI.Pixel(tex:GetParent())
+    if not ns.PlainNum(width) then width = 0 end
+    -- Unless somebody resized it since, go on from the size it was meant to have.
+    local kept = tex._farmSet and math.abs(width - tex._farmSet) < 0.001
+    if kept then width = tex._farmSize end
+    local px = math.floor(width / unit + 0.5)
+    if tex._farmFit == px and tex._farmFitName == name and tex._farmUnit == unit and (kept or not tex._farmSet) then return end
+    tex._farmFit, tex._farmFitName, tex._farmUnit = px, name, unit
+    local index = glyphIndex[name]
+    if index and px >= (name == "disc" and FIRST or 10) and px <= LAST then
+        local ok, applied = pcall(tex.SetTexture, tex, Media.GLYPHS, nil, nil, "LINEAR")
+        if ok and applied ~= false then
+            local cols = math.floor(SHEET / (px + 1))
+            local x, y = index % cols * (px + 1), shelf[px] + math.floor(index / cols) * (px + 1)
+            local left, right = x / SHEET, (x + px) / SHEET
+            if tex._farmMirror then left, right = right, left end
+            tex:SetTexCoord(left, right, y / SHEET, (y + px) / SHEET)
+            if tex.SetSnapToPixelGrid then tex:SetSnapToPixelGrid(true) end
+            -- At 85 % HUD size 12 units are 10.2 pixels, and one side could snap to 10, the other to 11.
+            tex._farmSize, tex._farmSet = width, px * unit
+            tex:SetSize(px * unit, px * unit)
+            return
+        end
+    end
+    if tex._farmSet then
+        tex:SetSize(width, width)
+        tex._farmSet = nil
+    end
     Media.SetTex(tex, Media.Icon(name))
+    tex:SetTexCoord(tex._farmMirror and 1 or 0, tex._farmMirror and 0 or 1, 0, 1)
+    ns.UI.Unsnap(tex)
+end
+
+-- Never set texture coordinates on a symbol directly: they select its drawing on the sheet.
+function Media.MirrorIcon(tex)
+    tex._farmMirror, tex._farmFit = true, nil
+    Media.FitIcon(tex)
+end
+
+function Media.RefitIcons()
+    for tex in pairs(glyphs) do Media.FitIcon(tex) end
+end
+
+function Media.SetIcon(tex, name)
+    if not tex then return end
+    tex._farmGlyph = name
+    glyphs[tex] = true
+    Media.FitIcon(tex)
+    if tex._farmShade then Media.SetContour(tex._farmShade, name) end
 end
 
 -- Native texel rectangles in the small header atlas (see build_header).
@@ -346,6 +467,9 @@ local function StandIn(fs, face, sz, flags)
         if not fs:GetFont() and _G.GameFontNormal then pcall(fs.SetFontObject, fs, _G.GameFontNormal) end
         return false
     end
+    -- After an update without a new start the client lacks the newest files. The same letters at 13 come closest.
+    local plain = Media.Face(sz, fs._farmStyle)
+    if plain ~= face and Lay(fs, plain, sz, flags) then return true end
     if face ~= Media.FONT_STRONG and Lay(fs, Media.FONT_STRONG, sz, flags) then return true end
     local object = _G.GameFontNormal
     local game = object and object:GetFont()
@@ -386,18 +510,29 @@ local function WaitFor(fs, face, sz, flags)
 end
 
 -- style: "body" (default) | "strong" | "num" | "caps" | "title" | "section"
+-- unit: how many UI units a pixel measures where the text stands (UI.Pixel). Without it no cut for one size.
+function Media.Face(sz, style, unit)
+    local px = unit and math.floor(sz / unit + 0.5) or 0
+    if unit and math.abs(px * unit - sz) > 0.01 * unit then px = 0 end
+    if style == true or style == "num" or style == "strong" or style == "caps" then
+        return fitted.strong[px] or (sz >= Media.LARGE_FROM and Media.FONT_LARGE or Media.FONT_STRONG)
+    elseif style == "title" then
+        return Media.FONT_TITLE
+    elseif style == "section" then
+        return Media.FONT_SECTION
+    end
+    return fitted.body[px] or Media.FONT_BODY
+end
+
+local texts = setmetatable({}, { __mode = "k" })
+
 function Media.SetFont(fs, size, style, flags)
     if not fs or not fs.SetFont then return end
     local sz = math.max(12, size or 13)
-    local face = Media.FONT_BODY
-    if style == true or style == "num" or style == "strong" or style == "caps" then
-        face = sz >= Media.LARGE_FROM and Media.FONT_LARGE or Media.FONT_STRONG
-    elseif style == "title" then
-        face = Media.FONT_TITLE
-    elseif style == "section" then
-        face = Media.FONT_SECTION
-    end
+    local face = Media.Face(sz, style, ns.UI.Pixel(fs:GetParent()))
     local fl = flags or ""
+    fs._farmStyle = style
+    texts[fs] = true
     if fs._farmFace == face and fs._farmSz == sz and fs._farmFlags == fl then return end
     fs._farmFace, fs._farmSz, fs._farmFlags = face, sz, fl
     for _, wait in pairs(faces) do wait.texts[fs] = nil end
@@ -406,6 +541,14 @@ function Media.SetFont(fs, size, style, flags)
     local laid = Lay(fs, face, sz, fl)
     if not laid or (korean and not ready) then StandIn(fs, face, sz, fl) end
     if not laid or not ready then WaitFor(fs, face, sz, fl) end
+end
+
+-- After a change of the UI or HUD scale: symbols and texts cover other pixels.
+function Media.Refit()
+    Media.RefitIcons()
+    for fs in pairs(texts) do
+        if fs._farmSz then Media.SetFont(fs, fs._farmSz, fs._farmStyle, fs._farmFlags) end
+    end
 end
 
 -- For a text that must not go missing: false if the client cannot draw it in any face right now.
@@ -424,10 +567,15 @@ ns.On("DB_READY", function()
     for _, face in ipairs({ Media.FONT_BODY, Media.FONT_STRONG, Media.FONT_LARGE, Media.FONT_TITLE, Media.FONT_SECTION }) do
         FaceReady(face)
     end
+    for _, sizes in pairs(fitted) do
+        for _, face in pairs(sizes) do FaceReady(face) end
+    end
 end)
 
 -- A long loading screen may use up all the asking. Behind each one it starts over for the texts still waiting.
 ns.On("LOGIN_UI", function()
+    ns.RegisterEvent("UI_SCALE_CHANGED", Media.Refit)
+    ns.RegisterEvent("DISPLAY_SIZE_CHANGED", Media.Refit)
     ns.RegisterEvent("PLAYER_ENTERING_WORLD", function()
         for face, wait in pairs(faces) do
             if next(wait.texts) then

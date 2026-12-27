@@ -228,6 +228,7 @@ function Lockouts.GetSlots(now)
     local list = Lockouts.Prune(t)
     local count = #list
     if ns.db and ns.db.entryDeniedUntil then return list, CAP, 0, nil, true end
+    if count == 0 then return list, 0, CAP, nil, false end
     local first = list[math.max(1, count - CAP + 1)]
     local nextFreeIn = first and Lockouts.TimeLeft(first, t) or nil
     return list, math.min(CAP, count), math.max(0, CAP - count), nextFreeIn, false

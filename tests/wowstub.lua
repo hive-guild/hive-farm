@@ -103,6 +103,7 @@ local function makeWidget(kind, name, parent, template, state)
     function w:GetAlpha() return self._alpha end
     function w:SetScale(s) guardCombat("SetScale"); self._scale = s end
     function w:GetScale() return self._scale end
+    function w:GetParent() return self._parent end
     function w:GetEffectiveScale()
         local p = self._parent
         local ps = (p and p.GetEffectiveScale) and p:GetEffectiveScale() or 1

@@ -153,7 +153,7 @@ local function resolveDeferred(dst, itemID)
                 dst.pendingCount = dst.pendingCount - p.count
                 table.remove(pending, i)
             elseif p.id then
-                state.pendingItemLoads[p.id] = true
+                state.pendingSnapshotLoads[p.id] = true
             end
         end
     end
@@ -202,6 +202,7 @@ function Tracker.RevalueAllItems(pendingOnly, itemID)
     local changed = not pendingOnly
     local scan = not pendingOnly and {} or nil
     local refresh = (pendingOnly and itemID ~= nil) and true or false
+    local materialsOnly = refresh
     local canInc = pendingOnly
         and type(s.vendorCopper) == "number" and type(s.ahEstCopper) == "number"
         and type(s.pendingCount) == "number" and type(s.valuedSalesCopper) == "number"
@@ -228,6 +229,7 @@ function Tracker.RevalueAllItems(pendingOnly, itemID)
             state.rememberPriceData(s, entry, meta)
             if meta then
                 changed = true
+                if meta.classID ~= 7 then materialsOnly = false end
                 if quote and quote.priceRule and entry.forcedVendor then
                     entry.forcedVendor, entry.autoVendor = nil, nil
                 end
@@ -236,8 +238,7 @@ function Tracker.RevalueAllItems(pendingOnly, itemID)
                 if quote then ns.Prices.RememberQuotes(entry, quote) end
                 if entry.pendingQualityCheck and not state.meetsQualityFilter(entry.id, meta.quality, minQ) then
                     if not toRemove then toRemove = {} end
-                    toRemove[#toRemove + 1] = key
-                    canInc = false
+                    toRemove[key] = entry
                 else
                     if entry.pendingQualityCheck or entry.pendingDropAlertQty then state.forgetPrice(entry) end
                     entry.pendingQualityCheck = nil
@@ -263,8 +264,7 @@ function Tracker.RevalueAllItems(pendingOnly, itemID)
                     if entry.pendingDropAlertQty then
                         local q = entry.pendingDropAlertQty
                         entry.pendingDropAlertQty = nil
-                        local eRule = ns.Prices.GetEntryRule(entry)
-                        if not entry.forcedVendor and not (eRule and eRule.mode == "vendor") then
+                        if not entry.forcedVendor and ns.Prices.EntryRuleFields(entry) ~= "vendor" then
                             state.maybeEmitBigDrop(entry.name, entry.quality, entry.icon, q, unitVal * q, src)
                         end
                     end
@@ -273,9 +273,13 @@ function Tracker.RevalueAllItems(pendingOnly, itemID)
         end
     end
     if toRemove then
-        for i = 1, #toRemove do
-            Tracker.RemoveItem(toRemove[i], true)
+        for key, entry in pairs(toRemove) do
+            -- Pending rows have no booked value yet, only a count.
+            if canInc then s.pendingCount = s.pendingCount - entry.count end
+            state.detachRow(s, key, true)
+            if canInc then state.rowChanged(entry) end
         end
+        state.pruneRecent(s.recent, toRemove)
     end
     if changed then
         state.settleVisit(ns.db.run)
@@ -300,8 +304,14 @@ function Tracker.RevalueAllItems(pendingOnly, itemID)
         end
     end
     local snapChanged = state.resolveSnapshots(itemID)
-    if changed or snapChanged or toRemove then
-        if pendingOnly then ns.Emit("SESSION_ITEMS_CHANGED") end
-        state.emitTrackerUpdated()
+    if changed or snapChanged then
+        if pendingOnly or toRemove then
+            -- Trade goods cannot be disenchanted. Only their advisory
+            -- scan can wait for the other item events in this frame.
+            ns.Emit("SESSION_ITEMS_CHANGED", materialsOnly and changed and not toRemove and "materials" or nil)
+        end
+        -- A single item event can be one of many prices arriving together.
+        -- Full revaluations from an explicit change still paint immediately.
+        state.emitTrackerUpdated(refresh and "itemData" or nil)
     end
 end

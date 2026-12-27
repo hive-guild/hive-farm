@@ -4,10 +4,185 @@ local Tracker, state = ns.Tracker, ns.TrackerState
 local floor = math.floor
 local max = math.max
 
-local function sortZonesTotal(a, b)
-    if a.total ~= b.total then return a.total > b.total end
+function state.ensureLifetime()
+    if not ns.db then ns.InitDB() end
+    if type(ns.db.lifetime) ~= "table" then
+        ns.db.lifetime = {
+            elapsed = 0,
+            rawCopper = 0,
+            vendorCopper = 0,
+            ahEstCopper = 0,
+            repairCopper = 0,
+            consumableCopper = 0,
+            zones = {},
+        }
+    end
+    local lt = ns.db.lifetime
+    if type(lt.zones) ~= "table" then lt.zones = {} end
+    if not ns.PlainNum(lt.consumableCopper) then lt.consumableCopper = 0 end
+    return lt
+end
+
+function state.ensureZoneRec(dst, s, zk)
+    local z = dst.zones[zk]
+    if not z then
+        local meta = s.zoneNames and s.zoneNames[zk]
+        local fallbackName = (zk:sub(1, 5) == "inst:" and zk:sub(6))
+            or (zk:sub(1, 6) == "world:" and zk:sub(7)) or zk
+        z = {
+            key = zk,
+            name = (meta and meta.name) or fallbackName,
+            isInstance = (meta and meta.isInstance) or (zk:sub(1, 5) == "inst:"),
+            rawCopper = 0,
+            vendorCopper = 0,
+            ahEstCopper = 0,
+            runs = 0,
+            elapsed = 0,
+            runSec = 0,
+        }
+        dst.zones[zk] = z
+    elseif s.zoneNames and s.zoneNames[zk] and s.zoneNames[zk].name then
+        z.name = s.zoneNames[zk].name
+    end
+    return z
+end
+
+local function addAccumulatedItems(dst, s, archive, entry, count, zoneKey)
+    if count <= 0 then return end
+    local z = zoneKey and state.ensureZoneRec(dst, s, zoneKey)
+    if entry.pendingQualityCheck then
+        dst.pendingCount = (dst.pendingCount or 0) + count
+        if archive then state.deferPrice(dst, entry, count, zoneKey) end
+        return
+    end
+    local sale = entry.soldByZone and entry.soldByZone[zoneKey or "__none__"]
+    local fixed, estimate = state.splitValue(entry, count, sale and sale.count, sale and sale.copper)
+    dst.vendorCopper, dst.ahEstCopper = dst.vendorCopper + fixed, dst.ahEstCopper + estimate
+    if z then z.vendorCopper, z.ahEstCopper = z.vendorCopper + fixed, z.ahEstCopper + estimate end
+end
+
+local function collectLoot(dst, s, trim, archive)
+    local tZoneItems = trim and trim.zoneItems
+    if type(s.items) == "table" then
+        for itemKey, entry in pairs(s.items) do
+            local itTrim = tZoneItems and tZoneItems[itemKey]
+            -- An empty map means all remaining copies have unknown origin.
+            -- Only legacy entries without a map use the first drop's zone.
+            if type(entry.zoneCounts) == "table" then
+                local sumZones = 0
+                for zk, cnt in pairs(entry.zoneCounts) do
+                    if type(cnt) == "number" and cnt > 0 then
+                        sumZones = sumZones + cnt
+                        addAccumulatedItems(dst, s, archive, entry, cnt - (itTrim and itTrim[zk] or 0), zk)
+                    end
+                end
+                local unzoned = max(0, (entry.count or 0) - sumZones)
+                addAccumulatedItems(dst, s, archive, entry, unzoned - (itTrim and itTrim["__none__"] or 0))
+            else
+                local zk = entry.zoneKey or "__none__"
+                local cnt = entry.count or 0
+                addAccumulatedItems(dst, s, archive, entry, cnt - (itTrim and itTrim[zk] or 0), entry.zoneKey)
+            end
+        end
+    end
+end
+
+-- Only repeated visits to Stats may reuse this part. Never keep a reference
+-- to an individual drop or reuse a display subtotal when committing a session.
+-- Current time, money, costs and archived values are always read afresh.
+local function addViewLoot(dst, s, trim)
+    if type(s.items) ~= "table" or not next(s.items) then return end
+    local loot = state.perf.spotLoot
+    if not loot or loot.session ~= s or loot.trim ~= trim then
+        loot = { session = s, trim = trim, zones = {}, vendorCopper = 0, ahEstCopper = 0, pendingCount = 0 }
+        collectLoot(loot, s, trim, false)
+        state.perf.spotLoot = loot
+    end
+    dst.pendingCount = dst.pendingCount + loot.pendingCount
+    dst.vendorCopper = dst.vendorCopper + loot.vendorCopper
+    dst.ahEstCopper = dst.ahEstCopper + loot.ahEstCopper
+    for key, part in pairs(loot.zones) do
+        local zone = state.ensureZoneRec(dst, s, key)
+        zone.vendorCopper = zone.vendorCopper + part.vendorCopper
+        zone.ahEstCopper = zone.ahEstCopper + part.ahEstCopper
+    end
+end
+
+local function accumulateSessionInto(dst, s, now, archive, forDisplay)
+    if type(s) ~= "table" then return end
+    local trim = type(s.statsTrim) == "table" and s.statsTrim or nil
+    local resumed = s.resumedAt
+    local live = (s.running and type(resumed) == "number" and now >= resumed) and (now - resumed) or 0
+    local el = max(0, (s.elapsed or 0) + live - (trim and trim.elapsed or 0))
+    dst.elapsed = (dst.elapsed or 0) + el
+    dst.rawCopper = (dst.rawCopper or 0) + max(0, (s.rawCopper or 0) - (trim and trim.rawCopper or 0))
+    dst.repairCopper = (dst.repairCopper or 0) + max(0, (s.repairCopper or 0) - (trim and trim.repairCopper or 0))
+    dst.consumableCopper = (dst.consumableCopper or 0) + max(0, (s.consumableCopper or 0) - (trim and trim.consumableCopper or 0))
+
+    local tZoneEl = trim and trim.zoneElapsed
+    local activeSince = s.activeZoneSince
+    local activeKey = (s.running and s.activeZoneKey and type(activeSince) == "number" and now >= activeSince)
+        and s.activeZoneKey or nil
+    local activeDt = activeKey and (now - activeSince) or 0
+    local seenActive = false
+    if type(s.zoneElapsed) == "table" then
+        for zk, sec in pairs(s.zoneElapsed) do
+            if type(sec) == "number" then
+                local tot = sec + ((zk == activeKey) and activeDt or 0)
+                if zk == activeKey then seenActive = true end
+                local netSec = max(0, tot - (tZoneEl and tZoneEl[zk] or 0))
+                if netSec > 0 then
+                    local z = state.ensureZoneRec(dst, s, zk)
+                    z.elapsed = (z.elapsed or 0) + netSec
+                end
+            end
+        end
+    end
+    if activeKey and not seenActive and activeDt > 0 then
+        local netSec = max(0, activeDt - (tZoneEl and tZoneEl[activeKey] or 0))
+        if netSec > 0 then
+            local z = state.ensureZoneRec(dst, s, activeKey)
+            z.elapsed = (z.elapsed or 0) + netSec
+        end
+    end
+
+    local tZoneRaw = trim and trim.zoneRaw
+    if type(s.zoneRaw) == "table" then
+        for zk, amt in pairs(s.zoneRaw) do
+            if type(amt) == "number" and amt > 0 then
+                local netAmt = max(0, amt - (tZoneRaw and tZoneRaw[zk] or 0))
+                if netAmt > 0 then
+                    local z = state.ensureZoneRec(dst, s, zk)
+                    z.rawCopper = z.rawCopper + netAmt
+                end
+            end
+        end
+    end
+
+    if forDisplay and not archive then
+        addViewLoot(dst, s, trim)
+    else
+        collectLoot(dst, s, trim, archive)
+    end
+end
+
+function state.commitSessionToLifetime(s, now)
+    if type(s) ~= "table" then return end
+    local live = (s.running and ns.PlainNum(s.resumedAt) and now >= s.resumedAt) and (now - s.resumedAt) or 0
+    local el = (s.elapsed or 0) + live
+    local gross = (s.rawCopper or 0) + (s.itemCopper or 0)
+    if el <= 0 and gross <= 0 and (s.pendingCount or 0) == 0 and (s.repairCopper or 0) <= 0 and (s.consumableCopper or 0) <= 0 then return end
+    accumulateSessionInto(state.ensureLifetime(), s, now, true)
+end
+
+local function breakTie(a, b)
     if (a.runs or 0) ~= (b.runs or 0) then return (a.runs or 0) > (b.runs or 0) end
     return a.key < b.key
+end
+
+local function sortZonesTotal(a, b)
+    if a.total ~= b.total then return a.total > b.total end
+    return breakTie(a, b)
 end
 
 local function sortZonesGph(a, b)
@@ -16,13 +191,18 @@ local function sortZonesGph(a, b)
     return sortZonesTotal(a, b)
 end
 
+local function sortZonesConfirmed(a, b)
+    if a.confirmed ~= b.confirmed then return a.confirmed > b.confirmed end
+    return breakTie(a, b)
+end
+
 local function sortZonesSafeGph(a, b)
     local av, bv = a.safeGph or 0, b.safeGph or 0
     if av ~= bv then return av > bv end
-    return sortZonesTotal(a, b)
+    return sortZonesConfirmed(a, b)
 end
 
-local ZONE_SORTS = { total = sortZonesTotal, gph = sortZonesGph, safeGph = sortZonesSafeGph }
+local ZONE_SORTS = { total = sortZonesTotal, gph = sortZonesGph, safeGph = sortZonesSafeGph, confirmed = sortZonesConfirmed }
 
 -- A rate can rise on the very first second and then fall as time passes.
 -- Use the same tie breakers as a full refresh in either direction.
@@ -32,7 +212,7 @@ function Tracker.ZoneMoved(zones, i, mode)
         or (i < #zones and before(zones[i + 1], zones[i]))
 end
 
-function Tracker.GetLifetimeStats(now, instancesOnly, sortBy)
+function Tracker.GetLifetimeStats(now, instancesOnly, sortBy, forDisplay)
     local t = now or ns.Now()
     local lt = state.ensureLifetime()
     local snap = {
@@ -63,7 +243,7 @@ function Tracker.GetLifetimeStats(now, instancesOnly, sortBy)
             }
         end
     end
-    state.accumulateSessionInto(snap, ns.db and ns.db.session, t)
+    accumulateSessionInto(snap, ns.db and ns.db.session, t, false, forDisplay)
 
     local pcfg = ns.db and ns.db.prices or {}
     local repairs = pcfg.deductRepairs and snap.repairCopper or 0
@@ -100,8 +280,7 @@ function Tracker.GetLifetimeStats(now, instancesOnly, sortBy)
             zoneList[#zoneList + 1] = z
         end
     end
-    local mode = (sortBy == "gph" or sortBy == "safeGph") and sortBy or "total"
-    table.sort(zoneList, ZONE_SORTS[mode])
+    table.sort(zoneList, ZONE_SORTS[sortBy] or sortZonesTotal)
 
     return {
         elapsed = snap.elapsed,

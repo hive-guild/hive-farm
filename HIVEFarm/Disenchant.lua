@@ -559,6 +559,7 @@ function DE.SyncSecureMacro(btn, slot, visible, strata, spec, retried)
     if relScale > 0 and btn.SetScale and not approxEq(btn._lastScale, relScale) then
         btn:SetScale(relScale)
         btn._lastScale = relScale
+        ns.Media.Refit()
     end
 
     local w = (slot.GetWidth and slot:GetWidth()) or btn._defaultW or 200
@@ -799,7 +800,7 @@ function DE.CreateSecureButton(name, width, height)
             self.ico = self.spellIco
         else
             self._icoSize = 12
-            ns.Media.SetTex(self.vecIco, ns.Media.Icon((th and th.icon) or DE_THEME.icon))
+            ns.Media.SetIcon(self.vecIco, (th and th.icon) or DE_THEME.icon)
             local ic = (th and th.icoCol) or DE_THEME.icoCol
             self.vecIco:SetVertexColor(ic[1], ic[2], ic[3], 1)
             self.vecIco:Show()
@@ -939,13 +940,14 @@ function DE.CreateSecureButton(name, width, height)
             local rowH = ns.PlainNum(bh) and bh or height
             local skipW = (rowH <= 22) and 22 or ((rowH <= 24) and 24 or 28)
             local skipH = math.max(20, rowH)
-            local icoSz = (rowH <= 22) and 12 or ((rowH <= 24) and 13 or 14)
+            local icoSz = (rowH <= 22) and 12 or 14
             if self._lastSkipOn ~= true or self._lastSkipW ~= skipW
                 or self._lastSkipH ~= skipH or self._lastSkipIco ~= icoSz then
                 self.skipBtn:SetSize(skipW, skipH)
                 self.skipBtn:ClearAllPoints()
                 self.skipBtn:SetPoint("RIGHT", self, "RIGHT", 0, 0)
                 self.skipBtn.ico:SetSize(icoSz, icoSz)
+                ns.Media.FitIcon(self.skipBtn.ico)
                 self.skipSep:SetSize(1, math.max(10, rowH - 10))
                 self.skipSep:ClearAllPoints()
                 self.skipSep:SetPoint("RIGHT", self.skipBtn, "LEFT", 0, 0)
@@ -1049,6 +1051,7 @@ function DE.CreateSecureButton(name, width, height)
         self._onRightClick = spec and spec.onRightClick or nil
         self._onTooltip = spec and spec.onTooltip or nil
         self._onSkip = spec and spec.onSkip or nil
+        UI.FloatingShade(self.skipBtn, self.skipBtn.ico, self._frameless and self._onSkip ~= nil)
         self._onSkipTooltip = spec and spec.onSkipTooltip or nil
         applyIcon(self, th, spec)
         if spec and spec.label ~= nil then
@@ -1278,11 +1281,11 @@ ns.On("PRICES_UPDATED", function()
     opt.pricesVer = opt.pricesVer + 1
     DE.Scan()
 end)
-ns.On("SESSION_ITEMS_CHANGED", function()
+ns.On("SESSION_ITEMS_CHANGED", function(reason)
     opt.skipVer = opt.skipVer + 1
     if pendingCast and pendingCast.session ~= ns.db.session then pendingCast = nil end
     if completedCast and completedCast.session ~= ns.db.session then completedCast = nil end
-    if not suppressScan then DE.Scan() end
+    if not suppressScan and reason ~= "materials" then DE.Scan() end
 end)
 ns.On("LOGIN_DATA", function()
     DE.RefreshSpellCache()

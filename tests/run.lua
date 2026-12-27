@@ -24,6 +24,10 @@ local function eq(actual, expected, msg)
     end
 end
 
+local function toastShown(env)
+    return env.HIVEFarmDropToast and env.HIVEFarmDropToast:IsShown() or false
+end
+
 local function boot(opts)
     local env, ns = stub.LoadAddon(addonDir, opts)
     env.FireEvent("ADDON_LOADED", "HIVEFarm")
@@ -434,12 +438,12 @@ test("async item load and 20g+ Big-Drop Toast", function()
 
     -- Small drop (< 20g) does NOT trigger toast
     ns.Tracker.AddLootedItem(smallLink, 2589, 2)
-    eq(env.HIVEFarmDropToast:IsShown(), false, "small drop does not show toast")
+    eq(toastShown(env), false, "small drop does not show toast")
 
     -- Uncached big drop -> requests load, fires toast once ITEM_DATA_LOAD_RESULT arrives
     ns.Tracker.AddLootedItem(bigLink, 14551, 1)
     assert(env.state.requestedLoads[14551], "requested item data load")
-    eq(env.HIVEFarmDropToast:IsShown(), false, "no toast before item data resolves")
+    eq(toastShown(env), false, "no toast before item data resolves")
 
     env.state.items[14551] = { name = "Edgemaster's Handguards", link = bigLink, quality = 4, icon = 132950, sellPrice = 20000, bindType = 0 }
     env.FireEvent("ITEM_DATA_LOAD_RESULT", 14551, true)
@@ -451,7 +455,7 @@ test("async item load and 20g+ Big-Drop Toast", function()
 
     -- Finish animation & verify /hf testdrop works too
     env.HIVEFarmDropToast.anim:Finish()
-    eq(env.HIVEFarmDropToast:IsShown(), false, "toast hides on animation finish")
+    eq(toastShown(env), false, "toast hides on animation finish")
     ns.HandleSlash("testdrop")
     eq(env.HIVEFarmDropToast:IsShown(), true, "/hf testdrop shows preview toast")
 end)
@@ -1195,20 +1199,25 @@ test("spot comparison (#2): zone elapsed, live time, sorting, avg/run and 5/h ca
         end
     end
     assert(statsPage ~= nil, "stats page with sortSeg found")
-    -- Switch through sort modes via segmented buttons
-    local sortBtns = {}
-    for i = 1, #statsPage.sortSeg._children do
-        if statsPage.sortSeg._children[i]._kind == "Button" then
-            sortBtns[#sortBtns + 1] = statsPage.sortSeg._children[i]
-        end
-    end
-    eq(#sortBtns, 3, "3 sort segmented buttons exist")
+    local sortBtns = statsPage.sortSeg.buttons
+    eq(#sortBtns, 2, "sort by rate or amount independently of the valuation")
     sortBtns[2]:Click("LeftButton") -- GPH
     eq(statsPage.rows[1]._zone.name, "Dire Maul", "UI sortSeg GPH places Dire Maul first")
-    sortBtns[3]:Click("LeftButton") -- Safe/h
+    statsPage.spotBasis:Click()
     eq(statsPage.rows[1]._zone.name, "Winterspring", "UI sortSeg Safe/h places Winterspring first")
-    sortBtns[1]:Click("LeftButton") -- Total
+    sortBtns[1]:Click()
+    eq(statsPage.rows[2]._zone.name, "Stratholme", "safe total puts 30g ahead of 2g")
+    eq(statsPage.rows[2].val:GetText(), "30g 00s")
+    eq(statsPage.rows[3].fillAH:IsShown(), false)
+    statsPage.SetView("log")
+    eq(statsPage.spotBasis:IsShown(), false)
+    statsPage.SetView("all")
+    eq(statsPage.rows[2]._zone.name, "Stratholme", "session history preserves the safe basis")
+    eq(statsPage.colHeads[6]:GetText(), ns2.L.STATS_COL_TOTAL)
+    eq(statsPage.spotBasis.sw._syncOn, true)
+    statsPage.spotBasis:Click()
     eq(statsPage.rows[1]._zone.name, "Winterspring", "UI sortSeg Total places Winterspring first")
+    eq(statsPage.rows[2]._zone.name, "Dire Maul", "the AH estimate counts again")
     -- Trigger OnEnter tooltip on Dire Maul row (row 2)
     statsPage.rows[2]._scripts.OnEnter(statsPage.rows[2])
     local tipJoined = table.concat(env2.GameTooltip.lines, "\n")
@@ -1324,9 +1333,9 @@ test("price hygiene (#3): Trash-BoE protection, DE queue safety and persistent S
     -- Looting slow & stale BoEs must NOT fire Big-Drop Toast!
     nsN.Tracker.StartSession()
     nsN.Tracker.AddLootedItem(slowBoE, 20001, 1)
-    eq(envN.HIVEFarmDropToast:IsShown(), false, "no inflated big-drop toast for slow trash BoE")
+    eq(toastShown(envN), false, "no inflated big-drop toast for slow trash BoE")
     nsN.Tracker.AddLootedItem(staleBoE, 20002, 1)
-    eq(envN.HIVEFarmDropToast:IsShown(), false, "no inflated big-drop toast for stale trash BoE")
+    eq(toastShown(envN), false, "no inflated big-drop toast for stale trash BoE")
 
     -- Disabling protectTrashBoE restores AH price
     nsN.db.prices.protectTrashBoE = false
@@ -1361,7 +1370,7 @@ test("price hygiene (#3): Trash-BoE protection, DE queue safety and persistent S
     envE.state.bags[0].items[2] = { itemID = 20002, stackCount = 1, hyperlink = staleBoE }
     nsE.Tracker.AddLootedItem(slowBoE, 20001, 1)
     nsE.Tracker.AddLootedItem(staleBoE, 20002, 1)
-    eq(envE.HIVEFarmDropToast:IsShown(), false, "no inflated big-drop toast for enchanter trash BoEs")
+    eq(toastShown(envE), false, "no inflated big-drop toast for enchanter trash BoEs")
     envE.FireEvent("BAG_UPDATE_DELAYED")
     local deQ = nsE.Disenchant.GetQueue()
     eq(#deQ, 0, "neither stale quotes nor a slow market can justify destroying valuable gear")
@@ -1408,7 +1417,7 @@ test("price hygiene (#3): Trash-BoE protection, DE queue safety and persistent S
     -- Loot another goodBoE while override is active -> valued at vendor & NO Big-Drop Toast
     nsN.db.hud.dropAlertGold = 1 -- even with 1g threshold, permanent override suppresses toast!
     nsN.Tracker.AddLootedItem(goodBoE, 20003, 1)
-    eq(envN.HIVEFarmDropToast:IsShown(), false, "permanent vendor override suppresses Big-Drop Toast")
+    eq(toastShown(envN), false, "permanent vendor override suppresses Big-Drop Toast")
 
     -- Persist across logout/login!
     envN.FireEvent("PLAYER_LOGOUT")
@@ -1671,6 +1680,8 @@ test("instance run timer pause, slim 2-row micro bar and safe Blizzard icon SetT
     nsD.HUD.Refresh()
 
     -- Compact tile: inline Gold Goal bar (clickable to edit live), real Zul'Farrak icon on run row & mouseover tooltip on loot row
+    nsD.HUD.SetMode("micro")
+    nsD.HUD.SetMode("compact")
     local compactBox, microBox
     for i = 1, #envD.state.frames do
         local f = envD.state.frames[i]
@@ -1728,12 +1739,13 @@ test("instance run timer pause, slim 2-row micro bar and safe Blizzard icon SetT
     eq(envD.HIVEFarmHUDDisenchantBtn.countFs:GetText(), "1×", "DE N× counter preserved across 0s retry")
     eq(microBox.runIco._texture, 236406, "micro run row uses Chief Ukorz's native icon")
     eq(microBox.total:GetText(), "26g/50g", "micro bar shows compact whole-gold goal progress 26g/50g")
-    assert(microBox.goalEdit:GetFrameLevel() > microBox.gphHit:GetFrameLevel(), "micro goalEdit sits above gphHit")
+    eq(microBox.goalEdit, nil, "the micro editor is created by the first click")
     -- Opening micro goalEdit with showSessionTotal == false still widens bar enough for 66px edit box
     nsD.db.hud.showSessionTotal = false
     nsD.HUD.Refresh()
     microBox.gphHit:Click()
     eq(microBox.goalEdit:IsShown(), true, "clicking micro Gold Goal opens inline editor")
+    assert(microBox.goalEdit:GetFrameLevel() > microBox.gphHit:GetFrameLevel(), "micro goalEdit sits above gphHit")
     assert(envD.HIVEFarmHUD:GetWidth() >= 248, "micro bar reserves width for inline goal editor")
     microBox.goalEdit:SetText("120")
     microBox.goalEdit._scripts.OnEnterPressed(microBox.goalEdit)
@@ -1828,6 +1840,7 @@ test("Forever 5/h cap-pacing tooltip and account-wide slot-freed notification", 
     nsP.HUD.Refresh()
 
     -- Find compactBox runBlock & gphBlock from HUD children
+    nsP.HUD.SetShown(true)
     local compactBox = envP.HIVEFarmHUD._children[1]
     assert(compactBox and compactBox.runBlock and compactBox.gphBlock, "compact HUD blocks exist")
     compactBox.runBlock._scripts.OnEnter(compactBox.runBlock)
@@ -1852,6 +1865,8 @@ test("Forever 5/h cap-pacing tooltip and account-wide slot-freed notification", 
     -- Combat click-through disables mouse on runBlock & gphBlock, while Start/Pause & New (with 2-click Sure?)
     -- stay safely clickable mid-fight (pure non-secure Lua buttons, zero combat taint).
     nsP.HUD.SetShown(true)
+    nsP.HUD.SetMode("micro")
+    nsP.HUD.SetMode("compact")
     local microBox = envP.HIVEFarmHUD._children[2]
     envP.state.combat = true
     envP.FireEvent("PLAYER_REGEN_DISABLED")
@@ -2098,7 +2113,6 @@ test("consumable cost deduction and 2px gold goal bar with one-shot toast", func
 
     -- Single borderless 4px Gold Goal bar in Compact HUD (topbar stays HIVE Red) + Micro topbar + Tooltip + one-shot toast
     local compactBox = env.HIVEFarmHUD._children[1]
-    local microBox = env.HIVEFarmHUD._children[2]
     eq(compactBox.goalRow:IsShown(), false, "goalRow hidden when goldGoal == 0")
     eq(compactBox.accentFill, nil, "dead accentFill texture removed from Compact HUD")
 
@@ -2134,6 +2148,7 @@ test("consumable cost deduction and 2px gold goal bar with one-shot toast", func
     eq(env.HIVEFarmDropToast.val:GetText(), "100g", "toast shows 100g goal")
     eq(compactBox.goalFill:GetWidth(), 262, "goalFill spans full 262px track at 100%")
     ns.HUD.SetMode("micro")
+    local microBox = env.HIVEFarmHUD._children[2]
     eq(microBox.accentFill, nil, "dead accentFill texture removed from MicroBar")
     eq(microBox.goalTrack:IsShown(), true, "MicroBar shows dedicated 3px Gold Goal track")
     eq(microBox.goalFill:IsShown(), true, "MicroBar shows dedicated Gold Goal fill")
@@ -2142,7 +2157,7 @@ test("consumable cost deduction and 2px gold goal bar with one-shot toast", func
 
     -- More loot past 100g does NOT re-trigger toast
     env.FireEvent("CHAT_MSG_MONEY", "Ihr plündert 10 Gold.")
-    eq(env.HIVEFarmDropToast:IsShown(), false, "gold goal toast fires only once per session")
+    eq(toastShown(env), false, "gold goal toast fires only once per session")
 
     -- Increasing goal to 200g resets goalAlerted and fires once again when 200g is reached
     eb:SetFocus()
@@ -2568,6 +2583,8 @@ test("Context Bag Action priority (Junk > DE > Open), safety guards and combat-l
     env.FireEvent("PLAYER_REGEN_DISABLED")
     eq(junkBtn:IsShown(), false, "junkBtn hidden in combat")
     eq(junkBtn:IsMouseEnabled(), false, "junkBtn respects HUD.ApplyCombatMouse()")
+    ns.HUD.SetMode("micro")
+    ns.HUD.SetMode("compact")
     local cBox, mBox
     for i = 1, #env.state.frames do
         local fr = env.state.frames[i]
@@ -2822,8 +2839,8 @@ test("stats zone icons: EN + deDE umlaut lookup, 20px cropped badge & vector fal
     eq(statsPage.rows[1].ico._texture, "Interface\\AddOns\\HIVEFarm\\Media\\Zones\\stratholme", "row 1 uses custom dungeon endboss icon")
     eq(statsPage.rows[1].ico:GetWidth(), 24, "known zone icon fills 24x24 inside 26px badge")
     eq(statsPage.rows[2]._zone.name, "Geheime Farmzone", "row 2 is unknown zone")
-    assert(tostring(statsPage.rows[2].ico._texture):find("Icons\\world", 1, true), "unknown zone falls back to world vector icon")
-    eq(statsPage.rows[2].ico:GetWidth(), 14, "fallback vector icon stays 14x14")
+    eq(statsPage.rows[2].ico._farmGlyph, "world", "unknown zone falls back to world vector icon")
+    assert(math.abs(statsPage.rows[2].ico:GetWidth() - 14) < 0.5, "fallback vector icon stays at 14, on whole pixels")
 end)
 
 -- 23. Auto-pause teleport/zone hardening, stale corpse-run cleanup, non-Enchanter BoP vendor sell,
@@ -2944,7 +2961,7 @@ test("auto-pause zone/delayed check, stale run cleanup, non-Enchanter BoP sell, 
     eq(pricesPage.srcRows[1]._key, "tsm")
     eq(pricesPage.srcRows[2]._key, "auctionator")
     eq(pricesPage.srcRows[3]._key, "vendor")
-    eq(pricesPage.srcRows[4]:IsShown(), false)
+    eq(#pricesPage.srcRows, 3, "only installed price sources allocate rows")
     assert(pricesPage.missing:GetText():find("NaowhForever", 1, true), "what is not installed takes one line")
     pricesPage.srcRows[3].upBtn:Click()
     eq(nsNE.db.prices.priority[2], "vendor", "an arrow steps over what is not installed")
@@ -2973,7 +2990,7 @@ test("auto-pause zone/delayed check, stale run cleanup, non-Enchanter BoP sell, 
     eq(envT.HIVEFarmWindow:GetFrameStrata(), "DIALOG", "Window remains on DIALOG strata")
     eq(nsT.Tour.GetSelectedMode(), "compact", "Tour defaults to compact tile preview")
     eq(envT.HIVEFarmTour.demoCompact:IsShown(), true, "Compact preview visible initially")
-    eq(envT.HIVEFarmTour.demoMicro:IsShown(), false, "Micro preview hidden initially")
+    eq(envT.HIVEFarmTour.demoMicro, nil, "Micro preview is built on demand")
 
     -- Swap via in-preview swap button -> Micro bar
     envT.HIVEFarmTour.demoCompact.swapBtn:Click()
@@ -3343,7 +3360,7 @@ test("visual tuning pass: locale formatting, MoneyColor, Toast DE source, /hf st
     eq(mm.icon._texture, nsDE.Media.ICON_FRAMELESS, "collector dock uses frameless Brand\\icon-frameless (no side bar)")
     eq(mm.hoverGlow._vertexColor[4], 1, "collector dock hoverGlow resets vertex alpha to 1 (no alpha multiplication bug)")
     eq(mm.hoverGlow:IsShown(), false, "collector dock hoverGlow hidden at rest")
-    -- Dock status dot stays cleanly inside the 24x24 button bounds (-2, -6, well clear of both logo ear and 1px hover border)
+    -- Dock status dot stays cleanly inside the 24x24 button bounds (-2, -6, well clear of the logo ear)
     local skPt = mm.statusKey._points and mm.statusKey._points[#mm.statusKey._points]
     assert(skPt and skPt[4] == -2 and skPt[5] == -6, "collector dock status dot stays cleanly inside button bounds (-2, -6)")
     -- Hovering must NOT redundantly call SetTex on icon/hoverGlow when mode did not change
@@ -3351,8 +3368,8 @@ test("visual tuning pass: locale formatting, MoneyColor, Toast DE source, /hf st
     local origSetTex = nsDE.Media.SetTex
     nsDE.Media.SetTex = function(...) texCalls = texCalls + 1; return origSetTex(...) end
     mm._scripts.OnEnter(mm)
-    eq(mm.hoverGlow:IsShown(), false, "collector dock hover uses pure 1px keyline without tile wash")
-    eq(mm.dockBorder.top:IsShown(), true, "collector dock 1px ember keyline shown on OnEnter")
+    eq(mm.hoverGlow:IsShown(), false, "collector dock hover leaves the icon plain")
+    eq(mm.dockBorder, nil, "a collector shows no frame of ours, as with the other HIVE addons")
     local sawDrag = false
     for i = 1, #envDE.GameTooltip.lines do
         if tostring(envDE.GameTooltip.lines[i]):find("Ziehen", 1, true) then sawDrag = true end
@@ -3360,7 +3377,6 @@ test("visual tuning pass: locale formatting, MoneyColor, Toast DE source, /hf st
     eq(sawDrag, false, "collector dock tooltip omits Drag hint")
     mm._scripts.OnLeave(mm)
     eq(mm.hoverGlow:IsShown(), false, "collector dock hoverGlow stays hidden on OnLeave")
-    eq(mm.dockBorder.top:IsShown(), false, "collector dock 1px ember keyline hidden on OnLeave")
     nsDE.Media.SetTex = origSetTex
     eq(texCalls, 0, "minimap hover/leave performs zero redundant SetTex calls")
     mm:SetSize(36, 36)
@@ -3373,6 +3389,7 @@ test("visual tuning pass: locale formatting, MoneyColor, Toast DE source, /hf st
 
     nsDE.HUD.SetShown(true)
     nsDE.db.hud.showSplit = true
+    nsDE.HUD.SetMode("micro")
     nsDE.HUD.SetMode("compact")
     nsDE.Tracker.ResetSession(false)
     nsDE.Tracker.StartSession()
@@ -3401,6 +3418,7 @@ test("visual tuning pass: locale formatting, MoneyColor, Toast DE source, /hf st
     envDE.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. envDE.state.items[7777].link .. ".")
     nsDE.HUD.SetShown(true)
     nsDE.db.hud.showSplit = true
+    nsDE.HUD.SetMode("micro")
     nsDE.HUD.SetMode("compact")
     nsDE.HUD.Refresh()
     nsDE.Window.Refresh()
@@ -3417,6 +3435,7 @@ test("visual tuning pass: locale formatting, MoneyColor, Toast DE source, /hf st
     nsDE.db.hud.lootLines = 3
     nsDE.HUD.SetShown(true)
     nsDE.db.hud.showSplit = true
+    nsDE.HUD.SetMode("micro")
     nsDE.HUD.SetMode("compact")
     for k = 1, 5 do
         local iid = 7800 + k
@@ -3430,7 +3449,7 @@ test("visual tuning pass: locale formatting, MoneyColor, Toast DE source, /hf st
     nsDE.HUD.Refresh()
     eq(compactF.lootFoot:IsShown(), true, "HUD loot scroll/expand footer shows when drops exceed base rows")
     eq(compactF.lootRows[3]:IsShown(), true, "collapsed HUD loot ticker shows 3rd row")
-    eq(compactF.lootRows[4]:IsShown(), false, "collapsed HUD loot ticker hides 4th row")
+    eq(compactF.lootRows[4], nil, "collapsed HUD builds only visible loot rows")
     local firstBeforeScroll = compactF.lootRows[1]._item and compactF.lootRows[1]._item.name
     compactF.lootBlock._scripts.OnMouseWheel(compactF.lootBlock, -1)
     local firstAfterScroll = compactF.lootRows[1]._item and compactF.lootRows[1]._item.name
@@ -3452,7 +3471,7 @@ test("visual tuning pass: locale formatting, MoneyColor, Toast DE source, /hf st
     eq(compactF.lootRows[4]:IsShown(), false, "clicking Less collapses HUD loot ticker back to 3 rows")
 
     -- >= 100g session rounding consistency: HUD split drops silver once total drops silver (40g + 76g = 116g, never > 116g)
-    -- and loot quantities consistently use N× (never xN) across HUD and Window
+    -- and loot quantities stay next to the name in both views
     nsDE.Tracker.ResetSession(false)
     nsDE.Tracker.StartSession()
     envDE.state.now = envDE.state.now + 60
@@ -3473,7 +3492,7 @@ test("visual tuning pass: locale formatting, MoneyColor, Toast DE source, /hf st
     eq(compactF.splitVal1:GetText(), "40g", "compact raw split matches whole-gold rounding >= 100g (40g)")
     eq(compactF.splitVal2:GetText(), "76g", "compact items split matches whole-gold rounding >= 100g (76g; 40+76 <= 116)")
     eq(compactF.lootRows[1].qty:GetText(), "×4", "compact HUD loot row keeps the count at the name, apart from the value of all")
-    eq(sessF.lootRows[1].qty:GetText(), "4×", "Session window loot row uses unified N× quantity")
+    eq(sessF.lootRows[1].qty:GetText(), "×4", "Session window keeps the same quantity beside the name as the HUD")
     nsDE.Window.Show("stats")
     nsDE.Window.Refresh()
     local statsPageChk
@@ -3482,8 +3501,8 @@ test("visual tuning pass: locale formatting, MoneyColor, Toast DE source, /hf st
         if f.colHeads and f.kpis then statsPageChk = f; break end
     end
     assert(statsPageChk, "Stats tab frame located")
-    assert(not statsPageChk.kpis[1].val:GetText():find("*", 1, true), "Stats KPI 1 value omits duplicate asterisk")
-    assert(not statsPageChk.kpis[3].val:GetText():find("*", 1, true), "Stats KPI 3 value omits duplicate asterisk")
+    assert(not statsPageChk.kpis[1]:GetText():find("*", 1, true), "Stats KPI 1 value omits duplicate asterisk")
+    assert(not statsPageChk.kpis[3]:GetText():find("*", 1, true), "Stats KPI 3 value omits duplicate asterisk")
 
     -- Clearing lifetime stats works even while a session is still paused/open (last spot clears cleanly and stays gone on ResetSession),
     -- and removing an individual spot removes only that spot from both committed lifetime and open session
@@ -3543,7 +3562,7 @@ test("visual tuning pass: locale formatting, MoneyColor, Toast DE source, /hf st
     end
     eq(sessPage.kpis[2].sub:GetText(), "Sicher 15g 00s", "Session value retains the safe amount")
     eq(sessPage.kpis[3].lbl:GetText(), "ERHALTEN", "Received has its own column")
-    eq(sessPage.kpis[3].val:GetText(), "15g 00s", "All the looted gold has been received")
+    eq(sessPage.kpis[3]:GetText(), "15g 00s", "All the looted gold has been received")
     eq(sessPage.kpis[3].sub:GetText(), "Unverkauft 0g", "No item value left to realise")
     assert(sessPage.kpis[4].sub:GetText() == nsDE.L.STATUS_ACTIVE, "Session KPI 4 shows Active status")
 
@@ -3669,19 +3688,24 @@ test("Merchant tooltip marks rare BoP pieces and Stats KPIs keep exact arithmeti
         local f = env.state.frames[i]
         if f.clearBtn and f.kpis and f.rows then statsPage = f; break end
     end
-    eq(statsPage.kpis[1].val:GetText(), "186g 04s", "Stats Total KPI keeps silver precision below 1000g")
-    eq(statsPage.kpis[2].val:GetText(), "68g 53s", "Stats Safe KPI matches Total precision")
-    eq(statsPage.kpis[3].val:GetText(), "117g 51s", "Stats AH/DE KPI keeps silver so 68g 53s + 117g 51s == 186g 04s")
+    eq(statsPage.kpis[1]:GetText(), "186g 04s", "Stats Total KPI keeps silver precision below 1000g")
+    eq(statsPage.kpis[2]:GetText(), "68g 53s", "Stats Safe KPI matches Total precision")
+    eq(statsPage.kpis[3]:GetText(), "117g 51s", "Stats AH/DE KPI keeps silver so 68g 53s + 117g 51s == 186g 04s")
 end)
 
 -- 29. Run-timer row: never truncates time/PB/delta at real WoW glyph widths, zero horizontal jitter, clean 1h+ & pbFlash recovery
 test("Run-timer row never truncates digits, never jitters across digit widths and handles 1h+ & pbFlash cleanly", function()
     local env, ns = boot({ locale = "enUS", now = 1700000000 })
+    -- Build the timer for the first visit before attaching glyph metrics.
+    ns.db.bestRuns = { ["209"] = { key = "209", name = "Zul'Farrak", bestSec = 490, count = 4, totalSec = 2000 } }
+    ns.db.run = { key = "209", name = "Zul'Farrak", instanceID = 209, resumedAt = 1700000000 - 251, elapsed = 0, hadActivity = true }
     ns.db.hud.shown = true
     ns.db.hud.mode = "compact"
     ns.db.hud.showRunTimer = true
     ns.HUD.Refresh()
 
+    ns.HUD.SetMode("micro")
+    ns.HUD.SetMode("compact")
     local compactBox, microBox
     for i = 1, #env.state.frames do
         local f = env.state.frames[i]
@@ -3693,7 +3717,7 @@ test("Run-timer row never truncates digits, never jitters across digit widths an
     end
     assert(compactBox and microBox, "HUD compactBox and microBox built")
 
-    -- Simulate WoW Forever FreeType hinted Inter-SemiBold 12px widths (where "04:48" exceeds 38px and "04:11" is narrower)
+    -- Simulate hinted Inter widths where "04:48" exceeds 38px and "04:11" is narrower.
     local glyphScale = 1.0
     local GLYPH_W = {
         ["0"] = 8.3, ["1"] = 5.1, ["2"] = 7.7, ["3"] = 7.9, ["4"] = 8.4,
@@ -3724,10 +3748,35 @@ test("Run-timer row never truncates digits, never jitters across digit widths an
     compactBox._runSlotCache = {}
     microBox._runSlotCache = {}
 
-    -- Active Zul'Farrak run with 08:10 PB (matches the reported screenshot scenario)
-    ns.db.bestRuns = { ["209"] = { key = "209", name = "Zul'Farrak", bestSec = 490, count = 4, totalSec = 2000 } }
-    ns.db.run = { key = "209", name = "Zul'Farrak", instanceID = 209, resumedAt = 1700000000 - 251, elapsed = 0, hadActivity = true }
+    -- No record yet. On one line the zone must clear even the widest clock.
+    local record = ns.db.bestRuns["209"]
+    ns.db.bestRuns["209"] = nil
+    ns.db.run.resumedAt = 1700000000 - 288
     ns.HUD.Refresh()
+    eq(compactBox.runBlock:GetHeight(), 30)
+    local _, _, _, plainX = compactBox.runZone:GetPoint(1)
+    assert(plainX >= 6 + math.ceil(compactBox.runTime:GetStringWidth()) + 4)
+
+    -- With a best, zone and trophy share the upper line. The clock and
+    -- delta must both clear the pace bar on the lower line.
+    local function checkPace()
+        local _, _, _, zoneX, zoneY = compactBox.runZone:GetPoint(1)
+        local _, _, _, clockX, clockY = compactBox.runTime:GetPoint(1)
+        local _, _, _, _, deltaY = compactBox.runDelta:GetPoint(1)
+        eq(compactBox.runBlock:GetHeight(), 48)
+        eq(zoneX, clockX)
+        assert(zoneY - clockY >= 17)
+        assert(math.abs(clockY - deltaY) <= 1)
+        assert(compactBox._paceX >= math.ceil(compactBox.runTime:GetStringWidth()) + 6)
+        local right = 2 + compactBox.runIco:GetWidth() + clockX + compactBox._paceX + compactBox._paceWidth
+        assert(right + 6 + math.ceil(compactBox.runDelta:GetStringWidth()) <= 264)
+        eq(compactBox.pace.track:GetWidth(), compactBox._paceWidth)
+    end
+    ns.db.bestRuns["209"] = record
+    ns.db.run.resumedAt = 1700000000 - 251
+    ns.HUD.Refresh()
+    checkPace()
+    local paceX = compactBox._paceX
 
     eq(compactBox.runTime:GetText(), "04:11", "narrow-digit MM:SS rendered")
     eq(compactBox.runTime:GetWidth(), 0, "runTime stays unbounded so WoW never truncates to 04:...")
@@ -3753,8 +3802,8 @@ test("Run-timer row never truncates digits, never jitters across digit widths an
     eq(zoneX2, zoneX1, "runZone X does not shift between 04:11 and 04:48")
     eq(zoneW2, zoneW1, "runZone width does not shift between 04:11 and 04:48")
     eq(pbX2, pbX1, "runPb X does not shift between -3:59 and -3:22")
-    assert(zoneX2 >= 6 + math.ceil(compactBox.runTime:GetStringWidth()) + 4,
-        "runZone starts cleanly after full 04:48 width with breathing room")
+    checkPace()
+    eq(compactBox._paceX, paceX, "the pace bar stays put across digit widths")
     assert(zoneW2 >= 75, "Zul'Farrak keeps plenty of unclipped room (" .. tostring(zoneW2) .. ")")
 
     -- Flip delta sign from ahead (-3:22) to behind (+3:22): right side stays completely steady
@@ -3772,8 +3821,7 @@ test("Run-timer row never truncates digits, never jitters across digit widths an
     eq(compactBox.runTime:GetWidth(), 0, "1h+ runTime stays unbounded")
     local _, _, _, zoneX1h = compactBox.runZone:GetPoint(1)
     local _, _, _, pbX1h = compactBox.runPb:GetPoint(1)
-    assert(zoneX1h >= 6 + math.ceil(compactBox.runTime:GetStringWidth()) + 4,
-        "1h+ runZone starts cleanly past 01:04:48")
+    checkPace()
     local icoW = compactBox.runIco:GetWidth()
     local pbW = math.ceil(compactBox.runPb:GetStringWidth())
     local trophyLeft = 266 + pbX1h - pbW - 4 - 12
@@ -3797,7 +3845,9 @@ test("Run-timer row never truncates digits, never jitters across digit widths an
     ns.db.hud.scale = 1.15
     ns.HUD.Refresh()
     local _, _, _, zoneXScaled = compactBox.runZone:GetPoint(1)
-    assert(zoneXScaled > zoneX2, "scale change invalidates run-slot cache and re-measures wider glyphs")
+    eq(zoneXScaled, zoneX2, "the upper line stays aligned with the icon")
+    assert(compactBox._paceX > paceX, "scale change invalidates run-slot cache and re-measures wider glyphs")
+    checkPace()
     glyphScale = 1.0
     ns.db.hud.scale = 1.0
 
@@ -3930,7 +3980,7 @@ test("30. HUD top-anchor migration, drag normalization & steady New-session rese
     local baseTop = root:GetTop()
     eq(compactBox.lootBlock:IsShown(), true, "lootBlock stays visible when showLootTicker is enabled and empty")
     eq(compactBox.lootEmpty:IsShown(), true, "empty drop list displays calm placeholder")
-    eq(compactBox.lootFoot:IsShown(), false, "More toggle hidden when 0 drops")
+    eq(compactBox.lootFoot, nil, "no More toggle before the first drops")
 
     ns.Tracker.StartSession()
     for k = 1, 5 do
@@ -4164,7 +4214,7 @@ test("31. Shared profit margin (saved 10% + menu), [x] skip icon button & combat
     eq(hudDe:IsShown(), true, "HUD DE button visible")
     eq(hudDe.skipBtn:IsShown(), true, "HUD DE [x] skip button visible")
     eq(hudDe.skipSep:IsShown(), true, "HUD DE separator visible in framed mode")
-    assert(tostring(hudDe.skipBtn.ico._texture):find("Icons\\close", 1, true), "skip button uses crisp vector close icon")
+    eq(hudDe.skipBtn.ico._farmGlyph, "close", "skip button uses crisp vector close icon")
     assert(hudDe.skipBtn:GetFrameLevel() > hudDe:GetFrameLevel(), "skipBtn sits above secure DE button")
 
     -- Frameless hides separator but keeps [x] icon button clickable
@@ -4255,7 +4305,7 @@ test("32. Skip [x] keeps hover across 1s ticks, uses crisp >=12px icon and avoid
     assert(hudDe and hudDe.skipBtn and hudDe.skipBtn.border, "HUD DE overlay has bordered skipBtn")
     eq(hudDe.skipBtn:GetWidth(), 28, "Compact HUD skipBtn uses generous 28px width")
     eq(hudDe.skipBtn:GetHeight(), 26, "Compact HUD skipBtn fills full 26px row height")
-    eq(hudDe.skipBtn.ico:GetWidth(), 14, "Compact HUD skipBtn icon is crisp 14px")
+    assert(math.abs(hudDe.skipBtn.ico:GetWidth() - 14) < 0.5, "Compact HUD skipBtn icon is crisp 14px")
     local pt, _, relPt, ox, oy = hudDe.skipBtn:GetPoint(1)
     eq(pt, "RIGHT", "skipBtn anchored RIGHT")
     eq(relPt, "RIGHT", "skipBtn anchored to parent RIGHT")
@@ -4343,14 +4393,14 @@ test("32. Skip [x] keeps hover across 1s ticks, uses crisp >=12px icon and avoid
     ns.HUD.SetMode("micro")
     eq(hudDe.skipBtn:GetWidth(), 24, "Micro HUD skipBtn uses 24px width")
     eq(hudDe.skipBtn:GetHeight(), 24, "Micro HUD skipBtn fills full 24px row height")
-    eq(hudDe.skipBtn.ico:GetWidth(), 13, "Micro HUD skipBtn icon is crisp 13px")
+    assert(math.abs(hudDe.skipBtn.ico:GetWidth() - 14) < 0.5, "Micro HUD skipBtn icon has an even size around its center")
     ns.HUD.SetMode("compact")
 
     ns.Window.Show("session")
     local winDe = env.HIVEFarmWinDisenchantBtn
     eq(winDe.skipBtn:GetWidth(), 28, "Window DE skipBtn uses 28px width")
     eq(winDe.skipBtn:GetHeight(), 26, "Window DE skipBtn fills full 26px button height")
-    eq(winDe.skipBtn.ico:GetWidth(), 14, "Window DE skipBtn icon is crisp 14px")
+    assert(math.abs(winDe.skipBtn.ico:GetWidth() - 14) < 0.5, "Window DE skipBtn icon is crisp 14px")
 
     -- Combat OnHide on hovered skipBtn / btn resets visuals cleanly without ADDON_ACTION_BLOCKED
     hudDe._mouseOver = true
@@ -4378,14 +4428,17 @@ test("Unreset instance keeps Reset visible after >60m exit, portal drift reconci
     ns.db.hud.showResetBtn = true
     ns.HUD.Refresh()
 
+    ns.HUD.SetMode("micro")
+    ns.HUD.SetMode("compact")
     local cBox, mBox
     for i = 1, #env.state.frames do
         local fr = env.state.frames[i]
-        if fr.lockBlock and fr.resetBtn and fr.lootRows then cBox = fr end
+        if fr.lockBlock and fr.lootRows then cBox = fr end
         if fr.pipBox and fr.resetBtn and fr.row2 then mBox = fr end
     end
     assert(cBox and mBox, "compact & micro HUD boxes located")
     eq(cBox.lockBlock:IsShown(), false, "lockBlock hidden initially in open world with 0 lockouts")
+    eq(cBox.resetBtn, nil, "Reset is built on the first visit")
 
     -- Scenario A: a long visit stays counted until one hour after the exit.
     ns.Tracker.StartSession()
@@ -4571,7 +4624,7 @@ test("Highlight drop alert reliability: stopped session, NaowhForever, TSM DBMar
     eq(staleNF, true, "old NaowhForever scan timestamp flagged stale")
     eq(vNF, 712500, "AUCTION_HOUSE_CLOSED invalidated cache and picked up new 75g price (-5% cut)")
 
-    -- Scenario B: SavedVariables priority upgrade inserts "naowh", "goldwright" and "ahdb" BEFORE "vendor" + Prices tab shows all 9 rows
+    -- SavedVariables keep every source in order, even if only the vendor is available.
     local legacyDB = {
         schema = 3,
         prices = {
@@ -4594,7 +4647,7 @@ test("Highlight drop alert reliability: stopped session, NaowhForever, TSM DBMar
             break
         end
     end
-    assert(pPage ~= nil and #pPage.srcRows == 9, "Prices tab renders all 9 price-source rows")
+    assert(pPage ~= nil and #pPage.srcRows == 1, "the vendor needs only one row")
     eq(pPage.srcRows[1]._key, "vendor", "without a price addon only the vendor has a row")
     for _, name in ipairs({ "NaowhForever", "Goldwright", nsU.L.SRC_AHDB }) do
         assert(pPage.missing:GetText():find(name, 1, true), name .. " is named as not installed")
@@ -4663,7 +4716,7 @@ test("Highlight drop alert reliability: stopped session, NaowhForever, TSM DBMar
     local asyncLink = "|cnIQ4:|Hitem:252893::::::::60:::::::|h[Pattern: Timbermaw Tunic]|h|r"
     -- Item is uncached at drop time (session stopped)
     envA.FireEvent("CHAT_MSG_LOOT", "You receive loot: " .. asyncLink .. ".")
-    eq(envA.HIVEFarmDropToast:IsShown(), false, "uncached standalone drop waits for item metadata")
+    eq(toastShown(envA), false, "uncached standalone drop waits for item metadata")
     assert(envA.state.requestedLoads[252893] == true, "C_Item.RequestLoadItemDataByID requested for uncached drop")
     -- Metadata arrives via GET_ITEM_INFO_RECEIVED
     envA.state.items[252893] = {
@@ -4688,7 +4741,7 @@ test("Highlight drop alert reliability: stopped session, NaowhForever, TSM DBMar
     envA.NaowhForever = { AuctionPrice = function(id) return id == 252894 and 650000 or nil end }
     envA.FireEvent("CHAT_MSG_LOOT", "You receive loot: " .. lateLink .. ".")
     envA.FireEvent("ITEM_DATA_LOAD_RESULT", 252894, true) -- still uncached!
-    eq(envA.HIVEFarmDropToast:IsShown(), false, "premature load event without meta does not drop pending toast")
+    eq(toastShown(envA), false, "premature load event without meta does not drop pending toast")
     envA.state.items[252894] = {
         id = 252894,
         name = "Pattern: Timbermaw Mantle",
@@ -4728,7 +4781,7 @@ test("Highlight drop alert reliability: stopped session, NaowhForever, TSM DBMar
     eq(envA.HIVEFarmDropToast:IsShown(), true, "first drop toast showing")
     -- Simulate loading screen / Alt+Z interrupting animation via OnStop (no OnFinished!)
     envA.HIVEFarmDropToast.anim:Stop()
-    eq(envA.HIVEFarmDropToast:IsShown(), false, "OnStop hides interrupted toast and unlocks queue")
+    eq(toastShown(envA), false, "OnStop hides interrupted toast and unlocks queue")
     nsA.HUD.ShowDropAlert({
         name = "Pattern: Timbermaw Tunic",
         quality = 4,
@@ -4804,11 +4857,11 @@ test("Highlight drop edge cases: paused session, UI guards, vendor-first migrati
     -- Non-farm UI active (Merchant / Mail / AH) blocks standalone drop alerts even for non-pushed loot
     env.FireEvent("AUCTION_HOUSE_SHOW")
     env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. tunicLink .. ".")
-    eq(env.HIVEFarmDropToast:IsShown(), false, "AH open blocks standalone drop alert")
+    eq(toastShown(env), false, "AH open blocks standalone drop alert")
     env.FireEvent("AUCTION_HOUSE_CLOSED")
     env.FireEvent("MAIL_SHOW")
     env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Beute: " .. tunicLink .. ".")
-    eq(env.HIVEFarmDropToast:IsShown(), false, "Mail open blocks standalone drop alert")
+    eq(toastShown(env), false, "Mail open blocks standalone drop alert")
     env.FireEvent("MAIL_CLOSED")
     env.state.now = env.state.now + 3 -- clear 1.5s blockPushedUntil
 
@@ -4818,7 +4871,7 @@ test("Highlight drop edge cases: paused session, UI guards, vendor-first migrati
     env.state.resting = false
     env.FireEvent("CHAT_MSG_LOOT", "Ihr erhaltet Gegenstand: " .. tunicLink .. ".")
     eq(ns.db.session.running, false, "auto-paused session does not resume on pushed item")
-    eq(env.HIVEFarmDropToast:IsShown(), false, "auto-paused session does not toast on pushed item")
+    eq(toastShown(env), false, "auto-paused session does not toast on pushed item")
 
     -- Vendor-first SavedVariables migration preserves user's vendor #1 choice (does NOT put naowh ahead of vendor)
     local vendorFirstDB = {
@@ -4846,7 +4899,7 @@ test("Highlight drop edge cases: paused session, UI guards, vendor-first migrati
         quality = 4, icon = 134939, sellPrice = 15000, classID = 9, subClassID = 1, bindType = 0,
     }
     envF.FireEvent("GET_ITEM_INFO_RECEIVED", 252895, true)
-    eq(envF.HIVEFarmDropToast:IsShown(), false, "failed GET_ITEM_INFO_RECEIVED cleared pending standalone alert")
+    eq(toastShown(envF), false, "failed GET_ITEM_INFO_RECEIVED cleared pending standalone alert")
 
     -- >60s delayed standalone metadata does not pop a belated toast minutes later
     local staleLink = "|cnIQ4:|Hitem:252896::::::::60:::::::|h[Pattern: Delayed Recipe]|h|r"
@@ -4857,7 +4910,7 @@ test("Highlight drop edge cases: paused session, UI guards, vendor-first migrati
         quality = 4, icon = 134939, sellPrice = 15000, classID = 9, subClassID = 1, bindType = 0,
     }
     envF.FireEvent("GET_ITEM_INFO_RECEIVED", 252896, true)
-    eq(envF.HIVEFarmDropToast:IsShown(), false, "standalone alert older than 60s discarded without belated toast")
+    eq(toastShown(envF), false, "standalone alert older than 60s discarded without belated toast")
 
     -- forcedVendor item with pending async load clears pendingDropAlertQty once meta loads (no stale toast on untoggle)
     nsF.Tracker.StartSession()
@@ -4869,9 +4922,9 @@ test("Highlight drop edge cases: paused session, UI guards, vendor-first migrati
         quality = 4, icon = 134939, sellPrice = 15000, classID = 9, subClassID = 1, bindType = 0,
     }
     envF.FireEvent("ITEM_DATA_LOAD_RESULT", 252897, true)
-    eq(envF.HIVEFarmDropToast:IsShown(), false, "forcedVendor item does not toast on async load")
+    eq(toastShown(envF), false, "forcedVendor item does not toast on async load")
     nsF.Tracker.ToggleForceVendorItem("item:252897:0")
-    eq(envF.HIVEFarmDropToast:IsShown(), false, "untoggling forcedVendor later never triggers stale pendingDropAlertQty toast")
+    eq(toastShown(envF), false, "untoggling forcedVendor later never triggers stale pendingDropAlertQty toast")
 end)
 
 -- 36. Secondary price sources (Auctioneer, Aux, legacy Auctionator, TSM Destroy DE, ATR vendor fallback), resolvedID DE & Minimap pcall safety

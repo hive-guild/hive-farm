@@ -42,6 +42,36 @@ return function(test, eq, boot)
         return e, n, tile, loot, names, settle
     end
 
+    test("Session loot can follow the newest drop without changing HUD order or stale item actions", function()
+        local e, n, tile, loot = setup()
+        n.Window.Show("session")
+        local page = find(e, "slotRows")
+        local btn = page.lootSortBtn
+        eq(btn:IsShown(), false)
+        loot(14344, 2)
+        n.Window.Refresh()
+        eq(btn:IsShown(), false)
+        loot(14047, 1, 1)
+        n.Window.Refresh()
+        eq(btn:IsShown(), true)
+        eq(page.lootRows[1].qty:GetText(), "×2")
+        eq(page.lootRows[1].name:GetText(), "Large Brilliant Shard")
+        btn._scripts.OnEnter(btn)
+        btn:Click()
+        eq(page.lootRows[1].name:GetText(), "Runecloth")
+        eq(btn.label:GetText(), n.L.LOOT_BY_LATEST)
+        eq(tile.lootRows[1].name:GetText(), "Large Brilliant Shard")
+        eq(n.db.hud.lootSort, "value")
+        loot(4338, 3, 1)
+        n.Window.Refresh()
+        eq(page.lootRows[1].name:GetText(), "Mageweave Cloth")
+        eq(page.lootRows[1].qty:GetText(), "×3")
+        btn:Click()
+        eq(page.lootRows[1].name:GetText(), "Large Brilliant Shard")
+        eq(btn.label:GetText(), n.L.LOOT_BY_VALUE)
+        btn._scripts.OnLeave(btn)
+    end)
+
     test("The HUD loot list adds the same item up in one row, most valuable first", function()
         local _, n, tile, loot, names, settle = setup()
         loot(14047, 4); loot(4338, 3); loot(14047, 2); loot(9999, 1); loot(14047, 5)
@@ -61,11 +91,11 @@ return function(test, eq, boot)
             local L = n.L
             loot(14344); loot(14047, 4, 5); loot(4338, 1, 5); loot(4306, 2)
             settle()
-            assert(tile.lootSortBtn.ico._texture:find("sort-value", 1, true))
+            eq(tile.lootSortBtn.ico._farmGlyph, "sort-value")
             eq(names(), "Large Brilliant Shard, Runecloth, Mageweave Cloth")
             tile.lootSortBtn:Click()
             eq(n.db.hud.lootSort, "latest")
-            assert(tile.lootSortBtn.ico._texture:find("sort-latest", 1, true))
+            eq(tile.lootSortBtn.ico._farmGlyph, "sort-latest")
             eq(e.GameTooltip.lines[1], L.LOOT_BY_LATEST, "the tooltip names the order")
             eq(names(), "Silk Cloth, Mageweave Cloth, Runecloth", "same second: the later drop leads")
             assert(table.concat(e.GameTooltip.lines, "\n"):find(L.LOOT_SORT_TO_VALUE, 1, true))
@@ -86,12 +116,17 @@ return function(test, eq, boot)
     test("In combat tooltips, sorting, the long list, the wheel and the cross work while clicks pass through", function()
         for _, through in ipairs({ true, false }) do
             local e, n, tile, loot, names, settle = setup()
-            local micro = find(e, "pipBox")
             for i, id in ipairs({ 14047, 4338, 14344, 12364, 4306, 9999 }) do loot(id, i) end
             settle()
             n.db.hud.clickThroughCombat = through
+            n.db.hud.lockoutDisplay = "always"
+            n.SetGoldGoal(100)
+            assert(tile.lockTipHit and tile.resetBtn and tile.goalRow:IsShown())
             e.state.combat = true
             e.FireEvent("PLAYER_REGEN_DISABLED")
+            n.HUD.SetMode("micro")
+            local micro = find(e, "pipBox")
+            n.HUD.SetMode("compact")
             eq(e.HIVEFarmHUD:IsMouseClickEnabled(), not through)
             for name, frame in pairs({ gph = tile.gphBlock, run = tile.runBlock, slots = tile.lockTipHit, goal = tile.goalRow,
                 reset = tile.resetBtn, row = tile.lootRows[1], microGph = micro.gphHit, microRun = micro.runHit,
@@ -158,11 +193,11 @@ return function(test, eq, boot)
         eq(names(), quiet)
         for _, r in ipairs(tile.lootRows) do eq(r.add:IsShown(), false); eq(r.glow:IsShown(), false) end
         loot(14344); loot(14344)
-        eq(tile.lootRows[1].add:GetText(), "+2", "drops within the moment add up")
+        eq(tile.lootRows[1].add:GetText(), "(+2)", "drops within the moment add up")
         eq(tile.lootRows[1].glow:IsShown(), true)
         loot(4338, 3)
         eq(names(), "Large Brilliant Shard, Huge Emerald, Mageweave Cloth")
-        eq(tile.lootRows[3].add:GetText(), "+3")
+        eq(tile.lootRows[3].add:GetText(), "(+3)")
         eq(tile.lootRows[3].qty:GetText(), "×8")
         assert(tile.lootExpandBtn.lbl:GetText():find(n.FormatGold(9000, true), 1, true), "the rest now holds the cloth above it")
         loot(4306)
@@ -208,7 +243,7 @@ return function(test, eq, boot)
         -- A late timer never adds an old drop to a new one
         loot(4338, 1)
         loot(4338, 2, 30)
-        eq(tile.lootRows[3].add:GetText(), "+2")
+        eq(tile.lootRows[3].add:GetText(), "(+2)")
         settle()
         -- A new session forgets the highlight
         loot(4338, 1)
@@ -216,7 +251,9 @@ return function(test, eq, boot)
         n.Tracker.StartSession()
         loot(4338, 2)
         eq(names(), "Mageweave Cloth")
-        eq(tile.lootRows[1].add:GetText(), "+2")
+        eq(tile.lootRows[1].add:IsShown(), false, "a first stack has only one count")
+        eq(tile.lootRows[1].qty:GetText(), "×2")
+        eq(tile.lootRows[1].glow:IsShown(), true)
         settle()
         -- No timers for a list nobody sees
         n.HUD.SetMode("micro")
@@ -249,7 +286,7 @@ return function(test, eq, boot)
         settle()
         loot(14047, 4); loot(4306)
         eq(names(), "Large Brilliant Shard, Huge Emerald, Runecloth")
-        eq(tile.lootRows[3].add:GetText(), "+4")
+        eq(tile.lootRows[3].add:GetText(), "(+4)")
         loot(4338, 8)
         eq(names(), "Large Brilliant Shard, Huge Emerald, Mageweave Cloth", "8 cloth are worth more than 4")
     end)
@@ -288,6 +325,46 @@ return function(test, eq, boot)
         for i = 1, count do loot(6200 + i, 1, 1) end
     end
 
+    test("A burst picks the same fresh item as a complete search through changing stacks and prices", function()
+        local e, n, tile, loot, _, settle = setup()
+        many(e, loot, 50)
+        settle()
+        local recent = {}
+        n.On("LOOT_ADDED", function(entry, qty)
+            local prev = recent[entry]
+            local count = prev and prev.untilAt > e.state.now and prev.qty or 0
+            recent[entry] = { qty = count + qty, untilAt = e.state.now + 5 }
+        end)
+        local function check(step)
+            local list = n.Tracker.GetSortedItems()
+            local last = n.db.hud.lootLines or 3
+            local best, value = list[last], -1
+            for i = last, #list do
+                local it = list[i]
+                local d = recent[it]
+                if d and d.untilAt > e.state.now and d.qty * it.unitValue > value then
+                    best, value = it, d.qty * it.unitValue
+                end
+            end
+            eq(tile.lootRows[last]._item, best, "fresh choice after edit " .. step)
+        end
+        for i = 1, 500 do
+            local id = 6201 + i * 19 % 50
+            if i % 29 == 0 then
+                n.db.hud.lootLines = 1 + i % 5
+                n.HUD.Refresh()
+            elseif i % 13 == 0 then
+                assert(n.Tracker.SetItemRule("item:" .. id .. ":0", id, "custom", i * 17 % 31 * 1000, false, e.state.items[id].link))
+            elseif i % 23 == 0 then
+                n.Tracker.RemoveItem("item:" .. id .. ":0")
+            else
+                loot(id, i * 11 % 7 + 1, i % 17 == 0 and 1 or 0)
+            end
+            check(i)
+        end
+        eq(next(n.Diagnostics), nil)
+    end)
+
     test("Scrolling back with the mouse on the last row shows every row again", function()
         for _, order in ipairs({ "value", "latest" }) do
             local e, n, tile, loot, names, settle = setup()
@@ -319,7 +396,7 @@ return function(test, eq, boot)
         last._mouseOver = false
         last._scripts.OnLeave(last)
         eq(names(), "Large Brilliant Shard, Huge Emerald, Mageweave Cloth")
-        eq(last.add:GetText(), "+2", "both drops from the meantime")
+        eq(last.add:GetText(), "(+2)", "both drops from the meantime")
         e.state.now = e.state.now + 4
         n.HUD.Refresh()
         eq(last.add:IsShown(), true, "a full moment, not the leftovers")
@@ -362,7 +439,7 @@ return function(test, eq, boot)
         seg.buttons[1]:Click()
         eq(names(), "Item1, Item2, Item3")
         tile.lootBlock._scripts.OnMouseWheel(tile.lootBlock, -1)
-        eq(tile.lootExpandBtn.lbl:GetText(), n.L.LOOT_MORE_N:format(7) .. " · " .. n.FormatGold(55000 - 9000 - 8000 - 7000, true),
+        eq(tile.lootExpandBtn.lbl:GetText(), n.L.LOOT_RANGE_FMT:format(2, 4, 10) .. " · " .. n.FormatGold(55000 - 9000 - 8000 - 7000, true),
             "the value stays while scrolling")
         seg.buttons[2]:Click()
         eq(names(), "Item10, Item9, Item8")

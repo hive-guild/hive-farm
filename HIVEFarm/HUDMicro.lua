@@ -8,21 +8,17 @@ local MICRO_MAX_W = view.MICRO_MAX_W
 local applyRunIcon = view.applyRunIcon
 local clearJunk = view.clearJunk
 local clickJunk = view.clickJunk
-local createGoalEditBox = view.createGoalEditBox
 local getHudAction = view.getHudAction
 local hideTip = view.hideTip
 local hudCache = view.hudCache
-local makePipTrack = view.makePipTrack
-local measureTextW = view.measureTextW
-local openGoalEdit = view.openGoalEdit
+local makePips = view.makePips
+local measureTextW = UI.TextWidth
 local resetTooltip = view.resetTooltip
 local runTimeClass = view.runTimeClass
 local runTimeSlotW = view.runTimeSlotW
 local shouldShowInstances = view.shouldShowInstances
-local showGphTooltip = view.showGphTooltip
 local showLockoutTooltip = view.showLockoutTooltip
 local showPlayTip = view.showPlayTip
-local showRunTooltip = view.showRunTooltip
 local showTip = view.showTip
 local startRootDrag = view.startRootDrag
 local stopRootDrag = view.stopRootDrag
@@ -41,7 +37,7 @@ function view.buildMicro(parent)
     f.keyline = UI.OuterKeyline(f, 0.85)
     f.bg = f:CreateTexture(nil, "BACKGROUND")
     f.bg:SetAllPoints(f)
-    f.sheen = UI.AddSheen(f, 20)
+    f.sheen = UI.Sheen(f, 31)
     f.border = UI.Border(f, C.edge, 0.60)
 
     -- Row 1: Logo + Play/Pause | GPH + Session Total | [Expand] [Gear] [×]
@@ -68,14 +64,8 @@ function view.buildMicro(parent)
     f.gphHit:SetPoint("TOPLEFT", f.sep1, "RIGHT", 4, 10)
     f.gphHit:SetHeight(24)
     f.gphHit:EnableMouse(true)
-    if f.gphHit.RegisterForClicks then f.gphHit:RegisterForClicks("LeftButtonUp") end
-    f.gphHit:RegisterForDrag("LeftButton")
-    f.gphHit:SetScript("OnDragStart", startRootDrag)
-    f.gphHit:SetScript("OnDragStop", stopRootDrag)
-    f.gphHit:SetScript("OnEnter", showGphTooltip)
-    f.gphHit:SetScript("OnLeave", hideTip)
 
-    f.gph = UI.Text(f.row1, 14, C.gold, "num")
+    f.gph = UI.Text(f.row1, 16, C.gold, "num")
     f.gph:SetPoint("LEFT", f.sep1, "RIGHT", 7, 0)
     f.gph:SetJustifyH("LEFT")
 
@@ -92,26 +82,7 @@ function view.buildMicro(parent)
     f.total:SetJustifyH("LEFT")
     f.total:SetWordWrap(false)
 
-    f.goalEdit = createGoalEditBox(f.row1, 66, 18, function()
-        if ns.db and ns.db.hud and ns.db.hud.showSessionTotal then
-            f.dotSep:Show()
-            f.total:Show()
-        end
-        HUD.Refresh()
-    end)
-    f.goalEdit:SetPoint("LEFT", f.gphUnit, "RIGHT", 6, 0)
-    if f.goalEdit.SetFrameLevel and f.gphHit.GetFrameLevel then
-        f.goalEdit:SetFrameLevel((f.gphHit:GetFrameLevel() or 1) + 5)
-    end
-    f.gphHit:SetScript("OnClick", function()
-        if view.inCombat then return end
-        hideTip()
-        openGoalEdit(f.goalEdit, function()
-            f.dotSep:Hide()
-            f.total:Hide()
-        end)
-        HUD.Refresh()
-    end)
+    view.navigate(f.gphHit, false, function() view.editGoal(f) end)
 
     -- 3 borderless ghost controls anchored cleanly to right edge
     f.closeBtn = UI.IconButton(f.row1, 20, "close", C.text3, C.emberRim, function()
@@ -120,21 +91,14 @@ function view.buildMicro(parent)
     f.closeBtn:SetPoint("RIGHT", f.row1, "RIGHT", -6, 0)
     wireTip(f.closeBtn, ns.TITLE, L.TIP_HIDE_HUD)
 
-    f.winBtn = UI.IconButton(f.row1, 20, "gear", C.text2, C.white, function()
-        if ns.Window then ns.Window.Toggle() end
-    end, true)
+    f.winBtn = view.menuButton(f.row1, 20)
     f.winBtn:SetPoint("RIGHT", f.closeBtn, "LEFT", -2, 0)
-    wireTip(f.winBtn, ns.TITLE, L.TIP_OPEN_WINDOW)
 
     f.swapBtn = UI.IconButton(f.row1, 20, "expand", C.text2, C.white, function()
         HUD.SwapMode()
     end, true)
     f.swapBtn:SetPoint("RIGHT", f.winBtn, "LEFT", -2, 0)
     wireTip(f.swapBtn, L.MODE_COMPACT, L.TIP_SWAP_TO_COMPACT)
-
-    f.sepEnd = UI.VRule(f.row1, 14)
-    UI.SetColor(f.sepEnd, C.edge2, 0.72)
-    f.sepEnd:SetPoint("RIGHT", f.swapBtn, "LEFT", -5, 0)
 
     -- Row 2 (only shown in instances / with lockouts or low bags): Run Timer + Low Bags | Pips + x/5 + Reset
     f.row2 = CreateFrame("Frame", nil, f)
@@ -148,15 +112,11 @@ function view.buildMicro(parent)
     f.rowRule:SetHeight(1)
     UI.SetColor(f.rowRule, C.edge, 0.45)
 
-    f.runHit = CreateFrame("Frame", nil, f.row2)
+    f.runHit = CreateFrame("Button", nil, f.row2)
     f.runHit:SetPoint("LEFT", f.row2, "LEFT", 6, 0)
     f.runHit:SetSize(74, 22)
     f.runHit:EnableMouse(true)
-    f.runHit:RegisterForDrag("LeftButton")
-    f.runHit:SetScript("OnDragStart", startRootDrag)
-    f.runHit:SetScript("OnDragStop", stopRootDrag)
-    f.runHit:SetScript("OnEnter", showRunTooltip)
-    f.runHit:SetScript("OnLeave", hideTip)
+    view.navigate(f.runHit, true)
 
     f.runZoneIco = UI.Unsnap(f.row2:CreateTexture(nil, "ARTWORK"))
     f.runZoneIco:SetTexCoord(0.08, 0.92, 0.08, 0.92)
@@ -223,10 +183,7 @@ function view.buildMicro(parent)
     f.pipBox:SetScript("OnDragStop", stopRootDrag)
     f.pipBox:SetScript("OnEnter", showLockoutTooltip)
     f.pipBox:SetScript("OnLeave", hideTip)
-    f.pips = {}
-    for i = 1, CAP do
-        f.pips[i] = makePipTrack(f.pipBox, 9, 6, 0.50, "LEFT", f.pipBox, "LEFT", (i - 1) * 11, 0)
-    end
+    f.pips = makePips(f.pipBox, true, "LEFT", 0, 0)
     f.lockTxt = UI.Text(f.pipBox, 12, C.text2, "num")
     f.lockTxt:SetPoint("RIGHT", 0, 0)
 
@@ -262,7 +219,44 @@ function view.buildMicro(parent)
     return f
 end
 
-function view.layoutMicro(f, stats, run, lockCount, nextFreeIn, now)
+-- Spend spare space on the reference time. It must never grow the bar,
+-- displace a bag warning or force an inline goal onto another row.
+local function placeRecord(f, best, fl, left, room)
+    local used = 0
+    if best and room > 24 then
+        if not f.runPb then
+            f.runPb = UI.Text(f.row2, 12, C.text2, "num")
+            f.runPb:SetJustifyH("LEFT")
+            f.runPb:SetWordWrap(false)
+            f.runPbIco = view.recordIcon(f.row2, f.runPb)
+        end
+        if f._recordFl ~= fl then
+            f._recordFl = fl
+            UI.SetFloatingLegibility(f.runPb, fl, 12, "num")
+        end
+        if f._recordTime ~= best then
+            f._recordTime = best
+            ns.Media.SetText(f.runPb, ns.FormatDuration(best))
+        end
+        local width = 24 + measureTextW(f.runPb, 40)
+        if width <= room then
+            used = width
+            if f._recordStart ~= left then
+                f._recordStart = left
+                f.runPb:ClearAllPoints()
+                f.runPb:SetPoint("LEFT", f.row2, "LEFT", left + 24, 0)
+            end
+        end
+    end
+    if f.runPb then
+        f.runPb:SetShown(used > 0)
+        f.runPbIco:SetShown(used > 0)
+        UI.FloatingShade(f.row2, f.runPbIco, fl and used > 0)
+    end
+    return used
+end
+
+function view.layoutMicro(f, stats, run, lockCount, nextFreeIn, now, sameRun, sameCount)
     local cfg = ns.db.hud
     local L = ns.L
     local fl = cfg.frameless and true or false
@@ -275,25 +269,23 @@ function view.layoutMicro(f, stats, run, lockCount, nextFreeIn, now)
 
     if f._cFl ~= fl or f._cAlpha ~= alpha then
         f._cFl, f._cAlpha = fl, alpha
-        UI.SetColor(f.bg, C.night, alpha)
-        f.keyline:SetShown(not fl and alpha >= 0.25)
+        UI.SetColor(f.bg, C.void, alpha)
         f.sheen:SetShown(not fl and alpha >= 0.4)
+        f.keyline:SetShown(not fl and alpha >= 0.25)
         f.border:SetShown(not fl)
         f.sep1:SetShown(not fl)
-        f.sepEnd:SetShown(not fl)
     end
 
-    if stats.running then
-        f.playBtn:SetIcon("pause")
-        f.playBtn:SetPalette(C.stone2, fl and 0 or 0.85, C.edge2, C.gold, C.gold, C.white, fl and 0 or 0.60)
-    else
-        f.playBtn:SetIcon("play")
-        f.playBtn:SetPalette(C.okBg, fl and 0 or 0.95, C.ok, C.okText, C.okText, C.white, fl and 0 or 0.72)
-    end
-    f.playBtn:SetFrameless(fl)
+    UI.StylePlayback(f.playBtn, stats.running, stats.hasData or stats.autoPauseReason, fl, true)
 
     local gphKey = UI.GphDisplayKey(shownGph)
     local gphStr = stats.elapsed < 60 and UI.TickDuration(stats.elapsed, false) or UI.TickGPH(shownGph, gphKey)
+    -- Seven figures would push the total out of the bar.
+    local gphSize = #gphStr > 8 and 13 or 16
+    if f._gphSize ~= gphSize or f._gphFl ~= fl then
+        f._gphSize, f._gphFl = gphSize, fl
+        UI.SetFloatingLegibility(f.gph, fl, gphSize, "num")
+    end
     f.gph:SetText(gphStr)
     f.gphUnit:SetText(stats.elapsed < 60 and "" or L.GPH_UNIT_SHORT .. (stats.ahEstCopper > 0 and "*" or ""))
     local gphCol
@@ -343,42 +335,57 @@ function view.layoutMicro(f, stats, run, lockCount, nextFreeIn, now)
     local showReset = showInst and cfg.showResetBtn
     local showRow2 = showRun or lowBags or showInst
     hudCache.showRun, hudCache.recap, hudCache.showInst, hudCache.canReset = showRun, last, showInst, nil
-    hudCache.runElapsed, hudCache.runTimeSlotW, hudCache.runTimeClass = nil, nil, nil
+    if not sameRun then hudCache.runElapsed, hudCache.runTimeSlotW, hudCache.runTimeClass = nil, nil, nil end
 
     f.row1:SetHeight(showRow2 and 28 or 30)
     f.row2:SetShown(showRow2)
 
     local row2MinW = 0
-    local row2LeftW = 0
+    local row2LeftW, runEnd = 0, 0
     if showRow2 then
         f.rowRule:SetShown(not fl)
 
         if not showRun then
             f.runZoneIco:Hide()
             f.runVecIco:Hide()
+            if f.bestLine then f.bestLine:Hide() end
+            if f.runVecIco._farmShade then f.runVecIco._farmShade:Hide() end
             if f.runIcoKey then f.runIcoKey:Hide() end
         end
         f.runFs:SetShown(showRun)
         f.runHit:SetShown(showRun)
         local leftW = 8
         local runSlotW = 0
-        if showRun then
-            local icoW = applyRunIcon(f, last or run, run.paused, 12, 16)
+        if sameRun then
+            runSlotW = hudCache.runTimeSlotW
+            leftW = leftW + f.runIco:GetWidth() + 5 + runSlotW
+            runEnd = leftW
+        elseif showRun then
+            local best = last and last.isNewPB and run.pbFlash
+            local icoW = applyRunIcon(f, last or run, run.paused, 12, 16, best)
             f.runFs:ClearAllPoints()
             f.runFs:SetPoint("LEFT", f.runIco, "RIGHT", 5, 0)
-            f.runFs:SetText(last and ns.RunReview.Amount(last) or UI.TickDuration(run.elapsed, false))
-            local rc = last and UI.MoneyColor(last.copper, true) or (run.paused and C.amber or C.text)
+            local recap = last and ns.RunReview.Amount(last)
+            if best then
+                local duration = ns.FormatDuration(last.duration)
+                ns.Media.SetText(f.runFs, duration .. " · " .. recap)
+                if measureTextW(f.runFs) > (lowBags and 98 or 144) then ns.Media.SetText(f.runFs, duration) end
+            else
+                f.runFs:SetText(recap or UI.TickDuration(run.elapsed, false))
+            end
+            local rc = best and C.gold or (last and UI.MoneyColor(last.copper, true) or (run.paused and C.amber or C.text))
             f.runFs:SetTextColor(rc[1], rc[2], rc[3], 1)
             runSlotW = measureTextW(f.runFs, 40)
             if not last then
                 runSlotW = runTimeSlotW(f, run.elapsed, runSlotW)
                 hudCache.runElapsed, hudCache.runTimeSlotW, hudCache.runTimeClass = run.elapsed, runSlotW, runTimeClass(run.elapsed)
             end
-            f.runHit:SetWidth(icoW + 5 + runSlotW + 6)
             leftW = leftW + icoW + 5 + runSlotW
+            runEnd = leftW
         end
 
         f.bagIco:SetShown(lowBags)
+        UI.FloatingShade(f.row2, f.bagIco, fl and lowBags)
         f.bagFs:SetShown(lowBags)
         f.bagHit:SetShown(lowBags)
         if lowBags then
@@ -409,10 +416,12 @@ function view.layoutMicro(f, stats, run, lockCount, nextFreeIn, now)
 
         f.pipBox:SetShown(showInst)
         local rightW = 8
-        if showInst then
+        if showInst and sameCount and f._resetShown == showReset
+            and (lockCount < CAP or hudCache.lockNextSec == nextFreeIn) then
+            rightW = f._lockWidth
+        elseif showInst then
             updatePips(f.pips, lockCount, fl)
             local full = lockCount >= CAP
-            for i = 1, CAP do f.pips[i]._track:SetShown(not full) end
             f.lockTxt:SetText(ns.Lockouts.StartText(lockCount, nextFreeIn, true))
             local lc = lockCount >= CAP and C.emberRim or (lockCount == CAP - 1 and C.amber or C.text2)
             f.lockTxt:SetTextColor(lc[1], lc[2], lc[3], 1)
@@ -426,6 +435,7 @@ function view.layoutMicro(f, stats, run, lockCount, nextFreeIn, now)
                 f.pipBox:SetPoint("RIGHT", f.row2, "RIGHT", -8, 0)
                 rightW = 8 + pipW
             end
+            f._lockWidth, f._resetShown = rightW, showReset
         end
         row2MinW = leftW + 12 + rightW
     end
@@ -446,7 +456,7 @@ function view.layoutMicro(f, stats, run, lockCount, nextFreeIn, now)
             if goalGold > 0 then
                 f.total:SetText(totalText(shownTotal, stats))
                 if measureTextW(f.total, 20) > availTotW then
-                    f.total:SetText(("%d%%"):format(math.max(0, math.min(100, math.floor(shownTotal / (goalGold * 100) + 0.5)))))
+                    f.total:SetText(("%d%%"):format(UI.GoalPercent(shownTotal, goalGold * 10000)))
                 end
             end
             f.total:SetWidth(availTotW)
@@ -464,10 +474,17 @@ function view.layoutMicro(f, stats, run, lockCount, nextFreeIn, now)
     end
     local baseH = showRow2 and 58 or 34
     local showGoalBar = (goalGold > 0) and not fl
+    local best = showRun and not last and not lowBags and run.pb
+    local room = w - row2MinW
+    if showGoalBar and not showInst then room = math.min(room, w - row2LeftW - 22 - 56) end
+    local extra = placeRecord(f, best, fl, row2LeftW, room)
+    row2LeftW = row2LeftW + extra
+    if showRun and f._runWidth ~= runEnd + extra - 2 then
+        f._runWidth = runEnd + extra - 2
+        f.runHit:SetWidth(f._runWidth)
+    end
     f.goalTrack:SetShown(showGoalBar)
     if showGoalBar then
-        local ratio = math.max(0, math.min(1, shownTotal / (goalGold * 10000)))
-        local reached = shownTotal >= goalGold * 10000
         local inlineGoal = showRow2 and not showInst and ((w - row2LeftW - 22) >= 56)
         local trackW, trackH
         f.goalTrack:ClearAllPoints()
@@ -482,14 +499,7 @@ function view.layoutMicro(f, stats, run, lockCount, nextFreeIn, now)
             baseH = baseH + 6
         end
         f.goalTrack:SetSize(trackW, trackH)
-        local fillW = math.floor(trackW * ratio + 0.5)
-        if fillW > 0 then
-            f.goalFill:SetWidth(fillW)
-            UI.SetColor(f.goalFill, reached and C.ok or C.gold, 0.95)
-            f.goalFill:Show()
-        else
-            f.goalFill:Hide()
-        end
+        UI.PaintGoal(f.goalFill, trackW, shownTotal, goalGold * 10000)
     end
     local h = baseH
 

@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.11.0
+
+### English
+
+- **HUD and window** — Both have a clearer layout. Text is sharper and lines up with the icons next to it, and icons stay sharp at any UI size. **Start** and **Resume** swap the red for a calm button with a green play icon and a thin green edge. On the compact tile with a background, a thin line under the header is green while you farm and orange when you’re paused.
+- **Runs** — On the tile, your time and the gap to your best sit on one line, with a bar in between if the background is on. Your best time gets a trophy, and it grows for a few seconds when you beat it. The micro bar shows your best too when there’s room.
+- **Stats** — Before there are enough runs to compare routes, you see your first visits one by one. Bars help you compare the rates, and **Safe gold only** leaves estimates out of spots and routes.
+- **Item rules** — Type your own price and you’ll see what it adds up to for the items you haven’t sold yet. Drag an item from your bags onto the list and check its icon and name before you drop it.
+- **First login** — Try both HUDs with a sample run in Scholomance. Your own session stays as it is.
+- **Long lists** — Right-click a page arrow to jump to the start or end. If you’ve scrolled down your loot, new drops no longer shift what you’re reading.
+- **Fixes** — A click no longer lands on a different row when the list moves under your mouse, and the vendor button ignores a click you started before hitting **New**. With consumable costs on, a used potion now counts even when WoW is late with the item data.
+- **After updating** — Restart WoW completely once so the new icons and fonts load. A `/reload` isn’t enough for that.
+
+### Deutsch
+
+- **HUD und Fenster** — Beide sind neu und klarer aufgeteilt. Die Schrift ist schärfer und sitzt auf einer Höhe mit den Symbolen daneben, und die bleiben bei jeder UI-Größe scharf. **Start** und **Weiter** sind nicht mehr rot, sondern ruhig, mit grünem Play-Symbol und feinem grünem Rand. Auf der Kachel mit Hintergrund ist die feine Linie unter dem Kopf grün, solange du farmst, und orange bei Pause.
+- **Runs** — Auf der Kachel stehen Zeit und Abstand zur Bestzeit in einer Zeile, mit Hintergrund liegt dazwischen noch ein Fortschrittsbalken. Deine Bestzeit hat einen Pokal, und wenn du sie schlägst, wird er kurz größer. Ist Platz, zeigt auch die Micro-Leiste deine Bestzeit.
+- **Statistik** — Solange es für den Routenvergleich noch nicht reicht, siehst du deine ersten Besuche einzeln. Balken helfen dir beim Vergleichen der Raten, und **Nur sicheres Gold** blendet bei Spots und Routen die Schätzungen aus.
+- **Item-Regeln** — Gibst du einen eigenen Preis ein, siehst du, was er für die noch unverkauften Stücke ausmacht. Ziehst du ein Item aus der Tasche auf die Liste, siehst du Icon und Name, bevor du es ablegst.
+- **Erster Login** — Probier beide HUDs mit einem Beispielrun in Scholomance aus. Deine Session bleibt dabei unverändert.
+- **Lange Listen** — Ein Rechtsklick auf einen Seitenpfeil springt an den Anfang oder ans Ende. Hast du in der Beute nach unten gescrollt, bleibst du jetzt an derselben Stelle, auch wenn neue Drops dazukommen.
+- **Behoben** — Verschiebt sich eine Liste unter der Maus, trifft dein Klick nicht mehr eine andere Zeile. Der Händlerknopf ignoriert einen Klick, den du vor **Neu** begonnen hast. Ziehst du Verbrauch ab, zählt ein genutzter Trank jetzt auch dann, wenn WoW die Itemdaten erst später liefert.
+- **Nach dem Update** — Starte WoW einmal ganz neu, damit die neuen Symbole und Schriften geladen werden. Ein `/reload` reicht dafür nicht.
+
+### 한국어
+
+- **HUD와 창** — 화면 구성이 더 보기 쉬워졌습니다. 글자가 더 선명해지고 옆의 아이콘과 높이가 맞으며, 아이콘은 어떤 UI 크기에서도 선명합니다. **시작**과 **재개** 버튼은 빨간색 대신 차분한 바탕에 초록색 재생 아이콘과 가는 초록색 테두리로 바뀌었습니다. 배경이 있는 요약창에서는 상단 아래의 가는 선이 파밍 중에는 초록색, 일시 정지 중에는 주황색으로 표시됩니다.
+- **회차** — 요약창에서는 소요 시간이 최고 기록과의 차이와 함께 한 줄에 보이고, 배경을 켜면 그 사이에 진행 막대도 나타납니다. 최고 기록에는 트로피가 붙으며, 기록을 깨면 몇 초 동안 커집니다. 미니 바에도 자리가 있으면 최고 기록이 표시됩니다.
+- **통계** — 경로를 비교할 만큼 기록이 쌓이기 전에도 첫 방문들을 하나씩 볼 수 있습니다. 막대로 수익률을 쉽게 비교할 수 있고, **확정액만**을 고르면 장소와 경로에서 예상액이 빠집니다.
+- **아이템 규칙** — 사용자 지정 가격을 입력하면 아직 팔지 않은 수량의 합계를 미리 보여 줍니다. 가방의 아이템을 목록으로 끌어오면 내려놓기 전에 아이콘과 이름을 확인할 수 있습니다.
+- **첫 접속** — 스칼로맨스 예시 회차로 두 가지 HUD를 미리 써 볼 수 있습니다. 진행 중인 세션은 그대로 유지됩니다.
+- **긴 목록** — 페이지 화살표를 우클릭하면 처음이나 끝으로 바로 이동합니다. 전리품 목록을 내려 보는 동안 새 아이템이 들어와도 보던 위치가 유지됩니다.
+- **수정** — 목록이 움직이는 순간에 클릭해도 다른 줄이 눌리지 않고, **새 세션**을 누르기 전에 시작한 상점 판매 버튼 클릭은 무시됩니다. 소모품 비용을 차감할 때, WoW가 아이템 정보를 늦게 보내도 사용한 물약이 비용에 반영됩니다.
+- **업데이트 후** — 새 아이콘과 글꼴을 불러오려면 WoW를 한 번 완전히 종료한 뒤 다시 실행해 주세요. `/reload`만으로는 적용되지 않습니다.
+
 ## 1.10.3
 
 ### English

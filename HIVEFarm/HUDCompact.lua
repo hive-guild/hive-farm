@@ -3,20 +3,17 @@ local HUD, UI, C = ns.HUD, ns.UI, ns.UI.COLOR
 local view = HUD.View
 local CAP = view.CAP
 local FRAMELESS_META_COL = view.FRAMELESS_META_COL
-local PLAY_HOVER_OK = view.PLAY_HOVER_OK
 local TILE_W = view.TILE_W
 local applyRunIcon = view.applyRunIcon
 local clearJunk = view.clearJunk
 local clickJunk = view.clickJunk
-local createGoalEditBox = view.createGoalEditBox
 local getHudAction = view.getHudAction
 local goalProgress = view.goalProgress
 local handleNewSessionClick = view.handleNewSessionClick
 local hideTip = view.hideTip
 local hudCache = view.hudCache
-local makePipTrack = view.makePipTrack
-local measureTextW = view.measureTextW
-local openGoalEdit = view.openGoalEdit
+local makePips = view.makePips
+local measureTextW = UI.TextWidth
 local resetTooltip = view.resetTooltip
 local runDeltaClass = view.runDeltaClass
 local runDeltaSlotW = view.runDeltaSlotW
@@ -27,7 +24,6 @@ local showGphTooltip = view.showGphTooltip
 local showLockoutTooltip = view.showLockoutTooltip
 local showNewSessionTooltip = view.showNewSessionTooltip
 local showPlayTip = view.showPlayTip
-local showRunTooltip = view.showRunTooltip
 local showTip = view.showTip
 local startRootDrag = view.startRootDrag
 local stopRootDrag = view.stopRootDrag
@@ -45,6 +41,7 @@ local LOOT_MAX_EXPANDED = 8
 local NO_ITEMS = {}
 local FRESH_SECONDS = 5
 local freshDrops, freshTimer = {}, false -- entry -> { qty, untilAt }: what just dropped, lit up for a moment
+local bestFresh, bestRevision, bestLimit
 -- One row per item: the most valuable first, or the newest.
 local function lootItems()
     if ns.db.hud.lootSort == "latest" then return ns.Tracker.GetLatestItems() end
@@ -63,6 +60,7 @@ end
 -- While the mouse holds the last row, a fresh drop further down can't light up there. It waits until the mouse leaves.
 local function keepWaitingDrops(now)
     local f, n = view.compact, 0
+    bestFresh = nil
     if lootOffset > 0 or ns.db.hud.lootSort == "latest" or not lootListShown() then return end
     while f.lootRows[n + 1] and f.lootRows[n + 1]:IsShown() do n = n + 1 end
     if n == 0 then return end
@@ -78,6 +76,7 @@ end
 
 local function pruneFresh()
     freshTimer = false
+    bestFresh = nil
     local now, nextAt = ns.Now(), nil
     if lootLastRow and rowHovered(lootLastRow) then keepWaitingDrops(now) end
     for entry, d in pairs(freshDrops) do
@@ -126,42 +125,52 @@ local function shimmer(row, entry, now)
     row.fade:Play()
 end
 
+local function betterDrop(entry, best, positions, last, now)
+    local qty = freshQty(entry, now)
+    if not qty or (positions[entry] or 0) < last then return best end
+    local a = qty * (entry.unitValue or 0)
+    local b = freshDrops[best].qty * (best.unitValue or 0)
+    if a > b or (a == b and positions[entry] < positions[best]) then return entry end
+    return best
+end
+
 -- Sorted by value, a drop further down would go unnoticed. The best one takes the last row for a moment, unless
 -- that row's own item just dropped and is worth more. With the newest first, fresh drops are on top anyway.
 -- Under the mouse the last row keeps what it shows, until the wheel moves the list.
 local function lastRowItem(items, last, row, now)
     if lootOffset > 0 or lootWheel then return nil end
-    if rowHovered(row) then
-        for i = last + 1, #items do
-            if items[i] == row._item then return items[i] end
-        end
-        return nil
+    local hovered = rowHovered(row)
+    if not hovered and (ns.db.hud.lootSort == "latest" or not next(freshDrops)) then return nil end
+    local positions, revision, changed = ns.Tracker.ItemPositions(items)
+    if hovered then
+        local i = positions[row._item]
+        return i and i > last and row._item or nil
     end
-    if ns.db.hud.lootSort == "latest" or not next(freshDrops) then return nil end
+    -- One edit preserves the relative order of every other row. Only the edit
+    -- and the row pushed past the cutoff can beat a still eligible winner.
+    -- Check the edit even on a second paint: bag events can precede LOOT_ADDED.
+    if bestFresh and last == bestLimit and (positions[bestFresh] or 0) >= last and freshQty(bestFresh, now)
+        and changed ~= nil and changed ~= bestFresh and revision <= bestRevision + 1 then
+        local winner = changed and betterDrop(changed, bestFresh, positions, last, now) or bestFresh
+        bestFresh = betterDrop(items[last], winner, positions, last, now)
+        bestRevision = revision
+        return positions[bestFresh] > last and bestFresh or nil
+    end
+    -- Rebuild on expiry, batch revaluation, loss of the leader or a different row count.
     local best, bestValue
-    for i = last, #items do
-        local qty = freshQty(items[i], now)
-        local value = qty and qty * (items[i].unitValue or 0)
-        if value and (not best or value > bestValue) then best, bestValue = i, value end
-    end
-    return best and best > last and items[best] or nil
-end
-
--- A scrolled list stays where it is while things move around. What just dropped or got a new price moves itself,
--- so the first visible row that didn't is the one to hold on to.
-local function holdScroll(items, rows)
-    for j = 1, #rows do
-        local it = rows[j]._item
-        if not it then return end
-        if (it.lastSerial or 0) <= lootSeen and (it.totalValue or 0) == rows[j]._cVal then
-            for k = 1, #items do
-                if items[k] == it then
-                    lootOffset = k - j
-                    return
+    for entry, d in pairs(freshDrops) do
+        if d.untilAt > now then
+            local value = d.qty * (entry.unitValue or 0)
+            if not best or value >= bestValue then
+                local i = positions[entry]
+                if i and i >= last and (not best or value > bestValue or i < best) then
+                    best, bestValue = i, value
                 end
             end
         end
     end
+    bestFresh, bestRevision, bestLimit = items[best], revision, last
+    return best and best > last and bestFresh or nil
 end
 
 function view.buildCompact(parent)
@@ -173,7 +182,7 @@ function view.buildCompact(parent)
     f.keyline = UI.OuterKeyline(f, 0.85)
     f.bg = f:CreateTexture(nil, "BACKGROUND")
     f.bg:SetAllPoints(f)
-    f.sheen = UI.AddSheen(f, 38)
+    f.sheen = UI.Sheen(f, 44)
     f.border = UI.Border(f, C.edge, 0.60)
 
     -- Header bar (38px: the horse, HIVE FARM, borderless ghost controls)
@@ -181,14 +190,13 @@ function view.buildCompact(parent)
     f.head:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -1)
     f.head:SetPoint("TOPRIGHT", f, "TOPRIGHT", -1, -1)
     f.head:SetHeight(38)
-    f.headBg = f.head:CreateTexture(nil, "BACKGROUND")
-    f.headBg:SetAllPoints(f.head)
-    UI.SetColor(f.headBg, C.void, 0.72)
     f.headRule = f.head:CreateTexture(nil, "ARTWORK")
     f.headRule:SetPoint("BOTTOMLEFT", 10, 0)
     f.headRule:SetPoint("BOTTOMRIGHT", -10, 0)
     f.headRule:SetHeight(1)
-    UI.SetColor(f.headRule, C.edge, 0.45)
+    UI.SetColor(f.headRule, C.edge, 0.74)
+    f.stateLine = UI.StateLine(f.head)
+    f.stateLine:SetPoint("BOTTOMLEFT", 10, 0)
 
     f.icon = UI.Unsnap(f.head:CreateTexture(nil, "ARTWORK"))
     f.icon:SetPoint("LEFT", f.head, "LEFT", 10, 0)
@@ -214,11 +222,8 @@ function view.buildCompact(parent)
     f.closeBtn:SetPoint("RIGHT", f.head, "RIGHT", -8, 0)
     wireTip(f.closeBtn, ns.TITLE, L.TIP_HIDE_HUD)
 
-    f.winBtn = UI.IconButton(f.head, 24, "gear", C.text2, C.white, function()
-        if ns.Window then ns.Window.Toggle() end
-    end, true)
+    f.winBtn = view.menuButton(f.head, 24)
     f.winBtn:SetPoint("RIGHT", f.closeBtn, "LEFT", -2, 0)
-    wireTip(f.winBtn, ns.TITLE, L.TIP_OPEN_WINDOW)
 
     f.swapBtn = UI.IconButton(f.head, 24, "collapse", C.text2, C.white, function()
         HUD.SwapMode()
@@ -226,33 +231,15 @@ function view.buildCompact(parent)
     f.swapBtn:SetPoint("RIGHT", f.winBtn, "LEFT", -2, 0)
     wireTip(f.swapBtn, L.MODE_MICRO, L.TIP_SWAP_TO_MICRO)
 
-    -- Open, calm GPH & Session area (soft obsidian wash, subtle bottom hairline — no nested box)
-    f.gphBlock = CreateFrame("Frame", nil, f)
+    f.gphBlock = CreateFrame("Button", nil, f)
     f.gphBlock:SetWidth(TILE_W - 2)
     f.gphBlock:SetPoint("TOPLEFT", f, "TOPLEFT", 1, -39)
     f.gphBlock:EnableMouse(true)
-    f.gphBlock:RegisterForDrag("LeftButton")
-    f.gphBlock:SetScript("OnDragStart", startRootDrag)
-    f.gphBlock:SetScript("OnDragStop", stopRootDrag)
-    f.gphBlock:SetScript("OnEnter", showGphTooltip)
-    f.gphBlock:SetScript("OnLeave", hideTip)
-    f.gphBg = f.gphBlock:CreateTexture(nil, "BACKGROUND")
-    f.gphBg:SetAllPoints(f.gphBlock)
-    UI.SetColor(f.gphBg, C.void, 0.62)
-    f.gphBotLine = f.gphBlock:CreateTexture(nil, "ARTWORK")
-    f.gphBotLine:SetPoint("BOTTOMLEFT", 0, 0)
-    f.gphBotLine:SetPoint("BOTTOMRIGHT", 0, 0)
-    f.gphBotLine:SetHeight(1)
-    UI.SetColor(f.gphBotLine, C.edge, 0.38)
+    view.navigate(f.gphBlock)
 
-    f.dot = f.gphBlock:CreateTexture(nil, "ARTWORK")
-    f.dot:SetSize(6, 6)
+    f.dot = UI.Disc(f.gphBlock, 7)
     f.dot:SetPoint("TOPLEFT", 11, -10)
-    UI.SetColor(f.dot, C.edge2, 1)
-    f.dotKey = f.gphBlock:CreateTexture(nil, "BORDER")
-    f.dotKey:SetPoint("TOPLEFT", f.dot, "TOPLEFT", -1, 1)
-    f.dotKey:SetPoint("BOTTOMRIGHT", f.dot, "BOTTOMRIGHT", 1, -1)
-    f.dotKey:SetColorTexture(0, 0, 0, 0.85)
+    UI.Tint(f.dot, C.edge2)
 
     f.clock = UI.Text(f.gphBlock, 12, C.text2, "num")
     f.clock:SetPoint("LEFT", f.dot, "RIGHT", 7, 0)
@@ -266,14 +253,14 @@ function view.buildCompact(parent)
     f.bagIco:SetPoint("RIGHT", f.bagWarn, "LEFT", -4, 0)
     ns.Media.SetIcon(f.bagIco, "bag")
 
-    f.gph = UI.Text(f.gphBlock, 24, C.gold, "num")
-    f.gph:SetPoint("TOPLEFT", 11, -24)
+    f.gph = UI.Text(f.gphBlock, 28, C.gold, "num")
+    f.gph:SetPoint("LEFT", f.gphBlock, "TOPLEFT", 10, -39)
     f.gphUnit = UI.Text(f.gphBlock, 13, C.text3, "body")
-    f.gphUnit:SetPoint("BOTTOMLEFT", f.gph, "BOTTOMRIGHT", 2, 3)
+    f.gphUnit:SetPoint("BOTTOMLEFT", f.gph, "BOTTOMRIGHT", 2, 4)
     f.gphUnit:SetText(L.GPH_SUFFIX)
 
-    f.totalVal = UI.Text(f.gphBlock, 16, C.text, "num")
-    f.totalVal:SetPoint("TOPRIGHT", -11, -26)
+    f.totalVal = UI.Text(f.gphBlock, 18, C.text, "num")
+    f.totalVal:SetPoint("RIGHT", f.gphBlock, "TOPRIGHT", -11, -40)
     f.totalLbl = UI.Hint(f.gphBlock, 13, C.text3)
     f.totalLbl:SetPoint("TOPRIGHT", f.totalVal, "BOTTOMRIGHT", 0, -2)
 
@@ -308,58 +295,6 @@ function view.buildCompact(parent)
     f.goalRow:SetScript("OnDragStart", startRootDrag)
     f.goalRow:SetScript("OnDragStop", stopRootDrag)
     f.goalRow:Hide()
-    f.goalHl = f.goalRow:CreateTexture(nil, "BACKGROUND")
-    f.goalHl:SetPoint("TOPLEFT", -3, 2)
-    f.goalHl:SetPoint("BOTTOMRIGHT", 3, -1)
-    UI.SetColor(f.goalHl, C.stone3, 0)
-    f.goalIco = UI.Unsnap(f.goalRow:CreateTexture(nil, "ARTWORK"))
-    f.goalIco:SetSize(12, 12)
-    f.goalIco:SetPoint("TOPLEFT", 0, -1)
-    ns.Media.SetIcon(f.goalIco, "target")
-    f.goalIco:SetVertexColor(C.gold[1], C.gold[2], C.gold[3], 1)
-    f.goalTxt = UI.Text(f.goalRow, 12, C.gold, "num")
-    f.goalTxt:SetPoint("LEFT", f.goalIco, "RIGHT", 5, 0)
-    f.goalTargetFs = UI.Text(f.goalRow, 12, C.text3, "body")
-    f.goalTargetFs:SetPoint("LEFT", f.goalTxt, "RIGHT", 4, 0)
-    f.goalPct = UI.Text(f.goalRow, 12, C.text3, "num")
-    f.goalPct:SetPoint("RIGHT", f.goalRow, "TOPRIGHT", 0, -7)
-    f.goalEdit = createGoalEditBox(f.goalRow, 86, 17, function()
-        f.goalTxt:Show()
-        f.goalTargetFs:Show()
-        f.goalPct:Show()
-    end)
-    f.goalEdit:SetPoint("LEFT", f.goalIco, "RIGHT", 4, 0)
-    if f.goalEdit.SetFrameLevel and f.goalRow.GetFrameLevel then
-        f.goalEdit:SetFrameLevel((f.goalRow:GetFrameLevel() or 1) + 5)
-    end
-    f.goalRow:SetScript("OnEnter", function(self)
-        UI.SetColor(f.goalHl, C.stone3, 0.42)
-        showGphTooltip(self)
-    end)
-    f.goalRow:SetScript("OnLeave", function()
-        UI.SetColor(f.goalHl, C.stone3, 0)
-        hideTip()
-    end)
-    f.goalRow:SetScript("OnClick", function()
-        hideTip()
-        openGoalEdit(f.goalEdit, function()
-            f.goalTxt:Hide()
-            f.goalTargetFs:Hide()
-            f.goalPct:Hide()
-        end)
-    end)
-    f.goalTrack = CreateFrame("Frame", nil, f.goalRow)
-    f.goalTrack:SetPoint("BOTTOMLEFT", 0, 0)
-    f.goalTrack:SetPoint("BOTTOMRIGHT", 0, 0)
-    f.goalTrack:SetHeight(4)
-    local gtBg = f.goalTrack:CreateTexture(nil, "BACKGROUND")
-    gtBg:SetAllPoints(f.goalTrack)
-    UI.SetColor(gtBg, C.stone2, 0.95)
-    f.goalFill = f.goalTrack:CreateTexture(nil, "ARTWORK")
-    f.goalFill:SetPoint("TOPLEFT", 0, 0)
-    f.goalFill:SetPoint("BOTTOMLEFT", 0, 0)
-    f.goalFill:SetWidth(1)
-    UI.SetColor(f.goalFill, C.gold, 0.95)
 
     -- Calm action row: [Start / Pause] + [Neu / Reset]
     f.ctrlBlock = CreateFrame("Frame", nil, f)
@@ -394,15 +329,112 @@ function view.buildCompact(parent)
     f.junkBtn:HookScript("OnLeave", hideTip)
     f.junkBtn:Hide()
 
-    -- Instance Run Timer & PB row (4 separate FontStrings + trophy icon -> 0 jitter, 0 green bug, +38px DE room)
-    f.runBlock = CreateFrame("Frame", nil, f)
+    -- The whole run row opens the routes for this instance.
+    f.runBlock = CreateFrame("Button", nil, f)
     f.runBlock:SetWidth(TILE_W - 20)
     f.runBlock:EnableMouse(true)
-    f.runBlock:RegisterForDrag("LeftButton")
-    f.runBlock:SetScript("OnDragStart", startRootDrag)
-    f.runBlock:SetScript("OnDragStop", stopRootDrag)
-    f.runBlock:SetScript("OnEnter", showRunTooltip)
-    f.runBlock:SetScript("OnLeave", hideTip)
+    view.navigate(f.runBlock, true)
+
+    -- The lockout controls may first appear after entering combat.
+    f.lockBlock = CreateFrame("Frame", nil, f)
+    f.lockBlock:SetWidth(TILE_W - 20)
+
+    -- Optional Loot Ticker (fixed collapsed height, mouse-wheel scrollable + 1-click More/Less expand)
+    f.lootBlock = CreateFrame("Frame", nil, f)
+    f.lootBlock:SetWidth(TILE_W - 20)
+    f.lootBlock:EnableMouse(true)
+    f.lootBlock:RegisterForDrag("LeftButton")
+    f.lootBlock:SetScript("OnDragStart", startRootDrag)
+    f.lootBlock:SetScript("OnDragStop", stopRootDrag)
+    if f.lootBlock.EnableMouseWheel then f.lootBlock:EnableMouseWheel(true) end
+    f.lootBlock:SetScript("OnMouseWheel", function(_, delta)
+        if not ns.db then return end
+        local total = #lootItems()
+        if total == 0 then return end
+        local cfg = ns.db and ns.db.hud
+        local baseRows = math.max(1, math.min((cfg and cfg.lootLines) or 3, 5))
+        local maxRows = lootExpanded and LOOT_MAX_EXPANDED or baseRows
+        local maxOff = math.max(0, total - maxRows)
+        if maxOff == 0 then return end
+        local step = (ns.PlainNum(delta) and delta > 0) and -1 or 1
+        local nextOff = math.max(0, math.min(maxOff, lootOffset + step))
+        if nextOff ~= lootOffset then
+            lootOffset, lootHeld, lootWheel = nextOff, false, true
+            HUD.Refresh()
+            lootWheel = false
+        end
+    end)
+    f.lootLine = f.lootBlock:CreateTexture(nil, "ARTWORK")
+    f.lootLine:SetPoint("TOPLEFT", 0, 0)
+    f.lootLine:SetPoint("TOPRIGHT", 0, 0)
+    f.lootLine:SetHeight(1)
+    UI.SetColor(f.lootLine, C.edge, 0.50)
+
+    f.lootTitle = UI.Text(f.lootBlock, 13, C.text2, "strong")
+    f.lootTitle:SetPoint("LEFT", f.lootBlock, "TOPLEFT", 2, -15) -- the middle of the header line, as for the sum on the right
+    f.lootTitle:SetText(L.SEC_LOOT)
+
+    f.lootEmpty = UI.Hint(f.lootBlock)
+    f.lootEmpty:SetJustifyH("CENTER")
+    f.lootEmpty:SetText(L.HUD_LOOT_EMPTY or "No drops yet")
+    f.lootEmpty:Hide()
+
+    -- Rows grow with the visible part of the list.
+    f.lootRows = {}
+
+    return f
+end
+
+-- Keep the hit areas stable. Draw the goal, timer and lockouts on first use.
+local function buildGoal(f)
+    f.goalHl = f.goalRow:CreateTexture(nil, "BACKGROUND")
+    f.goalHl:SetPoint("TOPLEFT", -3, 2)
+    f.goalHl:SetPoint("BOTTOMRIGHT", 3, -1)
+    UI.SetColor(f.goalHl, C.stone3, 0)
+    f.goalIco = UI.Unsnap(f.goalRow:CreateTexture(nil, "ARTWORK"))
+    f.goalIco:SetSize(12, 12)
+    f.goalIco:SetPoint("TOPLEFT", 0, -1)
+    ns.Media.SetIcon(f.goalIco, "target")
+    f.goalIco:SetVertexColor(C.gold[1], C.gold[2], C.gold[3], 1)
+    f.goalTxt = UI.Text(f.goalRow, 12, C.gold, "num")
+    f.goalTxt:SetPoint("LEFT", f.goalIco, "RIGHT", 5, 0)
+    f.goalTargetFs = UI.Text(f.goalRow, 12, C.text3, "body")
+    f.goalTargetFs:SetPoint("LEFT", f.goalTxt, "RIGHT", 4, 0)
+    f.goalPct = UI.Text(f.goalRow, 12, C.text3, "num")
+    f.goalPct:SetPoint("RIGHT", f.goalRow, "TOPRIGHT", 0, -7)
+    f.goalRow:SetScript("OnEnter", function(self)
+        UI.SetColor(f.goalHl, C.stone3, 0.42)
+        showGphTooltip(self)
+    end)
+    f.goalRow:SetScript("OnLeave", function()
+        UI.SetColor(f.goalHl, C.stone3, 0)
+        hideTip()
+    end)
+    f.goalRow:SetScript("OnClick", function()
+        hideTip()
+        view.editGoal(f)
+    end)
+    f.goalTrack = CreateFrame("Frame", nil, f.goalRow)
+    f.goalTrack:SetPoint("BOTTOMLEFT", 0, 0)
+    f.goalTrack:SetPoint("BOTTOMRIGHT", 0, 0)
+    f.goalTrack:SetHeight(4)
+    local gtBg = f.goalTrack:CreateTexture(nil, "BACKGROUND")
+    gtBg:SetAllPoints(f.goalTrack)
+    UI.SetColor(gtBg, C.stone2, 0.95)
+    f.goalFill = f.goalTrack:CreateTexture(nil, "ARTWORK")
+    f.goalFill:SetPoint("TOPLEFT", 0, 0)
+    f.goalFill:SetPoint("BOTTOMLEFT", 0, 0)
+    f.goalFill:SetWidth(1)
+    UI.SetColor(f.goalFill, C.gold, 0.95)
+    for quarter = 1, 3 do
+        local tick = f.goalTrack:CreateTexture(nil, "OVERLAY")
+        tick:SetPoint("LEFT", f.goalTrack, "LEFT", (TILE_W - 24) * quarter / 4, 0)
+        tick:SetSize(2, 4)
+        UI.SetColor(tick, C.void, 0.9)
+    end
+end
+
+local function buildRun(f)
     f.runLine = f.runBlock:CreateTexture(nil, "ARTWORK")
     f.runLine:SetPoint("TOPLEFT", 0, 0)
     f.runLine:SetPoint("TOPRIGHT", 0, 0)
@@ -443,15 +475,11 @@ function view.buildCompact(parent)
     f.runDelta:SetWordWrap(false)
 
     f.runPb = UI.Text(f.runBlock, 12, C.text3, "num")
-    f.runPb:SetPoint("RIGHT", f.runBlock, "RIGHT", -46, -1)
+    f.runPb:SetPoint("RIGHT", f.runBlock, "RIGHT", -2, 9)
     f.runPb:SetJustifyH("RIGHT")
     f.runPb:SetWordWrap(false)
 
-    f.runPbIco = UI.Unsnap(f.runBlock:CreateTexture(nil, "ARTWORK"))
-    f.runPbIco:SetSize(12, 12)
-    f.runPbIco:SetPoint("RIGHT", f.runPb, "LEFT", -4, 0)
-    ns.Media.SetIcon(f.runPbIco, "trophy")
-    f.runPbIco:SetVertexColor(C.gold[1], C.gold[2], C.gold[3], 0.82)
+    f.runPbIco = view.recordIcon(f.runBlock, f.runPb)
 
     -- Hidden live glyph-width probe (same font/scale as f.runTime, never shown visually)
     f.runMeasure = UI.Text(f.runBlock, 12, C.text, "num")
@@ -459,10 +487,10 @@ function view.buildCompact(parent)
     f.runMeasure:SetWordWrap(false)
     f.runMeasure:SetAlpha(0)
     f._runSlotCache = {}
+end
 
-    -- Smart Instance Lockouts + calm icon Reset button + Lockout-Pip tooltip hit area
-    f.lockBlock = CreateFrame("Frame", nil, f)
-    f.lockBlock:SetWidth(TILE_W - 20)
+local function buildLockouts(f)
+    local L = ns.L
     f.lockLine = f.lockBlock:CreateTexture(nil, "ARTWORK")
     f.lockLine:SetPoint("TOPLEFT", 0, 0)
     f.lockLine:SetPoint("TOPRIGHT", 0, 0)
@@ -472,7 +500,7 @@ function view.buildCompact(parent)
     f.lockTipHit = CreateFrame("Frame", nil, f.lockBlock)
     f.lockTipHit:SetPoint("TOPLEFT", 0, -4)
     f.lockTipHit:SetSize(162, 28)
-    f.lockTipHit:EnableMouse(true)
+    view.hoverMouse(f.lockTipHit, not view.lastMousePass)
     f.lockTipHit:RegisterForDrag("LeftButton")
     f.lockTipHit:SetScript("OnDragStart", startRootDrag)
     f.lockTipHit:SetScript("OnDragStop", stopRootDrag)
@@ -488,10 +516,7 @@ function view.buildCompact(parent)
     f.lockMeta:SetJustifyH("LEFT")
     f.lockMeta:SetWordWrap(false)
 
-    f.pips = {}
-    for i = 1, CAP do
-        f.pips[i] = makePipTrack(f.lockBlock, 20, 7, 0.55, "LEFT", f.lockBlock, "TOPLEFT", 32 + (i - 1) * 24, -18)
-    end
+    f.pips = makePips(f.lockBlock, false, "TOPLEFT", 32, -18)
 
     f.resetBtn = UI.ActionButton(f.lockBlock, 90, 24, "reset", L.RESET_BTN, "stone", function()
         ns.Lockouts.TriggerReset(false)
@@ -499,60 +524,14 @@ function view.buildCompact(parent)
     f.resetBtn:SetPoint("TOPRIGHT", 0, -6)
     f.resetBtn:HookScript("OnEnter", resetTooltip)
     f.resetBtn:HookScript("OnLeave", hideTip)
-
-    -- Optional Loot Ticker (fixed collapsed height, mouse-wheel scrollable + 1-click More/Less expand)
-    f.lootBlock = CreateFrame("Frame", nil, f)
-    f.lootBlock:SetWidth(TILE_W - 20)
-    f.lootBlock:EnableMouse(true)
-    f.lootBlock:RegisterForDrag("LeftButton")
-    f.lootBlock:SetScript("OnDragStart", startRootDrag)
-    f.lootBlock:SetScript("OnDragStop", stopRootDrag)
-    if f.lootBlock.EnableMouseWheel then f.lootBlock:EnableMouseWheel(true) end
-    f.lootBlock:SetScript("OnMouseWheel", function(_, delta)
-        if not ns.db then return end
-        local total = #lootItems()
-        if total == 0 then return end
-        local cfg = ns.db and ns.db.hud
-        local baseRows = math.max(1, math.min((cfg and cfg.lootLines) or 3, 5))
-        local maxRows = lootExpanded and LOOT_MAX_EXPANDED or baseRows
-        local maxOff = math.max(0, total - maxRows)
-        if maxOff == 0 then return end
-        local step = (ns.PlainNum(delta) and delta > 0) and -1 or 1
-        local nextOff = math.max(0, math.min(maxOff, lootOffset + step))
-        if nextOff ~= lootOffset then
-            lootOffset, lootHeld, lootWheel = nextOff, false, true
-            HUD.Refresh()
-            lootWheel = false
-        end
-    end)
-    f.lootLine = f.lootBlock:CreateTexture(nil, "ARTWORK")
-    f.lootLine:SetPoint("TOPLEFT", 0, 0)
-    f.lootLine:SetPoint("TOPRIGHT", 0, 0)
-    f.lootLine:SetHeight(1)
-    UI.SetColor(f.lootLine, C.edge, 0.50)
-
-    f.lootTitle = UI.Text(f.lootBlock, 12, C.text2, "strong")
-    f.lootTitle:SetPoint("LEFT", f.lootBlock, "TOPLEFT", 2, -15) -- the middle of the header line, as for the sum on the right
-    f.lootTitle:SetText(L.SEC_LOOT)
-
-    f.lootEmpty = UI.Hint(f.lootBlock)
-    f.lootEmpty:SetJustifyH("CENTER")
-    f.lootEmpty:SetText(L.HUD_LOOT_EMPTY or "No drops yet")
-    f.lootEmpty:Hide()
-
-    -- Built lazily when showLootTicker is first enabled (keeps login frame count lean while preserving f.lootRows table)
-    f.lootRows = {}
-
-    return f
+    view.hoverMouse(f.resetBtn, not view.lastMousePass)
 end
 
-local function ensureLootRows(f)
-    if not f or #f.lootRows > 0 then return end
-    local L = ns.L
-    for i = 1, LOOT_MAX_EXPANDED do
+local function ensureLootRows(f, count, total)
+    for i = #f.lootRows + 1, count do
         local r = CreateFrame("Frame", nil, f.lootBlock)
-        r:SetSize(TILE_W - 20, 20)
-        r:SetPoint("TOPLEFT", 0, -26 - (i - 1) * 22)
+        r:SetSize(TILE_W - 20, 22)
+        r:SetPoint("TOPLEFT", 0, -26 - (i - 1) * 24)
         r:EnableMouse(true)
         r:SetMouseClickEnabled(not view.lastMousePass)
         r:RegisterForDrag("LeftButton")
@@ -583,39 +562,24 @@ local function ensureLootRows(f)
                 HUD.Refresh()
             end
         end)
-        r:SetScript("OnHide", function(self) ns.LootTip.Hide(self) end)
+        r:SetScript("OnHide", function(self)
+            self._pressedItem = nil
+            ns.LootTip.Hide(self)
+        end)
         r:SetScript("OnMouseDown", function(self, btn)
-            if btn == "RightButton" then
-                self._pressedKey = self._item and self._item.key
-                self._pressedSession = ns.db and ns.db.session
-            end
+            if btn == "RightButton" then self._pressedItem = self._item end
         end)
         r:SetScript("OnMouseUp", function(self, btn)
             if btn ~= "RightButton" then return end
-            local pKey, pSess = self._pressedKey, self._pressedSession
-            self._pressedKey, self._pressedSession = nil, nil
+            local item = self._pressedItem
+            self._pressedItem = nil
+            if not item or item ~= self._item then return end
             if self.IsMouseOver and not self:IsMouseOver() then return end
             if type(InCombatLockdown) == "function" and InCombatLockdown() then return end
-            local it = self._item
-            local s = ns.db and ns.db.session
-            if not it or not s or s ~= pSess or it.key ~= pKey then return end
-            local entry = s.items and s.items[it.key]
-            if not entry or not ns.ItemRules then return end
             ns.LootTip.Hide()
-            ns.ItemRules.ShowPopover(self, {
-                id = entry.id,
-                key = entry.key,
-                link = entry.link,
-                name = entry.name,
-                quality = entry.quality,
-                icon = entry.icon,
-                vendorPrice = entry.vendorPrice,
-                ambiguousVariant = entry.ambiguousVariant,
-                entry = entry,
-                session = s,
-            }, true)
+            ns.ItemRules.ShowEntry(self, item, true)
         end)
-        r.icon = UI.ItemIcon(r, 16)
+        r.icon = UI.ItemIcon(r, 18)
         r.icon:SetPoint("LEFT", 1, 0)
         r.name = UI.Text(r, 12, C.text, "body")
         r.name:SetPoint("LEFT", r.icon, "RIGHT", 7, 0)
@@ -628,7 +592,7 @@ local function ensureLootRows(f)
         -- The count belongs to the item, as in WoW's own loot messages. The value on the right is for all of them.
         r.qty:SetPoint("LEFT", r.name, "RIGHT", 5, 0)
         r.qty:Hide()
-        r.add = UI.Text(r, 12, C.text, "num")
+        r.add = UI.Text(r, 12, C.gold, "num")
         r.add:Hide()
         if view.lastFrameless then
             UI.SetFloatingLegibility(r.add, true, 12, "num")
@@ -640,6 +604,8 @@ local function ensureLootRows(f)
         f.lootRows[i] = r
     end
 
+    if f.lootFoot or total < 2 then return end
+    local L = ns.L
     -- Quiet inline header expand toggle (shown only when more drops exist than base rows; zero height shift)
     f.lootFoot = CreateFrame("Frame", nil, f.lootBlock)
     f.lootFoot:SetSize(84, 18)
@@ -648,41 +614,21 @@ local function ensureLootRows(f)
 
     -- Even the long list can leave items out. Then a last line adds them up.
     f.lootRestLbl = UI.Text(f.lootBlock, 12, C.text3, "body")
-    f.lootRestLbl:SetPoint("LEFT", f.lootBlock, "TOPLEFT", 24, -26 - LOOT_MAX_EXPANDED * 22 - 9)
+    f.lootRestLbl:SetPoint("LEFT", f.lootBlock, "TOPLEFT", 24, -26 - LOOT_MAX_EXPANDED * 24 - 9)
     f.lootRestVal = UI.Text(f.lootBlock, 12, C.goldCoin, "num")
-    f.lootRestVal:SetPoint("RIGHT", f.lootBlock, "TOPRIGHT", -1, -26 - LOOT_MAX_EXPANDED * 22 - 9)
+    f.lootRestVal:SetPoint("RIGHT", f.lootBlock, "TOPRIGHT", -1, -26 - LOOT_MAX_EXPANDED * 24 - 9)
     if view.lastFrameless then
         UI.SetFloatingLegibility(f.lootRestLbl, true, 12, "body")
         UI.SetFloatingLegibility(f.lootRestVal, true, 12, "num")
     end
 
     -- The order of the list, right where it is read. A click switches it.
-    local sortBtn = CreateFrame("Button", nil, f.lootBlock)
-    sortBtn:SetSize(24, 18)
-    sortBtn:SetPoint("LEFT", f.lootTitle, "RIGHT", 1, 0)
-    sortBtn.ico = UI.Unsnap(sortBtn:CreateTexture(nil, "ARTWORK"))
-    sortBtn.ico:SetSize(14, 14)
-    sortBtn.ico:SetPoint("CENTER", 0, 0)
-    sortBtn.tint = view.lastFrameless and FRAMELESS_META_COL or C.text3
-    sortBtn.ico:SetVertexColor(sortBtn.tint[1], sortBtn.tint[2], sortBtn.tint[3], 1)
-    local function sortTip(self)
-        local latest = ns.db.hud.lootSort == "latest"
-        showTip(self, latest and L.LOOT_BY_LATEST or L.LOOT_BY_VALUE,
-            latest and L.LOOT_SORT_TO_VALUE or L.LOOT_SORT_TO_LATEST, C.gold)
-    end
-    sortBtn:SetScript("OnEnter", function(self)
-        self.ico:SetVertexColor(C.white[1], C.white[2], C.white[3], 1)
-        sortTip(self)
-    end)
-    sortBtn:SetScript("OnLeave", function(self)
-        self.ico:SetVertexColor(self.tint[1], self.tint[2], self.tint[3], 1)
-        hideTip()
-    end)
-    sortBtn:SetScript("OnClick", function(self)
-        ns.db.hud.lootSort = ns.db.hud.lootSort == "latest" and "value" or "latest"
+    local sortBtn = UI.LootSortButton(f.lootBlock, false, function(latest)
+        ns.db.hud.lootSort = latest and "latest" or "value"
         ns.Emit("HUD_CHANGED")
-        sortTip(self)
     end)
+    sortBtn:SetPoint("LEFT", f.lootTitle, "RIGHT", 1, 0)
+    sortBtn.tint = view.lastFrameless and FRAMELESS_META_COL or C.text3
     f.lootSortBtn = sortBtn
 
     local expBtn = CreateFrame("Button", nil, f.lootFoot)
@@ -696,6 +642,8 @@ local function ensureLootRows(f)
     expBtn.lbl:SetPoint("RIGHT", expBtn.ico, "LEFT", -3, 0)
     expBtn.lbl:SetJustifyH("RIGHT")
     if view.lastFrameless then
+        UI.FloatingShade(sortBtn, sortBtn.ico, true)
+        UI.FloatingShade(expBtn, expBtn.ico, true)
         UI.SetFloatingLegibility(expBtn.lbl, true, 12, "strong")
     end
     expBtn:SetScript("OnEnter", function(self)
@@ -719,14 +667,7 @@ end
 
 local function styleCompactButtons(f, stats, confirming, frameless)
     local L = ns.L
-    if stats.running then
-        f.playBtn:SetAction("pause", L.BTN_PAUSE)
-        f.playBtn:SetPalette(C.stone2, C.stone3, C.edge2, C.gold, C.text, C.gold, 0.65)
-    else
-        f.playBtn:SetAction("play", (stats.hasData or stats.autoPauseReason) and L.BTN_RESUME or L.BTN_START)
-        f.playBtn:SetPalette(C.okBg, PLAY_HOVER_OK, C.ok, C.okText, frameless and C.okText or C.white, C.okText, 0.75)
-    end
-    f.playBtn:SetFrameless(frameless)
+    UI.StylePlayback(f.playBtn, stats.running, stats.hasData or stats.autoPauseReason, frameless)
 
     if confirming then
         f.newBtn:SetSoftDisabled(false)
@@ -735,7 +676,7 @@ local function styleCompactButtons(f, stats, confirming, frameless)
         f.newBtn:SetFrameless(false)
     else
         f.newBtn:SetAction("plus", L.BTN_NEW_SHORT)
-        f.newBtn:SetPalette(C.stone2, C.stone3, C.edge, C.edge2, C.text2, C.text3, 0.65)
+        f.newBtn:SetPalette(C.stone, C.stone3, C.stone, C.edge2, C.text2, C.text3, 1)
         f.newBtn:SetSoftDisabled(not stats.hasData)
         f.newBtn:SetFrameless(frameless)
     end
@@ -752,10 +693,157 @@ local function setSplitValue(fs, copper, whole, idleCol)
     fs:SetTextColor(c[1], c[2], c[3], 1)
 end
 
+function view.colorRate(f, color)
+    f._gphCol = color
+    f.gph:SetTextColor(color[1], color[2], color[3], 1)
+end
+
+-- Price rules can push a single stack into millions of gold. Only measure
+-- unusually wide pairs. Ordinary ticks need no font changes or width reads.
+function view.fitRate(f, floating)
+    local rate, total = f._gphStr, f.totalVal:IsShown() and f._totStr or ""
+    local wide = #rate + #total > 13
+    if not wide and not f._tightRate then return end
+    if f._fitRate == rate and f._fitTotal == total and f._fitUnit == f._unitStr then return end
+    f._fitRate, f._fitTotal, f._fitUnit = rate, total, f._unitStr
+    if f._tightRate then
+        UI.SetFloatingLegibility(f.gph, floating, 28, "num")
+        UI.SetFloatingLegibility(f.totalVal, floating, 18, "num")
+        f._tightRate = nil
+    end
+    if not wide then return end
+    local room = TILE_W - 36 - (f._unitStr ~= "" and measureTextW(f.gphUnit, 22) or 0)
+    local size = 28
+    while size > 16 and measureTextW(f.gph) + (total ~= "" and measureTextW(f.totalVal) or 0) > room do
+        size = size - 4
+        UI.SetFloatingLegibility(f.gph, floating, size, "num")
+        UI.SetFloatingLegibility(f.totalVal, floating, size / 2 + 4, "num")
+        f._tightRate = true
+    end
+end
+
+-- The bar links the current time to the difference from the best on this route.
+-- No comparable run means no bar. Repaint only when a whole pixel changes.
+function view.showPace(f, elapsed, best, paused, floating)
+    local line = f.pace
+    if floating or not best or best <= 0 or elapsed <= 0 then
+        if line and line:IsShown() then
+            line:Hide()
+            line.track:Hide()
+        end
+        return
+    end
+    if not line then
+        line = f.runBlock:CreateTexture(nil, "ARTWORK", nil, 1)
+        line:SetHeight(3)
+        line.track = f.runBlock:CreateTexture(nil, "BORDER")
+        line.track:SetPoint("TOPLEFT", line, "TOPLEFT")
+        line.track:SetHeight(3)
+        UI.SetColor(line.track, C.edge, 0.86)
+        f.pace = line
+    end
+    if line.start ~= f._paceX then
+        line.start = f._paceX
+        line:ClearAllPoints()
+        line:SetPoint("LEFT", f.runTime, "LEFT", f._paceX, 0)
+    end
+    if line.track.pixels ~= f._paceWidth then
+        line.track.pixels = f._paceWidth
+        line.track:SetWidth(f._paceWidth)
+    end
+    local width = math.max(1, math.floor(f._paceWidth * math.min(1, elapsed / best) + 0.5))
+    if line.pixels ~= width then
+        line:SetWidth(width)
+        line.pixels = width
+    end
+    local color = paused and C.text3 or elapsed >= best and C.amber or C.ok
+    if line.tint ~= color then
+        UI.SetColor(line, color, 0.76)
+        line.tint = color
+    end
+    if not line:IsShown() then
+        line.track:Show()
+        line:Show()
+    end
+end
+
 -- ---------------------------------------------------------------------------
 -- Layout routines (100% non-secure frames -> safe in combat too)
 -- ---------------------------------------------------------------------------
-function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now)
+-- With a comparable record, put both reference values on the right, one
+-- above the other. On a first visit only long names need a second line.
+local function activeRun(f, run, fl, metaCol)
+    local elapsed = run.elapsed
+    f.runTime:SetWidth(0)
+    f.runTime:SetText(UI.TickDuration(elapsed, false))
+    local timeW = runTimeSlotW(f, elapsed, measureTextW(f.runTime, 40))
+    hudCache.runElapsed, hudCache.runTimeSlotW, hudCache.runTimeClass = elapsed, timeW, runTimeClass(elapsed)
+    local timeCol = run.paused and C.amber or C.text
+    f.runTime:SetTextColor(timeCol[1], timeCol[2], timeCol[3], 1)
+
+    local width, right, deltaW = TILE_W - 20, 2
+    if run.pb then
+        local delta = run.delta or 0
+        local split = ns.FormatDelta(delta)
+        local dc = run.paused and C.amber or (delta == 0 and C.text2 or (run.pace == "ahead" and C.okText or C.amber))
+        f.runDelta:SetText(split)
+        f.runDelta:SetTextColor(dc[1], dc[2], dc[3], 1)
+        deltaW = runDeltaSlotW(f, delta, measureTextW(f.runDelta, 38))
+        hudCache.runDeltaStr, hudCache.runDeltaSlotW, hudCache.runDeltaClass, hudCache.runDeltaCol =
+            split, deltaW, runDeltaClass(delta), dc
+        f.runPb:SetText(ns.FormatDuration(run.pb))
+        f.runPb:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
+        right = right + measureTextW(f.runPb, 40) + 4 + 12 + 8
+    else
+        f.runDelta:SetText(run.paused and ns.L.PAUSED or ns.L.NO_PB_YET)
+        local rc = run.paused and C.amber or metaCol
+        f.runDelta:SetTextColor(rc[1], rc[2], rc[3], 1)
+    end
+    f.runPbIco:SetShown(run.pb ~= nil)
+    f.runPb:SetShown(run.pb ~= nil)
+    f.runDelta:Show()
+
+    local name = run.name or ""
+    if not f._zoneWidth or f._zoneName ~= name or f._zoneRight ~= right then
+        f.runZone:SetWidth(0)
+        ns.Media.SetFont(f.runZone, 13, "strong")
+        ns.Media.SetText(f.runZone, name)
+        f._zoneName, f._zoneRight, f._zoneWidth = name, right, measureTextW(f.runZone)
+        if f._zoneWidth > width - 43 - right and ns.Instances.ShortName(name) ~= name then
+            ns.Media.SetText(f.runZone, ns.Instances.ShortName(name))
+            f._zoneWidth = measureTextW(f.runZone)
+        end
+        if f._zoneWidth > width - 43 - right then
+            ns.Media.SetFont(f.runZone, 12, "strong")
+            f._zoneWidth = measureTextW(f.runZone)
+        end
+    end
+    local statusW = not run.pb and measureTextW(f.runDelta, 52) + 8 or 0
+    local tall = run.pb or f._zoneWidth > width - (2 + 18 + 6 + timeW + 5) - right - statusW
+    local icon = applyRunIcon(f, run, run.paused, tall and 24 or 12, tall and 32 or 18)
+    local start = 2 + icon + (tall and 9 or 6)
+    f.runTime:ClearAllPoints()
+    f.runTime:SetPoint("LEFT", f.runIco, "RIGHT", tall and 9 or 6, tall and -9 or 0)
+    f.runZone:ClearAllPoints()
+    if tall then
+        f.runZone:SetPoint("LEFT", f.runIco, "RIGHT", 9, 10)
+        f.runZone:SetWidth(width - start - right)
+    else
+        f.runZone:SetPoint("LEFT", f.runIco, "RIGHT", 6 + timeW + 5, 0)
+        f.runZone:SetWidth(width - start - timeW - 5 - right - statusW)
+    end
+    local ink = tall and C.text or C.text2
+    f.runZone:SetTextColor(ink[1], ink[2], ink[3], 1)
+    f.runZone:Show()
+    if run.pb then
+        f._paceX = timeW + 8
+        f._paceWidth = math.max(1, width - start - f._paceX - 2 - deltaW - 8)
+        view.showPace(f, elapsed, run.pb, run.paused, fl)
+    end
+    return tall and 48 or 30
+end
+
+function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun, sameCount)
     local cfg = ns.db.hud
     local L = ns.L
     local fl = cfg.frameless and true or false
@@ -767,21 +855,21 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now)
 
     if f._cFl ~= fl or f._cAlpha ~= alpha or f._cLocked ~= locked then
         f._cFl, f._cAlpha, f._cLocked = fl, alpha, locked
-        UI.SetColor(f.bg, C.night, alpha)
-        f.keyline:SetShown(not fl and alpha >= 0.25)
+        UI.SetColor(f.bg, C.void, alpha)
         f.sheen:SetShown(not fl and alpha >= 0.4)
+        f.keyline:SetShown(not fl and alpha >= 0.25)
         f.border:SetShown(not fl)
-        UI.SetColor(f.headBg, C.void, fl and 0 or math.min(0.85, alpha * 0.85))
         f.headRule:SetShown(not fl)
-        UI.SetColor(f.gphBg, C.void, fl and 0 or math.min(0.68, alpha * 0.68))
-        f.gphBotLine:SetShown(not fl)
+        f.stateLine:SetShown(not fl)
         f.lockIco:SetShown(locked)
+        UI.FloatingShade(f.head, f.lockIco, fl and locked)
     end
 
     if stats.running then
         if f._dotState ~= "run" then
             f._dotState = "run"
-            UI.SetColor(f.dot, C.ok, 1)
+            UI.Tint(f.dot, C.ok, 1)
+            UI.Tint(f.stateLine, C.ok, 0.9)
             f.clock:SetTextColor(C.text[1], C.text[2], C.text[3], 1)
         end
         local cStr = UI.TickDuration(stats.elapsed, true)
@@ -792,7 +880,8 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now)
     elseif stats.hasData or stats.autoPauseReason then
         if f._dotState ~= "pause" then
             f._dotState = "pause"
-            UI.SetColor(f.dot, C.amber, 1)
+            UI.Tint(f.dot, C.amber, 1)
+            UI.Tint(f.stateLine, C.amber, 0.9)
             f.clock:SetTextColor(C.amber[1], C.amber[2], C.amber[3], 1)
         end
         local cStr = UI.TickDuration(stats.elapsed, true) .. " · " .. UI.PauseLabel(stats.autoPauseReason)
@@ -801,10 +890,11 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now)
             f.clock:SetText(cStr)
         end
     else
-        local rc = fl and C.text2 or C.textDim
+        local rc = fl and C.text2 or C.text3
         if f._dotState ~= "ready" or f._readyCol ~= rc then
             f._dotState, f._readyCol = "ready", rc
-            UI.SetColor(f.dot, C.edge2, 1)
+            UI.Tint(f.dot, C.edge2, 1)
+            UI.Tint(f.stateLine, C.edge2, 0)
             f.clock:SetTextColor(rc[1], rc[2], rc[3], 1)
         end
         if f._clockStr ~= L.READY then
@@ -837,12 +927,11 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now)
         gphCol = amount ~= 0 and UI.MoneyColorNum(amount, true) or (fl and C.text2 or C.textDim)
         unitCol = metaCol
     else
-        gphCol = fl and C.text2 or C.textDim
+        gphCol = fl and C.text2 or C.text3
         unitCol = gphCol
     end
     if f._gphCol ~= gphCol then
-        f._gphCol = gphCol
-        f.gph:SetTextColor(gphCol[1], gphCol[2], gphCol[3], 1)
+        view.colorRate(f, gphCol)
     end
     if f._unitCol ~= unitCol then
         f._unitCol = unitCol
@@ -873,9 +962,11 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now)
         end
     end
 
+    view.fitRate(f, fl)
     local lowBags = type(stats.freeBagSlots) == "number" and stats.freeBagSlots <= 6
     f.bagWarn:SetShown(lowBags)
     f.bagIco:SetShown(lowBags)
+    UI.FloatingShade(f.gphBlock, f.bagIco, fl and lowBags)
     if lowBags then
         if f._bagSlots ~= stats.freeBagSlots then
             f._bagSlots = stats.freeBagSlots
@@ -895,7 +986,7 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now)
     end
     f.received:SetShown(showCash)
 
-    -- The green Start says enough on its own. Only a run timer without a session needs a word.
+    -- Only a run timer without a session needs a hint.
     local hint = run.active and not run.paused and not isLiveOrData and not stats.autoPauseReason
     local showSplit = cfg.showSplit and isLiveOrData
     f.readyHint:SetShown(hint)
@@ -904,7 +995,7 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now)
     f.splitDot:SetShown(showSplit)
     f.splitLbl2:SetShown(showSplit)
     f.splitVal2:SetShown(showSplit)
-    local wellH = pendingNote and 68 or 62
+    local wellH = pendingNote and 70 or 60
     if hint then
         f.readyHint:SetText(L.HUD_RUN_READY_HINT)
         f.readyHint:SetTextColor(C.amber[1], C.amber[2], C.amber[3], 1)
@@ -929,9 +1020,16 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now)
     local showGoal = (goalGold > 0)
     f.goalRow:SetShown(showGoal)
     if showGoal then
+        if not f.goalIco then buildGoal(f) end
+        if f._goalFl ~= fl then
+            f._goalFl = fl
+            UI.FloatingShade(f.goalRow, f.goalIco, fl)
+            UI.SetFloatingLegibility(f.goalTxt, fl, 12, "num")
+            UI.SetFloatingLegibility(f.goalTargetFs, fl, 12, "body")
+            UI.SetFloatingLegibility(f.goalPct, fl, 12, "num")
+        end
         local goalCopper = goalGold * 10000
-        local ratio = math.max(0, math.min(1, shownTotal / goalCopper))
-        local pct = math.floor(ratio * 100 + 0.5)
+        local pct = UI.GoalPercent(shownTotal, goalCopper)
         local reached = shownTotal >= goalCopper
         local icoCol = reached and C.okText or C.gold
         local txtCol = reached and C.okText or (shownTotal ~= 0 and UI.MoneyColorNum(shownTotal, true) or metaCol)
@@ -953,15 +1051,7 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now)
         local pc = reached and C.okText or metaCol
         f.goalPct:SetTextColor(pc[1], pc[2], pc[3], 1)
         f.goalTrack:SetShown(not fl)
-        local trackInnerW = TILE_W - 24
-        local fillW = math.floor(trackInnerW * ratio + 0.5)
-        if fillW > 0 then
-            f.goalFill:SetWidth(fillW)
-            UI.SetColor(f.goalFill, reached and C.ok or C.gold, 0.95)
-            f.goalFill:Show()
-        else
-            f.goalFill:Hide()
-        end
+        UI.PaintGoal(f.goalFill, TILE_W - 24, shownTotal, goalCopper)
         wellH = wellH + 30
     end
 
@@ -969,7 +1059,7 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now)
         f._gphH = wellH
         f.gphBlock:SetHeight(wellH)
     end
-    y = y + wellH + 8
+    y = y + wellH + 6
 
     -- Action row
     if f._yCtrl ~= y then
@@ -993,74 +1083,42 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now)
         y = y + 32
     end
 
-    -- Instance Run Timer & PB row (4 separate FontStrings + 12px trophy icon)
+    -- A new action or pending price can move the block even within a burst.
     local last = (cfg.showRunTimer and ns.RunReview.Latest(now)) or nil
     local showRun = cfg.showRunTimer and (run.active or run.pbFlash or last ~= nil)
     hudCache.showRun, hudCache.recap = showRun, last
-    hudCache.runElapsed, hudCache.runTimeSlotW, hudCache.runTimeClass = nil, nil, nil
-    hudCache.runDeltaStr, hudCache.runDeltaSlotW, hudCache.runDeltaClass, hudCache.runDeltaCol = nil, nil, nil, nil
+    if not sameRun then
+        hudCache.runElapsed, hudCache.runTimeSlotW, hudCache.runTimeClass = nil, nil, nil
+        hudCache.runDeltaStr, hudCache.runDeltaSlotW, hudCache.runDeltaClass, hudCache.runDeltaCol = nil, nil, nil, nil
+    end
     f.runBlock:SetShown(showRun)
     if showRun then
+        if not f.runTime then buildRun(f) end
+        if f._runFl ~= fl then
+            f._runFl = fl
+            UI.SetFloatingLegibility(f.runTime, fl, 13, "num")
+            UI.SetFloatingLegibility(f.runZone, fl, 13, "strong")
+            UI.SetFloatingLegibility(f.runPb, fl, 13, "num")
+            UI.SetFloatingLegibility(f.runDelta, fl, 13, "num")
+            UI.SetFloatingLegibility(f.runMeasure, fl, 13, "num")
+        end
         if f._yRun ~= y then
             f._yRun = y
             f.runBlock:ClearAllPoints()
             f.runBlock:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -y)
-            f.runBlock:SetHeight(30)
         end
+        local height = 30
         f.runLine:SetShown(not fl)
-        if run.active then
-            local icoW = applyRunIcon(f, run, run.paused, 12, 18)
-            f.runTime:ClearAllPoints()
-            f.runTime:SetPoint("LEFT", f.runIco, "RIGHT", 6, 0)
-            f.runTime:SetWidth(0)
-            f.runTime:SetText(UI.TickDuration(run.elapsed, false))
-            local timeSlotW = runTimeSlotW(f, run.elapsed, measureTextW(f.runTime, 40))
-            hudCache.runElapsed, hudCache.runTimeSlotW, hudCache.runTimeClass = run.elapsed, timeSlotW, runTimeClass(run.elapsed)
-            local timeCol = run.paused and C.amber or C.text
-            f.runTime:SetTextColor(timeCol[1], timeCol[2], timeCol[3], 1)
-
-            f.runZone:ClearAllPoints()
-            f.runZone:SetPoint("LEFT", f.runIco, "RIGHT", 6 + timeSlotW + 5, 0)
-            f.runZone:SetText(run.name or "")
-            f.runZone:SetTextColor(C.text2[1], C.text2[2], C.text2[3], 1)
-
-            local rightUsed
-            if run.pb then
-                local deltaSec = run.delta or 0
-                local deltaStr = ns.FormatDelta(deltaSec)
-                local dc = run.paused and C.amber or (deltaSec == 0 and C.text2 or (run.pace == "ahead" and C.okText or C.amber))
-                f.runDelta:SetText(deltaStr)
-                f.runDelta:SetTextColor(dc[1], dc[2], dc[3], 1)
-                f.runDelta:Show()
-                local deltaSlotW = runDeltaSlotW(f, deltaSec, measureTextW(f.runDelta, 38))
-                hudCache.runDeltaStr, hudCache.runDeltaSlotW, hudCache.runDeltaClass, hudCache.runDeltaCol =
-                    deltaStr, deltaSlotW, runDeltaClass(deltaSec), dc
-                f.runPb:ClearAllPoints()
-                f.runPb:SetPoint("RIGHT", f.runBlock, "RIGHT", -(2 + deltaSlotW + 5), -1)
-                f.runPb:SetText(ns.FormatDuration(run.pb))
-                f.runPb:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
-                f.runPb:Show()
-                f.runPbIco:Show()
-                rightUsed = 2 + deltaSlotW + 5 + measureTextW(f.runPb, 40) + 4 + 12 + 8
-            else
-                f.runPbIco:Hide()
-                f.runPb:Hide()
-                f.runDelta:SetText(run.paused and L.PAUSED or L.NO_PB_YET)
-                local rc = run.paused and C.amber or metaCol
-                f.runDelta:SetTextColor(rc[1], rc[2], rc[3], 1)
-                f.runDelta:Show()
-                rightUsed = 2 + measureTextW(f.runDelta, 52) + 8
-            end
-            local leftUsed = 2 + icoW + 6 + timeSlotW + 5
-            local availZoneW = (TILE_W - 20) - leftUsed - rightUsed
-            if availZoneW >= 24 then
-                f.runZone:SetWidth(availZoneW)
-                f.runZone:Show()
-            else
-                f.runZone:Hide()
-            end
+        if not run.active or not run.pb then view.showPace(f) end
+        if sameRun then
+            height = f._runHeight
+        elseif run.active then
+            height = activeRun(f, run, fl, metaCol)
         elseif last then
-            applyRunIcon(f, last, false, 12, 18)
+            f._zoneName = nil
+            ns.Media.SetFont(f.runZone, 13, "strong")
+            local flash = last.isNewPB and run.pbFlash
+            applyRunIcon(f, last, false, 12, 18, flash)
             f.runTime:ClearAllPoints()
             f.runTime:SetPoint("LEFT", f.runIco, "RIGHT", 6, 0)
             f.runTime:SetWidth(0)
@@ -1074,9 +1132,14 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now)
             f.runDelta:Show()
             f.runZone:ClearAllPoints()
             f.runZone:SetPoint("LEFT", f.runTime, "RIGHT", 8, 0)
-            f.runZone:SetWidth(math.max(24, TILE_W - 66 - measureTextW(f.runTime, 44) - measureTextW(f.runDelta, 70)))
-            local flash = last.isNewPB and run.pbFlash
-            f.runZone:SetText(flash and L.NEW_PB or L.RUN_LAST)
+            local room = math.max(24, TILE_W - 68 - measureTextW(f.runTime, 44) - measureTextW(f.runDelta, 70))
+            f.runZone:SetWidth(room)
+            if flash and last.delta and last.delta < 0 then
+                ns.Media.SetText(f.runZone, L.NEW_PB .. "  " .. ns.FormatDelta(last.delta))
+                if measureTextW(f.runZone) > room then ns.Media.SetText(f.runZone, L.NEW_PB) end
+            else
+                ns.Media.SetText(f.runZone, flash and L.NEW_PB or L.RUN_LAST)
+            end
             local zc = flash and C.gold or C.text2
             f.runZone:SetTextColor(zc[1], zc[2], zc[3], 1)
             f.runZone:Show()
@@ -1092,7 +1155,14 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now)
             f.runPb:Hide()
             f.runDelta:Hide()
         end
-        y = y + 32
+        if f._runHeight ~= height then
+            f._runHeight = height
+            f.runBlock:SetHeight(height)
+            f.runDelta:ClearAllPoints()
+            f.runDelta:SetPoint("RIGHT", f.runBlock, "RIGHT", -2, height == 30 and -1 or -10)
+        end
+        UI.FloatingShade(f.runBlock, f.runPbIco, fl and f.runPbIco:IsShown())
+        y = y + height + 2
     end
 
     -- Smart Instance Lockouts + calm icon Reset button
@@ -1100,22 +1170,30 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now)
     hudCache.showInst, hudCache.canReset = showInst, nil
     f.lockBlock:SetShown(showInst)
     if showInst then
+        if not f.lockMeta then buildLockouts(f) end
+        if f._lockFl ~= fl then
+            f._lockFl = fl
+            UI.SetFloatingLegibility(f.lockCountFs, fl, 13, "num")
+            UI.SetFloatingLegibility(f.lockMeta, fl, 12, "body")
+        end
         if f._yLock ~= y then
             f._yLock = y
             f.lockBlock:ClearAllPoints()
             f.lockBlock:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -y)
             f.lockBlock:SetHeight(36)
         end
-        f.lockLine:SetShown(not fl)
-        f.lockCountFs:SetText(("%d/%d"):format(lockCount, CAP))
-        local lc = (lockCount >= CAP and C.emberRim) or (lockCount >= CAP - 1 and C.amber) or C.text2
-        f.lockCountFs:SetTextColor(lc[1], lc[2], lc[3], 1)
-        f.lockMeta:SetText(ns.Lockouts.StartText(lockCount, nextFreeIn))
-        f.lockMeta:SetTextColor(lc[1], lc[2], lc[3], 1)
-        local full = lockCount >= CAP
-        f.lockMeta:SetShown(full)
-        for i = 1, CAP do f.pips[i]._track:SetShown(not full) end
-        updatePips(f.pips, lockCount, fl)
+        if not sameCount then
+            f.lockLine:SetShown(not fl)
+            f.lockCountFs:SetText(("%d/%d"):format(lockCount, CAP))
+            local lc = (lockCount >= CAP and C.emberRim) or (lockCount >= CAP - 1 and C.amber) or C.text2
+            f.lockCountFs:SetTextColor(lc[1], lc[2], lc[3], 1)
+            f.lockMeta:SetTextColor(lc[1], lc[2], lc[3], 1)
+            f.lockMeta:SetShown(lockCount >= CAP)
+            updatePips(f.pips, lockCount, fl)
+        end
+        if not sameCount or (lockCount >= CAP and hudCache.lockNextSec ~= nextFreeIn) then
+            f.lockMeta:SetText(ns.Lockouts.StartText(lockCount, nextFreeIn))
+        end
         f.resetBtn:SetShown(cfg.showResetBtn)
         if cfg.showResetBtn then
             hudCache.canReset = styleResetButton(f.resetBtn, false, fl, lockCount, nextFreeIn)
@@ -1137,7 +1215,7 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now)
         lootExpanded = false
         lootOffset, lootHeld = 0, false
     elseif lootOffset > 0 and lootHeld then
-        holdScroll(items, f.lootRows)
+        lootOffset = UI.HoldLootPosition(items, f.lootRows, "_item", lootOffset, lootSeen)
     end
     lootSeen = ns.db.session and ns.db.session.dropSerial or 0
     local baseRows = math.max(1, math.min(cfg.lootLines or 3, 5))
@@ -1145,7 +1223,7 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now)
     local maxRows = lootExpanded and LOOT_MAX_EXPANDED or baseRows
     f.lootBlock:SetShown(showLoot)
     if showLoot then
-        ensureLootRows(f)
+        ensureLootRows(f, math.min(totalDrops, maxRows), totalDrops)
         local maxOff = math.max(0, totalDrops - maxRows)
         if lootOffset > maxOff then lootOffset = maxOff end
         if lootOffset < 0 then lootOffset = 0 end
@@ -1163,8 +1241,10 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now)
             f.lootTitle:SetTextColor(ltCol[1], ltCol[2], ltCol[3], 1)
         end
         local shown = (totalDrops > 0) and math.min(maxRows, totalDrops - lootOffset) or 0
-        f.lootSortBtn:SetShown(totalDrops > 1)
-        ns.Media.SetIcon(f.lootSortBtn.ico, sortKey == "latest" and "sort-latest" or "sort-value")
+        if f.lootSortBtn then
+            f.lootSortBtn:SetShown(totalDrops > 1)
+            f.lootSortBtn:Sync(sortKey == "latest")
+        end
         local tip, lootTip = _G.GameTooltip, ns.LootTip
         local pinned = shown > 0 and totalDrops > shown and lastRowItem(items, shown, f.lootRows[shown], now) or nil
         f._lootPinned = pinned
@@ -1210,24 +1290,30 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now)
                     r.val:SetTextColor(vc[1], vc[2], vc[3], 1)
                     r.qty:SetText(hasQty and ("×" .. qty) or "")
                     r.qty:SetShown(hasQty)
-                    local qc = fl and metaCol or C.text3
+                    local qc = add and add == qty and C.gold or (fl and metaCol or C.text3)
                     r.qty:SetTextColor(qc[1], qc[2], qc[3], 1)
                     local vw = measureTextW(r.val, 36)
                     local qw = hasQty and (measureTextW(r.qty, 18) + 5) or 0
                     r.glow:SetShown(add ~= nil and not fl)
                     if add and not fl then shimmer(r, it, now) else r._glowItem = nil end
-                    r.add:SetShown(add ~= nil)
+                    -- The count already includes this drop. Show the difference only
+                    -- when the player already had some of the stack.
+                    local delta = add and add < qty
+                    r.add:SetShown(delta == true)
                     local aw = 0
-                    if add then
-                        r.add:SetText("+" .. add)
+                    if delta then
+                        r.add:SetText("(+" .. add .. ")")
                         r.add:ClearAllPoints()
-                        r.add:SetPoint("LEFT", hasQty and r.qty or r.name, "RIGHT", 6, 0)
-                        aw = measureTextW(r.add, 18) + 6
+                        r.add:SetPoint("LEFT", r.qty, "RIGHT", 4, 0)
+                        aw = measureTextW(r.add, 18) + 4
                     end
                     r.name:SetWidth(math.max(60, math.min(measureTextW(r.name, 60) + 1, (TILE_W - 20) - 24 - vw - qw - aw - 10)))
                     if prevItem == it and lootTip.IsOwned(r) then lootTip.Show(r, it) end
                 end
-                if prevItem ~= it and lootTip.IsOwned(r) then lootTip.Show(r, it) end
+                if prevItem ~= it then
+                    r._pressedItem = nil
+                    if lootTip.IsOwned(r) then lootTip.Show(r, it) end
+                end
                 if r._blank then
                     -- Written again at the next refresh
                     r._cQty, readable = nil, false
@@ -1239,31 +1325,39 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now)
             end
         end
         local showFoot = (totalDrops > baseRows)
-        f.lootFoot:SetShown(showFoot)
+        if f.lootFoot then f.lootFoot:SetShown(showFoot) end
         if showFoot then
             local rest = totalDrops - shown
-            local restValue = -shownValue
-            for i = 1, totalDrops do
-                if not items[i].pendingQualityCheck then restValue = restValue + (items[i].totalValue or 0) end
-            end
-            if f._lootRest ~= rest or f._lootRestValue ~= restValue or f._lootWide ~= lootExpanded or f._lootSort ~= sortKey then
+            -- The tracker already excludes pending drops and counts actual sales.
+            local restValue = stats.itemCopper - shownValue
+            if f._lootRest ~= rest or f._lootRestValue ~= restValue or f._lootWide ~= lootExpanded
+                or f._lootSort ~= sortKey or f._lootStart ~= lootOffset or f._lootTotal ~= totalDrops then
                 f._lootRest, f._lootRestValue, f._lootWide, f._lootSort = rest, restValue, lootExpanded, sortKey
+                f._lootStart, f._lootTotal = lootOffset, totalDrops
                 local lbl = f.lootExpandBtn.lbl
-                local short = lootExpanded and L.LOOT_LESS or L.LOOT_MORE_N:format(rest)
-                lbl:SetText(restValue > 0 and not lootExpanded and (short .. " · " .. ns.FormatGold(restValue, true)) or short)
+                local short = lootOffset > 0 and L.LOOT_RANGE_FMT:format(lootOffset + 1, lootOffset + shown, totalDrops)
+                    or (lootExpanded and L.LOOT_LESS or L.LOOT_MORE_N:format(rest))
+                local suffix = lootExpanded and lootOffset > 0 and L.LOOT_LESS
+                    or (not lootExpanded and restValue > 0 and ns.FormatGold(restValue, true))
+                lbl:SetText(suffix and (short .. " · " .. suffix) or short)
                 local room = TILE_W - 20 - 2 - measureTextW(f.lootTitle, 30) - 25 - 8
                 if measureTextW(lbl, 40) + 17 > room then lbl:SetText(short) end
                 f.lootFoot:SetWidth(measureTextW(lbl, 40) + 17)
             end
-            ns.Media.SetIcon(f.lootExpandBtn.ico, lootExpanded and "chevron-up" or "chevron-down")
-        elseif tip and tip.IsOwned and tip:IsOwned(f.lootExpandBtn) then
+            if f._expandIcon ~= lootExpanded then
+                f._expandIcon = lootExpanded
+                ns.Media.SetIcon(f.lootExpandBtn.ico, lootExpanded and "chevron-up" or "chevron-down")
+            end
+        elseif f.lootExpandBtn and tip and tip.IsOwned and tip:IsOwned(f.lootExpandBtn) then
             hideTip()
         end
         local displayRows = lootExpanded and math.min(LOOT_MAX_EXPANDED, math.max(baseRows, totalDrops)) or baseRows
-        local rowsAreaH = displayRows * 22
+        local rowsAreaH = displayRows * 24
         local restLine = lootExpanded and totalDrops > shown
-        f.lootRestLbl:SetShown(restLine)
-        f.lootRestVal:SetShown(restLine and f._lootRestValue > 0)
+        if f.lootRestLbl then
+            f.lootRestLbl:SetShown(restLine)
+            f.lootRestVal:SetShown(restLine and f._lootRestValue > 0)
+        end
         if restLine then
             -- Scrolled, the rest is above and below. Under the last row "more" would point the wrong way.
             f.lootRestLbl:SetText((lootOffset > 0 and L.LOOT_HIDDEN_N or L.LOOT_MORE_N):format(f._lootRest))
@@ -1273,9 +1367,12 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now)
             f.lootRestVal:SetTextColor(rc[1], rc[2], rc[3], 1)
         end
         f.lootEmpty:SetShown(totalDrops == 0)
+        local art = totalDrops == 0 and not fl and baseRows >= 3
+        if art and not f.lootChest then f.lootChest = UI.EmptyArt(f.lootBlock, f.lootEmpty, 35, 4) end
+        if f.lootChest then f.lootChest:SetShown(art) end
         if totalDrops == 0 then
             f.lootEmpty:SetText(L.HUD_LOOT_EMPTY or "No drops yet")
-            local emptyY = -(26 + rowsAreaH * 0.5 - 1)
+            local emptyY = -(26 + rowsAreaH * 0.5 - 1 + (art and 17 or 0))
             if f._lootEmptyY ~= emptyY then
                 f._lootEmptyY = emptyY
                 f.lootEmpty:ClearAllPoints()
@@ -1299,6 +1396,7 @@ end
 ns.On("LOOT_ADDED", markFresh)
 
 ns.On("SESSION_RELEASED", function()
+    bestFresh = nil
     freshDrops, lootOffset, lootHeld, lootSeen, lootLastRow = {}, 0, false, 0, nil
     ns.LootTip.Hide()
     local f = view.compact
@@ -1306,6 +1404,6 @@ ns.On("SESSION_RELEASED", function()
     f._lootPinned = nil
     for _, row in ipairs(f.lootRows) do
         row._glowItem, row._glowUntil = nil, nil
-        row._item, row._pressedKey, row._pressedSession = nil, nil, nil
+        row._item, row._pressedItem = nil, nil
     end
 end)

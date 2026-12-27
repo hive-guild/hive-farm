@@ -1,0 +1,298 @@
+-- HUDAlerts.lua: single, non-interactive notification surface for loot, goals and instance slots.
+local _, ns = ...
+local HUD, UI, C = ns.HUD, ns.UI, ns.UI.COLOR
+local measureTextW = UI.TextWidth
+local TOAST_W, TOAST_MAX = 354, 484
+local toast, showNext
+
+-- OnHide and OnStop can call each other. Release the current entry first.
+local function finish(t, interrupted)
+    if not t.since then return end
+    t.since, t.current = nil, nil
+    if t.anim and t.anim:IsPlaying() then t.anim:Stop() end
+    if t:IsShown() then t:Hide() end
+    if #t.queue == 0 then return end
+    if interrupted and C_Timer and C_Timer.After then
+        C_Timer.After(0.5, showNext)
+    else
+        showNext()
+    end
+end
+
+local function buildDropToast()
+    local t = CreateFrame("Frame", "HIVEFarmDropToast", UIParent)
+    t.queue, t.quality = {}, {}
+    t:SetSize(TOAST_W, 66)
+    t:SetPoint("TOP", UIParent, "TOP", 0, -148)
+    t:SetFrameStrata("HIGH")
+    t:EnableMouse(false)
+    t:Hide()
+
+    t.keyline = UI.OuterKeyline(t, 0.85)
+    t.bg = t:CreateTexture(nil, "BACKGROUND")
+    t.bg:SetAllPoints(t)
+    UI.SetColor(t.bg, C.void, 0.96)
+    t.sheen = UI.Sheen(t, 62)
+    t.border = UI.Border(t, C.edge2, 0.88)
+    t.stateLine = UI.StateLine(t)
+    t.stateLine:SetPoint("TOPLEFT", 1, 0)
+
+    t.iconBox = CreateFrame("Frame", nil, t)
+    t.iconBox:SetSize(46, 46)
+    t.iconBox:SetPoint("LEFT", 10, 0)
+    t.iconKeyline = t.iconBox:CreateTexture(nil, "BACKGROUND")
+    t.iconKeyline:SetPoint("TOPLEFT", -1, 1)
+    t.iconKeyline:SetPoint("BOTTOMRIGHT", 1, -1)
+    t.iconKeyline:SetColorTexture(0, 0, 0, 1)
+    -- Separate Blizzard-icon vs addon-TRILINEAR texture objects so neither ever switches filter mode
+    t.addonIcon = UI.Unsnap(t.iconBox:CreateTexture(nil, "ARTWORK"))
+    t.addonIcon:SetAllPoints(t.iconBox)
+    t.addonIcon:SetTexCoord(0, 1, 0, 1)
+    t.addonIcon:Hide()
+    t.itemIcon = UI.ItemIcon(t.iconBox, 44)
+    t.itemIcon:SetPoint("CENTER", 0, 0)
+
+    t.val = UI.Text(t, 23, C.gold, "num")
+    t.val:SetPoint("RIGHT", -16, 0)
+    t.val:SetWordWrap(false)
+
+    t.name = UI.Text(t, 18, C.text, "strong")
+    t.name:SetJustifyH("LEFT")
+    t.name:SetWordWrap(false)
+    t.detail = UI.Text(t, 12, C.text2, "body")
+    t.detail:SetJustifyH("LEFT")
+    t.detail:SetWordWrap(false)
+    t.detail:SetPoint("LEFT", t.iconBox, "RIGHT", 14, -12)
+
+    if t.CreateAnimationGroup then
+        local ag = t:CreateAnimationGroup()
+        local fadeIn = ag:CreateAnimation("Alpha")
+        fadeIn:SetFromAlpha(0)
+        fadeIn:SetToAlpha(1)
+        fadeIn:SetDuration(0.12)
+        fadeIn:SetOrder(1)
+
+        local hold = ag:CreateAnimation("Alpha")
+        hold:SetFromAlpha(1)
+        hold:SetToAlpha(1)
+        hold:SetDuration(3.8)
+        hold:SetOrder(2)
+
+        local fadeOut = ag:CreateAnimation("Alpha")
+        fadeOut:SetFromAlpha(1)
+        fadeOut:SetToAlpha(0)
+        fadeOut:SetDuration(0.32)
+        fadeOut:SetOrder(3)
+
+        ag:SetScript("OnFinished", function() finish(t, false) end)
+        ag:SetScript("OnStop", function() finish(t, true) end)
+        t.anim = ag
+    end
+    t:SetScript("OnHide", function() finish(t, true) end)
+    return t
+end
+
+local function toastNow()
+    if type(GetTime) == "function" then
+        local ok, nowT = pcall(GetTime)
+        if ok and ns.PlainNum(nowT) then return nowT end
+    end
+    return ns.Now()
+end
+
+local function dropDetail(entry)
+    local L, src = ns.L, entry.source
+    local detail, provider
+    if src == "VND" then
+        detail = L.RULE_MODE_VENDOR
+    elseif src == "CUSTOM" then
+        detail = L.RULE_MODE_CUSTOM
+    elseif ns.PlainStr(src) then
+        local base = src:match("^(.-)%-DE$")
+        detail = base and L.DROP_MATERIALS or L.DROP_AUCTION
+        provider = ns.LootTip.SourceNames()[base or src]
+    end
+    if ns.PlainNum(entry.qty) and entry.qty > 1 then
+        local amount = L.TIP_LOOT_COUNT:format(entry.qty)
+        detail = detail and (amount .. " · " .. detail) or amount
+    end
+    return detail, provider
+end
+
+local function layoutToast(t, color, detail, provider)
+    local media = ns.Media
+    local symbol = t.icon == t.addonIcon
+    UI.Tint(t.stateLine, color)
+    t.iconKeyline:SetShown(not symbol)
+    t.itemIcon.keyline:SetShown(not symbol)
+    if not symbol then UI.SetColor(t.itemIcon.keyline, color, 0.97) end
+    -- Give long item names room before stepping the text down. The price
+    -- always owns its column, even for an unusually large stack.
+    local valueWidth = measureTextW(t.val, 72)
+    if valueWidth > 164 then
+        media.SetFont(t.val, 18, "num")
+        valueWidth = math.min(200, measureTextW(t.val))
+        t.val:SetWidth(valueWidth)
+    end
+    local used = 10 + 46 + 14 + 18 + valueWidth + 16
+    local limit = TOAST_MAX - used
+    local width = measureTextW(t.name, 168)
+    if width > limit then
+        media.SetFont(t.name, 15, "strong")
+        width = measureTextW(t.name, 168)
+    end
+    t.name:ClearAllPoints()
+    t.name:SetPoint("LEFT", t.iconBox, "RIGHT", 14, detail and 9 or 0)
+    t.detail:SetShown(detail ~= nil)
+    if detail then
+        media.SetText(t.detail, provider and (detail .. " · " .. provider) or detail)
+        if provider and measureTextW(t.detail) > limit then media.SetText(t.detail, detail) end
+        width = math.max(width, measureTextW(t.detail))
+    end
+    local box = math.min(TOAST_MAX, math.max(TOAST_W, used + width + 8))
+    t:SetWidth(box)
+    t.name:SetWidth(box - used)
+    t.detail:SetWidth(box - used)
+end
+
+local function paint(t, entry)
+    ns.Media.SetFont(t.name, 18, "strong")
+    ns.Media.SetFont(t.val, 23, "num")
+    t.val:SetWidth(0)
+    if entry.kind == "notice" then
+        local ac = entry.accentColor or C.ok
+        local tc = entry.titleColor or C.text
+        local nIcon = entry.icon or (ns.Media and ns.Media.ICON) or 134400
+        local isAddonTex = type(nIcon) == "string" and nIcon:find("AddOns\\HIVEFarm\\Media\\", 1, true) ~= nil
+        local activeTex = isAddonTex and t.addonIcon or t.itemIcon
+        local otherTex = isAddonTex and t.itemIcon or t.addonIcon
+        ns.Media.SetTex(activeTex, nIcon)
+        activeTex:SetVertexColor(1, 1, 1, 1)
+        activeTex:Show()
+        otherTex:Hide()
+        t.icon = activeTex
+        ns.Media.SetText(t.name, entry.title or "")
+        t.name:SetTextColor(tc[1], tc[2], tc[3], 1)
+        ns.Media.SetText(t.val, entry.rightText or "")
+        t.val:SetTextColor(ac[1], ac[2], ac[3], 1)
+        layoutToast(t, ac)
+    else
+        local qr, qg, qb = UI.QualityTextColor(entry.quality)
+        local rr, rg, rb = UI.QualityColor(entry.quality)
+        ns.Media.SetTex(t.itemIcon, entry.icon or 134400)
+        t.itemIcon:SetVertexColor(1, 1, 1, 1)
+        t.itemIcon:Show()
+        t.addonIcon:Hide()
+        t.icon = t.itemIcon
+        t.quality[1], t.quality[2], t.quality[3] = rr, rg, rb
+        ns.Media.SetText(t.name, entry.name or "Item")
+        t.name:SetTextColor(qr, qg, qb, 1)
+        ns.Media.SetText(t.val, ns.FormatGold(entry.totalValue or 0, true))
+        local vc = UI.MoneyColor(entry.totalValue or 0, true)
+        t.val:SetTextColor(vc[1], vc[2], vc[3], 1)
+        layoutToast(t, t.quality, dropDetail(entry))
+    end
+end
+
+showNext = function()
+    local t = toast
+    if #t.queue == 0 then return end
+    local now = toastNow()
+    if t.since then
+        -- Recover on the next arrival if the client lost an animation callback.
+        if t:IsShown() and (not t.anim or t.anim:IsPlaying()) and now - t.since < 6 then return end
+        t.since = nil
+        if t.anim then t.anim:Stop() end
+    end
+    local entry = table.remove(t.queue, 1)
+    paint(t, entry)
+    t.since, t.current = now, entry
+    t:SetAlpha(1)
+    t:Show()
+    UI.ReflectOnce(t.stateLine)
+    if t.anim then
+        t.anim:Play()
+    elseif C_Timer and C_Timer.After then
+        -- Timestamps can match for two shows in a single frame.
+        local ticket = (t.ticket or 0) + 1
+        t.ticket = ticket
+        C_Timer.After(4.2, function()
+            if ticket == t.ticket then finish(t, false) end
+        end)
+    end
+    if entry.sound ~= false and type(PlaySound) == "function" then
+        local sid = (type(entry.sound) == "number" and entry.sound)
+            or (type(SOUNDKIT) == "table" and SOUNDKIT.LOOT_WINDOW_COIN_SOUND) or 8959
+        pcall(PlaySound, sid)
+    end
+end
+
+local function enqueue(entry)
+    if not toast then toast = buildDropToast() end
+    local queue = toast.queue
+    if #queue >= 5 then table.remove(queue, 1) end
+    queue[#queue + 1] = entry
+    showNext()
+end
+
+function HUD.ShowDropAlert(drop)
+    if type(drop) == "table" then enqueue(drop) end
+end
+
+function HUD.ShowNoticeToast(opts)
+    if type(opts) ~= "table" then return end
+    enqueue({
+        kind = "notice",
+        title = opts.title,
+        rightText = opts.rightText,
+        accentColor = opts.accentColor,
+        titleColor = opts.titleColor,
+        icon = opts.icon,
+        sound = opts.sound,
+    })
+end
+
+function HUD.View.checkGoldGoalAlert(stats)
+    local db = ns.db
+    if not db or not db.hud or type(db.session) ~= "table" then return end
+    local goalGold = tonumber(db.hud.goldGoal) or 0
+    local s = db.session
+    if goalGold <= 0 then
+        s.goalAlerted = false
+        s.goalAlertedGold = 0
+        return
+    end
+    if s.goalAlerted and ns.PlainNum(s.goalAlertedGold) and goalGold > s.goalAlertedGold then
+        s.goalAlerted = false
+    end
+    local useNet = db.prices and (db.prices.deductRepairs or db.prices.deductConsumables)
+    local current = useNet and stats.net or stats.gross
+    local goalCopper = goalGold * 10000
+    if current >= goalCopper and not s.goalAlerted then
+        s.goalAlerted = true
+        s.goalAlertedGold = goalGold
+        local L = ns.L or {}
+        HUD.ShowNoticeToast({
+            title = L.NOTICE_GOLD_GOAL or "Gold goal reached",
+            rightText = ns.FormatGoal(goalGold),
+            accentColor = C.ok,
+            titleColor = C.text,
+            icon = ns.Media.GOAL,
+        })
+    end
+end
+
+ns.On("FONTS_CHANGED", function()
+    if toast and toast.current then paint(toast, toast.current) end
+end)
+ns.On("BIG_DROP", HUD.ShowDropAlert)
+ns.On("LOCKOUT_SLOT_FREED", function(count, cap)
+    local L = ns.L or {}
+    HUD.ShowNoticeToast({
+        title = L.NOTICE_SLOT_FREED or "Estimated count",
+        rightText = ("%d/%d"):format(count or 0, cap or HUD.View.CAP),
+        accentColor = C.amber,
+        titleColor = C.text,
+        icon = ns.Media.GATE,
+    })
+end)

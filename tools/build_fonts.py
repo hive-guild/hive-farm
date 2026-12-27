@@ -45,15 +45,29 @@ SOURCE = os.path.join(ROOT, "tools", "fonts", "inter", "Inter-VF.ttf")
 SOURCE_SHA256 = "29160a80ff49ddcab2c97711247e08b1fab27a484a329ce8b813d820dc559031"
 FONTTOOLS_VERSION = "4.69.1"   # the bytes depend on it
 MEDIA = os.path.join(ROOT, "HIVEFarm", "Media", "Fonts")
-# file: weight, room added to every letter in pixels, family
+# file: weight, room added to every letter in pixels, family, size it is fitted to, capitals and space in its pixels.
+# The first two are shared with the other addons. The rest exist for one size each: a letter fitted to 13 pixels has
+# its edges between the pixels at 12 or 16 (Media.SetFont picks the file).
 FACES = {
-    "Inter-Regular.ttf": (500, 0.12, "HIVE Farm Inter"),
-    "Inter-SemiBold.ttf": (600, 0.08, "HIVE Farm Inter SemiBold"),
+    "Inter-Regular.ttf": (500, 0.12, "HIVE Farm Inter", 13, 10, 4),
+    "Inter-SemiBold.ttf": (600, 0.08, "HIVE Farm Inter SemiBold", 13, 10, 4),
+    "Inter-Regular-12.ttf": (500, 0.12, "HIVE Farm Inter 12", 12, 9, 4),
+    "Inter-SemiBold-12.ttf": (600, 0.08, "HIVE Farm Inter SemiBold 12", 12, 9, 4),
+    "Inter-Regular-13.ttf": (500, 0.12, "HIVE Farm Inter 13", 13, 10, 4),
+    "Inter-SemiBold-13.ttf": (600, 0.08, "HIVE Farm Inter SemiBold 13", 13, 10, 4),
+    "Inter-SemiBold-14.ttf": (600, 0.08, "HIVE Farm Inter SemiBold 14", 14, 10, 4),
+    "Inter-SemiBold-16.ttf": (600, 0.08, "HIVE Farm Inter SemiBold 16", 16, 12, 5),
+    "Inter-SemiBold-18.ttf": (600, 0.08, "HIVE Farm Inter SemiBold 18", 18, 13, 5),
+    "Inter-SemiBold-24.ttf": (600, 0.08, "HIVE Farm Inter SemiBold 24", 24, 17, 6),
+    "Inter-SemiBold-26.ttf": (600, 0.08, "HIVE Farm Inter SemiBold 26", 26, 19, 7),
+    "Inter-SemiBold-28.ttf": (600, 0.08, "HIVE Farm Inter SemiBold 28", 28, 20, 7),
 }
+# Pixels a face stands lower. The client sets size 13 one pixel above the middle of its line (measured on three
+# screenshots beside an icon, in a button and beside size 12), so capitals miss the icon and the text next to them.
+DROP = {"Inter-Regular-13.ttf": 1, "Inter-SemiBold-13.ttf": 1}
 LARGE, LARGE_FAMILY = "Inter-SemiBold-Large.ttf", "HIVE Farm Inter Large"
 PX = 13
 SIZES = (11, 12, 13, 14, 15)   # what the three HIVE addons write in; the letters are the same in all of them
-CAPS, SPACE = 10, 4        # pixels at PX
 HAIR = 0.05                # pixels; 0.95 is a bearing the client was seen to draw in its place
 CLEAR = 1 / 40             # how near a pixel's line an edge may come: more than 1/64
 # What the files held before: the Latin blocks, punctuation, arrows and a few signs (HIVE Guild Tools' build_media.py).
@@ -127,14 +141,14 @@ def warp(anchors):
     return move
 
 
-def fit(glyph, unit, x_height, capitals, ascender):
-    """The letter on the pixels of size PX."""
+def fit(glyph, unit, caps, x_height, capitals, ascender):
+    """The letter on the pixels of the size its face is made for."""
     hair = HAIR * unit
 
     def pixel(v):
         return round(v / unit) * unit
     # A hair under the line, as the left edges are before it.
-    tops = ((x_height, pixel(x_height) - hair), (capitals, CAPS * unit - hair), (ascender, CAPS * unit - hair))
+    tops = ((x_height, pixel(x_height) - hair), (capitals, caps * unit - hair), (ascender, caps * unit - hair))
 
     def top(v):
         return next((to for at, to in tops if abs(v - at) <= 40), None)
@@ -166,18 +180,19 @@ def fit(glyph, unit, x_height, capitals, ascender):
     glyph.coordinates = GlyphCoordinates([(round(move_x(x)), round(move_y(y))) for x, y in glyph.coordinates])
 
 
-def on_a_line(value, em):
+def on_a_line(value, em, sizes):
     """Whether an edge lies on a pixel's line at one of the sizes."""
-    return any(abs(value * size / em - round(value * size / em)) < CLEAR for size in SIZES)
+    return any(abs(value * size / em - round(value * size / em)) < CLEAR for size in sizes)
 
 
-def clear(value, em):
+def clear(value, em, sizes):
     """The nearest way off every line, in units."""
-    return min((step for step in range(-12, 13) if not on_a_line(value + step, em)), key=abs, default=0)
+    return min((step for step in range(-12, 13) if not on_a_line(value + step, em, sizes)), key=abs, default=0)
 
 
 def build(name):
-    weight, room, family = FACES.get(name) or (600, None, LARGE_FAMILY)
+    weight, room, family, px, caps, space = FACES.get(name) or (600, None, LARGE_FAMILY, PX, 0, 0)
+    sizes = SIZES if px == PX else (px,)
     with open(SOURCE, "rb") as file:
         data = file.read()
     if hashlib.sha256(data).hexdigest() != SOURCE_SHA256:
@@ -190,7 +205,7 @@ def build(name):
     cutter.subset(font)
     font = instancer.instantiateVariableFont(font, {"wght": weight, "opsz": 14})
     em, glyf, metrics = font["head"].unitsPerEm, font["glyf"], font["hmtx"]
-    unit = em / PX
+    unit = em / px
     drawn, plain = font.getGlyphSet(), {}
     for glyph_name in font.getGlyphOrder():   # accents as parts of their letter, so that they move with it
         pen, out = DecomposingRecordingPen(drawn), TTGlyphPen(None)
@@ -208,13 +223,13 @@ def build(name):
         pixels = advance / unit
         if glyph.numberOfContours > 0:
             after = advance - glyph.xMax
-            fit(glyph, unit, *heights)
+            fit(glyph, unit, caps, *heights)
             glyph.recalcBounds(glyf)
-            glyph.coordinates.translate((clear(glyph.xMin, em), 0))
+            glyph.coordinates.translate((clear(glyph.xMin, em, sizes), -round(DROP.get(name, 0) * unit)))
             glyph.recalcBounds(glyf)
             pixels = (glyph.xMax + after) / unit
         if advance > 0:
-            pixels = SPACE if glyph_name in (cmap[0x20], cmap[0xA0]) else max(1, round(pixels + room))
+            pixels = space if glyph_name in (cmap[0x20], cmap[0xA0]) else max(1, round(pixels + room))
             advance = int(min(pixels * unit - 6, max((pixels - 1) * unit + 6, advance + (room - 0.5) * unit)))
         glyf[glyph_name] = glyph
         metrics[glyph_name] = (advance, glyph.xMin if glyph.numberOfContours > 0 else 0)

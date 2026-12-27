@@ -41,33 +41,81 @@ return function(test, eq, boot)
         end
     end)
 
-    test("Tour only starts fresh sessions on an explicit click in either layout", function()
-        for _, mode in ipairs({ "compact", "micro" }) do
-            local e, n = boot()
-            local t = e.HIVEFarmTour
+    test("Switching the tour preview leaves the choices and actions in place", function()
+        local e, n = boot()
+        local t = e.HIVEFarmTour
+        local height, stage = t:GetHeight(), t.demo:GetHeight()
+        for _, mode in ipairs({ "micro", "compact", "micro" }) do
             n.Tour.SelectMode(mode)
-            local demo = mode == "micro" and t.demoMicro or t.demoCompact
-            eq(demo.ready:IsShown(), true)
-            eq(demo.example:IsShown(), false)
-            t.showHudBtn:Click()
-            eq(n.db.session.startedAt, nil)
-            n.Tour.Show()
-            local start = mode == "micro" and demo.ready.start or t.startBtn
-            start:Click()
-            eq(n.db.hud.mode, mode)
-            eq(n.db.hud.shown, true)
-            eq(n.db.hud.autoStart, false)
-            eq(n.db.session.running, true)
-            local at = n.db.session.startedAt
-            n.Tour.Show()
-            eq(t.startBtn:IsShown(), false)
-            n.Tracker.PauseSession()
-            n.Tour.Show()
-            eq(t.startBtn:IsShown(), false)
-            eq(t.hint:GetText(), n.L.TOUR_EXAMPLE)
-            start:Click()
+            eq(t:GetHeight(), height)
+            eq(t.demo:GetHeight(), stage)
             eq(n.db.session.running, false)
-            eq(n.db.session.startedAt, at)
+            eq(n.db.hud.mode, "compact")
+        end
+    end)
+
+    test("Tour playback, new and sorting only change the example in either layout", function()
+        for _, locale in ipairs({ "deDE", "enUS", "koKR" }) do
+            for _, mode in ipairs({ "compact", "micro" }) do
+                local e, n = boot({ locale = locale })
+                local t = e.HIVEFarmTour
+                local session, sort, height = n.db.session, n.db.hud.lootSort, t:GetHeight()
+                local tile = t.demoCompact
+                eq(tile.example:IsVisible(), true)
+                tile.sortBtn:Click()
+                eq(tile.sortBtn.latest, true)
+                eq(n.db.hud.lootSort, sort)
+                tile.newBtn:Click()
+                eq(tile.ready:IsVisible(), true)
+                n.Tour.SelectMode(mode)
+                local demo = t.active
+                eq(demo.ready:IsVisible(), true)
+                demo.playBtn:Click()
+                eq(demo.example:IsVisible(), true)
+                demo.playBtn:Click()
+                eq(demo.example:IsVisible(), true)
+                n.Tour.SelectMode("compact")
+                eq(tile.time:GetText(), n.L.PAUSED)
+                eq(tile.stateLine._vertexColor[1], n.UI.COLOR.amber[1])
+                eq(tile.playBtn.label:GetText(), n.L.BTN_RESUME)
+                tile.playBtn:Click()
+                eq(tile.time:GetText(), "00:30:00")
+                eq(tile.stateLine._vertexColor[1], n.UI.COLOR.ok[1])
+                eq(t:GetHeight(), height)
+                eq(n.db.session, session)
+                eq(session.startedAt, nil)
+                eq(n.db.hud.shown, false)
+                eq(n.db.hud.mode, "compact")
+                eq(#n.db.lockouts, 0)
+                n.Tour.SelectMode(mode)
+                t.showHudBtn:Click()
+                eq(n.db.hud.mode, mode)
+                eq(session.startedAt, nil)
+                n.Tour.Show()
+                t.startBtn:Click()
+                eq(n.db.hud.mode, mode)
+                eq(n.db.hud.shown, true)
+                eq(n.db.hud.autoStart, false)
+                eq(session.running, true)
+                local at = session.startedAt
+                n.Tour.Show()
+                eq(t.startBtn:IsShown(), false)
+                eq(t.showHudBtn._style, "go")
+                eq(t.startBtn._style, "go", "red stays with warnings")
+                t.active.playBtn:Click()
+                eq(session.running, true)
+                n.Tracker.PauseSession()
+                n.Tour.Show()
+                eq(t.startBtn:IsShown(), false)
+                eq(t.hint:GetText(), n.L.TOUR_EXAMPLE)
+                t.active.playBtn:Click()
+                t.active.playBtn:Click()
+                t.startBtn:Click()
+                eq(t:IsShown(), true)
+                eq(session.running, false)
+                eq(session.startedAt, at)
+                eq(next(n.Diagnostics), nil)
+            end
         end
     end)
 
@@ -102,12 +150,148 @@ return function(test, eq, boot)
         eq(prices.missing:IsShown(), false)
     end)
 
+    test("HUD sliders step, reset independently and ignore unchanged or hidden input", function()
+        for _, locale in ipairs({ "enUS", "deDE", "koKR" }) do
+            local e, n = boot({ locale = locale })
+            n.Window.Show("hud")
+            local p, cfg = find(e, "scaleSl"), n.db.hud
+            local scale, alpha = p.scaleSl, p.alphaSl
+            local function wheel(c, d) c._scripts.OnMouseWheel(c, d) end
+            local count = 0
+            n.On("HUD_CHANGED", function() count = count + 1 end)
+            eq(scale.resetIcon:IsShown(), false)
+            scale.reset:Click()
+            for _ = 1, 100 do scale.slider._scripts.OnValueChanged(scale.slider, 99.99999) end
+            eq(count, 0)
+            eq(scale.slider._mouseWheel, true)
+            wheel(scale.slider, -1)
+            wheel(scale.reset, -1)
+            eq(count, 2)
+            eq(cfg.scale, 0.90)
+            eq(scale.value:GetText(), "90%")
+            eq(scale.resetIcon:IsShown(), true)
+            scale.slider:SetValue(85)
+            eq(scale.value:GetText(), n.L.SCALE_SMALL:format(85))
+            scale.reset._scripts.OnEnter(scale.reset)
+            eq(e.GameTooltip.lines[3], n.L.TIP_KEY_LCLICK .. " " .. n.L.SLIDER_RESET:format(100))
+            scale.reset._scripts.OnLeave(scale.reset)
+            eq(e.GameTooltip:IsOwned(scale.reset), false)
+            for _ = 1, 20 do wheel(scale.slider, -1) end
+            eq(cfg.scale, 0.70)
+            eq(count, 6)
+            for _ = 1, 25 do wheel(scale.slider, 1) end
+            eq(cfg.scale, 1.50)
+            eq(count, 22)
+            cfg.bgAlpha = 0.83
+            p:Refresh()
+            eq(alpha.value:GetText(), "83%")
+            wheel(alpha.reset, 1)
+            eq(cfg.bgAlpha, 0.85)
+            scale.reset:Click()
+            eq(cfg.scale, 1)
+            eq(scale.resetIcon:IsShown(), false)
+            eq(cfg.bgAlpha, 0.85)
+            alpha.reset._scripts.OnEnter(alpha.reset)
+            p.tFrame:Click()
+            eq(e.GameTooltip:IsOwned(alpha.reset), false)
+            eq(alpha.slider._mouseWheel, false)
+            wheel(alpha.slider, 1)
+            alpha.reset:Click()
+            eq(cfg.bgAlpha, 0.85)
+            p.tFrame:Click()
+            eq(alpha.value:GetText(), "85%")
+            alpha.reset:Click()
+            eq(cfg.bgAlpha, 0.90)
+            n.Window.Show("stats")
+            wheel(scale.slider, -1)
+            eq(cfg.scale, 1)
+            eq(next(n.Diagnostics), nil)
+        end
+    end)
+
     local function visit(e, id, name)
         e.state.inInstance = id ~= nil
         e.state.instanceType = id and "party" or "none"
         e.state.instanceID, e.state.instanceName = id or 0, name or ""
         e.FireEvent("ZONE_CHANGED_NEW_AREA")
     end
+
+    test("The first compact timer, lockouts and goal inherit combat clicks and floating text", function()
+        for _, through in ipairs({ true, false }) do
+            local e, n = boot()
+            n.db.hud.frameless, n.db.hud.clickThroughCombat = true, through
+            n.HUD.SetShown(true)
+            local tile = n.HUD.View.compact
+            eq(tile.goalEdit, nil)
+            eq(tile.goalIco, nil)
+            eq(tile.runTime, nil)
+            eq(tile.resetBtn, nil)
+            eq(tile.lootSortBtn, nil)
+            e.state.combat = true
+            e.FireEvent("PLAYER_REGEN_DISABLED")
+            visit(e, 209, "Zul'Farrak")
+            n.SetGoldGoal(100)
+            assert(tile.goalRow:IsVisible() and tile.runBlock:IsVisible() and tile.lockBlock:IsVisible())
+            assert(tile.lockTipHit and tile.resetBtn)
+            for _, hit in ipairs({ tile.lockTipHit, tile.resetBtn, tile.goalRow, tile.runBlock }) do
+                eq(hit:IsMouseMotionEnabled(), true)
+                eq(hit:IsMouseClickEnabled(), not through)
+            end
+            eq(tile.resetBtn._disabled, true)
+            tile.resetBtn:Click()
+            eq(e.state.resetCalls, 0)
+            tile.goalRow:Click()
+            eq(tile.goalEdit, nil)
+            eq(tile.goalTxt._shadow[1], 1)
+            eq(tile.runTime._shadow[1], 1)
+            eq(tile.lockCountFs._shadow[1], 1)
+            assert(tile.goalIco._farmShade:IsVisible())
+            eq(#e.state.secureClicks, 0)
+            e.state.combat = false
+            e.FireEvent("PLAYER_REGEN_ENABLED")
+            eq(tile.lockTipHit:IsMouseClickEnabled(), true)
+            n.db.hud.frameless = false
+            n.HUD.Refresh()
+            eq(tile.goalTxt._shadow[1], 0)
+            eq(tile.runTime._shadow[1], 0)
+            eq(tile.lockCountFs._shadow[1], 0)
+            eq(tile.goalIco._farmShade:IsVisible(), false)
+            eq(next(n.Diagnostics), nil)
+        end
+    end)
+
+    test("HUD goal editors are reused and cannot commit after hiding or changing goals elsewhere", function()
+        local e, n = boot()
+        n.SetGoldGoal(100)
+        n.HUD.SetShown(true)
+        for _, mode in ipairs({ "compact", "micro" }) do
+            n.HUD.SetMode(mode)
+            local f = mode == "compact" and n.HUD.View.compact or find(e, "gphHit")
+            local hit = f.goalRow or f.gphHit
+            eq(f.goalEdit, nil)
+            for _, change in ipairs({ "hide", "mode", "other" }) do
+                hit:Click()
+                local edit = f.goalEdit
+                assert(edit:IsVisible() and edit:HasFocus())
+                edit:SetText("999")
+                if change == "hide" then n.HUD.SetShown(false)
+                elseif change == "mode" then n.HUD.SwapMode()
+                else n.SetGoldGoal(200) end
+                eq(edit:HasFocus(), false)
+                eq(edit:IsShown(), false)
+                edit._scripts.OnEnterPressed(edit)
+                eq(n.db.hud.goldGoal, change == "other" and 200 or 100)
+                n.HUD.SetShown(true)
+                n.HUD.SetMode(mode)
+                hit:Click()
+                eq(f.goalEdit, edit)
+                eq(edit:GetText(), tostring(n.db.hud.goldGoal))
+                edit._scripts.OnEscapePressed(edit)
+                n.SetGoldGoal(100)
+            end
+        end
+        eq(next(n.Diagnostics), nil)
+    end)
 
     local function run(e, gold, duration, id, name)
         name = name or "Maraudon"
@@ -216,7 +400,7 @@ return function(test, eq, boot)
         local e, n = boot()
         n.HUD.SetShown(true)
         n.Tracker.StartSession()
-        local compact, micro = find(e, "runBlock"), find(e, "runFs")
+        local compact = find(e, "runBlock")
         run(e, 8, 320)
         eq(compact.runZone:GetText(), n.L.RUN_LAST)
         run(e, 12)
@@ -226,14 +410,35 @@ return function(test, eq, boot)
         compact.runBlock._scripts.OnEnter(compact.runBlock)
         assert(table.concat(e.GameTooltip.lines):find(n.L.RUN_TIP_VALUE, 1, true))
         n.HUD.SetMode("micro")
-        eq(micro.runFs:GetText(), "12g 00s")
+        local micro = find(e, "runFs")
+        eq(micro.runFs:GetText(), "04:00 · 12g 00s")
+        eq(micro.runIco._farmGlyph, "record")
+        eq(micro.bestLine:IsShown(), true)
         n.HUD.SetMode("compact")
-        eq(compact.runZone:GetText(), n.L.NEW_PB)
+        eq(compact.runZone:GetText(), n.L.NEW_PB, "leave out the split when the label would run into the value")
+        compact.runZone.GetUnboundedStringWidth = function(fs) return #fs:GetText() * 6 end
+        n.HUD.Refresh()
+        eq(compact.runZone:GetText(), n.L.NEW_PB .. "  -1:20")
+        eq(compact.runIco._farmGlyph, "record")
+        eq(compact.bestLine:IsShown(), true)
+        local glow = compact.bestLine._reflection
+        glow:Finish()
+        n.HUD.Refresh()
+        eq(glow:IsPlaying(), false)
+        n.db.hud.frameless = true
+        n.HUD.Refresh()
+        eq(compact.bestLine:IsShown(), false)
+        n.db.hud.frameless = false
+        n.HUD.Refresh()
+        eq(glow:IsPlaying(), false)
         e.state.now = e.state.now + 59
         n.HUD.Refresh()
         eq(compact.runZone:GetText(), n.L.RUN_LAST)
+        eq(compact.bestLine:IsShown(), false)
         n.HUD.SetMode("micro")
         assert(n.RunReview.Latest())
+        eq(micro.runFs:GetText(), "12g 00s")
+        eq(micro.bestLine:IsShown(), false)
         e.state.now = e.state.now + 1
         eq(n.RunReview.Latest(), nil)
         n.HUD.Refresh()
@@ -304,18 +509,15 @@ return function(test, eq, boot)
             eq(hud.splitLbl1:GetText(), n.L.STATS_SORT_SAFE)
             eq(hud.splitVal1:GetText(), "-11g 00s", "2g safe less 13g repairs")
             eq(hud.splitVal2:GetText(), "9g 50s")
-            eq(session.kpis[2].val:GetText(), "-1g 50s*")
-            eq(session.kpis[3].val:GetText(), "2g 00s")
+            eq(session.kpis[2]:GetText(), "-1g 50s*")
+            eq(session.kpis[3]:GetText(), "2g 00s")
             n.HandleSlash("stats")
             local stats = find(e, "colHeads")
-            eq(stats.kpis[1].val:GetText(), "-1g 50s")
+            eq(stats.kpis[1]:GetText(), "-1g 50s")
             eq(stats.kpis[2].sub:GetText(), n.L.STATS_SHARE_SUB:format(17))
             eq(stats.kpis[3].sub:GetText(), n.L.STATS_SHARE_SUB:format(83))
-            local buttons = {}
-            for _, f in ipairs(stats.sortSeg._children) do
-                if f._kind == "Button" then buttons[#buttons + 1] = f end
-            end
-            buttons[3]:Click()
+            eq(stats.kpis[4].sub:GetText(), n.L.STATS_AVG_NET:format("-9g 00s"))
+            stats.spotBasis:Click()
             eq(stats.rows[1].val:GetText(), "2g 00s", "safe-only sort uses safe total")
             n.db.prices.deductRepairs = false
             n.Emit("TRACKER_UPDATED")
@@ -425,7 +627,7 @@ return function(test, eq, boot)
                     n.HUD.Refresh()
                     hint(tile.readyHint, 14, floating and 1 or 0, false)
                     hint(tile.lootEmpty, 13, floating and 1 or 0, floating and c.text2 or c.text3)
-                    eq(tile.readyHint:IsShown(), false, "the green Start needs no sentence beside it")
+                    eq(tile.readyHint:IsShown(), false, "Start needs no sentence beside it")
                     eq(tile.lootEmpty:IsShown(), true)
                     eq(tile.splitLbl1:IsShown(), false)
                     eq(tile.splitVal2:IsShown(), false)
@@ -520,7 +722,7 @@ return function(test, eq, boot)
             local e, n = boot({ locale = locale })
             n.HUD.SetShown(true)
             n.db.hud.showSplit = true
-            local tile, bar = find(e, "runBlock"), find(e, "runHit")
+            local tile = find(e, "runBlock")
             visit(e, 209, "Zul'Farrak")
             eq(tile.readyHint:IsShown(), true)
             eq(tile.readyHint:GetText(), n.L.HUD_RUN_READY_HINT)
@@ -528,6 +730,7 @@ return function(test, eq, boot)
             eq(tile.splitLbl1:IsShown(), false)
             eq(n.db.session.running, false)
             n.HUD.SetMode("micro")
+            local bar = find(e, "runHit")
             bar.runHit._scripts.OnEnter(bar.runHit)
             assert(table.concat(e.GameTooltip.lines):find(n.L.HUD_RUN_READY_HINT, 1, true))
             n.HUD.SetMode("compact")
@@ -670,9 +873,10 @@ return function(test, eq, boot)
             n.Tracker.StartSession()
             n.Window.Show("session")
             local p = find(e, "slotRows")
-            local r = p.lootRows[1]
+            eq(#p.lootRows, 0)
             e.state.bags[0].items[1] = { itemID = 4338, stackCount = 1, hyperlink = link }
             e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(link))
+            local r = assert(p.lootRows[1])
             e.FireEvent("BAG_UPDATE_DELAYED")
             e.FireEvent("MERCHANT_SHOW")
             local function expect(badge, action, rule)
@@ -747,16 +951,16 @@ return function(test, eq, boot)
                 n.HUD.SetMode(mode)
                 n.Tour.Show()
                 local micro = mode == "micro"
-                local icon = n.Media.Icon(micro and "expand" or "collapse")
+                local icon = micro and "expand" or "collapse"
                 local demo = micro and tour.demoMicro or tour.demoCompact
                 eq(tour.hint:GetText(), n.L.TOUR_EXAMPLE)
-                eq(demo.swapBtn.ico:GetTexture(), icon)
-                eq(demo.menuBtn.ico:GetTexture(), n.Media.Icon("gear"))
+                eq(demo.swapBtn.ico._farmGlyph, icon)
+                eq(demo.menuBtn, nil, "only the real menu shortcut belongs in the tour")
                 local anchor, _, _, x, y = tour:GetPoint()
                 eq(anchor, "TOP")
                 local first = #e.state.chat + 1
                 n.HandleSlash("help")
-                assert(e.state.chat[first]:find(icon, 1, true))
+                assert(e.state.chat[first]:find(n.Media.Icon(icon), 1, true))
                 assert(e.state.chat[first]:find(n.Media.Icon("gear"), 1, true))
                 demo.swapBtn:Click()
                 eq(n.Tour.GetSelectedMode(), micro and "compact" or "micro")
@@ -766,9 +970,9 @@ return function(test, eq, boot)
                 eq(select(4, tour:GetPoint()), x)
                 eq(select(5, tour:GetPoint()), y)
                 eq(n.db.hud.mode, mode)
-                eq(tour.menuBtn.ico:GetTexture(), n.Media.Icon("gear"))
+                eq(tour.menuBtn.ico._farmGlyph, "gear")
                 eq(tour.menuBtn.command:GetText(), "/hf")
-                if micro then changed.menuBtn:Click() else tour.menuBtn:Click() end
+                tour.menuBtn:Click()
                 eq(tour:IsShown(), false)
                 eq(e.HIVEFarmWindow:IsShown(), true)
                 eq(n.db.hud.mode, mode)
@@ -957,6 +1161,7 @@ return function(test, eq, boot)
         a.GetNumGroupMembers = function() reads = reads + 1; return 2 end
         a.state.partyUnits.party1 = { name = "Other", guid = "Player-1-1234" }
         a.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+        x.HUD.SetShown(true)
         local function risk()
             local tip = find(a, "lockMeta")
             x.Lockouts.ResetTooltip(tip)
@@ -1803,11 +2008,26 @@ return function(test, eq, boot)
     test("Large figures stand in Inter as drawn, small text in the fitted face, and an unknown new file falls back", function()
         local e, n = boot()
         local fs = e.UIParent:CreateFontString()
-        for _, case in ipairs({ { 13, "num", "FONT_STRONG" }, { 15, "strong", "FONT_STRONG" }, { 16, "num", "FONT_LARGE" },
-            { 24, "strong", "FONT_LARGE" }, { 24, "body", "FONT_BODY" }, { 28, "title", "FONT_TITLE" } }) do
+        for _, case in ipairs({ { 15, "strong", "FONT_STRONG" }, { 17, "num", "FONT_LARGE" },
+            { 22, "strong", "FONT_LARGE" }, { 24, "body", "FONT_BODY" }, { 28, "title", "FONT_TITLE" } }) do
             n.Media.SetFont(fs, case[1], case[2])
             eq(fs._font[1], n.Media[case[3]], case[1] .. " " .. case[2])
         end
+        -- A cut for one size only where that many pixels are drawn, and again after a change of scale.
+        e.UIParent:SetScale(768 / 1080)
+        for _, size in ipairs({ 12, 13, 14, 16, 18, 24, 26, 28 }) do
+            n.Media.SetFont(fs, size, "num")
+            assert(fs._font[1]:find("SemiBold-" .. size .. ".ttf", 1, true), "its own cut at " .. size)
+        end
+        n.Media.SetFont(fs, 13, "num")
+        e.UIParent:SetScale(768 / 1080 * 0.85)
+        n.Media.Refit()
+        eq(fs._font[1], n.Media.FONT_STRONG, "11.05 pixels have no cut")
+        e.UIParent:SetScale(768 / 1080 * 2)
+        n.Media.Refit()
+        assert(fs._font[1]:find("SemiBold-26.ttf", 1, true), "13 units on 26 pixels")
+        e.UIParent:SetScale(1)
+        n.Media.SetFont(fs, 13, "num")
         -- The client knows the file only once a text stood in it (a cold start), or not before its next start (a
         -- /reload after an update): the fitted face stands in, and the file is asked for a few times, no more.
         local known = false
@@ -1833,17 +2053,17 @@ return function(test, eq, boot)
             return ran
         end
         local from = #e.state.timers
-        n.Media.SetFont(fs, 26, "num")
+        n.Media.SetFont(fs, 22, "num")
         eq(fs._font[1], n.Media.FONT_STRONG)
-        eq(fs._font[2], 26)
-        n.Media.SetFont(fs, 26, "num")
+        eq(fs._font[2], 22)
+        n.Media.SetFont(fs, 22, "num")
         eq(#e.state.timers - from, 1, "asked for once, not at every refresh")
         e.state.timers[from + 1].cb()
         eq(fs._font[1], n.Media.FONT_STRONG, "still not there")
         known = true
         e.state.timers[from + 2].cb()
         eq(fs._font[1], n.Media.FONT_LARGE, "the text follows once the file is there")
-        eq(fs._font[2], 26)
+        eq(fs._font[2], 22)
         eq(#e.state.timers - from, 2, "and nothing more is asked")
         eq(probes, 0, "the face has had its unseen text since the addon loaded")
         -- A text given another look meanwhile is left alone, and a file that never comes is not asked for without end.
@@ -1859,7 +2079,9 @@ return function(test, eq, boot)
         local e, n = boot()
         e.UIParent:SetScale(768 / 1080)
         n.HUD.SetShown(true)
-        local card, micro = find(e, "lockMeta"), find(e, "runFs")
+        n.HUD.SetMode("micro")
+        n.HUD.SetMode("compact")
+        local card, micro = n.HUD.View.compact, find(e, "runFs")
         local function rect(tex, x, y, w, h)
             eq(tex:GetTexture(), n.Media.HEADER)
             eq(tex._texCoord[1] * 128, x)
@@ -1990,8 +2212,8 @@ return function(test, eq, boot)
         eq(session.pbRows[1].gold:GetText(), "5g 00s")
     end)
 
-    test("Capped lockouts show and tick the estimated time until the next free slot in EN and deDE", function()
-        for _, locale in ipairs({ "enUS", "deDE" }) do
+    test("Capped lockouts label the next free slot as an estimate in every language", function()
+        for locale, pattern in pairs({ enUS = "free in ~%s", deDE = "frei in ca. %s", koKR = "약 %s 후 해제" }) do
             local e, n = boot({ locale = locale })
             n.HUD.SetShown(true)
             n.HUD.SetMode("compact")
@@ -2003,8 +2225,8 @@ return function(test, eq, boot)
             n.Window.Refresh()
             local hud = find(e, "lockMeta")
             local session = find(e, "slotRows")
-            local expected1 = locale == "deDE" and "frei in 17:56" or "free in 17:56"
-            local expected2 = locale == "deDE" and "frei in 17:55" or "free in 17:55"
+            local expected1 = pattern:format("17:56")
+            local expected2 = pattern:format("17:55")
             eq(hud.lockMeta:GetText(), expected1)
             eq(session.lockCount:GetText(), expected1)
             n.Lockouts.ShowLockoutTooltip(hud)
@@ -2034,7 +2256,8 @@ return function(test, eq, boot)
                 e.state.now = e.state.now + (firstMinute and 59 or 71)
                 n.Window.Show("stats")
                 local stats = find(e, "clearBtn")
-                stats.sortSeg.buttons[mode == "gph" and 2 or 3]:Click()
+                stats.sortSeg.buttons[2]:Click()
+                if mode == "safeGph" then stats.spotBasis:Click() end
                 eq(stats.rows[1]._zone.name, firstMinute and "Zul'Farrak" or "Feralas")
                 if firstMinute then eq(stats.rows[2].gph:GetText(), "--") end
                 e.state.now = e.state.now + 1 -- 360g/h or 300g/h
@@ -2121,7 +2344,7 @@ return function(test, eq, boot)
         guardOff()
         local expectGph = n.FormatGPH(n.Tracker.GetStats().gph)
         eq(compact.gph:GetText(), expectGph, "compact GPH matches exact live rate after 60s ramp")
-        eq(sess.kpis[1].val:GetText(), expectGph, "session KPI 1 GPH matches exact live rate")
+        eq(sess.kpis[1]:GetText(), expectGph, "session KPI 1 GPH matches exact live rate")
 
         -- Stats tab steady ticks update KPI 4, active zone gph and r._zone hover data without GetLifetimeStats.
         n.Window.Show("stats")
@@ -2264,7 +2487,7 @@ return function(test, eq, boot)
             }
             n.Prices.InvalidateCache()
             n.HUD.SetShown(true)
-            n.Window.Show("prices")
+            n.Window.ShowItemRules()
             local pricesPage = find(e, "tDemonicRune")
             assert(pricesPage and pricesPage.tDemonicRune, loc .. ": the item rules hold the Demonic Rune switch")
             eq(n.db.prices.demonicRuneAsDarkRune, false, loc .. ": toggle starts OFF")
@@ -2316,5 +2539,78 @@ return function(test, eq, boot)
             assert(lootTip:find(n.L.DARK_RUNE_NAME, 1, true), loc .. ": loot tooltip names Dark Rune")
             assert(lootTip:find(n.L.TIP_DEMONIC_RUNE_PROXY, 1, true), loc .. ": loot tooltip explains proxy rule")
         end
+    end)
+
+    test("The divider takes the session state and leaves the translucent tile clear", function()
+        local e, n = boot({ locale = "enUS", now = 1700760000 })
+        n.db.hud.bgAlpha = 0.85
+        n.HUD.SetShown(true)
+        n.HUD.SetMode("compact")
+        local tile, C = find(e, "runBlock"), n.UI.COLOR
+        local function line(color, alpha)
+            local v = tile.stateLine._vertexColor
+            for i = 1, 3 do eq(v[i], color[i]) end
+            eq(v[4], alpha)
+        end
+        line(C.edge2, 0)
+        n.Tracker.StartSession()
+        line(C.ok, 0.9)
+        e.FireEvent("CHAT_MSG_MONEY", "You loot 10 Gold.")
+        e.state.now = e.state.now + 60
+        n.Tracker.PauseSession()
+        line(C.amber, 0.9)
+        n.Tracker.StartSession()
+        line(C.ok, 0.9)
+        eq(tile.stateLine:IsShown(), true)
+        n.db.hud.frameless = true
+        n.Emit("HUD_CHANGED")
+        eq(tile.stateLine:IsShown(), false, "no line without a frame")
+        n.db.hud.frameless = false
+        n.Emit("HUD_CHANGED")
+        eq(tile.stateLine:IsShown(), true)
+    end)
+
+    test("Symbols use the drawing for their exact pixels and refit after a scale change", function()
+        local e, n = boot()
+        e.UIParent:SetScale(768 / 1080)
+        local tex = e.CreateFrame("Frame", nil, e.UIParent):CreateTexture()
+        -- Positions from locate() in tools/pixel_icons.py, which lays out the sheet.
+        for _, c in ipairs({ { "bag", 10, 0, 34 }, { "pause", 12, 247, 57 }, { "trophy", 13, 434, 70 }, { "disc", 7, 272, 7 }, { "chart", 18, 19, 216 }, { "disc", 23, 312, 450 } }) do
+            local size = c[2]
+            tex:SetSize(size, size)
+            n.Media.SetIcon(tex, c[1])
+            eq(tex:GetTexture(), n.Media.GLYPHS)
+            for i, v in ipairs({ c[3], c[3] + size, c[4], c[4] + size }) do eq(tex._texCoord[i] * 512, v, c[1] .. size) end
+        end
+        tex:SetSize(16, 16)
+        n.Media.SetIcon(tex, "chevron-right")
+        local left, right = tex._texCoord[1], tex._texCoord[2]
+        n.Media.MirrorIcon(tex)
+        eq(tex._texCoord[1], right)
+        eq(tex._texCoord[2], left)
+        tex._farmMirror = nil
+        n.Media.SetIcon(tex, "gear")
+        local x = tex._texCoord[2] - tex._texCoord[1]
+        eq(x * 512, 16)
+        e.UIParent:SetScale(768 / 1080 * 1.25)
+        n.Media.RefitIcons()
+        eq((tex._texCoord[2] - tex._texCoord[1]) * 512, 20)
+        e.UIParent:SetScale(768 / 1080 * 0.85)
+        n.Media.RefitIcons()
+        eq(math.floor(tex:GetWidth() * 0.85 * 1000 + 0.5), 14000, "16 units at 85 % cover 14 whole pixels")
+        tex:SetSize(16, 16)
+        n.Media.FitIcon(tex)
+        eq(math.floor(tex:GetWidth() * 0.85 * 1000 + 0.5), 14000, "also after its owner sets the same size again")
+        e.UIParent:SetScale(768 / 1080 * 2)
+        n.Media.RefitIcons()
+        eq(tex:GetWidth(), 16, "and it finds back to its own size")
+        eq(tex:GetTexture(), n.Media.Icon("gear"), "larger symbols scale the artwork")
+        eq(tex._texCoord[2], 1)
+        -- A client that started before the sheet existed has to keep the old symbols.
+        tex:SetSize(6, 6)
+        local set = tex.SetTexture
+        tex.SetTexture = function(self, path) if path == n.Media.GLYPHS then return false end; return set(self, path) end
+        n.Media.SetIcon(tex, "disc")
+        eq(tex:GetTexture(), n.Media.CIRCLE)
     end)
 end

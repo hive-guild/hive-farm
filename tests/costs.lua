@@ -132,12 +132,12 @@ return function(test, eq, boot)
                     assert(named, "costs named: " .. sub)
                     costs = copper(named)
                     -- Too small to matter next to whole gold, named all the same.
-                    if costs < 10000 and not p.kpis[1].val:GetText():find("[sc]") then costs = 0 end
+                    if costs < 10000 and not p.kpis[1]:GetText():find("[sc]") then costs = 0 end
                 end
-                eq(copper(p.kpis[2].val:GetText()) + copper(p.kpis[3].val:GetText()) - costs, copper(p.kpis[1].val:GetText()),
-                    ("%s case %d: %s + %s, %s = %s"):format(locale, i, p.kpis[2].val:GetText(), p.kpis[3].val:GetText(),
-                        sub, p.kpis[1].val:GetText()))
-                if case[3] >= 1000000 then assert(p.kpis[3].val:GetText() ~= "0g", "the estimate is part of the sum") end
+                eq(copper(p.kpis[2]:GetText()) + copper(p.kpis[3]:GetText()) - costs, copper(p.kpis[1]:GetText()),
+                    ("%s case %d: %s + %s, %s = %s"):format(locale, i, p.kpis[2]:GetText(), p.kpis[3]:GetText(),
+                        sub, p.kpis[1]:GetText()))
+                if case[3] >= 1000000 then assert(p.kpis[3]:GetText() ~= "0g", "the estimate is part of the sum") end
                 eq(p.kpis[3].sub:GetText():find(n.L.PRICE_PENDING, 1, true) ~= nil, i % 2 == 1)
             end
         end
@@ -155,7 +155,7 @@ return function(test, eq, boot)
                     n.Window.Show(tab)
                     local page = find(e, tab == "session" and "slotRows" or "colHeads")
                     local kpi = page.kpis[tab == "session" and 2 or 1]
-                    eq(copper(kpi.val:GetText()), c[1] - c[2], tab)
+                    eq(copper(kpi:GetText()), c[1] - c[2], tab)
                     eq(copper(kpi.sub:GetText()), -c[2], tab)
                 end
             end
@@ -172,15 +172,15 @@ return function(test, eq, boot)
             local prefix = n.L.GOLD_UNSOLD_SHORT:format("")
             for i, case in ipairs(CASES) do
                 set(n, unpack(case))
-                local net = p.kpis[2].val:GetText():gsub("%*", "")
+                local net = p.kpis[2]:GetText():gsub("%*", "")
                 local named, costs = p.kpis[2].sub:GetText():match("^%-(.*) %a+$"), 0
                 if (case[4] + case[5]) > 0 then
                     costs = copper(named)
                     if costs < 10000 and not net:find("[sc]") then costs = 0 end
                 end
                 local unsold = p.kpis[3].sub:GetText():gsub("%*", ""):sub(#prefix + 1)
-                eq(copper(p.kpis[3].val:GetText()) + copper(unsold) - costs, copper(net), ("%s case %d: %s + %s, %s = %s"):format(
-                    locale, i, p.kpis[3].val:GetText(), unsold, p.kpis[2].sub:GetText(), net))
+                eq(copper(p.kpis[3]:GetText()) + copper(unsold) - costs, copper(net), ("%s case %d: %s + %s, %s = %s"):format(
+                    locale, i, p.kpis[3]:GetText(), unsold, p.kpis[2].sub:GetText(), net))
             end
         end
     end)
@@ -193,8 +193,8 @@ return function(test, eq, boot)
             local p = find(e, "slotRows")
             n.db.session.salesCopper = 50000
             set(n, 90000, 0, 0, 20000)
-            eq(p.kpis[2].val:GetText(), "7g 00s")
-            eq(p.kpis[3].val:GetText(), "14g 00s", "all the money that came in")
+            eq(p.kpis[2]:GetText(), "7g 00s")
+            eq(p.kpis[3]:GetText(), "14g 00s", "all the money that came in")
             eq(p.kpis[3].sub:GetText(), n.L.GOLD_EXCLUDED_SHORT:format("5g 00s"), "14g less 5g and 2g costs is 7g")
         end
     end)

@@ -252,7 +252,8 @@ function Review.Typical(key)
     return row
 end
 
-local function measuredAmount(run)
+function Review.MeasuredAmount(run, safeOnly)
+    if safeOnly then return ns.FormatGold(run.confirmed, true) end
     local mark = run.confirmed and (run.copper or 0) > run.confirmed and "*" or ""
     return ns.FormatGold(run.copper or 0, true) .. mark
 end
@@ -260,7 +261,7 @@ end
 function Review.Amount(run)
     if (run.pendingCount or 0) > 0 then return ns.L.PRICE_PENDING end
     if not run.measured and (run.copper or 0) == 0 then return "–" end
-    return measuredAmount(run)
+    return Review.MeasuredAmount(run)
 end
 
 function Review.AddTypical(tip, key, showValues)
@@ -278,7 +279,7 @@ function Review.AddTypical(tip, key, showValues)
             -- Only build the list when hovering a dungeon in Stats. Median
             -- sorts a copy, so these still follow the original finish times.
             local list, values = samplesFor(key), {}
-            for i = 1, row.n do values[i] = measuredAmount(list[i]) end
+            for i = 1, row.n do values[i] = Review.MeasuredAmount(list[i]) end
             tip:AddLine(L.RUN_NEWEST_FIRST .. "  " .. tconcat(values, " · "), C.text2[1], C.text2[2], C.text2[3], true)
         end
     else

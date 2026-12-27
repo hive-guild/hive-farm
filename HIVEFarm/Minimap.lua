@@ -199,21 +199,17 @@ local function build()
     local icon = UI.Unsnap(button:CreateTexture(nil, "ARTWORK"))
     ns.Media.SetTex(icon, ns.Media.ICON_ROUND)
 
-    -- Circular hover sheen standalone; collector docks show only the 1px HIVE ember dockBorder on hover
+    -- Circular hover sheen standalone. In a collector the icon stays plain, as in the other HIVE addons.
     local hoverGlow = UI.Unsnap(button:CreateTexture(nil, "ARTWORK", nil, 1))
     hoverGlow:SetAllPoints(icon)
     ns.Media.SetTex(hoverGlow, ns.Media.CIRCLE)
     hoverGlow:SetVertexColor(1, 1, 1, 0.08)
     hoverGlow:Hide()
 
-    local dockBorder = UI.Border(button, C.ember, 0.90)
-    dockBorder:SetShown(false)
-
     button.plate = plate
     button.ring = ring
     button.icon = icon
     button.hoverGlow = hoverGlow
-    button.dockBorder = dockBorder
 
     -- Round live session status dot strictly inside ring (r = 15.5px < 18px) and well clear of logo (+2.5px gap)
     local statusKey = UI.Unsnap(button:CreateTexture(nil, "OVERLAY"))
@@ -277,9 +273,7 @@ local function build()
             local inset = math.max(3, math.floor(size * 0.125 + 0.5))
             icon:SetPoint("TOPLEFT", inset, -inset + pressY)
             icon:SetPoint("BOTTOMRIGHT", -inset, inset + pressY)
-            dockBorder:SetShown(button._hovered)
         else
-            dockBorder:SetShown(false)
             icon:SetPoint("TOPLEFT", 0, pressY)
             icon:SetPoint("BOTTOMRIGHT", 0, pressY)
             if button._hovered then

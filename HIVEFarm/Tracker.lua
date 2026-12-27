@@ -24,9 +24,10 @@ local perf = {
 }
 state.perf = perf
 
-function state.emitTrackerUpdated(reason)
+function state.emitTrackerUpdated(reason, changedItem)
+    perf.spotLoot = nil
     perf.internalEmit = true
-    ns.Emit("TRACKER_UPDATED", reason)
+    ns.Emit("TRACKER_UPDATED", reason, changedItem)
     perf.internalEmit = false
 end
 
@@ -50,7 +51,7 @@ local inMail = false
 local inBank = false
 local inAuction = false
 local blockPushedUntil = 0
-state.pendingItemLoads = {}
+state.pendingSnapshotLoads = {}
 local pendingStandaloneAlerts = {}
 local openLoot
 state.rolls = {}
@@ -598,25 +599,6 @@ function state.ensureSession()
     return s
 end
 
-function state.ensureLifetime()
-    if not ns.db then ns.InitDB() end
-    if type(ns.db.lifetime) ~= "table" then
-        ns.db.lifetime = {
-            elapsed = 0,
-            rawCopper = 0,
-            vendorCopper = 0,
-            ahEstCopper = 0,
-            repairCopper = 0,
-            consumableCopper = 0,
-            zones = {},
-        }
-    end
-    local lt = ns.db.lifetime
-    if type(lt.zones) ~= "table" then lt.zones = {} end
-    if not ns.PlainNum(lt.consumableCopper) then lt.consumableCopper = 0 end
-    return lt
-end
-
 local isInFarmInstance = ns.Lockouts.InFarmInstance
 
 local function currentFarmZone()
@@ -722,7 +704,7 @@ function state.deferPrice(dst, entry, count, zoneKey)
         canDisenchant = entry.canDisenchant, ambiguousVariant = entry.ambiguousVariant,
         minQuality = ns.db.prices.minQuality or 0, forcedVendor = entry.forcedVendor,
     }
-    if entry.id then state.pendingItemLoads[entry.id] = true end
+    if entry.id then state.pendingSnapshotLoads[entry.id] = true end
 end
 
 -- Historical loot stays in the list. Only copies still held by the player
@@ -734,129 +716,6 @@ function state.splitValue(entry, count, sold, paid)
     local floating = (entry.unitValue or 0) * (count - taken)
     if entry.source == "VND" then return fixed + floating, 0, fixed end
     return fixed, floating, fixed
-end
-
-function state.ensureZoneRec(dst, s, zk)
-    local z = dst.zones[zk]
-    if not z then
-        local meta = s.zoneNames and s.zoneNames[zk]
-        local fallbackName = (zk:sub(1, 5) == "inst:" and zk:sub(6))
-            or (zk:sub(1, 6) == "world:" and zk:sub(7)) or zk
-        z = {
-            key = zk,
-            name = (meta and meta.name) or fallbackName,
-            isInstance = (meta and meta.isInstance) or (zk:sub(1, 5) == "inst:"),
-            rawCopper = 0,
-            vendorCopper = 0,
-            ahEstCopper = 0,
-            runs = 0,
-            elapsed = 0,
-            runSec = 0,
-        }
-        dst.zones[zk] = z
-    elseif s.zoneNames and s.zoneNames[zk] and s.zoneNames[zk].name then
-        z.name = s.zoneNames[zk].name
-    end
-    return z
-end
-
-local function addAccumulatedItems(dst, s, archive, entry, count, zoneKey)
-    if count <= 0 then return end
-    local z = zoneKey and state.ensureZoneRec(dst, s, zoneKey)
-    if entry.pendingQualityCheck then
-        dst.pendingCount = (dst.pendingCount or 0) + count
-        if archive then state.deferPrice(dst, entry, count, zoneKey) end
-        return
-    end
-    local sale = entry.soldByZone and entry.soldByZone[zoneKey or "__none__"]
-    local fixed, estimate = state.splitValue(entry, count, sale and sale.count, sale and sale.copper)
-    dst.vendorCopper, dst.ahEstCopper = dst.vendorCopper + fixed, dst.ahEstCopper + estimate
-    if z then z.vendorCopper, z.ahEstCopper = z.vendorCopper + fixed, z.ahEstCopper + estimate end
-end
-
-function state.accumulateSessionInto(dst, s, now, archive)
-    if type(s) ~= "table" then return end
-    local trim = type(s.statsTrim) == "table" and s.statsTrim or nil
-    local resumed = s.resumedAt
-    local live = (s.running and type(resumed) == "number" and now >= resumed) and (now - resumed) or 0
-    local el = max(0, (s.elapsed or 0) + live - (trim and trim.elapsed or 0))
-    dst.elapsed = (dst.elapsed or 0) + el
-    dst.rawCopper = (dst.rawCopper or 0) + max(0, (s.rawCopper or 0) - (trim and trim.rawCopper or 0))
-    dst.repairCopper = (dst.repairCopper or 0) + max(0, (s.repairCopper or 0) - (trim and trim.repairCopper or 0))
-    dst.consumableCopper = (dst.consumableCopper or 0) + max(0, (s.consumableCopper or 0) - (trim and trim.consumableCopper or 0))
-
-    local tZoneEl = trim and trim.zoneElapsed
-    local activeSince = s.activeZoneSince
-    local activeKey = (s.running and s.activeZoneKey and type(activeSince) == "number" and now >= activeSince)
-        and s.activeZoneKey or nil
-    local activeDt = activeKey and (now - activeSince) or 0
-    local seenActive = false
-    if type(s.zoneElapsed) == "table" then
-        for zk, sec in pairs(s.zoneElapsed) do
-            if type(sec) == "number" then
-                local tot = sec + ((zk == activeKey) and activeDt or 0)
-                if zk == activeKey then seenActive = true end
-                local netSec = max(0, tot - (tZoneEl and tZoneEl[zk] or 0))
-                if netSec > 0 then
-                    local z = state.ensureZoneRec(dst, s, zk)
-                    z.elapsed = (z.elapsed or 0) + netSec
-                end
-            end
-        end
-    end
-    if activeKey and not seenActive and activeDt > 0 then
-        local netSec = max(0, activeDt - (tZoneEl and tZoneEl[activeKey] or 0))
-        if netSec > 0 then
-            local z = state.ensureZoneRec(dst, s, activeKey)
-            z.elapsed = (z.elapsed or 0) + netSec
-        end
-    end
-
-    local tZoneRaw = trim and trim.zoneRaw
-    if type(s.zoneRaw) == "table" then
-        for zk, amt in pairs(s.zoneRaw) do
-            if type(amt) == "number" and amt > 0 then
-                local netAmt = max(0, amt - (tZoneRaw and tZoneRaw[zk] or 0))
-                if netAmt > 0 then
-                    local z = state.ensureZoneRec(dst, s, zk)
-                    z.rawCopper = z.rawCopper + netAmt
-                end
-            end
-        end
-    end
-
-    local tZoneItems = trim and trim.zoneItems
-    if type(s.items) == "table" then
-        for itemKey, entry in pairs(s.items) do
-            local itTrim = tZoneItems and tZoneItems[itemKey]
-            -- An empty map means all remaining copies have unknown origin.
-            -- Only legacy entries without a map use the first drop's zone.
-            if type(entry.zoneCounts) == "table" then
-                local sumZones = 0
-                for zk, cnt in pairs(entry.zoneCounts) do
-                    if type(cnt) == "number" and cnt > 0 then
-                        sumZones = sumZones + cnt
-                        addAccumulatedItems(dst, s, archive, entry, cnt - (itTrim and itTrim[zk] or 0), zk)
-                    end
-                end
-                local unzoned = max(0, (entry.count or 0) - sumZones)
-                addAccumulatedItems(dst, s, archive, entry, unzoned - (itTrim and itTrim["__none__"] or 0))
-            else
-                local zk = entry.zoneKey or "__none__"
-                local cnt = entry.count or 0
-                addAccumulatedItems(dst, s, archive, entry, cnt - (itTrim and itTrim[zk] or 0), entry.zoneKey)
-            end
-        end
-    end
-end
-
-local function commitSessionToLifetime(s, now)
-    if type(s) ~= "table" then return end
-    local live = (s.running and ns.PlainNum(s.resumedAt) and now >= s.resumedAt) and (now - s.resumedAt) or 0
-    local el = (s.elapsed or 0) + live
-    local gross = (s.rawCopper or 0) + (s.itemCopper or 0)
-    if el <= 0 and gross <= 0 and (s.pendingCount or 0) == 0 and (s.repairCopper or 0) <= 0 and (s.consumableCopper or 0) <= 0 then return end
-    state.accumulateSessionInto(state.ensureLifetime(), s, now, true)
 end
 
 function state.meetsQualityFilter(itemID, quality, minQ)
@@ -1320,7 +1179,7 @@ function Tracker.ResetSession(startImmediately)
     if type(ns.db.session) == "table" then
         ns.RunReview.LogSession(ns.db.session, Tracker.FillStats(perf.statsScratch, now), now)
         state.flushActiveZoneTime(ns.db.session, now)
-        commitSessionToLifetime(ns.db.session, now)
+        state.commitSessionToLifetime(ns.db.session, now)
         if type(ns.db.run) == "table" then freezeSessionRun(ns.db.run, ns.db.session) end
         for _, parked in pairs(ns.db.parkedRuns or {}) do freezeSessionRun(parked, ns.db.session) end
         if ns.BagActions and ns.BagActions.PersistSessionVendorLoot then
@@ -1580,9 +1439,9 @@ function Tracker.SetItemRule(key, itemID, mode, copper, sell, itemLink)
     return true
 end
 
-function Tracker.RemoveItem(key, filtered)
-    local s = state.ensureSession()
-    if not key or not s.items[key] then return end
+-- Mutate ownership and run references before publishing the new totals.
+-- A price batch may filter several rows and publishes only once.
+function state.detachRow(s, key, filtered)
     state.forgetPrice(s.items[key])
     if s.items[key].missingVisit then ns.RunReview.CloseMissing(nil, key) end
     if filtered then
@@ -1606,11 +1465,24 @@ function Tracker.RemoveItem(key, filtered)
         ns.db.run.items[key] = nil
         if ns.db.run.sold then ns.db.run.sold[key] = nil end
     end
-    local kept = {}
-    for i = 1, #s.recent do
-        if s.recent[i].key ~= key then kept[#kept + 1] = s.recent[i] end
+end
+
+function state.pruneRecent(recent, removed)
+    local kept = 0
+    for i = 1, #recent do
+        if not removed[recent[i].key] then
+            kept = kept + 1
+            recent[kept] = recent[i]
+        end
     end
-    s.recent = kept
+    for i = #recent, kept + 1, -1 do recent[i] = nil end
+end
+
+function Tracker.RemoveItem(key, filtered)
+    local s = state.ensureSession()
+    if not key or not s.items[key] then return end
+    state.detachRow(s, key, filtered)
+    state.pruneRecent(s.recent, { [key] = true })
     state.recomputeItemTotal(s)
     state.clearLists()
     ns.Emit("SESSION_ITEMS_CHANGED")
@@ -2062,9 +1934,7 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed, valueO
     end
     state.rowChanged(entry)
     if not followup and not isPushed then Tracker.MarkRunActivity() end
-    local entryRule = ns.Prices.GetEntryRule(entry)
-    local isVndRule = entryRule and entryRule.mode == "vendor"
-    if meta and not isVndRule and not (existing and existing.forcedVendor) then
+    if meta and not entry.forcedVendor and ns.Prices.EntryRuleFields(entry) ~= "vendor" then
         state.maybeEmitBigDrop(entry.name, entry.quality, entry.icon, qty, unitVal * qty, src)
     end
     -- Most loot messages precede a single delayed bag event. Nothing in
@@ -2073,7 +1943,7 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed, valueO
         ns.Emit("SESSION_ITEMS_CHANGED")
     end
     ns.Emit("LOOT_ADDED", entry, qty)
-    state.emitTrackerUpdated("loot")
+    state.emitTrackerUpdated("loot", entry)
 end
 
 local function monoNow()
@@ -2086,6 +1956,29 @@ end
 
 local function isNonFarmUIActive()
     return inMerchant or inTrade or inMail or inBank or inAuction or (monoNow() < blockPushedUntil)
+end
+
+-- Count only differences already confirmed outside trade, mail, bank and
+-- merchant windows. Late prices never inspect a subsequent bag snapshot.
+local pendingCosts = {}
+ns.On("SESSION_RELEASED", function() pendingCosts = {} end)
+
+local function consumptionCost(id, link, used, bound)
+    local price, _, _, _, _, meta = ns.Prices.Evaluate(link, id)
+    if not meta then
+        local pending = pendingCosts[id] or { used = 0, bound = 0 }
+        pending.link = pending.link or link
+        pending.used = pending.used + used
+        pending.bound = pending.bound + bound
+        pendingCosts[id] = pending
+        return 0
+    end
+    if meta.quality == 0 or not ns.PlainNum(price) or price <= 0 then return 0 end
+    if (meta.sellPrice or 0) == 0 then
+        if meta.bindType == 1 then return 0 end
+        used = used - bound
+    end
+    return floor(used * price + 0.5)
 end
 
 local function checkConsumablesDiff()
@@ -2126,16 +2019,7 @@ local function checkConsumablesDiff()
         local curCount = curRec and curRec.count or 0
         if prev.count > curCount then
             local used = prev.count - curCount
-            local unitVal, _, _, _, _, meta = ns.Prices.Evaluate(prev.link, id)
-            if not meta then
-                meta = ns.Prices.GetItemMeta(prev.link, id)
-            end
-            local sellPrice = (meta and meta.sellPrice) or 0
-            local isGray = (meta and meta.quality == 0)
-            local isBoundOrBoP = prev.isBound or (meta and meta.bindType == 1)
-            if ns.PlainNum(unitVal) and unitVal > 0 and not isGray and not (sellPrice == 0 and isBoundOrBoP) then
-                added = added + math.floor(used * unitVal + 0.5)
-            end
+            added = added + consumptionCost(id, prev.link, used, prev.isBound and used or 0)
         end
     end
     consumableSnap = cur
@@ -2957,14 +2841,24 @@ function Tracker.AddRepairCost(copper)
 end
 
 function Tracker.OnItemDataLoaded(itemID, success)
-    if not itemID then return end
+    if not ns.PlainNum(itemID) or not ns.Plain(success) then return end
     if success == false then
         -- A later successful result may still arrive via the other Forever item event.
         pendingStandaloneAlerts[itemID] = nil
         return
     end
     if not success then return end
-    local waiting = state.pendingItemLoads[itemID]
+    local cost = pendingCosts[itemID]
+    if cost then
+        pendingCosts[itemID] = nil
+        local s = ns.db.session
+        local added = consumptionCost(itemID, cost.link, cost.used, cost.bound)
+        if added > 0 and s == ns.db.session then
+            s.consumableCopper = (s.consumableCopper or 0) + added
+            state.emitTrackerUpdated()
+        end
+    end
+    local waiting = state.hasWaitingRows(itemID) or state.pendingSnapshotLoads[itemID]
     local standalone = pendingStandaloneAlerts[itemID]
     local darkProxyRefresh = false
     if itemID == ns.Prices.DARK_RUNE_ID and ns.db and ns.db.prices and ns.db.prices.demonicRuneAsDarkRune == true then
@@ -2985,10 +2879,10 @@ function Tracker.OnItemDataLoaded(itemID, success)
     -- remembered from before they were ready gets replaced.
     ns.Prices.InvalidateCache()
     if darkProxyRefresh then
-        state.pendingItemLoads[itemID] = nil
+        state.pendingSnapshotLoads[itemID] = nil
         Tracker.RevalueAllItems(false)
     elseif waiting then
-        state.pendingItemLoads[itemID] = nil
+        state.pendingSnapshotLoads[itemID] = nil
         Tracker.RevalueAllItems(true, itemID)
     end
     if standalone then

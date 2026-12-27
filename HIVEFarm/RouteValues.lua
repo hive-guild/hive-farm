@@ -120,17 +120,22 @@ local function median(t)
     return floor((t[i] + t[#t + 1 - i]) / 2 + 0.5)
 end
 
-local function summarize(row)
+local function summarize(row, safeOnly)
     if row.n < 3 then return end
     local sec, gold, safe, est, active, cap = {}, {}, {}, {}, {}, {}
     for i, v in ipairs(row.samples) do
-        sec[i], gold[i], safe[i], est[i] = v.sec, v.copper, v.confirmed, v.copper - v.confirmed
-        active[i] = 3600 * v.copper / v.sec
-        cap[i] = 3600 * v.copper / max(v.sec, 720)
-        if est[i] > 0 then row.star = "*" end
+        local amount = safeOnly and v.confirmed or v.copper
+        sec[i], gold[i] = v.sec, amount
+        active[i] = 3600 * amount / v.sec
+        cap[i] = 3600 * amount / max(v.sec, 720)
+        if not safeOnly then
+            safe[i], est[i] = v.confirmed, v.copper - v.confirmed
+            if est[i] > 0 then row.star = "*" end
+        end
     end
     row.sec, row.copper = median(sec), median(gold)
-    row.safe, row.est = median(safe), median(est)
+    if safeOnly then row.safe, row.est = row.copper, 0
+    else row.safe, row.est = median(safe), median(est) end
     row.active, row.cap = median(active), median(cap)
 end
 
@@ -139,7 +144,7 @@ local function order(a, b)
     return a.route < b.route
 end
 
-function Values.Rows(key)
+function Values.Rows(key, safeOnly, showFirst)
     local z, rec = zoneFor(key), ns.db.bestRuns[key]
     local rows, bySig = {}, {}
     local function get(sig)
@@ -153,16 +158,27 @@ function Values.Rows(key)
     end
     for _, s in ipairs(rec and rec.runs or {}) do if s.route then get(s.route) end end
     for sig in pairs(rec and rec.older or {}) do get(sig) end
+    -- Let the profile show the first fully priced visit while the time
+    -- tracker still treats it as provisional. Never assign it here.
+    local first
+    if showFirst and #rows == 0 and rec and z and z.routeBook then
+        local lead = ns.Routes.Rows(rec)[1]
+        first = lead and lead.provisional and lead.sample
+    end
     local live = ns.db.run
     for _, v in ipairs(z and z.routeBook or {}) do
-        if v.route and not (live and live.visit == v.visit) then
-            local r = get(v.route)
+        local sig = v.route
+        if not sig and first and first.visit == v.visit and first.at == v.at and first.sec == v.sec then
+            sig = first.bosses
+        end
+        if sig and not (live and live.visit == v.visit) then
+            local r = get(sig)
             r.n = r.n + 1
             r.samples[r.n] = v
         end
     end
     for _, row in ipairs(rows) do
-        summarize(row)
+        summarize(row, safeOnly)
         -- The count is enough for a shortcut. For two wings with the
         -- same count, name a boss that distinguishes them.
         local otherIDs

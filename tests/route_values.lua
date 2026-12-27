@@ -383,6 +383,162 @@ return function(test, eq, boot)
         eq(n.RunReview.SessionRow(row.log).effectiveGph, nil)
     end)
 
+    test("Routes use the selected amounts per run and leave the underlying samples unchanged", function()
+        for _, locale in ipairs({ "deDE", "enUS", "koKR" }) do
+            local e, n = runs(locale)
+            local samples = n.RouteValues.Rows("209")[2].samples
+            samples[1].confirmed, samples[1].sec = 10000, 90
+            samples[2].confirmed, samples[2].sec = 20000, 360
+            samples[3].confirmed, samples[3].sec = 60000, 720
+            local safe = n.RouteValues.Rows("209", true)[2]
+            eq(safe.active, 300000, "median of the individual rates")
+            eq(safe.cap, 100000)
+            eq(safe.copper, 20000)
+            eq(safe.star, "")
+            local snapshots = 0
+            local snapshot = n.Tracker.GetLifetimeStats
+            n.Tracker.GetLifetimeStats = function(...)
+                snapshots = snapshots + 1
+                return snapshot(...)
+            end
+            n.Window.ShowRoutes({ key = "209", name = zf })
+            local p
+            for _, f in ipairs(e.state.frames) do if f.routes then p = f end end
+            local panel = p.routes
+            eq(#p.rows, 0)
+            eq(#panel.rows, 2)
+            eq(p.kpis[1]:IsVisible(), false)
+            eq(panel.active.sub:GetText(), n.L.ROUTE_BOSSES:format(2))
+            eq(panel.cap.sub:GetText(), n.L.ROUTE_BOSSES:format(6))
+            eq(panel.list[2].star, "*")
+            p.spotBasis:Click()
+            eq(panel.active.sub:GetText(), n.L.ROUTE_BOSSES:format(6))
+            eq(panel.list[2].active, safe.active)
+            eq(panel.rows[2].fields.est:IsShown(), false)
+            eq(panel.rows[2].fields.value:GetText(), n.FormatGold(20000, true))
+            eq(panel.rows[2].fields.active:GetText(), n.FormatGPH(300000) .. n.L.GPH_UNIT_SHORT)
+            local first = panel.list
+            p:Refresh(true, e.state.now + 1)
+            eq(panel.list, first)
+            eq(snapshots, 0)
+            panel.back:Click()
+            eq(snapshots, 1)
+            eq(p.kpis[1]:IsVisible(), true)
+            eq(p.spotBasis.sw._syncOn, true)
+            eq(#p.rows, 1)
+            eq(n.RouteValues.Rows("209")[2].copper, 90000)
+            eq(next(n.Diagnostics), nil)
+        end
+    end)
+
+    test("The first priced boss run is visible without confirming a route or inventing a rate", function()
+        for _, locale in ipairs({ "deDE", "enUS", "koKR" }) do
+            local e, n = boot({ locale = locale })
+            n.Tracker.StartSession()
+            lap(e, 6, 880, 9)
+            n.Window.ShowRoutes({ key = "209", name = zf })
+            local p
+            for _, f in ipairs(e.state.frames) do if f.routes then p = f end end
+            local panel = p.routes
+            eq(panel.runs:GetText(), n.L.STATS_RUN_ONE)
+            eq(panel.list[1].n, 1)
+            eq(panel.list[1].active, nil)
+            eq(panel.cap:IsVisible(), false)
+            eq(#n.RouteValues.Rows("209"), 0)
+            eq(n.db.bestRuns["209"].runs[1].route, nil)
+            local sample = panel.list[1].samples[1]
+            eq(sample.route, nil)
+            local row = panel.rows[1]
+            eq(row.last.time:GetText(), n.FormatDurationShort(880))
+            eq(row.before, nil)
+            assert(p.spotBasis:IsVisible())
+            sample.confirmed = 0
+            n.Window.Refresh()
+            eq(row.last.amount:GetText(), "9g 00s*")
+            eq(row.last.est:GetText(), "9g 00s")
+            p.spotBasis:Click()
+            eq(row.last.amount:GetText(), "0g")
+            eq(row.last.est:IsVisible(), false)
+            eq(row.last.safe:IsVisible(), false)
+            eq(panel.visits.amount:GetText(), n.L.STATS_CONFIRMED)
+            row._scripts.OnEnter(row)
+            assert(table.concat(e.GameTooltip.lines):find("0g", 1, true))
+            p.spotBasis:Click()
+            row._scripts.OnLeave(row)
+            reset(e)
+            lap(e, 6, 900, 12)
+            n.Window.Refresh()
+            eq(row.last.amount:GetText(), "12g 00s")
+            assert(row.before:IsVisible())
+            eq(row.before.amount:GetText(), "9g 00s*")
+            eq(panel.list[1].active, nil)
+            eq(panel.active:IsVisible(), false)
+            reset(e)
+            lap(e, 6, 890, 11)
+            n.Window.Refresh()
+            eq(panel.list[1].n, 3)
+            assert(panel.active:IsVisible())
+            eq(panel.visits:IsVisible(), false)
+            eq(row.last:IsVisible(), false)
+            eq(row.before:IsVisible(), false)
+            eq(sample.confirmed, 0)
+            eq(next(n.Diagnostics), nil)
+        end
+    end)
+
+    test("The profile leaves an unfinished, unmatched or resumed first visit out of its priced runs", function()
+        local e, n = boot({ locale = "deDE" })
+        n.Tracker.StartSession()
+        lap(e, 6, 880, 9)
+        local function profile() return n.RouteValues.Rows("209", false, true) end
+        local sample = profile()[1].samples[1]
+        local sec, at = sample.sec, sample.at
+        sample.sec = sec + 1
+        eq(#profile(), 0)
+        sample.sec, sample.at = sec, at - 1
+        eq(#profile(), 0)
+        sample.at = at
+        eq(profile()[1].n, 1)
+        portal(e, true)
+        eq(#profile(), 0)
+        e.state.now = e.state.now + 60
+        portal(e, false)
+        eq(profile()[1].n, 1)
+        eq(profile()[1].samples[1].sec, 940)
+        eq(#n.RouteValues.Rows("209"), 0)
+        eq(n.RouteValues.Compare("209", 600), nil)
+        eq(n.RunReview.MeasuredAmount({ copper = 0, confirmed = 0 }), "0g")
+        eq(next(n.Diagnostics), nil)
+    end)
+
+    test("Route cards handle an empty instance, a single rate and a tie at the displayed precision", function()
+        local e, n = boot()
+        local rows = {}
+        n.RouteValues.Rows = function() return rows end
+        n.Window.ShowRoutes({ key = "209", name = zf })
+        local panel
+        for _, f in ipairs(e.state.frames) do if f.routes then panel = f.routes end end
+        eq(panel.active:IsVisible(), false)
+        eq(panel.cap:IsVisible(), false)
+        eq(#panel.rows, 0)
+        rows[1] = { n = 1, bosses = 2 }
+        n.Window.Refresh()
+        assert(panel.pending:IsVisible())
+        eq(panel.rows[1].fields.active:IsVisible(), false)
+        rows[2] = { n = 3, bosses = 4, sec = 800, copper = 123456, safe = 123456, est = 0,
+            active = 555552, cap = 555552, star = "", samples = {} }
+        n.Window.Refresh()
+        eq(panel.active.lbl:GetText(), n.Upper(n.L.ROUTE_ACTIVE))
+        eq(panel.pending:IsVisible(), false)
+        rows[1] = { n = 4, bosses = 2, sec = 600, copper = 92600, safe = 80000, est = 12600,
+            active = 555600, cap = 463000, star = "*", samples = {} }
+        n.Window.Refresh()
+        eq(panel.active.sub:GetText(), n.L.ROUTE_TIED)
+        eq(panel.cap.sub:GetText(), n.L.ROUTE_BOSSES:format(4))
+        eq(panel.active.val:GetText(), n.FormatGPH(555600) .. n.L.GPH_UNIT_SHORT .. "*")
+        eq(next(n.Diagnostics), nil)
+    end)
+
     test("Stats opens the route list by left click and preserves the spot after a cancelled removal", function()
         local e, n = runs()
         n.Window.Show("stats")

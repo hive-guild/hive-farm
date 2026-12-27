@@ -502,16 +502,35 @@ return function(test, eq, boot)
         eq(next(p.picks), nil)
         eq(p.note:GetText(), n.L.MERCHANT_PAGES_HINT)
         eq(p.rows[1].group:GetText(), n.L.MERCHANT_BOUND_GROUP)
-        eq(p.rows[1].toggle.label:GetText(), "")
+        eq(p.rows[1].toggle.ico:IsShown(), false)
         p.rows[1]._scripts.OnEnter(p.rows[1])
         assert(table.concat(e.GameTooltip.lines):find(n.L.MERCHANT_BOUND_REASON, 1, true))
         for i = 1, 8 do p.rows[i]:Click() end
-        eq(p.rows[1].toggle.label:GetText(), "✓")
+        eq(p.rows[1].toggle.ico:IsShown(), true)
+        eq(p.rows[1].toggle.ico._farmGlyph, "check")
+        p.next._scripts.OnEnter(p.next)
+        eq(e.GameTooltip.lines[1], n.L.NAV_NEXT .. " 2 / 5")
+        p.next:Click("RightButton")
+        eq(p.page, 5)
+        eq(e.GameTooltip:IsOwned(p.next), false)
+        p.next._scripts.OnLeave(p.next)
+        p.prev:Click("RightButton")
+        eq(p.page, 1)
+        eq(p.rows[1].toggle.ico:IsShown(), true)
+        eq(#e.state.soldItems, 0)
         p.next:Click()
         for i = 1, 5 do p.rows[i].toggle:Click() end
         p.prev:Click()
         eq(p.apply.label:GetText(), "Add to offer (13)")
+        p.apply._scripts.OnEnter(p.apply)
+        local tip = table.concat(e.GameTooltip.lines, " ")
+        assert(tip:find(n.L.MERCHANT_FIRST_STACKS:format(12), 1, true))
+        assert(tip:find(n.L.TIP_MERCHANT_MORE_READY:format(1), 1, true))
+        assert(tip:find(n.L.MERCHANT_PICKED_VALUE, 1, true))
+        assert(tip:find(p.total:GetText(), 1, true))
+        eq(#n.BagActions.GetMerchantQueue(), 0)
         p.apply:Click()
+        eq(e.GameTooltip:IsOwned(p.apply), false)
         eq(p:IsShown(), false)
         eq(#e.state.soldItems, 0)
         eq(button.count:GetText(), "12/13")
@@ -4190,6 +4209,68 @@ return function(test, eq, boot)
         eq(n.BagActions.SellBatch(), 0)
     end)
 
+    test("A merchant press does not carry over to another visit even for the same offer", function()
+        local e, n = zulFarrak(1)
+        e.MerchantFrame:Show()
+        e.FireEvent("MERCHANT_SHOW")
+        local button = e.HIVEFarmMerchantSellBtn
+        eq(button.label:GetText(), n.L.MERCHANT_SELL_BTN)
+        button._scripts.OnMouseDown(button, "LeftButton")
+        e.FireEvent("MERCHANT_CLOSED")
+        eq(#n.BagActions.GetMerchantQueue(), 0)
+        e.FireEvent("MERCHANT_SHOW")
+        button:Click()
+        eq(#e.state.soldItems, 0)
+        button._scripts.OnMouseDown(button, "LeftButton")
+        button:Click()
+        eq(#e.state.soldItems, 1)
+        eq(next(n.Diagnostics), nil)
+    end)
+
+    test("A held sale stops at New even when the exact stack stays in the merchant queue", function()
+        local e, n = zulFarrak(1)
+        e.MerchantFrame:Show()
+        e.FireEvent("MERCHANT_SHOW")
+        local button = e.HIVEFarmMerchantSellBtn
+        button._scripts.OnMouseDown(button, "LeftButton")
+        n.Tracker.ResetSession(false)
+        button:Click()
+        eq(#e.state.soldItems, 0)
+        button._scripts.OnMouseDown(button, "LeftButton")
+        button:Click()
+        eq(#e.state.soldItems, 1)
+        eq(next(n.Diagnostics), nil)
+    end)
+
+    test("The offer cannot inherit a press from another page, selection or visit", function()
+        for _, change in ipairs({ "page", "picked", "reopen" }) do
+            local e, n, _, button = recover(10)
+            button:Click()
+            local p = e.HIVEFarmMerchantReview
+            p.rows[1]:Click()
+            p.apply._scripts.OnMouseDown(p.apply, "LeftButton")
+            if change == "page" then
+                p.next:Click()
+            elseif change == "picked" then
+                p.rows[2]:Click()
+            else
+                e.FireEvent("MERCHANT_CLOSED")
+                e.FireEvent("MERCHANT_SHOW")
+                button:Click()
+                p.rows[2]:Click()
+            end
+            p.apply:Click()
+            eq(p:IsShown(), true, change)
+            eq(#n.BagActions.GetMerchantQueue(), 0)
+            p.apply._scripts.OnMouseDown(p.apply, "LeftButton")
+            p.apply:Click()
+            eq(p:IsShown(), false)
+            eq(#n.BagActions.GetMerchantQueue(), change == "picked" and 2 or 1)
+            eq(#e.state.soldItems, 0)
+            eq(next(n.Diagnostics), nil)
+        end
+    end)
+
     test("Merchant review cannot redirect a press to another page, row or reopened list", function()
         for _, mode in ipairs({ "row", "switch", "back", "reopen" }) do
             local e, _, _, btn = recover(10)
@@ -5036,6 +5117,34 @@ return function(test, eq, boot)
         end
     end)
 
+    test("Late potion prices charge only proven uses in the original session, exactly once", function()
+        for _, reset in ipairs({ false, true }) do
+            local e, n, b = setup(false)
+            local l = "|cffffffff|Hitem:13444::::::::60:::::::|h[Major Mana Potion]|h|r"
+            e.state.items[13444] = { id = 13444, name = "Major Mana Potion", link = l, quality = 1, sellPrice = 500, bindType = 0, classID = 0 }
+            b[1] = { itemID = 13444, stackCount = 5, hyperlink = l }
+            n.db.prices.deductConsumables = true
+            n.Tracker.StartSession()
+            local info = e.C_Item.GetItemInfo
+            e.C_Item.GetItemInfo = function() end
+            for count = 4, 3, -1 do
+                b[1].stackCount = count
+                e.FireEvent("BAG_UPDATE_DELAYED")
+            end
+            e.FireEvent("BANKFRAME_OPENED")
+            b[1].stackCount = 2
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.FireEvent("BANKFRAME_CLOSED")
+            e.FireEvent("ITEM_DATA_LOAD_RESULT", 13444, false)
+            if reset then n.Tracker.ResetSession(true) end
+            eq(n.Tracker.GetStats().consumableCopper, 0)
+            e.C_Item.GetItemInfo = info
+            e.FireEvent("GET_ITEM_INFO_RECEIVED", 13444, true)
+            e.FireEvent("ITEM_DATA_LOAD_RESULT", 13444, true)
+            eq(n.Tracker.GetStats().consumableCopper, reset and 0 or 1000)
+        end
+    end)
+
     test("A transfer with an unreadable last bag event invalidates the potion baseline", function()
         local e, n, b = setup(false)
         local l = "|cffffffff|Hitem:13444::::::::60:::::::|h[Major Mana Potion]|h|r"
@@ -5375,7 +5484,8 @@ return function(test, eq, boot)
             else
                 eq(button.label:GetText(), n.L.MERCHANT_REVIEW_PRICE)
                 eq(#p.items, 1)
-                eq(p.rows[1].name:GetText(), "3× Boots")
+                eq(p.rows[1].name:GetText(), "Boots ×3")
+                eq(p.rows[1].price:GetText(), n.FormatGold(3 * meta.sellPrice, true))
                 eq(p.items[1].slot, 2)
                 p.rows[1]:Click()
                 if mode == "before" then price = 100000 end

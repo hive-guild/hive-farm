@@ -13,9 +13,10 @@ local COLOR = {
     stone3   = { 0.133, 0.157, 0.200 }, -- #222833
     edge     = { 0.153, 0.180, 0.224 }, -- #272e39
     edge2    = { 0.212, 0.251, 0.302 }, -- #36404d
+    selected = { 0.259, 0.310, 0.380 }, -- #424f61
     text     = { 0.933, 0.941, 0.953 }, -- #eef0f3
-    text2    = { 0.745, 0.773, 0.816 }, -- #bec5d0 (crisp readability on obsidian)
-    text3    = { 0.635, 0.675, 0.733 }, -- #a2acbb (lifted for clean 12px legibility)
+    text2    = { 0.796, 0.824, 0.867 }, -- #cbd2dd (crisp readability on obsidian)
+    text3    = { 0.686, 0.725, 0.784 }, -- #afb9c8 (lifted for clean 12px legibility)
     textDim  = { 0.459, 0.494, 0.553 }, -- #757e8d (~4.4:1 disabled contrast on obsidian)
     ember    = { 0.941, 0.176, 0.294 }, -- #f02d4b (2px signature accents & borders)
     emberSol = { 0.784, 0.102, 0.224 }, -- #c81a39 (5.74:1 with white)
@@ -83,8 +84,6 @@ function UI.QualityTextColor(q)
     return UI.QualityColor(q)
 end
 
-local EMERALD_BG = { 0.067, 0.196, 0.129 }
-local EMERALD_HOVER = { 0.094, 0.275, 0.180 }
 
 -- Authentic WoW currency hierarchy: >= 1g Gold, 1s..99s Silver, 1c..99c Copper, 0 muted.
 -- Fast variant for already-validated internal numbers (zero pcall overhead in UI hotpaths).
@@ -101,6 +100,48 @@ end
 function UI.MoneyColor(copper, isHero)
     if not ns.PlainNum(copper) then return COLOR.text3 end
     return UI.MoneyColorNum(copper, isHero)
+end
+
+-- One description of a saved rule for the list, item details and loot.
+function UI.RuleLabel(mode, sell, copper)
+    local L, C = ns.L, COLOR
+    if mode == "market" then
+        return L.SRC_CHIP_MARKET, L.RULE_MODE_MARKET, C.sky
+    elseif mode == "vendor" and sell then
+        return L.SRC_CHIP_RULE, L.LOOT_RULE_PRICE, C.amber
+    elseif mode == "vendor" then
+        return L.SRC_CHIP_VND, L.RULE_MODE_VENDOR, C.gold
+    elseif mode == "custom" then
+        if (copper or 0) <= 0 then
+            return L.SRC_CHIP_IGNORED, L.RULE_MODE_IGNORE, C.textDim
+        end
+        return L.SRC_CHIP_CUSTOM, L.RULE_MODE_CUSTOM, C.sky
+    end
+end
+
+-- The notification, percentage and last pixel of a bar all mean the
+-- same thing: the full amount was earned, down to the last copper.
+function UI.GoalPercent(earned, target, showExcess)
+    if earned <= 0 or target <= 0 then return 0 end
+    if earned >= target and not showExcess then return 100 end
+    local rounded = math.floor(earned * 100 / target + 0.5)
+    return earned < target and math.min(99, rounded) or rounded
+end
+
+function UI.PaintGoal(fill, width, earned, target)
+    if earned <= 0 or target <= 0 then fill:Hide(); return end
+    local reached = earned >= target
+    local amount = reached and width or math.min(width - 1, math.floor(width * earned / target + 0.5))
+    if amount <= 0 then fill:Hide(); return end
+    if fill.pixels ~= amount then
+        fill.pixels = amount
+        fill:SetWidth(amount)
+    end
+    if fill.reached ~= reached then
+        fill.reached = reached
+        UI.SetColor(fill, reached and COLOR.ok or COLOR.gold, 0.95)
+    end
+    if not fill:IsShown() then fill:Show() end
 end
 
 -- Exact equivalence key for ns.FormatGPH(copper) + UI.MoneyColorNum(copper):
@@ -195,6 +236,16 @@ function UI.Text(parent, size, color, style, flags)
     return fs
 end
 
+-- A constrained font string can already be wrapping or clipped. Use the
+-- width of its full text and leave space while the client's font loads.
+function UI.TextWidth(fs, fallback)
+    local measure = fs.GetUnboundedStringWidth or fs.GetStringWidth
+    local width = measure and measure(fs)
+    if ns.PlainNum(width) and width > 0 then return math.ceil(width) end
+    local text = fs:GetText()
+    return math.max(fallback or 20, ns.PlainStr(text) and #text * 7 or 0)
+end
+
 -- Prompts and small instructions have to hold up over a translucent HUD.
 -- Round only their own layout, never a parent or a secure overlay.
 function UI.Hint(parent, size, color)
@@ -209,6 +260,22 @@ function UI.SetFloatingShadow(fs, floating)
         fs:SetShadowColor(0, 0, 0, 1)
     else
         fs:SetShadowOffset(0, 0)
+    end
+end
+
+-- Follow the silhouette, without putting a plate behind floating controls.
+function UI.FloatingShade(owner, icon, visible, shape)
+    local shade = icon._farmShade
+    if not shade and visible then
+        shade = UI.Unsnap(owner:CreateTexture(nil, "BORDER"))
+        shade:SetPoint("TOPLEFT", icon, "TOPLEFT", -2, 2)
+        shade:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", 2, -2)
+        ns.Media.SetTex(shade, ns.Media.CONTOUR)
+        ns.Media.SetContour(shade, shape or icon._farmGlyph)
+        shade:SetVertexColor(0, 0, 0, 0.88)
+        icon._farmShade = shade
+    elseif shade and shade:IsShown() ~= visible then
+        shade:SetShown(visible)
     end
 end
 
@@ -238,15 +305,6 @@ function UI.ItemIcon(parent, size)
     k:SetColorTexture(0, 0, 0, 0.9)
     t.keyline = k
     return t
-end
-
-function UI.AddSheen(parent, height)
-    local s = parent:CreateTexture(nil, "BACKGROUND", nil, 1)
-    s:SetPoint("TOPLEFT", parent, "TOPLEFT", 1, -1)
-    s:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -1, -1)
-    s:SetHeight(height or 26)
-    ns.Media.SetTex(s, ns.Media.SHEEN)
-    return s
 end
 
 function UI.VRule(parent, height)
@@ -299,18 +357,47 @@ function UI.OuterKeyline(parent, alpha)
     return k
 end
 
-function UI.IconButton(parent, size, iconName, tint, hoverTint, onClick, ghost)
+-- The same button can represent a different record after a scroll, a
+-- price update or an addon load. Do not retain the old record on press.
+function UI.RebindRow(scope)
+    scope._binding = (scope._binding or 0) + 1
+end
+
+local function pressRow(btn)
+    btn._pressedBinding = btn._clickScope._binding or 0
+end
+
+local function cancelRowPress(btn)
+    if btn._pressedBinding ~= nil then btn._pressedBinding = false end
+end
+
+local function releaseRow(btn, mouse)
+    local pressed = btn._pressedBinding
+    btn._pressedBinding = nil
+    if pressed ~= nil and pressed ~= (btn._clickScope._binding or 0) then return end
+    if btn:IsVisible() then btn._rowAction(btn, mouse) end
+end
+
+function UI.RowClick(btn, scope, action)
+    if not scope then btn:SetScript("OnClick", action); return end
+    btn._clickScope, btn._rowAction = scope, action
+    btn:SetScript("OnMouseDown", pressRow)
+    btn:HookScript("OnHide", cancelRowPress)
+    btn:SetScript("OnClick", releaseRow)
+end
+
+function UI.IconButton(parent, size, iconName, tint, hoverTint, onClick, ghost, scope)
     local b = CreateFrame("Button", nil, parent)
     b:SetSize(size, size)
     b.bg = b:CreateTexture(nil, "BACKGROUND")
     b.bg:SetAllPoints(b)
-    b.border = UI.Border(b, COLOR.edge, ghost and 0 or 0.75)
+    if not ghost then b.border = UI.Border(b, COLOR.edge, 0.75) end
 
     b.ico = UI.Unsnap(b:CreateTexture(nil, "ARTWORK"))
-    local icoSz = ghost and (size >= 22 and 16 or 14) or math.max(12, math.floor(size * 0.56 + 0.5))
+    local icoSz = ghost and (size >= 22 and 16 or 14) or math.max(12, math.floor(size * 0.28 + 0.5) * 2)
     b.ico:SetSize(icoSz, icoSz)
     b.ico:SetPoint("CENTER", 0, 0)
-    ns.Media.SetTex(b.ico, ns.Media.Icon(iconName))
+    ns.Media.SetIcon(b.ico, iconName)
 
     b._iconName = iconName
     b._ghost = ghost and true or false
@@ -332,17 +419,19 @@ function UI.IconButton(parent, size, iconName, tint, hoverTint, onClick, ghost)
         local fl = b._frameless
         if b._disabled then
             UI.SetColor(b.bg, COLOR.stone, (b._ghost or fl) and 0 or 0.85)
-            b.border:SetColor(COLOR.edge, (b._ghost or fl) and 0 or 0.70)
+            if b.border then b.border:SetColor(COLOR.edge, fl and 0 or 0.70) end
             local dc = fl and COLOR.text2 or COLOR.textDim
-            b.ico:SetVertexColor(dc[1], dc[2], dc[3], fl and 0.65 or 0.90)
+            b.ico:SetVertexColor(dc[1], dc[2], dc[3], fl and 0.88 or 0.90)
         elseif fl then
             UI.SetColor(b.bg, b._bgCol, 0)
-            b.border:SetColor(b._borderCol, 0)
+            if b.border then b.border:SetColor(b._borderCol, 0) end
             local tc = hover and b._hoverTint or b._tint
             b.ico:SetVertexColor(tc[1], tc[2], tc[3], 1)
         else
             UI.SetColor(b.bg, hover and b._hoverBgCol or b._bgCol, hover and b._hoverBgAlpha or b._bgAlpha)
-            b.border:SetColor(hover and b._hoverBorder or b._borderCol, hover and b._hoverBorderAlpha or b._borderAlpha)
+            if b.border then
+                b.border:SetColor(hover and b._hoverBorder or b._borderCol, hover and b._hoverBorderAlpha or b._borderAlpha)
+            end
             local tc = hover and b._hoverTint or b._tint
             b.ico:SetVertexColor(tc[1], tc[2], tc[3], 1)
         end
@@ -352,12 +441,13 @@ function UI.IconButton(parent, size, iconName, tint, hoverTint, onClick, ghost)
     function b:SetIcon(name)
         if self._iconName == name then return end
         self._iconName = name
-        ns.Media.SetTex(self.ico, ns.Media.Icon(name))
+        ns.Media.SetIcon(self.ico, name)
     end
     function b:SetFrameless(fl)
         local nf = fl and true or false
         if self._frameless ~= nf then
             self._frameless = nf
+            UI.FloatingShade(self, self.ico, nf)
             paint(self._hovered)
         end
     end
@@ -394,7 +484,7 @@ function UI.IconButton(parent, size, iconName, tint, hoverTint, onClick, ghost)
     b:SetScript("OnHide", function()
         if b._hovered then b._hovered = false; paint(false) end
     end)
-    if onClick then b:SetScript("OnClick", function(self, btn) onClick(self, btn) end) end
+    if onClick then UI.RowClick(b, scope, onClick) end
     return b
 end
 
@@ -406,21 +496,12 @@ function UI.ActionButton(parent, width, height, iconName, label, style, onClick)
     b.bg:SetAllPoints(b)
     b.border = UI.Border(b, style == "ember" and COLOR.emberRim or COLOR.edge2, 1)
 
-    -- Separate addon-TRILINEAR vector texture vs Blizzard full-color icon texture (never swap filter modes)
     b.ico = UI.Unsnap(b:CreateTexture(nil, "ARTWORK"))
     b.ico:SetSize(12, 12)
-    ns.Media.SetTex(b.ico, ns.Media.Icon(iconName))
-
-    b.itemIco = UI.ItemIcon(b, height <= 24 and 15 or 16)
-    b.itemIco:Hide()
-    b.itemIco.keyline:Hide()
+    ns.Media.SetIcon(b.ico, iconName)
 
     b.label = UI.Text(b, 13, COLOR.text, "strong")
     b.label:SetText(label or "")
-
-    b.valFs = UI.Text(b, 13, COLOR.gold, "num")
-    b.valFs:SetJustifyH("RIGHT")
-    b.valFs:Hide()
 
     b._iconName = iconName
     b._labelText = label or ""
@@ -465,7 +546,7 @@ function UI.ActionButton(parent, width, height, iconName, label, style, onClick)
             b.label:SetWordWrap(false)
             return
         end
-        b.valFs:Hide()
+        if b.valFs then b.valFs:Hide() end
         b.label:SetJustifyH("CENTER")
         local rawW = b.label.GetStringWidth and b.label:GetStringWidth() or 0
         local txt = b.label.GetText and b.label:GetText() or ""
@@ -499,7 +580,8 @@ function UI.ActionButton(parent, width, height, iconName, label, style, onClick)
         if b._disabled then
             UI.SetColor(b.bg, COLOR.stone, fl and 0 or 0.90)
             b.border:SetColor(COLOR.edge, fl and 0 or 0.75)
-            b.label:SetTextColor(COLOR.textDim[1], COLOR.textDim[2], COLOR.textDim[3], 1)
+            local dim = fl and COLOR.text3 or COLOR.textDim
+            b.label:SetTextColor(dim[1], dim[2], dim[3], 1)
             if b._splitVal then
                 b.valFs:SetTextColor(COLOR.textDim[1], COLOR.textDim[2], COLOR.textDim[3], 1)
             end
@@ -508,7 +590,7 @@ function UI.ActionButton(parent, width, height, iconName, label, style, onClick)
                 b.itemIco:SetAlpha(0.50)
                 b.itemIco.keyline:SetAlpha(0.50)
             else
-                b.ico:SetVertexColor(COLOR.textDim[1], COLOR.textDim[2], COLOR.textDim[3], 1)
+                b.ico:SetVertexColor(dim[1], dim[2], dim[3], 1)
             end
         else
             local ba = fl and (hover and 0.65 or 0) or (hover and b._hoverBgAlpha or b._bgAlpha)
@@ -542,12 +624,15 @@ function UI.ActionButton(parent, width, height, iconName, label, style, onClick)
         self._icoSize = 12
         self._splitVal = nil
         self._itemTex = nil
-        self.itemIco:Hide()
-        self.itemIco.keyline:Hide()
+        if self.itemIco then
+            self.itemIco:Hide()
+            self.itemIco.keyline:Hide()
+        end
         self.ico:Show()
+        if self._frameless then UI.FloatingShade(self, self.ico, true) end
         if newIcon and self._iconName ~= newIcon then
             self._iconName = newIcon
-            ns.Media.SetTex(self.ico, ns.Media.Icon(newIcon))
+            ns.Media.SetIcon(self.ico, newIcon)
         end
         if newLabel ~= nil and self._labelText ~= newLabel then
             self._labelText = newLabel
@@ -571,21 +656,28 @@ function UI.ActionButton(parent, width, height, iconName, label, style, onClick)
         self._icoSize = sz
         self._splitVal = nextSplit
         self._valCol = nextValCol
-        self.itemIco:SetSize(sz, sz)
+        -- Only item actions need a second texture with the client filter and a value.
+        if not self.itemIco then self.itemIco = UI.ItemIcon(self, sz) else self.itemIco:SetSize(sz, sz) end
         ns.Media.SetTex(self.itemIco, blizzTex)
         self.itemIco:SetVertexColor(1, 1, 1, 1)
         self.itemIco:Show()
         self.itemIco.keyline:Show()
         self.ico:Hide()
+        if self.ico._farmShade then self.ico._farmShade:Hide() end
         if newLabel ~= nil then
             self._labelText = newLabel
             self.label:SetText(newLabel)
         end
         if self._splitVal then
-            self.valFs:SetText(self._splitVal)
             local fsSz = (ns.PlainNum(bh) and bh <= 24) and 12 or 13
+            if not self.valFs then
+                self.valFs = UI.Text(self, fsSz, COLOR.gold, "num")
+                self.valFs:SetJustifyH("RIGHT")
+                UI.SetFloatingShadow(self.valFs, self._frameless)
+            end
             ns.Media.SetFont(self.label, fsSz, "strong")
             ns.Media.SetFont(self.valFs, fsSz, "num")
+            ns.Media.SetText(self.valFs, self._splitVal)
         end
         paint(self._hovered)
         layoutContent()
@@ -595,6 +687,7 @@ function UI.ActionButton(parent, width, height, iconName, label, style, onClick)
         local nf = fl and true or false
         if self._frameless ~= nf then
             self._frameless = nf
+            UI.FloatingShade(self, self.ico, nf and not self._useItemIco)
             local bh = (self.GetHeight and self:GetHeight()) or height
             local fsSz = (self._splitVal and ns.PlainNum(bh) and bh <= 24) and 12 or 13
             UI.SetFloatingLegibility(self.label, nf, fsSz, "strong")
@@ -731,12 +824,28 @@ function UI.Slab(parent, bgColor, bgAlpha, borderColor)
     return bg, border
 end
 
+-- Keep the right edge under the pointer when the confirmation expands.
+function UI.SyncClearButton(button, armed, label, empty)
+    if button.armed ~= armed then
+        button.armed = armed
+        button:SetWidth(armed and 248 or 92)
+        local c = COLOR
+        if armed then
+            button:SetPalette(c.emberSol, c.emberHover, c.emberRim, c.emberRim, c.white, c.white, 0.90)
+        else
+            button:SetPalette(c.stone2, c.stone3, c.edge2, c.text3, c.text2, c.text3, 0.70)
+        end
+    end
+    button:SetAction("clear", armed and label or ns.L.STATS_RESET)
+    button:SetSoftDisabled(empty)
+end
+
 function UI.Button(parent, width, height, label, style, onClick)
     local btn = CreateFrame("Button", nil, parent)
     btn:SetSize(width, height)
     local bg = btn:CreateTexture(nil, "BACKGROUND")
     bg:SetAllPoints(btn)
-    local border = UI.Border(btn, style == "ember" and COLOR.emberRim or (style == "emerald" and COLOR.ok or COLOR.edge2), 1)
+    local border = UI.Border(btn, style == "ember" and COLOR.emberRim or COLOR.edge2, 1)
     local fs = UI.Text(btn, 13, COLOR.text, "strong")
     fs:SetPoint("CENTER", 0, 0)
     fs:SetText(label or "")
@@ -759,9 +868,10 @@ function UI.Button(parent, width, height, label, style, onClick)
             UI.SetColor(bg, hover and COLOR.emberHover or COLOR.emberSol, 1)
             border:SetColor(COLOR.emberRim, 1)
             fs:SetTextColor(1, 1, 1, 1)
-        elseif btn._style == "emerald" then
-            UI.SetColor(bg, hover and EMERALD_HOVER or EMERALD_BG, 1)
-            border:SetColor(hover and COLOR.okText or COLOR.ok, 0.90)
+        elseif btn._style == "go" then
+            -- The same calm surface with a green edge as the play button (UI.StylePlayback).
+            UI.SetColor(bg, hover and COLOR.edge2 or COLOR.stone3, 1)
+            border:SetColor(COLOR.ok, hover and 1 or 0.6)
             fs:SetTextColor(1, 1, 1, 1)
         elseif btn._style == "ghost" then
             UI.SetColor(bg, hover and COLOR.stone3 or COLOR.stone2, hover and 0.95 or 0.65)
@@ -778,6 +888,11 @@ function UI.Button(parent, width, height, label, style, onClick)
     btn.bg = bg
     btn.border = border
     btn.label = fs
+    function btn:SetStyle(nextStyle)
+        if self._style == nextStyle then return end
+        self._style = nextStyle
+        paint(false)
+    end
     function btn:SetSoftDisabled(dis)
         local nd = dis and true or false
         if self._disabled == nd then return end
@@ -810,50 +925,290 @@ function UI.Button(parent, width, height, label, style, onClick)
     return btn
 end
 
--- The family's red switch (32x18) used by UI.Toggle and Prices priority rows.
-function UI.Switch(parent, getVal, setVal)
+function UI.StylePlayback(button, running, resume, frameless, micro)
+    local c, L = COLOR, ns.L
+    if micro then
+        local icon = running and c.gold or c.ok
+        button:SetIcon(running and "pause" or "play")
+        button:SetPalette(c.stone3, frameless and 0 or 1, running and c.stone3 or c.ok, icon, icon, c.white,
+            frameless and 0 or running and 1 or 0.6)
+    elseif running then
+        button:SetAction("pause", L.BTN_PAUSE)
+        button:SetPalette(c.stone3, c.edge2, c.edge2, c.gold, c.text, c.gold, 0.8)
+    else
+        button:SetAction("play", resume and L.BTN_RESUME or L.BTN_START)
+        -- Green already means running. Red stays with warnings and confirmations.
+        button:SetPalette(c.stone3, c.edge2, c.ok, c.ok, c.white, c.ok, 0.6)
+    end
+    button:SetFrameless(frameless)
+end
+
+-- A price change or a new drop moves its own stack. Anchor a scrolled
+-- page to the first unchanged neighbour. Offset zero always follows the top.
+function UI.HoldLootPosition(items, rows, field, offset, seen)
+    for i = 1, #rows do
+        local row = rows[i]
+        local item = row[field]
+        if not item then break end
+        if (item.lastSerial or 0) <= seen and (item.totalValue or 0) == row._cVal then
+            if items[offset + i] == item then return offset end
+            local position = ns.Tracker.ItemPositions(items)[item]
+            if position then return position - i end
+        end
+    end
+    return offset
+end
+
+-- Both lists use the same two orders, with separate controls and scroll positions.
+function UI.LootSortButton(parent, withLabel, change)
+    local b = CreateFrame("Button", nil, parent)
+    local L = ns.L
+    b:SetSize(24, withLabel and 24 or 18)
+    b.ico = UI.Unsnap(b:CreateTexture(nil, "ARTWORK"))
+    b.ico:SetSize(14, 14)
+    b.ico:SetPoint("LEFT", 5, 0)
+    b.tint = COLOR.text3
+    if withLabel then
+        b.label = UI.Text(b, 12, COLOR.text2, "body")
+        b.label:SetPoint("LEFT", b.ico, "RIGHT", 4, 0)
+    end
+    function b:Sync(latest)
+        if self.latest == latest then return end
+        self.latest = latest
+        ns.Media.SetIcon(self.ico, latest and "sort-latest" or "sort-value")
+        UI.Tint(self.ico, self.hover and COLOR.white or self.tint)
+        if self.label then
+            ns.Media.SetText(self.label, latest and L.LOOT_BY_LATEST or L.LOOT_BY_VALUE)
+            local w = self.label:GetStringWidth()
+            self:SetWidth(28 + (ns.PlainNum(w) and w > 0 and math.ceil(w) or 104))
+        end
+    end
+    local function tip(self)
+        local t = _G.GameTooltip
+        if not t then return end
+        t:SetOwner(self, UI.TipAnchor(self))
+        t:ClearLines()
+        local gold, text = COLOR.gold, COLOR.text2
+        t:AddLine(self.latest and L.LOOT_BY_LATEST or L.LOOT_BY_VALUE, gold[1], gold[2], gold[3])
+        t:AddLine(self.latest and L.LOOT_SORT_TO_VALUE or L.LOOT_SORT_TO_LATEST, text[1], text[2], text[3], true)
+        t:Show()
+    end
+    b:SetScript("OnEnter", function(self)
+        self.hover = true
+        UI.Tint(self.ico, COLOR.white)
+        tip(self)
+    end)
+    b:SetScript("OnLeave", function(self)
+        self.hover = false
+        UI.Tint(self.ico, self.tint)
+        if _G.GameTooltip then _G.GameTooltip:Hide() end
+    end)
+    b:SetScript("OnClick", function(self)
+        change(not self.latest)
+        tip(self)
+    end)
+    return b
+end
+
+-- The rate can include grouping separators, /h and the estimate marker.
+-- Use one column width for the whole list, even when only one page has a peak.
+function UI.RateColumnWidth(peak, base)
+    if peak >= 999999.5 * 10000 then return 118 end
+    if peak >= 99999.5 * 10000 then return 90 end
+    return base
+end
+
+-- Grouping is optional, digits are not. Only large custom stacks need
+-- another measurement. All the amounts in these cells use whole units.
+function UI.TableNumber(fs, text)
+    if fs._farmSz == 12 then ns.Media.SetFont(fs, 13, "num") end
+    ns.Media.SetText(fs, text)
+    if #text < 10 or UI.TextWidth(fs) <= fs:GetWidth() then return end
+    ns.Media.SetFont(fs, 12, "num")
+    if UI.TextWidth(fs) > fs:GetWidth() then ns.Media.SetText(fs, (text:gsub("[.,]", ""))) end
+end
+
+-- Use one scale for both rates and across pages. No bar for a missing or negative rate.
+function UI.RateBar(row, field, value, ceiling, color, offset, inlineWidth)
+    local line = field.rate
+    if not value or value <= 0 or ceiling <= 0 then
+        if line then line:Hide(); field.track:Hide() end
+        return
+    end
+    if not line then
+        field.track = row:CreateTexture(nil, "BACKGROUND", nil, 2)
+        if inlineWidth then
+            field.track:SetPoint("RIGHT", field, "LEFT", -8, 0)
+            field.track:SetHeight(4)
+        else
+            field.track:SetPoint("TOPRIGHT", field, "RIGHT", 0, -offset)
+            field.track:SetSize(68, 2)
+        end
+        UI.SetColor(field.track, COLOR.edge)
+        line = row:CreateTexture(nil, "ARTWORK")
+        line:SetPoint("TOPLEFT", field.track, "TOPLEFT")
+        line:SetHeight(inlineWidth and 4 or 2)
+        UI.SetColor(line, color, 0.82)
+        field.rate = line
+    end
+    if inlineWidth then field.track:SetWidth(inlineWidth) end
+    line:SetWidth(math.max(1, math.floor((inlineWidth or 68) * value / ceiling + 0.5)))
+    field.track:Show()
+    line:Show()
+end
+
+-- Reuse the minimap disc for status dots and both ends of a switch.
+function UI.Disc(parent, size, layer)
+    local t = UI.Unsnap(parent:CreateTexture(nil, layer or "ARTWORK"))
+    t:SetSize(size, size)
+    ns.Media.SetIcon(t, "disc")
+    return t
+end
+
+function UI.Tint(texture, color, alpha)
+    texture:SetVertexColor(color[1], color[2], color[3], alpha or 1)
+end
+
+-- A soft reflection under text and icons.
+function UI.Sheen(parent, height, tint)
+    local t = parent:CreateTexture(nil, "BACKGROUND", nil, 2)
+    t:SetPoint("TOPLEFT", 1, -1)
+    t:SetPoint("TOPRIGHT", -1, -1)
+    t:SetHeight(height)
+    ns.Media.SetTex(t, ns.Media.SHEEN)
+    UI.Tint(t, tint or COLOR.white)
+    return t
+end
+
+-- A divider can light up to carry a state or an arrival. Color belongs in this
+-- crisp line. A soft glow behind text turns muddy, above all on a translucent tile.
+function UI.StateLine(parent)
+    local t = UI.Unsnap(parent:CreateTexture(nil, "OVERLAY", nil, 3))
+    ns.Media.SetTex(t, ns.Media.LIGHT)
+    t:SetSize(150, 1)
+    t:SetTexCoord(0.5, 1, 0.49, 0.51)
+    UI.Tint(t, COLOR.edge2, 0)
+    return t
+end
+
+function UI.EmptyArt(parent, label, size, gap, texture)
+    local art = UI.Unsnap(parent:CreateTexture(nil, "ARTWORK"))
+    ns.Media.SetTex(art, texture or ns.Media.CHEST)
+    art:SetSize(size, size)
+    art:SetPoint("BOTTOM", label, "TOP", 0, gap)
+    return art
+end
+
+-- A single glint on arrival. Leave the resting light in place when the
+-- native animation ends, including after a hide or an interrupted fade.
+function UI.ReflectOnce(texture)
+    if not texture.CreateAnimationGroup then return end
+    local group = texture._reflection
+    if not group then
+        texture:SetAlpha(0.52)
+        group = texture:CreateAnimationGroup()
+        local fade = group:CreateAnimation("Alpha")
+        fade:SetFromAlpha(1)
+        fade:SetToAlpha(0.52)
+        fade:SetDuration(0.72)
+        texture._reflection = group
+    else
+        group:Stop()
+    end
+    group:Play()
+end
+
+-- All list navigation uses the same bounds, including the last partial
+-- page. Keep the tooltip in sync when the wheel moves under an arrow.
+function UI.BindPages(up, down, step, size)
+    local pair = { up = up, down = down }
+    local function bind(button, direction)
+        local function leave()
+            if _G.GameTooltip and _G.GameTooltip:IsOwned(button) then _G.GameTooltip:Hide() end
+        end
+        local function tipForPage()
+            if button._disabled then leave(); return end
+            local tip = _G.GameTooltip
+            if not tip then return end
+            local L = ns.L
+            local first = math.max(0, math.min(pair.last, pair.offset + direction * size))
+            local total = pair.last + size
+            local where = size == 1 and (first + 1) .. " / " .. total
+                or L.LOOT_RANGE_FMT:format(first + 1, first + size, total)
+            tip:SetOwner(button, UI.TipAnchor(button))
+            tip:ClearLines()
+            UI.TipHeader(tip, direction < 0 and L.NAV_PREV or L.NAV_NEXT, COLOR.text, where, COLOR.text2)
+            if first > 0 and first < pair.last then
+                UI.TipHint(tip, L.TIP_KEY_RCLICK, direction < 0 and L.NAV_FIRST or L.NAV_LAST)
+            end
+            tip:Show()
+        end
+        button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        button:HookScript("OnEnter", tipForPage)
+        button:HookScript("OnLeave", leave)
+        button:HookScript("OnHide", leave)
+        button:SetScript("OnClick", function(self, mouse)
+            if not self._disabled then step(direction * (mouse == "RightButton" and pair.last or size)) end
+        end)
+        function button:SyncPage(blocked)
+            self:SetShown(pair.last > 0)
+            self:SetSoftDisabled(blocked)
+            if self._hovered then tipForPage() end
+        end
+    end
+    bind(up, -1)
+    bind(down, 1)
+    function pair:Sync(offset, last)
+        if self.offset == offset and self.last == last then return end
+        self.offset, self.last = offset, last
+        up:SyncPage(offset <= 0)
+        down:SyncPage(offset >= last)
+    end
+    return pair
+end
+
+-- List headers only allocate buttons when the first row overflows.
+function UI.PageSteps(parent, step, size, inset, y)
+    local up = UI.IconButton(parent, 24, "chevron-up", COLOR.text2, COLOR.white, nil, true)
+    local down = UI.IconButton(parent, 24, "chevron-down", COLOR.text2, COLOR.white, nil, true)
+    up:SetPoint("TOPRIGHT", -24 - (inset or 0), y or -1)
+    down:SetPoint("TOPRIGHT", -(inset or 0), y or -1)
+    return UI.BindPages(up, down, step, size)
+end
+
+function UI.Switch(parent, getVal, setVal, scope)
     local sw = CreateFrame("Button", nil, parent)
-    sw:SetSize(32, 18)
+    sw:SetSize(34, 20)
+    local left, right = UI.Disc(sw, 18, "BACKGROUND"), UI.Disc(sw, 18, "BACKGROUND")
+    left:SetPoint("LEFT", 0, 0)
+    right:SetPoint("RIGHT", 0, 0)
     local bg = sw:CreateTexture(nil, "BACKGROUND")
-    bg:SetAllPoints(sw)
-    local border = UI.Border(sw, COLOR.edge2, 1)
-    local knob = sw:CreateTexture(nil, "ARTWORK")
-    knob:SetSize(12, 12)
+    bg:SetPoint("TOPLEFT", left, "TOP", 0, 0)
+    bg:SetPoint("BOTTOMRIGHT", right, "BOTTOM", 0, 0)
+    local knob = UI.Disc(sw, 14)
 
     sw._hovered = false
     sw._disabled = false
-    sw._unavailable = false
 
     local function sync()
         local on = getVal() and true or false
-        if sw._syncInit and sw._syncOn == on and sw._syncDis == sw._disabled
-            and sw._syncUnavail == sw._unavailable and sw._syncHov == sw._hovered then
-            return
+        if sw._syncOn == on and sw._syncDis == sw._disabled
+            and sw._syncHov == sw._hovered and sw._syncMuted == sw._muted then return end
+        if sw._syncOn ~= on then
+            knob:ClearAllPoints()
+            knob:SetPoint("CENTER", on and right or left, "CENTER", 0, 0)
         end
-        sw._syncInit = true
-        sw._syncOn, sw._syncDis, sw._syncUnavail, sw._syncHov = on, sw._disabled, sw._unavailable, sw._hovered
+        sw._syncOn, sw._syncDis, sw._syncHov, sw._syncMuted = on, sw._disabled, sw._hovered, sw._muted
         sw:SetAlpha(sw._disabled and 0.42 or 1)
-        if sw._unavailable then
-            UI.SetColor(bg, COLOR.void, 0.72)
-            border:SetColor(COLOR.edge2, 0.50)
-            knob:ClearAllPoints()
-            knob:SetPoint("LEFT", sw, "LEFT", 3, 0)
-            UI.SetColor(knob, COLOR.textDim, 0.85)
-            return
-        end
-        if on then
-            UI.SetColor(bg, sw._hovered and COLOR.emberHover or COLOR.emberSol, 1)
-            border:SetColor(sw._hovered and COLOR.emberRim or COLOR.ember, 0.90)
-            knob:ClearAllPoints()
-            knob:SetPoint("RIGHT", sw, "RIGHT", -3, 0)
-            UI.SetColor(knob, COLOR.white, 1)
-        else
-            UI.SetColor(bg, COLOR.void, 1)
-            border:SetColor(sw._hovered and COLOR.text3 or COLOR.edge2, 0.95)
-            knob:ClearAllPoints()
-            knob:SetPoint("LEFT", sw, "LEFT", 3, 0)
-            UI.SetColor(knob, sw._hovered and COLOR.text or COLOR.text3, 1)
-        end
+        local track = on and (sw._hovered and COLOR.ember or COLOR.emberSol)
+            or (sw._hovered and COLOR.textDim or COLOR.edge2)
+        if sw._muted then track = sw._hovered and COLOR.textDim or on and COLOR.selected or COLOR.edge end
+        UI.SetColor(bg, track)
+        UI.Tint(left, track)
+        UI.Tint(right, track)
+        local ink = (on or sw._hovered) and COLOR.white or COLOR.text2
+        if sw._muted and not sw._hovered then ink = COLOR.text3 end
+        UI.Tint(knob, ink)
     end
 
     local function flip()
@@ -862,13 +1217,10 @@ function UI.Switch(parent, getVal, setVal)
         sync()
     end
 
-    sw:SetScript("OnClick", flip)
+    UI.RowClick(sw, scope, flip)
     sw:SetScript("OnEnter", function() sw._hovered = true; sync() end)
     sw:SetScript("OnLeave", function() sw._hovered = false; sync() end)
-    function sw:Sync() sync() end
-    function sw:SetHovered(h) self._hovered = h and true or false; sync() end
-    function sw:SetSoftDisabled(dis) self._disabled = dis and true or false; sync() end
-    function sw:SetUnavailable(unavail) self._unavailable = unavail and true or false; sync() end
+    function sw:Sync(muted) self._muted = muted; sync() end
     sync()
     return sw
 end
@@ -877,8 +1229,8 @@ end
 UI.ROW_H, UI.BOX_PAD = 34, 12
 
 -- Small spaced caps over a box: HIVE's own words only.
-function UI.Caption(parent, text, color)
-    local fs = UI.Text(parent, 12, color or COLOR.text3, "section")
+function UI.Caption(parent, text, color, size)
+    local fs = UI.Text(parent, size or 12, color or COLOR.text2, "section")
     fs:SetJustifyH("LEFT")
     fs:SetWordWrap(false)
     fs:SetText(ns.Upper(text or ""))
@@ -890,7 +1242,7 @@ function UI.Box(parent, x, y, width, title)
     local box = CreateFrame("Frame", nil, parent)
     box:SetPoint("TOPLEFT", x, y - (title and 20 or 0))
     box:SetSize(width, 2)
-    UI.Slab(box, COLOR.night, 1, COLOR.edge)
+    UI.Panel(box)
     if title then
         box.caption = UI.Caption(parent, title)
         box.caption:SetPoint("BOTTOMLEFT", box, "TOPLEFT", 0, 6)
@@ -903,7 +1255,7 @@ function UI.Box(parent, x, y, width, title)
             local line = self:CreateTexture(nil, "ARTWORK")
             line:SetPoint("TOPLEFT", UI.BOX_PAD, -self.used)
             line:SetSize(self.inner, 1)
-            UI.SetColor(line, COLOR.edge, 0.70)
+            UI.SetColor(line, COLOR.edge, 0.54)
             self.lines[#self.lines + 1] = line
         end
         row:ClearAllPoints()
@@ -937,25 +1289,13 @@ function UI.Box(parent, x, y, width, title)
     return box
 end
 
--- The same frame around content that is placed freely: from `top` units below the parent's upper edge.
-function UI.Panel(parent, top)
-    local px, y = UI.Pixel(parent), -(top or 0)
+-- Adjacent groups share the page background as their gutter. Only
+-- floating windows need an outline against the game world.
+function UI.Panel(parent, top, color)
     local bg = parent:CreateTexture(nil, "BACKGROUND", nil, -1)
-    bg:SetPoint("TOPLEFT", 0, y)
+    bg:SetPoint("TOPLEFT", 0, -(top or 0))
     bg:SetPoint("BOTTOMRIGHT", 0, 0)
-    UI.SetColor(bg, COLOR.night, 1)
-    local function edge(a, ax, ay, b, bx, by, w, h)
-        local t = parent:CreateTexture(nil, "BORDER")
-        t:SetPoint(a, ax, ay)
-        t:SetPoint(b, bx, by)
-        if w then t:SetWidth(w) end
-        if h then t:SetHeight(h) end
-        UI.SetColor(t, COLOR.edge, 1)
-    end
-    edge("TOPLEFT", 0, y, "TOPRIGHT", 0, y, nil, px)
-    edge("BOTTOMLEFT", 0, 0, "BOTTOMRIGHT", 0, 0, nil, px)
-    edge("TOPLEFT", 0, y, "BOTTOMLEFT", 0, 0, px)
-    edge("TOPRIGHT", 0, y, "BOTTOMRIGHT", 0, 0, px)
+    UI.SetColor(bg, color or COLOR.stone, 1)
     return bg
 end
 
@@ -994,12 +1334,6 @@ function UI.Toggle(parent, width, label, subtext, getVal, setVal, rowHeight)
     lbl:SetText(label)
     row.label = lbl
 
-    local noteFs = UI.Hint(row, 12)
-    noteFs:SetPoint("RIGHT", sw, "LEFT", -8, 0)
-    noteFs:SetJustifyH("RIGHT")
-    noteFs:Hide()
-    row.noteFs = noteFs
-
     if subtext then
         local sub = UI.Text(row, 12, COLOR.text3, "body")
         sub:SetPoint("LEFT", row, "LEFT", 0, -9)
@@ -1016,8 +1350,7 @@ function UI.Toggle(parent, width, label, subtext, getVal, setVal, rowHeight)
     local function sync()
         local dis = row._disabled
         local hov = hovered and not dis
-        sw:SetSoftDisabled(dis)
-        sw:SetHovered(hov)
+        sw._disabled, sw._hovered = dis, hov
         sw:Sync()
         if syncInit and syncDis == dis and syncHov == hov then return end
         syncInit, syncDis, syncHov = true, dis, hov
@@ -1065,12 +1398,18 @@ function UI.Toggle(parent, width, label, subtext, getVal, setVal, rowHeight)
         if self._note == norm then return end
         self._note = norm
         if norm then
-            noteFs:SetText(norm)
+            if not self.noteFs then
+                self.noteFs = UI.Hint(self, 12)
+                self.noteFs:SetPoint("RIGHT", sw, "LEFT", -8, 0)
+                self.noteFs:SetJustifyH("RIGHT")
+            end
+            local noteFs = self.noteFs
+            ns.Media.SetText(noteFs, norm)
             noteFs:Show()
             local nw = noteFs.GetStringWidth and noteFs:GetStringWidth() or (#norm * 6.5)
             lbl:SetWidth(math.max(80, width - INSET - math.ceil(nw) - 12))
         else
-            noteFs:Hide()
+            self.noteFs:Hide()
             lbl:SetWidth(width - INSET)
         end
     end
@@ -1079,11 +1418,11 @@ function UI.Toggle(parent, width, label, subtext, getVal, setVal, rowHeight)
 end
 
 -- Segments are sized by their label width (never clipped), spare space is shared evenly.
--- One frame around them all; the chosen one stands free in it with a 2px red underline.
+-- Keep the red underline exclusive to page navigation.
 function UI.Segmented(parent, width, height, options, getVal, setVal)
     local box = CreateFrame("Frame", nil, parent)
     box:SetSize(width, height)
-    UI.Slab(box, COLOR.void, 1, COLOR.edge)
+    UI.Panel(box, 0, COLOR.night)
     local buttons = {}
     local n = #options
     local inner = width - 2
@@ -1101,10 +1440,10 @@ function UI.Segmented(parent, width, height, options, getVal, setVal)
             local b = buttons[i]
             local active = (options[i].value == cur)
             local isHov = (hov == i)
-            UI.SetColor(b.bg, active and COLOR.stone3 or COLOR.stone2, active and 1 or (isHov and 0.65 or 0))
-            b.ul:SetShown(active)
+            UI.SetColor(b.bg, active and COLOR.selected or COLOR.stone3, active and 1 or (isHov and 0.65 or 0))
             local tc = active and COLOR.white or (isHov and COLOR.text or COLOR.text2)
             b.fs:SetTextColor(tc[1], tc[2], tc[3], 1)
+            if b.icon then UI.Tint(b.icon, active and COLOR.white or COLOR.text3) end
         end
     end
 
@@ -1113,24 +1452,22 @@ function UI.Segmented(parent, width, height, options, getVal, setVal)
         local opt = options[i]
         local b = CreateFrame("Button", nil, box)
         b.bg = b:CreateTexture(nil, "BACKGROUND")
-        b.bg:SetPoint("TOPLEFT", 2, -2)
-        b.bg:SetPoint("BOTTOMRIGHT", -2, 2)
-        b.ul = b:CreateTexture(nil, "ARTWORK")
-        b.ul:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 2, 2)
-        b.ul:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -2, 2)
-        b.ul:SetHeight(2)
-        UI.SetColor(b.ul, COLOR.ember, 1)
-        b.ul:Hide()
-
+        b.bg:SetPoint("TOPLEFT", 1, -1)
+        b.bg:SetPoint("BOTTOMRIGHT", -1, 1)
         b.fs = UI.Text(b, height < 22 and 12 or 13, COLOR.text2, "strong")
         b.fs:SetText(opt.label)
-        local extraDot = 0
-        if opt.dotColor then
+        local extra = 0
+        if opt.icon then
+            b.icon = UI.Unsnap(b:CreateTexture(nil, "ARTWORK"))
+            b.icon:SetSize(16, 16)
+            ns.Media.SetIcon(b.icon, opt.icon)
+            extra = 22
+        elseif opt.dotColor then
             local dot = b:CreateTexture(nil, "ARTWORK")
             dot:SetSize(6, 6)
             UI.SetColor(dot, opt.dotColor, 1)
             b.dot = dot
-            extraDot = 10
+            extra = 10
         end
         b:SetScript("OnClick", function()
             if box._disabled then return end
@@ -1145,7 +1482,7 @@ function UI.Segmented(parent, width, height, options, getVal, setVal)
         end)
         local tw = b.fs.GetStringWidth and b.fs:GetStringWidth() or 0
         if not ns.PlainNum(tw) or tw <= 0 then tw = #tostring(opt.label or "") * 7 end
-        natural[i] = math.ceil(tw) + 14 + extraDot
+        natural[i] = math.ceil(tw) + 14 + extra
         total = total + natural[i]
         buttons[i] = b
     end
@@ -1162,7 +1499,10 @@ function UI.Segmented(parent, width, height, options, getVal, setVal)
         local b = buttons[i]
         b:SetSize(w, height - 2)
         b:SetPoint("LEFT", box, "LEFT", x, 0)
-        if b.dot then
+        if b.icon then
+            b.fs:SetPoint("CENTER", 11, 0)
+            b.icon:SetPoint("RIGHT", b.fs, "LEFT", -6, 0)
+        elseif b.dot then
             local tw = b.fs.GetStringWidth and b.fs:GetStringWidth() or (#tostring(options[i].label or "") * 6.5)
             local span = 6 + 5 + math.ceil(tw)
             local ox = math.max(4, math.floor((w - span) / 2))
@@ -1183,131 +1523,145 @@ function UI.Segmented(parent, width, height, options, getVal, setVal)
     return box
 end
 
-function UI.Slider(parent, width, label, minV, maxV, step, fmtVal, getVal, setVal, defaultVal)
+-- Work in whole percentage points, including the native slider's step and
+-- bounds. Only the settings layer stores fractions.
+function UI.PercentSlider(parent, width, label, minV, maxV, defaultVal, getVal, setVal, fmtVal)
+    local step, thumbSize = 5, 16
     local row = CreateFrame("Frame", nil, parent)
     row:SetSize(width, 38)
+    row._disabled = false
 
     local lbl = UI.Text(row, 13, COLOR.text, "body")
     lbl:SetPoint("TOPLEFT", 0, 0)
-    lbl:SetText(label)
+    ns.Media.SetText(lbl, label)
 
-    local valFs = UI.Text(row, 13, COLOR.text, "num")
-    valFs:SetPoint("TOPRIGHT", 0, 0)
+    local reset = CreateFrame("Button", nil, row)
+    reset:SetPoint("TOPRIGHT", 0, 2)
+    reset:SetHeight(20)
+    local valFs = UI.Text(reset, 13, COLOR.text, "num")
+    valFs:SetPoint("TOPRIGHT", 0, -2)
+    local icon = UI.Unsnap(reset:CreateTexture(nil, "ARTWORK"))
+    icon:SetSize(14, 14)
+    icon:SetPoint("RIGHT", valFs, "LEFT", -5, 0)
+    ns.Media.SetIcon(icon, "reset")
+    row.reset, row.value, row.resetIcon = reset, valFs, icon
 
     local sl = CreateFrame("Slider", nil, row)
-    sl:EnableMouse(true)
+    row.slider = sl
     sl:SetPoint("TOPLEFT", 0, -18)
     sl:SetPoint("TOPRIGHT", 0, -18)
-    sl:SetHeight(14)
+    sl:SetHeight(16)
     sl:SetOrientation("HORIZONTAL")
     sl:SetMinMaxValues(minV, maxV)
-    if sl.SetValueStep then sl:SetValueStep(step) end
-    if sl.SetObeyStepOnDrag then sl:SetObeyStepOnDrag(true) end
+    sl:SetValueStep(step)
+    sl:SetObeyStepOnDrag(true)
 
+    local function position(v)
+        return thumbSize / 2 + (width - thumbSize) * (v - minV) / (maxV - minV)
+    end
     local track = sl:CreateTexture(nil, "BACKGROUND")
     track:SetHeight(4)
     track:SetPoint("LEFT", sl, "LEFT", 0, 0)
     track:SetPoint("RIGHT", sl, "RIGHT", 0, 0)
-    UI.SetColor(track, COLOR.void, 1)
-
-    local trackTop = sl:CreateTexture(nil, "BACKGROUND", nil, 1)
-    trackTop:SetHeight(1)
-    trackTop:SetPoint("BOTTOMLEFT", track, "TOPLEFT", 0, 0)
-    trackTop:SetPoint("BOTTOMRIGHT", track, "TOPRIGHT", 0, 0)
-    UI.SetColor(trackTop, COLOR.edge, 0.85)
-
-    local trackBot = sl:CreateTexture(nil, "BACKGROUND", nil, 1)
-    trackBot:SetHeight(1)
-    trackBot:SetPoint("TOPLEFT", track, "BOTTOMLEFT", 0, 0)
-    trackBot:SetPoint("TOPRIGHT", track, "BOTTOMRIGHT", 0, 0)
-    UI.SetColor(trackBot, COLOR.edge, 0.85)
-
-    if defaultVal and maxV > minV then
-        local dpct = math.max(0, math.min(1, (defaultVal - minV) / (maxV - minV)))
-        local tick = sl:CreateTexture(nil, "BORDER")
-        tick:SetSize(1, 8)
-        tick:SetPoint("CENTER", track, "LEFT", math.floor(width * dpct + 0.5), 0)
-        UI.SetColor(tick, COLOR.edge2, 1)
-    end
+    UI.SetColor(track, COLOR.edge2)
 
     local fill = sl:CreateTexture(nil, "ARTWORK")
     fill:SetHeight(4)
     fill:SetPoint("LEFT", track, "LEFT", 0, 0)
-    UI.SetColor(fill, COLOR.ember, 1)
 
-    local thumb = sl:CreateTexture(nil, "OVERLAY")
-    thumb:SetSize(10, 14)
-    UI.SetColor(thumb, COLOR.white, 1)
-    if sl.SetThumbTexture then sl:SetThumbTexture(thumb) end
+    local tick = sl:CreateTexture(nil, "ARTWORK", nil, 1)
+    tick:SetSize(1, 10)
+    tick:SetPoint("CENTER", track, "LEFT", math.floor(position(defaultVal) + 0.5), 0)
+    UI.SetColor(tick, COLOR.text3)
 
-    local updating = false
-    row._disabled = false
-    row._hovered = false
-    row._overrideText = nil
+    local thumb = UI.Disc(sl, thumbSize, "OVERLAY")
+    UI.Tint(thumb, COLOR.white)
+    sl:SetThumbTexture(thumb)
 
+    local lastV, lastDis, lastOvr, updating, hovered
     local function paintChrome()
-        row:SetAlpha(row._disabled and 0.42 or 1)
-        sl:EnableMouse(not row._disabled)
-        if row._disabled then
-            UI.SetColor(fill, COLOR.edge2, 1)
-            valFs:SetTextColor(COLOR.textDim[1], COLOR.textDim[2], COLOR.textDim[3], 1)
-        else
-            UI.SetColor(fill, row._hovered and COLOR.emberRim or COLOR.ember, 1)
-            local vc = row._hovered and COLOR.white or COLOR.text2
-            valFs:SetTextColor(vc[1], vc[2], vc[3], 1)
-        end
+        local disabled = row._disabled
+        local color = disabled and COLOR.textDim or hovered and COLOR.white or COLOR.text2
+        valFs:SetTextColor(color[1], color[2], color[3], 1)
+        UI.Tint(icon, hovered == reset and COLOR.white or COLOR.text3)
+        UI.SetColor(fill, disabled and COLOR.edge2 or hovered == sl and COLOR.emberRim or COLOR.ember)
     end
-
-    local function paintFill(v)
-        local pct = (maxV > minV) and ((v - minV) / (maxV - minV)) or 0
-        pct = math.max(0, math.min(1, pct))
-        fill:SetWidth(math.max(1, width * pct))
-        if row._disabled and row._overrideText then
-            valFs:SetText(row._overrideText)
-        else
-            valFs:SetText(fmtVal and fmtVal(v) or tostring(v))
-        end
+    local function paintValue(v)
+        fill:SetWidth(position(v))
+        local text = row._disabled and row._overrideText or fmtVal and fmtVal(v) or ("%d%%"):format(v)
+        ns.Media.SetText(valFs, text)
+        local changed = not row._disabled and v ~= defaultVal
+        icon:SetShown(changed)
+        reset:SetWidth(math.max(48, UI.TextWidth(valFs) + (changed and 24 or 6)))
     end
-
-    local lastV, lastDis, lastHov, lastOvr = nil, nil, nil, nil
-    local syncInit = false
-
-    sl:SetScript("OnEnter", function() row._hovered = true; lastHov = true; paintChrome() end)
-    sl:SetScript("OnLeave", function() row._hovered = false; lastHov = false; paintChrome() end)
+    local function enter(self)
+        if row._disabled then return end
+        hovered = self
+        paintChrome()
+        local tip = self == reset and _G.GameTooltip
+        if not tip then return end
+        tip:SetOwner(self, UI.TipAnchor(self))
+        tip:ClearLines()
+        UI.TipHeader(tip, label, COLOR.text)
+        UI.TipHint(tip, ns.L.TIP_KEY_WHEEL, ("±%d%%"):format(step))
+        UI.TipHint(tip, ns.L.TIP_KEY_LCLICK, ns.L.SLIDER_RESET:format(defaultVal))
+        tip:Show()
+    end
+    local function leave(self)
+        if hovered ~= self then return end
+        hovered = nil
+        paintChrome()
+        local tip = _G.GameTooltip
+        if tip and tip:IsOwned(self) then tip:Hide() end
+    end
+    local function change(v)
+        if row._disabled or not row:IsVisible() then return end
+        v = math.max(minV, math.min(maxV, v))
+        if v ~= lastV then sl:SetValue(v) end
+    end
+    local function wheel(_, delta)
+        if not ns.PlainNum(delta) or delta == 0 then return end
+        local index = (lastV - minV) / step
+        change(minV + (delta > 0 and math.floor(index) + 1 or math.ceil(index) - 1) * step)
+    end
+    for _, control in ipairs({ sl, reset }) do
+        control:SetScript("OnEnter", enter)
+        control:SetScript("OnLeave", leave)
+        control:SetScript("OnHide", leave)
+        control:SetScript("OnMouseWheel", wheel)
+    end
+    reset:SetScript("OnClick", function() change(defaultVal) end)
     sl:SetScript("OnValueChanged", function(_, v)
-        if updating or row._disabled then return end
+        if updating or row._disabled or not ns.PlainNum(v) or not row:IsVisible() then return end
         local snapped = math.floor((v - minV) / step + 0.5) * step + minV
         snapped = math.max(minV, math.min(maxV, snapped))
+        if snapped == lastV then return end
         lastV = snapped
-        paintFill(snapped)
-        setVal(snapped)
+        paintValue(snapped)
+        setVal(snapped / 100)
     end)
 
     function row:Sync()
-        local v = getVal()
-        local dis, hov, ovr = self._disabled, self._hovered, self._overrideText
-        if syncInit and v == lastV and dis == lastDis and hov == lastHov and ovr == lastOvr then
-            return
-        end
-        syncInit = true
-        local needVal = (v ~= lastV) or (dis ~= lastDis) or (ovr ~= lastOvr)
-        local needChrome = (dis ~= lastDis) or (hov ~= lastHov) or (lastDis == nil)
-        lastV, lastDis, lastHov, lastOvr = v, dis, hov, ovr
-        updating = true
-        if needVal then
-            sl:SetValue(v)
-            paintFill(v)
-        end
-        if needChrome then
+        local v = math.floor(getVal() * 100 + 0.5)
+        local dis, ovr = self._disabled, self._overrideText
+        if v == lastV and dis == lastDis and ovr == lastOvr then return end
+        if dis ~= lastDis then
+            if dis and hovered then leave(hovered) end
+            self:SetAlpha(dis and 0.42 or 1)
+            sl:EnableMouse(not dis)
+            sl:EnableMouseWheel(not dis)
+            reset:EnableMouse(not dis)
+            reset:EnableMouseWheel(not dis)
             paintChrome()
         end
+        lastV, lastDis, lastOvr = v, dis, ovr
+        updating = true
+        sl:SetValue(v)
         updating = false
+        paintValue(v)
     end
     function row:SetSoftDisabled(dis, overrideText)
-        local nd = dis and true or false
-        if self._disabled == nd and self._overrideText == overrideText then return end
-        self._disabled = nd
-        self._overrideText = overrideText
+        self._disabled, self._overrideText = dis and true or false, overrideText
         self:Sync()
     end
     row:Sync()

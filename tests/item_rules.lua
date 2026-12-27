@@ -96,7 +96,7 @@ return function(test, eq, boot)
                 end
             end
 
-            -- 1. Clam initially inflated at 1g 90s * 3 = 5g 70s; Right-click -> 0g ignores it cleanly!
+            -- 1. A typed zero is a draft. The zero shortcut saves with a single click.
             local clamRow = rowFor(7973)
             assert(clamRow)
             eq(clamRow._entry.totalValue, 57000)
@@ -104,8 +104,18 @@ return function(test, eq, boot)
             local pop = e.HIVEFarmItemPriceMenu
             assert(pop and pop:IsShown(), locale .. ": right-click opens popover")
             assert(e.HIVEFarmItemPriceCatcher:IsShown(), locale .. ": dismiss catcher active")
+            pop.customInput:SetText("0")
+            pop.customInput._scripts.OnTextChanged(pop.customInput)
+            eq(pop.customPreview:GetText(), L.RULE_MODE_IGNORE)
+            eq(pop.scope:GetText(), L.RULE_UNIT_SCOPE)
+            eq(clamRow._entry.totalValue, 57000)
+            eq(n.Prices.GetItemRule(7973), nil)
+            pop.customInput._scripts.OnEscapePressed(pop.customInput)
+            eq(n.Prices.GetItemRule(7973), nil)
+            clamRow:Click("RightButton")
             pop.zeroBtn:Click()
-            eq(pop:IsShown(), false, locale .. ": 0g closes popover")
+            eq(pop:IsShown(), false, locale .. ": 0g saves and closes the popover")
+            eq(n.Prices.GetItemRule(7973).copper, 0)
             clamRow = rowFor(7973)
             eq(clamRow._entry.unitValue, 0)
             eq(clamRow._entry.totalValue, 0)
@@ -127,9 +137,14 @@ return function(test, eq, boot)
             -- 3. Cloth: set custom price 2g 50s via EditBox (no 5% AH cut, counted as estimate, protected at merchant!)
             local clothRow = rowFor(4338)
             clothRow:Click("RightButton")
+            eq(pop.customDot:IsShown(), false)
+            pop.customChoice:Click()
+            eq(pop.customInput:HasFocus(), true)
+            eq(pop.customDot:IsShown(), false, "focus alone does not set a price")
             pop.customInput:SetText("2,5")
             pop.customInput._scripts.OnTextChanged(pop.customInput)
             eq(pop.applyBtn._disabled, false)
+            eq(pop.customPreview:GetText(), "2 × 2g 50s = 5g")
             pop.applyBtn:Click()
             clothRow = rowFor(4338)
             eq(clothRow._entry.unitValue, 25000, locale .. ": custom price uses exact entered copper without 5% cut")
@@ -147,6 +162,8 @@ return function(test, eq, boot)
 
             -- 4. Cloth: switch to Vendor valuation-only -> values at 2s 50c (Safe gold), STILL NOT auto-sold at merchant!
             clothRow:Click("RightButton")
+            eq(pop.customDot:IsShown(), true)
+            eq(pop.optVendor.dot:IsShown(), false)
             pop.optVendor:Click()
             clothRow = rowFor(4338)
             eq(clothRow._entry.unitValue, 250)
@@ -187,6 +204,243 @@ return function(test, eq, boot)
         end
     end)
 
+    test("A price rule cannot move under a held click, even when a name loads or the list scrolls", function()
+        for _, change in ipairs({ "name", "scroll" }) do
+            for _, button in ipairs({ "edit", "delete" }) do
+                local e, n = boot()
+                assert(n.Prices.SetItemRule(7973, nil, "custom", 200))
+                assert(n.Prices.SetItemRule(12811, nil, "custom", 400, false, { name = "Righteous Orb" }))
+                if change == "scroll" then
+                    for i = 1, 8 do
+                        assert(n.Prices.SetItemRule(20000 + i, nil, "custom", 100, false, { name = "Test " .. i }))
+                    end
+                end
+                n.Window.ShowItemRules()
+                local p = find(e, "dropZone")
+                local row = p.rows[1]
+                eq(row._rule.id, 7973)
+                local target = button == "edit" and row or row.del
+                if target._scripts.OnMouseDown then target._scripts.OnMouseDown(target, "LeftButton") end
+                if change == "scroll" then
+                    row._parent._scripts.OnMouseWheel(row._parent, -1)
+                else
+                    e.state.items[7973] = { id = 7973, name = "Zesty Clam", quality = 1, icon = 134433, sellPrice = 500 }
+                    e.FireEvent("ITEM_DATA_LOAD_RESULT", 7973, true)
+                end
+                eq(row._rule.id, 12811)
+                target:Click()
+                eq(e.HIVEFarmItemPriceMenu, nil)
+                assert(n.Prices.GetItemRule(7973))
+                assert(n.Prices.GetItemRule(12811))
+                target._scripts.OnMouseDown(target, "LeftButton")
+                n.Window.Refresh()
+                target:Click()
+                if button == "edit" then eq(e.HIVEFarmItemPriceMenu._target.id, 12811)
+                else eq(n.Prices.GetItemRule(12811), nil) end
+                assert(n.Prices.GetItemRule(7973))
+                eq(next(n.Diagnostics), nil)
+            end
+        end
+    end)
+
+    test("An open price draft keeps its item and typed amount when metadata replaces a placeholder", function()
+        local e, n = boot()
+        assert(n.Prices.SetItemRule(7973, nil, "custom", 200))
+        assert(n.Prices.SetItemRule(12811, nil, "custom", 400, false, { name = "Righteous Orb" }))
+        n.Window.ShowItemRules()
+        local row = find(e, "dropZone").rows[1]
+        row:Click()
+        local menu = e.HIVEFarmItemPriceMenu
+        menu.customChoice:Click()
+        menu.customInput:SetText("17s")
+        menu.customInput._scripts.OnTextChanged(menu.customInput)
+        e.state.items[7973] = { id = 7973, name = "Zesty Clam", quality = 2,
+            icon = 134433, sellPrice = 500, classID = 15, bindType = 0 }
+        e.FireEvent("GET_ITEM_INFO_RECEIVED", 7973, true)
+        eq(row._rule.id, 12811)
+        eq(menu._target.id, 7973)
+        eq(menu.title:GetText(), "Zesty Clam")
+        eq(menu.icon:GetTexture(), 134433)
+        eq(menu._target.quality, 2)
+        eq(menu._target.sellPrice, 500)
+        eq(menu.customInput:GetText(), "17s")
+        assert(menu.customInput:HasFocus())
+        menu.customInput._scripts.OnEnterPressed(menu.customInput)
+        eq(n.Prices.GetItemRule(7973).copper, 1700)
+        eq(n.Prices.GetItemRule(12811).copper, 400)
+        eq(next(n.Diagnostics), nil)
+    end)
+
+    test("Enter releases the keyboard unless the typed price needs a correction", function()
+        local e, n = boot()
+        e.state.items[7973] = { id = 7973, name = "Clam", quality = 1, icon = 134433, sellPrice = 500, classID = 15, bindType = 0 }
+        assert(n.Prices.SetItemRule(7973, nil, "custom", 400))
+        n.Window.ShowItemRules()
+        find(e, "dropZone").rows[1]:Click()
+        local menu = e.HIVEFarmItemPriceMenu
+        local edit = menu.customInput
+        for text, stays in pairs({ [""] = false, ["4s"] = false, ["abc"] = true }) do
+            edit:SetFocus()
+            edit:SetText(text)
+            edit._scripts.OnTextChanged(edit)
+            edit._scripts.OnEnterPressed(edit)
+            eq(edit:HasFocus() and true or false, stays, "Enter on '" .. text .. "'")
+            eq(n.Prices.GetItemRule(7973).copper, 400)
+        end
+    end)
+
+    test("A suffix draft keeps the exact sword when a base item arrives first", function()
+        local e, n = boot()
+        local link = "|cff1eff00|Hitem:15215::::::-18::60:::::::|h[Sword of the Bear]|h|r"
+        local key = n.Tracker.ItemKey(link)
+        eq(key, "item:15215:-18")
+        assert(n.Prices.SetItemRule(15215, key, "custom", 200, false,
+            { name = "Sword of the Bear", icon = 135274, quality = 2, link = link }))
+        n.Window.ShowItemRules()
+        local row = find(e, "dropZone").rows[1]
+        row:Click()
+        local menu = e.HIVEFarmItemPriceMenu
+        menu.customChoice:Click()
+        menu.customInput:SetText("17s")
+        menu.customInput._scripts.OnTextChanged(menu.customInput)
+        e.state.items[15215] = { id = 15215, name = "Sword", icon = 134400,
+            link = "|cff1eff00|Hitem:15215::::::::60:::::::|h[Sword]|h|r",
+            quality = 1, sellPrice = 8000, bindType = 2, classID = 2 }
+        e.FireEvent("GET_ITEM_INFO_RECEIVED", 15215, true)
+        eq(row._rule.name, "Sword of the Bear")
+        eq(row._rule.link, link)
+        eq(menu.title:GetText(), "Sword of the Bear")
+        eq(menu.icon:GetTexture(), 135274)
+        eq(menu._target.quality, 2)
+        menu.customInput._scripts.OnEnterPressed(menu.customInput)
+        local rule = n.Prices.GetItemRule(15215, key)
+        eq(rule.copper, 1700)
+        eq(rule.link, link)
+        eq(rule.name, "Sword of the Bear")
+        eq(n.Prices.GetItemRule(15215), nil)
+        e.state.items[15215].link, e.state.items[15215].name = link, "Schwert des Bären"
+        e.FireEvent("GET_ITEM_INFO_RECEIVED", 15215, true)
+        eq(row._rule.name, "Schwert des Bären")
+        eq(next(n.Diagnostics), nil)
+    end)
+
+    test("Rule drops preview only the current item, including late data, without consuming a cancelled drag", function()
+        for _, locale in ipairs({ "deDE", "enUS", "koKR" }) do
+            local e, n = boot({ locale = locale })
+            n.HandleSlash("price")
+            local p = assert(find(e, "dropZone"))
+            local drop = p.dropZone
+            local link = "|cffffffff|Hitem:4338::::::::60:::::::|h[Cloth]|h|r"
+            local kind, id, item = "item", 4338, link
+            local cleared, markets, loads, lists = 0, 0, 0, 0
+            e.GetCursorInfo = function() return kind, id, item end
+            e.ClearCursor = function() cleared = cleared + 1 end
+            local getMarket, getMeta, getList = n.Prices.GetMarketPreview, n.Prices.GetItemMeta, n.Prices.ListItemRules
+            n.Prices.GetMarketPreview = function(...) markets = markets + 1; return getMarket(...) end
+            n.Prices.GetItemMeta = function(...) loads = loads + 1; return getMeta(...) end
+            n.Prices.ListItemRules = function(...) lists = lists + 1; return getList(...) end
+            eq(drop:GetHeight(), 387)
+            eq(drop.preview, nil)
+            drop._scripts.OnEnter(drop)
+            eq(drop.itemID, 4338)
+            eq(drop._events.CURSOR_CHANGED, true)
+            eq(drop.preview, nil)
+            local first = loads
+            e.FireEvent("ITEM_DATA_LOAD_RESULT", 4338, false)
+            e.FireEvent("GET_ITEM_INFO_RECEIVED", 99, true)
+            eq(loads, first, "failed and unrelated loads do not retry")
+            e.state.items[4338] = { id = 4338, name = "Cloth", link = link, quality = 1,
+                icon = 132892, sellPrice = 250, bindType = 0, classID = 7 }
+            e.FireEvent("GET_ITEM_INFO_RECEIVED", 4338, true)
+            eq(drop.lbl:GetText(), "Cloth")
+            eq(drop.preview:GetTexture(), 132892)
+            eq(drop.art:IsShown(), false)
+            eq(lists, 0)
+            eq(markets, 0)
+            kind = nil
+            e.FireEvent("CURSOR_CHANGED", true)
+            eq(drop._events.CURSOR_CHANGED, nil)
+            eq(drop.art:IsShown(), true)
+            eq(drop.preview.keyline:IsShown(), false)
+            eq(drop.lbl:GetText(), n.L.RULES_DROP_HINT)
+
+            kind = "item"
+            drop._scripts.OnEnter(drop)
+            e.state.combat = true
+            e.FireEvent("PLAYER_REGEN_DISABLED")
+            drop._scripts.OnReceiveDrag(drop)
+            eq(drop.itemID, nil)
+            eq(drop._events.CURSOR_CHANGED, nil)
+            e.state.combat = false
+            e.FireEvent("PLAYER_REGEN_ENABLED")
+            drop._scripts.OnEnter(drop)
+            id, item = 7973, "item:7973:0"
+            drop:Click()
+            eq(drop.itemID, 7973, "change after the preview requires a fresh drop")
+            drop._scripts.OnLeave(drop)
+            eq(drop._events.CURSOR_CHANGED, nil)
+            id, item = 4338, link
+            drop._scripts.OnEnter(drop)
+            p:Hide()
+            eq(drop._events.CURSOR_CHANGED, nil)
+            drop:Click()
+            p:Show()
+            eq(cleared, 0)
+            eq(n.Prices.CountItemRules(), 0)
+            eq(e.HIVEFarmItemPriceMenu, nil)
+            drop._scripts.OnEnter(drop)
+            drop._scripts.OnReceiveDrag(drop)
+            eq(cleared, 1)
+            eq(drop._events.CURSOR_CHANGED, nil)
+            local menu = e.HIVEFarmItemPriceMenu
+            eq(menu._target.id, 4338)
+            eq(n.Prices.CountItemRules(), 0)
+            local before = markets
+            e.FireEvent("ITEM_DATA_LOAD_RESULT", 99, true)
+            eq(markets, before, "the menu ignores other items")
+            menu.optVendor:Click()
+            eq(n.Prices.GetItemRule(4338).mode, "vendor")
+            eq(drop:GetHeight(), 34)
+            local saved = lists
+            e.FireEvent("GET_ITEM_INFO_RECEIVED", 99, true)
+            eq(lists, saved, "existing rules ignore unrelated item loads")
+            e.FireEvent("ITEM_DATA_LOAD_RESULT", 4338, true)
+            eq(lists, saved + 1)
+            drop._scripts.OnEnter(drop)
+            eq(drop.preview:GetHeight(), 22)
+            drop._scripts.OnLeave(drop)
+            p.rows[1].del:Click()
+            eq(drop:GetHeight(), 387)
+            eq(drop.art:IsShown(), true)
+        end
+    end)
+
+    test("Unknown, secret and conflicting cursor data never open the rules menu or clear the cursor", function()
+        local e, n = boot()
+        n.HandleSlash("price")
+        local drop = find(e, "dropZone").dropZone
+        local cleared = 0
+        e.ClearCursor = function() cleared = cleared + 1 end
+        e.state.items[9470] = { id = 9470, name = "Mask", quality = 3, classID = 4 }
+        e.state.secretValues["item:200"] = true
+        e.state.secretValues[300] = true
+        for _, data in ipairs({
+            { "spell", 100 }, { "item", 0 }, { "item", 1.5 }, { "item", 200, "item:200" },
+            { "item", 300, "item:300" }, { "item", 400, "item:500" }, { "item", 600, {} },
+            { "item", 9470 }, { "item", 100, "garbageitem:100" },
+        }) do
+            e.GetCursorInfo = function() return unpack(data) end
+            drop._scripts.OnEnter(drop)
+            drop:Click()
+            eq(drop.itemID, nil)
+        end
+        e.GetCursorInfo = function() error("unavailable") end
+        drop._scripts.OnReceiveDrag(drop)
+        eq(cleared, 0)
+        eq(e.HIVEFarmItemPriceMenu, nil)
+        eq(n.Prices.CountItemRules(), 0)
+    end)
+
     test("Prices tab Item Rules Manager lists, edits, clears, accepts bag drops and /hf price commands", function()
         for _, locale in ipairs({ "deDE", "enUS" }) do
             local e, n = boot({ locale = locale })
@@ -209,9 +463,10 @@ return function(test, eq, boot)
 
             -- Prices tab shows count button and opens Item Rules Manager
             n.Window.Show("prices")
-            local pricesTab = find(e, "rulesBtn")
-            eq(pricesTab.rulesBtn.label:GetText(), L.RULES_BTN_FMT:format(2))
-            pricesTab.rulesBtn:Click()
+            local pricesTab = find(e, "sections")
+            eq(pricesTab.sections.buttons[2].fs:GetText(), L.RULES_BTN_FMT:format(2))
+            eq(pricesTab.rulesView, nil, "rules wait for the first visit")
+            pricesTab.sections.buttons[2]:Click()
             assert(pricesTab.rulesView:IsShown(), locale .. ": manager opens inside Prices tab")
             eq(pricesTab.settingsView:IsShown(), false)
             eq(pricesTab.rulesView.rows[1]._rule.id, 7973) -- alphabetical: Big-mouth Clam before Righteous Orb
@@ -234,11 +489,12 @@ return function(test, eq, boot)
             -- Clear all requires two clicks (confirmation)
             pricesTab.rulesView.clearAllBtn:Click()
             eq(n.Prices.CountItemRules(), 1, locale .. ": first click arms Clear all confirmation")
+            eq(pricesTab.rulesView.clearAllBtn.label:GetText(), n.L.RULES_RESET_CONFIRM)
             pricesTab.rulesView.clearAllBtn:Click()
             eq(n.Prices.CountItemRules(), 0, locale .. ": second click clears all rules")
 
             -- /hf price (no args) navigates directly to rules view
-            pricesTab.rulesView.backBtn:Click()
+            pricesTab.sections.buttons[1]:Click()
             eq(pricesTab.settingsView:IsShown(), true)
             n.HandleSlash("price")
             eq(pricesTab.rulesView:IsShown(), true)
@@ -249,6 +505,29 @@ return function(test, eq, boot)
             n.HandleSlash("price 12811 auto")
             eq(n.Prices.CountItemRules(), 0)
         end
+    end)
+
+    test("A held HUD click cannot open the next copy of a removed item", function()
+        local e, n = boot()
+        local link = "|cffffffff|Hitem:7973::::::::60:::::::|h[Big-mouth Clam]|h|r"
+        e.state.items[7973] = { id = 7973, name = "Big-mouth Clam", link = link, quality = 1, sellPrice = 20 }
+        n.HUD.SetShown(true)
+        n.Tracker.StartSession()
+        n.Tracker.AddLootedItem(link, 7973, 1)
+        local row = find(e, "runBlock").lootRows[1]
+        local before = row._item
+        row._mouseOver = true
+        row._scripts.OnMouseDown(row, "RightButton")
+        n.Tracker.RemoveItem(before.key)
+        n.Tracker.AddLootedItem(link, 7973, 1)
+        assert(before ~= row._item and before.key == row._item.key)
+        row._scripts.OnMouseUp(row, "RightButton")
+        eq(e.HIVEFarmItemPriceMenu, nil)
+        row._scripts.OnMouseDown(row, "RightButton")
+        n.Tracker.AddLootedItem(link, 7973, 1)
+        row._scripts.OnMouseUp(row, "RightButton")
+        eq(e.HIVEFarmItemPriceMenu._target.entry, row._item)
+        eq(next(n.Diagnostics), nil)
     end)
 
     test("Compact HUD drop row right-click opens popover out of combat and hides on combat start", function()
@@ -480,6 +759,132 @@ return function(test, eq, boot)
         eq(e.HIVEFarmItemPriceMenu.optMarket._disabled, true, "open popover re-resolves BoP state on GET_ITEM_INFO_RECEIVED")
         eq(e.HIVEFarmItemPriceMenu.sellRow:IsShown(), true, "open popover shows merchant sell switch once sellPrice loads")
         e.HIVEFarmItemPriceMenu:Hide()
+    end)
+
+    test("A price draft follows unsold copies, async metadata and further drops without altering receipts", function()
+        for _, locale in ipairs({ "deDE", "enUS", "koKR" }) do
+            local e, n = boot({ locale = locale })
+            local link = "|cffffffff|Hitem:4338::::::::60:::::::|h[Mageweave Cloth]|h|r"
+            local key = n.Tracker.ItemKey(link, 4338)
+            e.state.items[4338] = { id = 4338, name = "Mageweave Cloth", link = link, quality = 1, sellPrice = 250, classID = 7 }
+            n.Tracker.StartSession()
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF_MULTIPLE:format(link, 5))
+            local entry = n.db.session.items[key]
+            assert(n.ItemRules.ShowEntry(e.HIVEFarmHUD, entry, true))
+            local menu = e.HIVEFarmItemPriceMenu
+            menu.customChoice:Click()
+            local function typePrice(value)
+                menu.customInput:SetText(value)
+                menu.customInput._scripts.OnTextChanged(menu.customInput)
+            end
+            typePrice("oops")
+            eq(menu.applyBtn._disabled, true)
+            eq(menu.customPreview:GetText(), n.L.RULE_CUSTOM_INVALID)
+            typePrice("17s")
+            eq(menu.customPreview:GetText(), "5 × 17s = 85s")
+            e.FireEvent("ITEM_DATA_LOAD_RESULT", 4338, true)
+            eq(menu.customInput:GetText(), "17s")
+            local function sell(qty)
+                assert(n.Tracker.ConfirmSale({ entry = entry, key = key, id = 4338,
+                    unitPrice = 250, stackCount = qty, origin = { zone = entry.zoneKey } }))
+                n.Tracker.RefreshSales()
+            end
+            sell(2)
+            eq(menu.customPreview:GetText(), n.L.RULE_REMAINDER:format("3 × 17s = 51s"))
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(link))
+            eq(menu.customPreview:GetText(), n.L.RULE_REMAINDER:format("4 × 17s = 68s"))
+            menu.customInput._scripts.OnEnterPressed(menu.customInput)
+            eq(entry.totalValue, 7300)
+            eq(entry.soldCopper, 500)
+            assert(n.ItemRules.ShowEntry(e.HIVEFarmHUD, entry, true))
+            eq(menu.applyBtn._disabled, true, "no change")
+            menu.customChoice:Click()
+            typePrice("12s 3c")
+            assert(menu.customActiveVal:IsShown())
+            eq(menu.customPreview:GetText(), n.L.RULE_REMAINDER:format("4 × 12s 3c = 48s 12c"))
+            sell(4)
+            eq(menu.customPreview:GetText(), n.L.RULE_SOLD)
+            eq(menu.sessionBtn:IsShown(), false)
+            local replacement = { id = 4338, count = 1, key = key }
+            n.db.session.items[key] = replacement
+            menu.removeBtn:Click()
+            eq(menu:IsShown(), false)
+            eq(n.db.session.items[key], replacement)
+            eq(n.Prices.GetItemRule(4338).copper, 1700)
+            eq(next(n.Diagnostics), nil)
+        end
+    end)
+
+    test("Late Dark Rune data refreshes only the relevant automatic preview, even under a saved price", function()
+        for _, context in ipairs({ "loot", "custom", "standalone" }) do
+            local e, n = boot()
+            local rune = "|cffffffff|Hitem:12662::::::::60:::::::|h[Demonic Rune]|h|r"
+            local dark = "|cffffffff|Hitem:20520::::::::60:::::::|h[Dark Rune]|h|r"
+            e.state.items[12662] = { id = 12662, name = "Demonic Rune", link = rune,
+                quality = 1, sellPrice = 0, classID = 0, bindType = 1 }
+            e.Auctionator = { API = { v1 = {
+                GetAuctionPriceByItemLink = function(_, link) if link == dark then return 80000 end end,
+            } } }
+            n.db.prices.demonicRuneAsDarkRune = true
+            n.Prices.OnAddonLoaded("Auctionator")
+            if context == "standalone" then
+                assert(n.ItemRules.ShowPopover(e.HIVEFarmHUD, { id = 12662, link = rune }, false))
+            else
+                if context == "custom" then assert(n.Prices.SetItemRule(12662, nil, "custom", 200)) end
+                n.Tracker.StartSession()
+                n.Tracker.AddLootedItem(rune, 12662, 1)
+                assert(n.ItemRules.ShowEntry(e.HIVEFarmHUD, n.db.session.items["item:12662:0"], true))
+            end
+            local menu = e.HIVEFarmItemPriceMenu
+            eq(menu.optAuto.val:GetText(), n.FormatGold(0, true) .. " · " .. n.L.SRC_CHIP_VND)
+            menu.customChoice:Click()
+            menu.customInput:SetText("17s")
+            menu.customInput._scripts.OnTextChanged(menu.customInput)
+            local refreshes, refresh = 0, menu.Refresh
+            menu.Refresh = function(...) refreshes = refreshes + 1; return refresh(...) end
+            e.FireEvent("ITEM_DATA_LOAD_RESULT", 20520, false)
+            e.FireEvent("GET_ITEM_INFO_RECEIVED", 4338, true)
+            eq(refreshes, 0)
+            e.state.items[20520] = { id = 20520, name = "Dark Rune", link = dark,
+                quality = 1, sellPrice = 0, classID = 0, bindType = 0 }
+            e.FireEvent("ITEM_DATA_LOAD_RESULT", 20520, true)
+            if context ~= "standalone" then
+                eq(n.db.session.items["item:12662:0"].unitValue, context == "loot" and 80000 or 200)
+            end
+            eq(menu.optAuto.val:GetText(), n.FormatGold(80000, true) .. " · " .. n.L.SRC_CHIP_AH, context)
+            eq(menu.customInput:GetText(), "17s")
+            assert(menu.customInput:HasFocus())
+            n.db.prices.demonicRuneAsDarkRune = false
+            refreshes = 0
+            e.FireEvent("GET_ITEM_INFO_RECEIVED", 20520, true)
+            eq(refreshes, 0)
+            eq(next(n.Diagnostics), nil)
+        end
+    end)
+
+    test("A drop filtered out on load is neither sold nor a valid target for an old price draft", function()
+        local e, n = boot()
+        local link = "|cffffffff|Hitem:4338::::::::60:::::::|h[Mageweave Cloth]|h|r"
+        n.db.prices.minQuality = 2
+        n.Tracker.StartSession()
+        n.Tracker.AddLootedItem(link, 4338, 3)
+        local entry = n.db.session.items["item:4338:0"]
+        assert(n.ItemRules.ShowEntry(e.HIVEFarmHUD, entry, true))
+        local menu = e.HIVEFarmItemPriceMenu
+        menu.customChoice:Click()
+        menu.customInput:SetText("17s")
+        menu.customInput._scripts.OnTextChanged(menu.customInput)
+        e.state.items[4338] = { id = 4338, name = "Mageweave Cloth", link = link,
+            quality = 1, sellPrice = 250, classID = 7 }
+        e.FireEvent("ITEM_DATA_LOAD_RESULT", 4338, true)
+        eq(entry.count, 0)
+        eq(entry.filteredCount, 3)
+        eq(menu:IsShown(), false)
+        eq(e.HIVEFarmItemPriceCatcher:IsShown(), false)
+        menu.applyBtn:Click()
+        eq(n.Prices.GetItemRule(4338), nil)
+        eq(n.ItemRules.ShowEntry(e.HIVEFarmHUD, entry, true), false)
+        eq(next(n.Diagnostics), nil)
     end)
 
     test("Custom price overrides Demonic Rune proxy and 0g custom price skips Disenchant", function()

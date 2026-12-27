@@ -13,7 +13,25 @@ Prices.DEMONIC_RUNE_ID = 12662
 Prices.DARK_RUNE_ID = 20520
 local DEFAULT_PRIORITY = ns.PricePriority
 local Broker = ns.BootyBay
-local cache, otherProfession = {}, {}
+-- Each profession has a bounded FIFO of exact links. An auction scan may
+-- see many variants of the same item, each with a different price.
+local QUOTE_LIMIT = 512
+local function newCache()
+    return { quotes = {}, keys = {}, cursor = 1 }
+end
+local cache, otherProfession = newCache(), newCache()
+
+local function storeQuote(bucket, key, quote)
+    local quotes = bucket.quotes
+    if quotes[key] == nil then
+        local slot = bucket.cursor
+        local old = bucket.keys[slot]
+        if old then quotes[old] = nil end
+        bucket.keys[slot] = key
+        bucket.cursor = slot == QUOTE_LIMIT and 1 or slot + 1
+    end
+    quotes[key] = quote
+end
 local priceRevision = 0
 local evtState = { depth = 0, scope = nil }
 local atrRegistered = false
@@ -98,11 +116,13 @@ function Prices.IsInstalled(key)
 end
 
 function Prices.InvalidateCache()
-    for k in pairs(cache) do cache[k] = nil end
-    for k in pairs(otherProfession) do otherProfession[k] = nil end
+    if cache.keys[1] then cache = newCache() end
+    if otherProfession.keys[1] then otherProfession = newCache() end
     priceRevision = priceRevision + 1
     if evtState.scope then evtState.scope = { revision = priceRevision } end
 end
+
+ns.On("SESSION_RELEASED", Prices.InvalidateCache)
 
 function Prices.PriceRevision()
     return priceRevision
@@ -479,6 +499,14 @@ function Prices.GetItemRule(itemID, key)
     }
 end
 
+-- Rows in the open session need only these values, not a copy of the
+-- rule with its icon, name and item link on every refresh.
+function Prices.EntryRuleFields(entry)
+    if entry and not entry.ambiguousVariant then
+        return getItemRuleFields(entry.id, entry.key)
+    end
+end
+
 function Prices.GetEntryRule(entry)
     if not entry or entry.ambiguousVariant then return nil end
     return Prices.GetItemRule(entry.id, entry.key)
@@ -523,6 +551,13 @@ function Prices.CanUseSellRule(meta, itemID)
     return (meta.sellPrice or 0) > 0
         and (meta.quality or 1) >= 0 and ((meta.quality or 1) < 4 or combineRes)
         and meta.bindType ~= 4 and meta.classID ~= 12
+end
+
+-- A lookup by link can fall back to the base item before the exact
+-- suffix is available. Keep the saved label and link in that case.
+function Prices.RuleDisplayMeta(meta, id, key)
+    if type(key) == "number" then key = "item:" .. id .. ":0" end
+    if meta and ns.Tracker.ItemKey(meta.link, id) == key then return meta end
 end
 
 function Prices.SetItemRule(itemID, key, mode, copper, sell, meta)
@@ -588,17 +623,13 @@ function Prices.SetItemRule(itemID, key, mode, copper, sell, meta)
         end
     end
 
-    local canonicalKey = type(rk) == "string" and rk or ("item:" .. id .. ":0")
-    local liveLink = live and ns.PlainStr(live.link) and live.link or nil
-    if liveLink and type(rk) == "string" and ns.Tracker and ns.Tracker.ItemKey
-        and ns.Tracker.ItemKey(liveLink, id) ~= canonicalKey then
-        liveLink = nil
-    end
+    local display = Prices.RuleDisplayMeta(live, id, rk)
+        or ns.db.prices.itemRules[rk] or ns.db.prices.itemRuleMeta[rk]
     local resolvedMeta = {
-        name = (meta and ns.PlainStr(meta.name) and meta.name) or (live and live.name) or nil,
-        link = metaLink or liveLink,
-        quality = (meta and ns.PlainNum(meta.quality) and meta.quality) or (live and live.quality) or nil,
-        icon = (meta and ns.Plain(meta.icon) and meta.icon) or (live and live.icon) or nil,
+        name = (meta and ns.PlainStr(meta.name) and meta.name) or (display and display.name) or nil,
+        link = metaLink or (display and display.link),
+        quality = (meta and ns.PlainNum(meta.quality) and meta.quality) or (display and display.quality) or nil,
+        icon = (meta and ns.Plain(meta.icon) and meta.icon) or (display and display.icon) or nil,
     }
 
     if mode == "vendor" and sell == true then
@@ -683,9 +714,16 @@ function Prices.ClearItemRuleByKey(rk)
     return true
 end
 
-function Prices.CountItemRules()
+function Prices.HasItemRules()
     local prices = ns.db and ns.db.prices
-    if type(prices) ~= "table" then return 0 end
+    return type(prices) == "table" and (
+        (type(prices.vendorOverrides) == "table" and next(prices.vendorOverrides) ~= nil)
+        or (type(prices.itemRules) == "table" and next(prices.itemRules) ~= nil))
+end
+
+function Prices.CountItemRules()
+    if not Prices.HasItemRules() then return 0 end
+    local prices = ns.db.prices
     local seen, count = {}, 0
     if type(prices.vendorOverrides) == "table" then
         for rk, v in pairs(prices.vendorOverrides) do
@@ -717,16 +755,11 @@ function Prices.ListItemRules()
         seen[rk] = true
         local key = type(rk) == "string" and rk or ("item:" .. id .. ":0")
         local link = savedMeta and savedMeta.link or nil
-        local live = Prices.GetItemMeta and Prices.GetItemMeta(link, id)
+        local live = Prices.RuleDisplayMeta(Prices.GetItemMeta(link, id), id, key)
         local name = (live and live.name) or (savedMeta and savedMeta.name) or ("Item #" .. tostring(id))
         local quality = (live and live.quality) or (savedMeta and savedMeta.quality) or 1
         local icon = (live and live.icon) or (savedMeta and savedMeta.icon) or 134400
-        local liveLink = live and ns.PlainStr(live.link) and live.link or nil
-        if liveLink and type(rk) == "string" and ns.Tracker and ns.Tracker.ItemKey
-            and ns.Tracker.ItemKey(liveLink, id) ~= key then
-            liveLink = nil
-        end
-        local fullLink = link or liveLink
+        local fullLink = link or (live and live.link)
         out[#out + 1] = {
             ruleKey = rk,
             id = id,
@@ -819,7 +852,7 @@ function Prices.ToggleVendorOverride(itemID, key, meta)
         ns.db.prices.itemRules[rule] = nil
     end
     if on then
-        local resolved = meta or live
+        local resolved = meta or Prices.RuleDisplayMeta(live, id, rule)
         storeRuleMeta(rule, resolved)
     else
         if type(ns.db.prices.itemRuleMeta) == "table" then
@@ -1644,16 +1677,16 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreR
     if ignoreRule then key = "estimate:" .. key end
     -- Pricing a parked character's loot must never supply a quote to
     -- the current character's merchant or secure disenchant button.
-    local quotes = cache
-    if canDisenchant ~= nil and canDisenchant ~= ns.Disenchant.IsEnchanter() then quotes = otherProfession end
+    local bucket = cache
+    if canDisenchant ~= nil and canDisenchant ~= ns.Disenchant.IsEnchanter() then bucket = otherProfession end
     -- PricesReady can turn false without an event. Older versions do not
     -- offer updates at all. Read through on demand while the broker is active.
     local db = ns.db and ns.db.prices or {}
     local liveBroker = Broker.Present() and Broker.UsesPrices(db)
-    local cached = not liveBroker and quotes[key]
+    local cached = not liveBroker and bucket.quotes[key]
     if not refresh and cached and (not cached.retryAt or ns.Now() < cached.retryAt) then return cached end
     -- A cached or saved estimate is never sufficient for a hardware action.
-    quotes[key] = nil
+    if bucket.quotes[key] then bucket.quotes[key] = false end
     local scope = scan or evtState.scope
     local matScan = scan or (not refresh and evtState.scope) or nil
     local id = resolveItemID(itemLink, itemID)
@@ -1692,17 +1725,17 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreR
             local de, _, status = Prices.GetDisenchantValue(itemLink, id, meta, matScan)
             q.deValue, q.deStatus = de, status
         end
-        if not liveBroker then quotes[key] = q end
+        if not liveBroker then storeQuote(bucket, key, q) end
         return q
     end
     if ruleMode == "vendor" and ruleSell then
         q.priceRule = "vendor_sell"
-        if not liveBroker then quotes[key] = q end
+        if not liveBroker then storeQuote(bucket, key, q) end
         return q
     end
     if meta.bindType == 4 or (meta.quality == 0 and ruleMode ~= "market") then
         if ruleMode == "vendor" then q.priceRule = "vendor" end
-        if not liveBroker then quotes[key] = q end
+        if not liveBroker then storeQuote(bucket, key, q) end
         return q
     end
     local vendorRule = ruleMode == "vendor" and not ruleSell
@@ -1722,7 +1755,7 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreR
         elseif not gross then
             q.retryAt = ns.Now() + 60
         end
-        if not liveBroker then quotes[key] = q end
+        if not liveBroker then storeQuote(bucket, key, q) end
         return q
     end
     local lowDemand = false
@@ -1795,7 +1828,7 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreR
             q.value, q.source, q.isAH = de, src, false
         end
     end
-    if not liveBroker then quotes[key] = q end
+    if not liveBroker then storeQuote(bucket, key, q) end
     return q
 end
 

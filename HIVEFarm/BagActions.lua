@@ -1412,7 +1412,6 @@ local function onDataChanged(reason)
     end
 end
 
-ns.On("SESSION_ITEMS_CHANGED", onDataChanged)
 ns.On("PRICES_UPDATED", function()
     invalidateCombineCache()
     merchant.lastSeq = nil
@@ -1540,6 +1539,15 @@ ns.On("LOGIN_DATA", function()
             onBagReady(false)
         end)
     end
+    ns.On("SESSION_ITEMS_CHANGED", function(reason)
+        if reason ~= "materials" then return onDataChanged(reason) end
+        if merchant.open then
+            ns.Disenchant.Scan()
+            onDataChanged(reason)
+        elseif ID.HasApproved() then
+            queueRefresh()
+        end
+    end)
     ns.RegisterEvent("ITEM_LOCKED", function(_, bag, slot)
         if not merchant.awaitingSale or not ns.PlainNum(bag) or not ns.PlainNum(slot) then return end
         local item = merchant.awaitingSale[ID.GUID(bag, slot)]

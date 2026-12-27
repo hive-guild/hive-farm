@@ -11,7 +11,7 @@ local merchantTotal = 0
 local merchantBatchCount = 0
 local merchantBatchValue = 0
 
-local soldThisVisit, saleClosed = 0, false
+local soldThisVisit, saleClosed, visit = 0, false, 0
 local saleBalance, saleTimer
 local forReview, selected, reviewPanel = {}, {}
 local function sortMerchantCands(a, b)
@@ -157,6 +157,15 @@ local function hasUnpricedGear()
     end
 end
 
+local function offerLine(tip, item)
+    local UI = ns.UI
+    local qr, qg, qb = UI.QualityTextColor(item.quality)
+    local qty = item.stackCount and item.stackCount > 1 and (" ×" .. item.stackCount) or ""
+    local bop = item.isBoP and (item.quality or 0) >= 2 and (" |cff9ca6b8(" .. ns.L.MERCHANT_BOP .. ")|r") or ""
+    local label = UI.TipIcon(item.icon or 134400, true) .. (item.name or "Item") .. qty .. bop
+    UI.TipRow(tip, label, ns.FormatGold(item.totalValue, true), { qr, qg, qb }, UI.MoneyColor(item.totalValue, false))
+end
+
 function BA.ShowMerchantTooltip(owner)
     local tip = _G.GameTooltip
     local L = ns.L
@@ -190,14 +199,10 @@ function BA.ShowMerchantTooltip(owner)
         for i = 1, merchantBatchCount do
             local c = merchantQueue[i]
             if c.manualReview then chosen = chosen + 1 end
-            local qr, qg, qb = UI.QualityTextColor(c.quality)
-            local qty = (c.stackCount and c.stackCount > 1) and (" " .. c.stackCount .. "×") or ""
-            local bopTag = (c.isBoP and (c.quality or 0) >= 2) and " |cff9ca6b8(BoP)|r" or ""
+            offerLine(tip, c)
             if c.isBoP and (c.quality or 0) >= 3 then
                 rareBoPCount = rareBoPCount + 1
             end
-            local itemLeft = UI.TipIcon(c.icon or 134400, true) .. (c.name or "Item") .. qty .. bopTag
-            UI.TipRow(tip, itemLeft, ns.FormatGold(c.totalValue, true), { qr, qg, qb }, UI.MoneyColor(c.totalValue, false))
         end
         if chosen > 0 then UI.TipRow(tip, L.MERCHANT_CHOSEN, tostring(chosen), C.amber, C.text) end
         if hasUnpricedGear() then tip:AddLine(L.MERCHANT_NO_AH_WARN, C.amber[1], C.amber[2], C.amber[3], true) end
@@ -315,17 +320,17 @@ local function showReview()
         p:SetPoint("TOPLEFT", merchantBtn, "BOTTOMLEFT", 0, -4)
         p:SetClampedToScreen(true)
         p:EnableMouse(true)
-        UI.Slab(p, C.night, 1, C.edge2)
-        UI.AddSheen(p, 26)
+        UI.Slab(p, C.void, 1, C.edge2)
         local title = UI.Text(p, 15, C.text, "strong")
-        title:SetPoint("TOPLEFT", p, "TOPLEFT", 14, -12)
-        title:SetText(L.MERCHANT_PICKED_VALUE)
+        title:SetPoint("LEFT", p, "TOPLEFT", 14, -22)
+        ns.Media.SetText(title, L.MERCHANT_PICKED_VALUE)
         local close = UI.IconButton(p, 24, "close", C.text2, C.white, function() p:Hide() end, true)
-        close:SetPoint("TOPRIGHT", p, "TOPRIGHT", -8, -8)
-        local total = UI.Text(p, 14, C.gold, "num")
+        close:SetPoint("TOPRIGHT", p, "TOPRIGHT", -8, -10)
+        local total = UI.Text(p, 20, C.gold, "num")
         total:SetPoint("RIGHT", close, "LEFT", -10, 0)
+        p.total = total
         local note = UI.Hint(p, 12, C.text2)
-        note:SetPoint("TOPLEFT", p, "TOPLEFT", 14, -37)
+        note:SetPoint("TOPLEFT", p, "TOPLEFT", 14, -39)
         note:SetWidth(310)
         note:SetJustifyH("LEFT")
         note:SetWordWrap(true)
@@ -359,13 +364,18 @@ local function showReview()
         local once = UI.Hint(p, 12)
         once:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 15, 18)
         once:SetText(L.MERCHANT_THIS_VISIT)
-        p.prev = UI.IconButton(p, 26, "chevron-up", C.text2, C.white, function() page(-1) end)
-        p.next = UI.IconButton(p, 26, "chevron-down", C.text2, C.white, function() page(1) end)
+        p.prev = UI.IconButton(p, 26, "chevron-up", C.text2, C.white)
+        p.next = UI.IconButton(p, 26, "chevron-down", C.text2, C.white)
+        local pager = UI.BindPages(p.prev, p.next, page, 1)
         p.prev:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 14, 12)
         p.next:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 104, 12)
         p:EnableMouseWheel(true)
         p:SetScript("OnMouseWheel", function(_, delta) page(delta > 0 and -1 or 1) end)
+        local applyPressed
         p.apply = UI.Button(p, 176, 28, "", "ember", function()
+            local moved = applyPressed and applyPressed ~= revision
+            applyPressed = nil
+            if moved then return end
             if not p:IsShown() or BA.inCombat() or not merchant.open or ID.Blocked(true) or ID.CursorBusy() then return end
             BA.ScanMerchant()
             if merchantBatchCount > 0 or not reviewUnchanged(p) then p:Hide(); BA.RefreshMerchantButton(); return end
@@ -375,40 +385,90 @@ local function showReview()
             p:Hide()
             BA.RefreshMerchantButton()
         end)
+        p.apply:HookScript("OnMouseDown", function() applyPressed = revision end)
         p.apply:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -14, 11)
+        -- Show the first buyback-sized batch across all pages in offer order.
+        -- This is only a preview. Applying it still rescans the bags.
+        p.apply:HookScript("OnEnter", function(self)
+            local tip = _G.GameTooltip
+            if not tip or not p.picks or not next(p.picks) or BA.inCombat() then return end
+            local picks = {}
+            for _, item in pairs(p.picks) do picks[#picks + 1] = item end
+            table.sort(picks, sortMerchantCands)
+            local limit, sum = math.min(MAX_SELL_BATCH, #picks), 0
+            for i = 1, limit do sum = sum + picks[i].totalValue end
+            tip:SetOwner(self, UI.TipAnchor(self, "SIDE"))
+            tip:ClearLines()
+            local labelText = limit < #picks and L.MERCHANT_FIRST_STACKS:format(limit) or L.MERCHANT_CHOSEN
+            UI.TipHeader(tip, labelText, C.text, ns.FormatGold(sum, true), UI.MoneyColor(sum, true))
+            for i = 1, limit do offerLine(tip, picks[i]) end
+            if limit < #picks then
+                UI.TipRow(tip, L.TIP_MERCHANT_BUYBACK, L.TIP_MERCHANT_MORE_READY:format(#picks - limit), C.text2, C.amber)
+                UI.TipRow(tip, L.MERCHANT_PICKED_VALUE, total:GetText(), C.text, C.gold)
+            end
+            UI.TipSpacer(tip)
+            tip:AddLine(L.MERCHANT_REVIEW_HINT, C.text2[1], C.text2[2], C.text2[3], true)
+            tip:Show()
+        end)
+        local function hideSelection()
+            if _G.GameTooltip and _G.GameTooltip:IsOwned(p.apply) then _G.GameTooltip:Hide() end
+        end
+        p.apply:HookScript("OnLeave", hideSelection)
+        local function syncSelection()
+            local count, value = 0, 0
+            for _, c in pairs(p.picks) do count, value = count + 1, value + c.totalValue end
+            local color = count > 0 and UI.MoneyColor(value, true) or C.text3
+            ns.Media.SetText(total, ns.FormatGold(value, true))
+            total:SetTextColor(color[1], color[2], color[3], 1)
+            p.apply:SetSoftDisabled(count == 0)
+            ns.Media.SetText(p.apply.label, L.MERCHANT_ADD:format(count))
+        end
+        local function paintChoice(row, picked)
+            local bg = picked and (row.hover and C.edge or C.stone3) or (row.hover and C.stone2 or C.night)
+            UI.SetColor(row.bg, bg, 1)
+            row.toggle.ico:SetShown(picked)
+            row.toggle:SetPalette(picked and C.emberSol or C.stone2, 1,
+                picked and C.emberRim or C.edge2, C.white, C.white, C.white, 1)
+        end
         p.rows = {}
-        for i = 1, perPage do
+        local function buildRow(i)
             local row = CreateFrame("Button", nil, p)
             p.rows[i] = row
             row:SetSize(314, 35)
-            row.group = UI.Text(row, 12, C.text2, "strong")
+            row.group = UI.Text(row, 13, C.amber, "strong")
             row.group:SetPoint("BOTTOMLEFT", row, "TOPLEFT", 0, 4)
             row.bg = row:CreateTexture(nil, "BACKGROUND")
             row.bg:SetAllPoints(row)
-            row.icon = UI.ItemIcon(row, 20)
+            row.icon = UI.ItemIcon(row, 22)
             row.icon:SetPoint("LEFT", row, "LEFT", 5, 0)
-            row.name = UI.Text(row, 12, C.text, "strong")
+            row.name = UI.Text(row, 13, C.text, "body")
             row.name:SetPoint("LEFT", row.icon, "RIGHT", 8, 0)
-            row.name:SetSize(179, 32)
+            row.name:SetHeight(32)
+            if row.name.SetMaxLines then row.name:SetMaxLines(2) end
             row.name:SetWordWrap(true)
             row.name:SetJustifyH("LEFT")
-            row.price = UI.Text(row, 12, C.gold, "num")
+            row.price = UI.Text(row, 13, C.gold, "num")
             row.price:SetPoint("RIGHT", row, "RIGHT", -35, 0)
+            row.name:SetPoint("RIGHT", row.price, "LEFT", -8, 0)
             local function checked() return row.item and p.picks[row.item.guid] ~= nil end
-            local pressed, version
+            local version
             local function remember()
-                pressed, version = row.item, revision
+                row.pressed, version = row.item, revision
             end
             local function choose(on)
                 local c = row.item
-                local moved = version and (version ~= revision or pressed ~= c)
-                pressed, version = nil, nil
+                local moved = version and (version ~= revision or row.pressed ~= c)
+                row.pressed, version = nil, nil
                 if moved or not c or not p:IsShown() or BA.inCombat() then return end
                 if not ID.Live(c) or not ns.BootyBay.Allows(c.bag, c.slot) then p:Hide(); BA.RefreshMerchantButton(); return end
                 p.picks[c.guid] = on and c or nil
-                p:Refresh()
+                revision = revision + 1
+                paintChoice(row, on)
+                syncSelection()
             end
-            row.toggle = UI.Button(row, 20, 20, "", "stone", function() choose(not checked()) end)
+            row.toggle = UI.IconButton(row, 20, "check", C.white, C.white, function() choose(not checked()) end)
+            row.toggle.ico:SetSize(16, 16)
+            ns.Media.FitIcon(row.toggle.ico)
             row.toggle:SetPoint("RIGHT", row, "RIGHT", -5, 0)
             row.toggle:HookScript("OnMouseDown", remember)
             row:SetScript("OnMouseDown", remember)
@@ -416,6 +476,8 @@ local function showReview()
             local function showReason()
                 local tip, c = _G.GameTooltip, row.item
                 if not c or not tip or not ID.Live(c) then return end
+                row.hover = true
+                paintChoice(row, checked())
                 tipRow, added = row, false
                 tip:SetOwner(row, UI.TipAnchor(row))
                 tip:ClearLines()
@@ -426,6 +488,8 @@ local function showReview()
             row:SetScript("OnEnter", showReason)
             row.toggle:HookScript("OnEnter", showReason)
             local function hideReason()
+                row.hover = nil
+                if row.item and p.picks then paintChoice(row, checked()) end
                 if tipRow == row then tipRow = nil end
                 if _G.GameTooltip and _G.GameTooltip:IsOwned(row) then _G.GameTooltip:Hide() end
             end
@@ -436,24 +500,18 @@ local function showReview()
             local pages = math.ceil(#self.items / perPage)
             label:SetText(("%d / %d"):format(self.page, pages))
             label:SetShown(pages > 1)
-            self.prev:SetShown(pages > 1)
-            self.next:SetShown(pages > 1)
+            pager:Sync(self.page - 1, pages - 1)
             once:SetShown(pages == 1)
             self.note:SetText(pages > 1 and L.MERCHANT_PAGES_HINT or L.MERCHANT_PICK_HINT)
-            self.prev:SetSoftDisabled(self.page == 1)
-            self.next:SetSoftDisabled(self.page >= pages)
-            local count, value = 0, 0
-            for _, c in pairs(self.picks) do count, value = count + 1, value + c.totalValue end
-            total:SetText(ns.FormatGold(value, true))
-            self.apply:SetSoftDisabled(count == 0)
-            self.apply.label:SetText(L.MERCHANT_ADD:format(count))
+            syncSelection()
             -- Balance pages so nine drops become five and four, keeping the
             -- controls fixed under the mouse when paging through a long list.
             local start = math.ceil((self.page - 1) * #self.items / pages)
             local last = math.ceil(self.page * #self.items / pages)
             local mixed = self.items[1].manualReview ~= self.items[#self.items].manualReview
-            self:SetHeight(132 + math.ceil(#self.items / pages) * 37 + (mixed and 44 or 22))
-            local y, previous = 79, nil
+            self:SetHeight(116 + math.ceil(#self.items / pages) * 37 + (mixed and 48 or 24))
+            local y, previous = 63, nil
+            for i = #self.rows + 1, last - start do buildRow(i) end
             for i, row in ipairs(self.rows) do
                 local c = start + i <= last and self.items[start + i] or nil
                 row.item = c
@@ -462,17 +520,18 @@ local function showReview()
                     row.group:SetShown(group ~= previous)
                     if group ~= previous then
                         row.group:SetText(group == "bound" and L.MERCHANT_BOUND_GROUP or L.MERCHANT_PRICE_GROUP)
-                        y = y + 22
+                        y = y + 24
                     end
                     row:ClearAllPoints()
                     row:SetPoint("TOPLEFT", self, "TOPLEFT", 12, -y)
                     y, previous = y + 37, group
                     ns.Media.SetTex(row.icon, c.icon)
-                    row.name:SetText(c.stackCount > 1 and (c.stackCount .. "× " .. c.name) or c.name)
+                    ns.Media.SetText(row.name, c.stackCount > 1 and (c.name .. " ×" .. c.stackCount) or c.name)
                     row.name:SetTextColor(UI.QualityTextColor(c.quality))
-                    row.price:SetText(ns.FormatGold(c.totalValue, true))
-                    UI.SetColor(row.bg, self.picks[c.guid] and C.stone3 or C.stone, 0.85)
-                    row.toggle.label:SetText(self.picks[c.guid] and "✓" or "")
+                    ns.Media.SetText(row.price, ns.FormatGold(c.totalValue, true))
+                    local color = UI.MoneyColor(c.totalValue, false)
+                    row.price:SetTextColor(color[1], color[2], color[3], 1)
+                    paintChoice(row, self.picks[c.guid] ~= nil)
                 end
                 row:SetShown(c ~= nil)
             end
@@ -480,9 +539,10 @@ local function showReview()
         p:SetScript("OnHide", function()
             revision = revision + 1
             tipRow = nil
+            hideSelection()
             p.items, p.picks, p.session = nil, nil, nil
             for _, row in ipairs(p.rows) do
-                row.item = nil
+                row.item, row.pressed, row.hover = nil, nil, nil
                 if _G.GameTooltip and _G.GameTooltip:IsOwned(row) then _G.GameTooltip:Hide() end
             end
         end)
@@ -498,9 +558,21 @@ end
 -- into a subsequent visit.
 function merchant.closeMerchant()
     merchant.open, saleClosed = false, true
-    soldThisVisit, selected = 0, {}
+    soldThisVisit, selected, forReview = 0, {}, {}
+    merchantQueue, merchantTotal, merchantBatchCount, merchantBatchValue = {}, 0, 0, 0
     if merchantBtn then merchantBtn:Hide() end
 end
+
+local function cancelMerchantPress(button)
+    if button._pressedVisit ~= nil then button._pressedVisit = false end
+    button._pressedOffer, button._pressedCount, button._pressedReview = nil, nil, nil
+end
+
+ns.On("SESSION_RELEASED", function()
+    -- A pending stack can reappear in the next session of the same visit.
+    if merchantBtn then cancelMerchantPress(merchantBtn) end
+    if reviewPanel then reviewPanel:Hide() end
+end)
 
 local function ensureMerchantButton()
     if merchantBtn then return merchantBtn end
@@ -524,7 +596,6 @@ local function ensureMerchantButton()
     btn.keyline = UI.OuterKeyline(btn, 0.90)
     btn.bg = btn:CreateTexture(nil, "BACKGROUND")
     btn.bg:SetAllPoints(btn)
-    btn.sheen = UI.AddSheen(btn, 18)
 
     btn.border = UI.Border(btn, C.edge2, 0.88)
 
@@ -622,21 +693,24 @@ local function ensureMerchantButton()
         if _G.GameTooltip then _G.GameTooltip:Hide() end
     end)
     btn:SetScript("OnMouseDown", function(self)
+        self._pressedVisit = not self._disabled and visit
         self._pressedOffer, self._pressedCount = self._offer, self._offerCount
         self._pressedReview = self._review
     end)
     btn:SetScript("OnClick", function(self)
         local offer, count = self._pressedOffer, self._pressedCount
         self._pressedOffer, self._pressedCount = nil, nil
-        local changed = self._pressedReview ~= nil and self._pressedReview ~= self._review
-        self._pressedReview = nil
+        local changed = (self._pressedVisit ~= nil and self._pressedVisit ~= visit)
+            or (self._pressedReview ~= nil and self._pressedReview ~= self._review)
+        self._pressedReview, self._pressedVisit = nil, nil
         if changed or self._disabled then return end
         if reviewPanel and reviewPanel:IsShown() then reviewPanel:Hide(); return end
         if self._review then showReview() else BA.SellBatch(offer, count) end
     end)
     btn:HookScript("OnHide", function(self)
-        self._offer, self._offerCount, self._pressedOffer, self._pressedCount = nil, nil, nil, nil
-        self._pressedReview, selected = nil, {}
+        -- A delayed release must not fall through to a newly visible offer.
+        cancelMerchantPress(self)
+        self._offer, self._offerCount, selected = nil, nil, {}
         if reviewPanel then reviewPanel:Hide() end
         if _G.GameTooltip and _G.GameTooltip:IsOwned(self) then _G.GameTooltip:Hide() end
     end)
@@ -858,6 +932,7 @@ function BA.SellBatch(pressedOffer, pressedCount)
 end
 
 function merchant.StartVisit()
+    visit = visit + 1
     merchant.open, selected, soldThisVisit = true, {}, 0
 end
 

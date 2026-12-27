@@ -32,24 +32,33 @@ function Window.Pages.prices(parent)
     p.settingsView = sView
     local viewMode = "settings"
 
-    p.rulesView = ns.ItemRules and ns.ItemRules.BuildManager and ns.ItemRules.BuildManager(p, WIN_W, function()
-        p.SetView("settings")
-    end) or nil
-
     function p.SetView(mode)
-        viewMode = (mode == "rules" and p.rulesView) and "rules" or "settings"
+        if mode == "rules" and not p.rulesView then
+            p.rulesView = ns.ItemRules.BuildManager(p, WIN_W)
+        end
+        ns.ItemRules.HidePopover()
+        viewMode = mode
+        p.sections:Sync()
         sView:SetShown(viewMode == "settings")
         if p.rulesView then p.rulesView:SetShown(viewMode == "rules") end
         p:Refresh()
     end
 
-    pageTitle(sView, L.TAB_PRICES)
+    p.OpenDetail = p.SetView
+    function p.Back()
+        if viewMode == "rules" then p.SetView("settings") end
+    end
+    local title = pageTitle(p, L.TAB_PRICES)
+    p.sections = UI.Segmented(p, 268, 28, {
+        { value = "settings", label = L.PRICE_SOURCES },
+        { value = "rules", label = L.RULES_BTN },
+    }, function() return viewMode end, p.SetView)
+    p.sections:SetPoint("LEFT", title, "RIGHT", 20, 1)
 
     local LX, LW = SET_LX, SET_LW
     local RX, RW = SET_RX, SET_RW
 
     -- Left: the installed sources in the order they are asked. What is not installed takes one line below.
-    local NUM_SRC = #ns.PricePriority
     local ROW_H = 30
     local srcCount = 1
     local srcBox = CreateFrame("Frame", nil, sView)
@@ -62,22 +71,25 @@ function Window.Pages.prices(parent)
 
     local dragFrom, dragTarget = nil, nil
 
-    local dropLine = srcBox:CreateTexture(nil, "OVERLAY")
-    dropLine:SetSize(LW, 2)
-    UI.SetColor(dropLine, C.gold, 1)
-    dropLine:Hide()
+    local dragGhost, dropLine
+    local function buildDragPreview()
+        dropLine = srcBox:CreateTexture(nil, "OVERLAY")
+        dropLine:SetSize(LW, 2)
+        UI.SetColor(dropLine, C.gold, 1)
+        dropLine:Hide()
 
-    local dragGhost = CreateFrame("Frame", nil, sView)
-    dragGhost:SetSize(LW, ROW_H)
-    if dragGhost.SetFrameLevel and p.GetFrameLevel then
-        dragGhost:SetFrameLevel((p:GetFrameLevel() or 10) + 20)
+        dragGhost = CreateFrame("Frame", nil, sView)
+        dragGhost:SetSize(LW, ROW_H)
+        if dragGhost.SetFrameLevel and p.GetFrameLevel then
+            dragGhost:SetFrameLevel((p:GetFrameLevel() or 10) + 20)
+        end
+        UI.Slab(dragGhost, C.stone2, 0.96, C.gold)
+        dragGhost.rank = UI.Text(dragGhost, 13, C.gold, "num")
+        dragGhost.rank:SetPoint("LEFT", 26, 0)
+        dragGhost.name = UI.Text(dragGhost, 13, C.white, "body")
+        dragGhost.name:SetPoint("LEFT", 44, 0)
+        dragGhost:Hide()
     end
-    UI.Slab(dragGhost, C.stone2, 0.96, C.gold)
-    dragGhost.rank = UI.Text(dragGhost, 13, C.gold, "num")
-    dragGhost.rank:SetPoint("LEFT", 26, 0)
-    dragGhost.name = UI.Text(dragGhost, 13, C.white, "body")
-    dragGhost.name:SetPoint("LEFT", 44, 0)
-    dragGhost:Hide()
 
     local function updateDragPreview(cursorY)
         if not dragFrom then return end
@@ -112,58 +124,58 @@ function Window.Pages.prices(parent)
 
     local function cancelDrag()
         if not dragFrom then return end
-        local prev = p.srcRows[dragFrom]
+        p.srcRows[dragFrom]:SetAlpha(1)
         dragFrom, dragTarget = nil, nil
         p:SetScript("OnUpdate", nil)
         dragGhost:Hide()
         dropLine:Hide()
-        if prev then p:Refresh() end
     end
 
     local function finishDrag()
         if not dragFrom then return end
         local fromIdx, toIdx = dragFrom, dragTarget or dragFrom
-        dragFrom, dragTarget = nil, nil
-        p:SetScript("OnUpdate", nil)
-        dragGhost:Hide()
-        dropLine:Hide()
+        cancelDrag()
         if fromIdx == toIdx then p:Refresh() else moveSource(fromIdx, toIdx) end
+    end
+
+    local function dragTick()
+        if not dragFrom then return end
+        local mouseDownFn = _G.IsMouseButtonDown
+        if type(mouseDownFn) == "function" and not mouseDownFn("LeftButton") then
+            finishDrag()
+            return
+        end
+        local cy
+        if type(GetCursorPosition) == "function" then
+            local _, rawY = GetCursorPosition()
+            local scale = (p.GetEffectiveScale and p:GetEffectiveScale()) or 1
+            if not ns.PlainNum(scale) or scale <= 0 then scale = 1 end
+            if ns.PlainNum(rawY) then cy = rawY / scale end
+        end
+        updateDragPreview(cy)
     end
 
     local function startDrag(idx)
         local r = p.srcRows[idx]
         if not r or not r._key then return end
+        if not dragGhost then buildDragPreview() end
         dragFrom = idx
         dragTarget = idx
         dragGhost.rank:SetText(tostring(idx))
         dragGhost.name:SetText(r.name:GetText() or "")
         r:SetAlpha(0.35)
         dragGhost:Show()
-        local function tick()
-            if not dragFrom then return end
-            local mouseDownFn = _G.IsMouseButtonDown
-            if type(mouseDownFn) == "function" and not mouseDownFn("LeftButton") then
-                finishDrag()
-                return
-            end
-            local cy
-            if type(GetCursorPosition) == "function" then
-                local _, rawY = GetCursorPosition()
-                local scale = (p.GetEffectiveScale and p:GetEffectiveScale()) or 1
-                if not ns.PlainNum(scale) or scale <= 0 then scale = 1 end
-                if ns.PlainNum(rawY) then cy = rawY / scale end
-            end
-            updateDragPreview(cy)
-        end
-        tick()
-        p:SetScript("OnUpdate", tick)
+        p:SetScript("OnUpdate", dragTick)
+        dragTick()
     end
 
     p:HookScript("OnHide", cancelDrag)
+    sView:SetScript("OnHide", cancelDrag)
     p._updateDragPreview = updateDragPreview
 
     p.srcRows = {}
-    for i = 1, NUM_SRC do
+    local function sourceRow(i)
+        if p.srcRows[i] then return p.srcRows[i] end
         local r = CreateFrame("Frame", nil, srcBox)
         r:SetSize(LW - 2, ROW_H)
         r:SetPoint("TOPLEFT", 1, -(i - 1) * ROW_H)
@@ -180,17 +192,10 @@ function Window.Pages.prices(parent)
         r:EnableMouse(true)
         r:RegisterForDrag("LeftButton")
 
-        -- Six dots: this row can be dragged
-        r.gripDots = {}
-        for col = 0, 1 do
-            for row = 0, 2 do
-                local d = r:CreateTexture(nil, "ARTWORK")
-                d:SetSize(2, 2)
-                d:SetPoint("LEFT", r, "LEFT", 11 + col * 4, (1 - row) * 4)
-                UI.SetColor(d, C.edge2, 0.90)
-                r.gripDots[#r.gripDots + 1] = d
-            end
-        end
+        r.grip = UI.Unsnap(r:CreateTexture(nil, "ARTWORK"))
+        r.grip:SetSize(16, 16)
+        r.grip:SetPoint("LEFT", 6, 0)
+        ns.Media.SetIcon(r.grip, "grip")
 
         r.rank = UI.Text(r, 13, C.text3, "num")
         r.rank:SetPoint("LEFT", 26, 0)
@@ -200,12 +205,12 @@ function Window.Pages.prices(parent)
         r.name:SetJustifyH("LEFT")
         r.name:SetWordWrap(false)
 
-        -- The arrows do the same as dragging. They show under the pointer.
+        -- Keep the click alternative visible, even before the first drag.
         local function hover(on)
-            for g = 1, #r.gripDots do UI.SetColor(r.gripDots[g], on and C.text2 or C.edge2, on and 1 or 0.90) end
+            UI.Tint(r.grip, on and C.text2 or C.textDim)
             UI.SetColor(r.bg, C.stone2, on and not dragFrom and 0.55 or 0)
-            r.upBtn:SetAlpha(on and 1 or 0)
-            r.downBtn:SetAlpha(on and 1 or 0)
+            r.upBtn:SetAlpha(on and 1 or 0.80)
+            r.downBtn:SetAlpha(on and 1 or 0.80)
         end
         local function enter(self)
             hover(true)
@@ -214,7 +219,8 @@ function Window.Pages.prices(parent)
             tip:SetOwner(self, UI.TipAnchor(self))
             tip:ClearLines()
             UI.TipHeader(tip, r.name:GetText(), C.gold)
-            tip:AddLine(L.PRICE_HINT, C.text2[1], C.text2[2], C.text2[3], true)
+            local hint = r._belowVendor and L.PRICE_BELOW_VENDOR or r._key == "vendor" and L.PRICE_VENDOR_HINT or L.PRICE_HINT
+            tip:AddLine(hint, C.text2[1], C.text2[2], C.text2[3], true)
             tip:Show()
         end
         local function leave() hover(false); hideTip() end
@@ -225,10 +231,10 @@ function Window.Pages.prices(parent)
 
         r.downBtn = UI.IconButton(r, 22, "chevron-down", C.text2, C.white, function()
             moveSource(i, i + 1)
-        end, true)
+        end, true, srcBox)
         r.upBtn = UI.IconButton(r, 22, "chevron-up", C.text2, C.white, function()
             moveSource(i, i - 1)
-        end, true)
+        end, true, srcBox)
         for _, b in ipairs({ r.upBtn, r.downBtn }) do
             b:HookScript("OnEnter", function() hover(true) end)
             b:HookScript("OnLeave", function() hover(false) end)
@@ -242,20 +248,23 @@ function Window.Pages.prices(parent)
                 if r._key and r._key ~= "vendor" then
                     ns.Prices.SetEnabled(r._key, v)
                 end
-            end)
+            end, srcBox)
         sw:SetPoint("RIGHT", -UI.BOX_PAD, 0)
-        sw:HookScript("OnEnter", function() hover(true) end)
-        sw:HookScript("OnLeave", function() hover(false) end)
+        sw:HookScript("OnEnter", function(self)
+            if r._belowVendor then enter(self) else hover(true) end
+        end)
+        sw:HookScript("OnLeave", leave)
         r.onBtn = sw
         r.downBtn:SetPoint("RIGHT", -UI.BOX_PAD - 38, 0)
         r.upBtn:SetPoint("RIGHT", r.downBtn, "LEFT", -2, 0)
         hover(false)
 
         p.srcRows[i] = r
+        return r
     end
 
     local expanded = false
-    p.missingBtn = UI.Button(sView, 184, 24, "", "ghost", function()
+    p.missingBtn = UI.ActionButton(sView, 184, 24, "chevron-down", "", "ghost", function()
         expanded = not expanded
         p:Refresh()
     end)
@@ -266,7 +275,7 @@ function Window.Pages.prices(parent)
     p.missing:SetJustifyH("LEFT")
     p.missing:SetWordWrap(true)
 
-    -- TSM's own price source: only while TSM is installed and switched on
+    -- Only offer a TSM price while the search can reach it.
     local tsmLbl = UI.Caption(sView, L.OPT_TSM_SOURCE)
     p.tsmLbl = tsmLbl
     p.tsmHint = UI.Text(sView, 12, C.amber, "body")
@@ -303,15 +312,6 @@ function Window.Pages.prices(parent)
         end)
         button:HookScript("OnLeave", hideTip)
     end
-
-    -- Own prices per item live on a page of their own
-    p.rulesHead = UI.Caption(sView, L.SEC_ITEM_RULES)
-    p.rulesBtn = UI.Button(sView, LW, UI.ROW_H, L.RULES_BTN, "stone", function()
-        p.SetView("rules")
-    end)
-    p.rulesBtn:SetPoint("TOPLEFT", p.rulesHead, "BOTTOMLEFT", 0, -6)
-    p.rulesBtn:SetShown(p.rulesView ~= nil)
-    p.rulesHead:SetShown(p.rulesView ~= nil)
 
     -- Right: what is taken off, how loot is valued
     local costs = UI.Box(sView, RX, -PAGE_Y, RW, L.SEC_COSTS_FEES)
@@ -390,9 +390,8 @@ function Window.Pages.prices(parent)
     end
 
     local qLbl = UI.Caption(sView, L.OPT_MIN_QUALITY)
-    qLbl:SetPoint("TOPLEFT", RX, belowValue - 66)
 
-    p.qSeg = UI.Segmented(sView, RW, 28, {
+    p.qSeg = UI.Segmented(sView, LW, 28, {
         { value = 0, label = L.QUALITY_0, dotColor = UI.QUALITY[0] },
         { value = 1, label = L.QUALITY_1, dotColor = UI.QUALITY[1] },
         { value = 2, label = L.QUALITY_2, dotColor = UI.QUALITY[2] },
@@ -400,7 +399,7 @@ function Window.Pages.prices(parent)
     }, function() return ns.db.prices.minQuality end, function(v)
         ns.db.prices.minQuality = v
     end)
-    p.qSeg:SetPoint("TOPLEFT", RX, belowValue - 86)
+    p.qSeg:SetPoint("TOPLEFT", qLbl, "BOTTOMLEFT", 0, -6)
 
     local missing = {}
     local lastExpanded
@@ -409,46 +408,69 @@ function Window.Pages.prices(parent)
     function p:Refresh()
         if viewMode == "rules" and p.rulesView then
             p.rulesView:Refresh()
-            return
         end
-        local ruleCount = ns.Prices.CountItemRules()
+        local ruleCount = viewMode == "rules" and p.rulesView.count or ns.Prices.CountItemRules()
         if p._ruleCount ~= ruleCount then
             p._ruleCount = ruleCount
-            p.rulesBtn.label:SetText(ruleCount > 0 and L.RULES_BTN_FMT:format(ruleCount) or L.RULES_BTN)
+            p.sections.buttons[2].fs:SetText(ruleCount > 0 and L.RULES_BTN_FMT:format(ruleCount) or L.RULES_BTN)
         end
 
+        if viewMode == "rules" then return end
         local prio = ns.db.prices.priority
+        local vendor, tsmActive = nil, false
         for i = #missing, 1, -1 do missing[i] = nil end
         srcCount = 0
         for i = 1, #prio do
             local key = prio[i]
             if ns.Prices.IsInstalled(key) then
                 srcCount = srcCount + 1
-                local r = p.srcRows[srcCount]
+                local r = sourceRow(srcCount)
                 local on = key == "vendor" or ns.db.prices.enabled[key] ~= false
-                r._key, r._prio = key, i
-                r.rank:SetText(tostring(srcCount))
+                -- A newly loaded addon can change which source is under the pointer.
+                if r._key ~= key or r._prio ~= i then
+                    if dragFrom then cancelDrag() end
+                    UI.RebindRow(srcBox)
+                end
+                r._key, r._prio, r._belowVendor = key, i, vendor ~= nil
+                if key == "vendor" then vendor = r end
+                if key == "tsm" then tsmActive = on and not r._belowVendor end
+                r.rank:SetText(r._belowVendor and "" or tostring(srcCount))
                 r.name:SetText(L[SOURCE_NAMES[key]] or key)
-                local nc = on and C.text or C.text3
+                local nc = on and not r._belowVendor and C.text or C.text3
                 r.name:SetTextColor(nc[1], nc[2], nc[3], 1)
-                r:SetAlpha(1)
+                r:SetAlpha(dragFrom == srcCount and 0.35 or 1)
                 r.onBtn:SetShown(key ~= "vendor")
-                r.onBtn:Sync()
+                r.onBtn:Sync(r._belowVendor)
                 r:Show()
             else
                 missing[#missing + 1] = L[SOURCE_NAMES[key]] or key
             end
         end
-        for i = srcCount + 1, NUM_SRC do
-            p.srcRows[i]._key = nil
+        for i = srcCount + 1, #p.srcRows do
+            if p.srcRows[i]._key then
+                if dragFrom then cancelDrag() end
+                UI.RebindRow(srcBox)
+            end
+            p.srcRows[i]._key, p.srcRows[i]._prio, p.srcRows[i]._belowVendor = nil, nil, nil
             p.srcRows[i]:Hide()
         end
         for i = 1, srcCount do
-            p.srcRows[i].upBtn:SetSoftDisabled(i == 1)
-            p.srcRows[i].downBtn:SetSoftDisabled(i == srcCount)
+            p.srcRows[i].upBtn:SetShown(i > 1)
+            p.srcRows[i].downBtn:SetShown(i < srcCount)
+            p.srcRows[i].grip:SetShown(srcCount > 1)
+        end
+        if vendor and vendor ~= p.srcRows[srcCount] then
+            if not p.vendorStop then
+                p.vendorStop = UI.Text(srcBox, 12, C.gold, "strong")
+                p.vendorStop:SetText(L.PRICE_STOP)
+            end
+            p.vendorStop:ClearAllPoints()
+            p.vendorStop:SetPoint("RIGHT", vendor.upBtn, "LEFT", -8, 0)
+            p.vendorStop:Show()
+        elseif p.vendorStop then
+            p.vendorStop:Hide()
         end
         local missStr = #missing > 0 and table.concat(missing, ", ") or ""
-        local tsmActive = ns.Prices.IsAvailable("tsm") and (ns.db.prices.enabled.tsm ~= false)
         p.tsmHint:SetShown(tsmActive and not ns.Prices.IsTSMSourceValid(ns.db.prices.tsmSource))
         p.tsmSeg:Sync()
 
@@ -457,7 +479,7 @@ function Window.Pages.prices(parent)
             srcBox:SetHeight(srcCount * ROW_H)
             lastExpanded = expanded
             p.missingBtn:SetShown(missStr ~= "")
-            p.missingBtn.label:SetText((expanded and "− " or "+ ") .. L.PRICE_HIDE:format(#missing))
+            p.missingBtn:SetAction(expanded and "chevron-up" or "chevron-down", L.PRICE_HIDE:format(#missing))
             p.missing:SetShown(expanded and missStr ~= "")
             p.missing:SetText(missStr)
             p.tsmLbl:SetShown(tsmActive)
@@ -476,10 +498,10 @@ function Window.Pages.prices(parent)
             if tsmActive then
                 tsmLbl:ClearAllPoints()
                 tsmLbl:SetPoint("TOPLEFT", LX, y - 18)
-                y = y - 18 - 20 - 28
+                y = y - 66
             end
-            p.rulesHead:ClearAllPoints()
-            p.rulesHead:SetPoint("TOPLEFT", LX, y - 18)
+            qLbl:ClearAllPoints()
+            qLbl:SetPoint("TOPLEFT", LX, y - 18)
         end
 
         p.tAH:Sync()
@@ -501,28 +523,34 @@ function Window.Pages.hud(parent)
     local LX, LW = SET_LX, SET_LW
     local RX, RW = SET_RX, SET_RW
 
-    -- The page's own switch stands beside its title
-    local title = pageTitle(p, L.TAB_HUD)
-    p.tShow = UI.Switch(p, function() return ns.db.hud.shown end, function(v) ns.HUD.SetShown(v) end)
-    p.tShow:SetPoint("LEFT", title, "RIGHT", 14, 0)
+    pageTitle(p, L.SETTINGS)
+    p.tShow = UI.Toggle(p, 140, L.HUD_VISIBLE, nil, function() return ns.db.hud.shown end,
+        function(v) ns.HUD.SetShown(v) end, 28)
+    p.tShow:SetPoint("TOPRIGHT", -Window.Layout.PAD - UI.BOX_PAD, -14)
+
+    local function groupBelow(previous, caption)
+        local group = UI.Box(p, 0, 0, previous:GetWidth(), caption)
+        group:ClearAllPoints()
+        group:SetPoint("TOPLEFT", previous, "BOTTOMLEFT", 0, -38)
+        return group
+    end
 
     local look = UI.Box(p, LX, -PAGE_Y, LW, L.SEC_HUD_MODE)
     p.modeSeg = UI.Segmented(look, look.inner, 28, {
-        { value = "compact", label = L.MODE_COMPACT },
-        { value = "micro", label = L.MODE_MICRO },
+        { value = "compact", label = L.MODE_COMPACT, icon = "tile" },
+        { value = "micro", label = L.MODE_MICRO, icon = "micro" },
     }, function() return ns.db.hud.mode end, function(v)
         ns.HUD.SetMode(v)
     end)
     look:Add(p.modeSeg, 44)
 
-    p.scaleSl = UI.Slider(look, look.inner, L.OPT_SCALE, 0.70, 1.50, 0.05,
-        function(v) return (v < 0.9 and L.SCALE_SMALL or "%d%%"):format(math.floor(v * 100 + 0.5)) end,
+    p.scaleSl = UI.PercentSlider(look, look.inner, L.OPT_SCALE, 70, 150, 100,
         function() return ns.db.hud.scale end,
-        function(v) ns.db.hud.scale = v; changed() end, 1.0)
+        function(v) ns.db.hud.scale = v; changed() end,
+        function(v) return (v < 90 and L.SCALE_SMALL or "%d%%"):format(v) end)
     look:Add(p.scaleSl, 50)
 
-    p.alphaSl = UI.Slider(look, look.inner, L.OPT_OPACITY, 0.0, 1.0, 0.05,
-        function(v) return ("%d%%"):format(math.floor(v * 100 + 0.5)) end,
+    p.alphaSl = UI.PercentSlider(look, look.inner, L.OPT_OPACITY, 0, 100, 90,
         function() return ns.db.hud.bgAlpha end,
         function(v) ns.db.hud.bgAlpha = v; changed() end)
     look:Add(p.alphaSl, 50)
@@ -531,12 +559,12 @@ function Window.Pages.hud(parent)
         function() return ns.db.hud.frameless end,
         function(v) ns.db.hud.frameless = v; changed() end))
 
-    local behave = UI.Box(p, LX, -PAGE_Y - 20 - look.used - 18, LW, L.SEC_HUD_BEHAVIOR)
-    p.tAutoStart = behave:Add(UI.Toggle(behave, behave.inner, L.OPT_AUTO_START, nil,
+    local session = groupBelow(look, L.TAB_SESSION)
+    p.tAutoStart = session:Add(UI.Toggle(session, session.inner, L.OPT_AUTO_START, nil,
         function() return ns.db.hud.autoStart == true end,
         function(v) ns.db.hud.autoStart = v; changed() end))
     p.tAutoStart.tip = L.OPT_AUTO_START_TIP
-    p.tAutoPause = behave:Add(UI.Toggle(behave, behave.inner, L.OPT_AUTO_PAUSE, nil,
+    p.tAutoPause = session:Add(UI.Toggle(session, session.inner, L.OPT_AUTO_PAUSE, nil,
         function() return ns.db.hud.autoPauseIdle end,
         function(v)
             ns.db.hud.autoPauseIdle = v
@@ -546,6 +574,8 @@ function Window.Pages.hud(parent)
             changed()
         end))
     p.tAutoPause.tip = L.OPT_AUTO_PAUSE_TIP
+
+    local behave = groupBelow(session, L.SEC_HUD_BEHAVIOR)
     p.tClick = behave:Add(UI.Toggle(behave, behave.inner, L.OPT_COMBAT_CLICK, nil,
         function() return ns.db.hud.clickThroughCombat end,
         function(v) ns.db.hud.clickThroughCombat = v; changed() end))
@@ -601,7 +631,7 @@ function Window.Pages.hud(parent)
     end)
     p.lockSeg:SetPoint("RIGHT", 0, 0)
 
-    local drops = UI.Box(p, RX, -PAGE_Y - 20 - shown.used - 18, RW, L.SEC_HUD_INSTANCES_ALERTS)
+    local drops = groupBelow(shown, L.SEC_HUD_INSTANCES_ALERTS)
     p.tDrop = drops:Add(UI.Toggle(drops, drops.inner, L.PART_DROP_ALERT, nil,
         function() return ns.db.hud.dropAlert end,
         function(v) ns.db.hud.dropAlert = v; changed() end))
@@ -634,10 +664,6 @@ function Window.Pages.hud(parent)
             look:Reflow()
             shown:Reflow()
             drops:Reflow()
-            behave:ClearAllPoints()
-            behave:SetPoint("TOPLEFT", LX, -PAGE_Y - 58 - look.used)
-            drops:ClearAllPoints()
-            drops:SetPoint("TOPLEFT", RX, -PAGE_Y - 58 - shown.used)
         end
         p.tShow:Sync()
         p.modeSeg:Sync()
@@ -658,11 +684,9 @@ function Window.Pages.hud(parent)
             t:Sync()
         end
         p.sortSeg:SetSoftDisabled(isMicro or not ns.db.hud.showLootTicker)
-        p.sortSeg:Sync()
         p.lockSeg:Sync()
         p.tDrop:Sync()
         p.dropSeg:SetSoftDisabled(not ns.db.hud.dropAlert)
-        p.dropSeg:Sync()
     end
     return p
 end

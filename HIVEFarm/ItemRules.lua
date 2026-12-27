@@ -52,22 +52,9 @@ local function inCombat()
     return type(InCombatLockdown) == "function" and InCombatLockdown() == true
 end
 
-local function formatChip(rule, L, C)
-    if not rule then return nil end
-    if rule.mode == "market" then
-        return L.SRC_CHIP_MARKET, L.RULE_MODE_MARKET, C.sky, C.skyBg, nil
-    elseif rule.mode == "vendor" and rule.sell then
-        return L.SRC_CHIP_RULE, L.LOOT_RULE_PRICE, C.amber, C.amberBg, nil
-    elseif rule.mode == "vendor" then
-        return L.SRC_CHIP_VND, L.RULE_MODE_VENDOR, C.gold, C.stone2, C.gold
-    elseif rule.mode == "custom" then
-        if (rule.copper or 0) <= 0 then
-            return L.SRC_CHIP_IGNORED, L.RULE_MODE_IGNORE, C.textDim, C.stone2, nil
-        end
-        return L.SRC_CHIP_CUSTOM, L.RULE_MODE_CUSTOM, C.sky, C.skyBg, nil
-    end
+function ItemRules.FormatChip(rule)
+    if rule then return ns.UI.RuleLabel(rule.mode, rule.sell, rule.copper) end
 end
-ItemRules.FormatChip = formatChip
 
 local function resolveRuleTarget(target)
     if not target then return nil end
@@ -79,9 +66,11 @@ local function resolveRuleTarget(target)
     local link = target.link
     local meta = ns.Prices.GetItemMeta(link, id)
     local key = target.key or ns.Tracker.ItemKey(link or (meta and meta.link), id)
-    local name = target.name or (meta and meta.name) or ("Item #" .. tostring(id))
-    local quality = target.quality or (meta and meta.quality) or 1
-    local icon = target.icon or (meta and meta.icon) or 134400
+    local variant = target.entry and target.entry.variantKey or key
+    local display = ns.Prices.RuleDisplayMeta(meta, id, variant)
+    local name = (display and display.name) or target.name or ("Item #" .. tostring(id))
+    local quality = (display and display.quality) or target.quality or 1
+    local icon = (display and display.icon) or target.icon or 134400
     local sellPrice = (meta and meta.sellPrice) or target.vendorPrice or target.sellPrice or 0
     local bindType = meta and meta.bindType or 0
     local classID = meta and meta.classID or nil
@@ -95,15 +84,10 @@ local function resolveRuleTarget(target)
         id = id, sellPrice = sellPrice, quality = quality, bindType = bindType, classID = classID,
     }, id)
     local isBound = bindType == 1 or bindType == 4
-    local liveLink = meta and ns.PlainStr(meta.link) and meta.link or nil
-    if liveLink and type(key) == "string" and key ~= ("item:" .. id .. ":0")
-        and ns.Tracker and ns.Tracker.ItemKey and ns.Tracker.ItemKey(liveLink, id) ~= key then
-        liveLink = nil
-    end
     return {
         id = id,
         key = key,
-        link = link or liveLink,
+        link = link or (display and display.link),
         name = name,
         quality = quality,
         icon = icon,
@@ -128,13 +112,15 @@ local function makeRadioRow(parent, y, w, label, onClick)
     r.bg:SetAllPoints(r)
     UI.SetColor(r.bg, C.stone2, 0)
 
-    r.dot = r:CreateTexture(nil, "ARTWORK")
-    r.dot:SetSize(6, 6)
-    r.dot:SetPoint("LEFT", 10, 0)
-    UI.SetColor(r.dot, C.edge2, 1)
+    r.ring = UI.Unsnap(r:CreateTexture(nil, "ARTWORK"))
+    r.ring:SetSize(16, 16)
+    r.ring:SetPoint("LEFT", 6, 0)
+    ns.Media.SetIcon(r.ring, "radio")
+    r.dot = UI.Disc(r, 6)
+    r.dot:SetPoint("CENTER", r.ring, "CENTER", 0, 0)
 
     r.lbl = UI.Text(r, 13, C.text, "strong")
-    r.lbl:SetPoint("LEFT", r.dot, "RIGHT", 8, 0)
+    r.lbl:SetPoint("LEFT", r.ring, "RIGHT", 7, 0)
     r.lbl:SetJustifyH("LEFT")
     r.lbl:SetWordWrap(false)
     r.lbl:SetText(label)
@@ -151,18 +137,21 @@ local function makeRadioRow(parent, y, w, label, onClick)
     r._hovered = false
 
     local function paint()
+        r.dot:SetShown(r._active)
         if r._disabled then
             UI.SetColor(r.bg, C.stone2, 0)
-            UI.SetColor(r.dot, C.edge, 0.55)
+            UI.Tint(r.ring, C.edge2)
+            UI.Tint(r.dot, C.textDim)
             r.lbl:SetTextColor(C.textDim[1], C.textDim[2], C.textDim[3], 1)
             r.val:SetTextColor(C.textDim[1], C.textDim[2], C.textDim[3], 1)
         elseif r._active then
             UI.SetColor(r.bg, C.stone2, r._hovered and 0.98 or 0.80)
-            UI.SetColor(r.dot, r._accent, 1)
+            UI.Tint(r.ring, r._accent)
+            UI.Tint(r.dot, r._accent)
             r.lbl:SetTextColor(C.white[1], C.white[2], C.white[3], 1)
         else
             UI.SetColor(r.bg, C.stone2, r._hovered and 0.65 or 0)
-            UI.SetColor(r.dot, r._hovered and C.text2 or C.edge2, 1)
+            UI.Tint(r.ring, r._hovered and C.text2 or C.textDim)
             local tc = r._hovered and C.white or C.text
             r.lbl:SetTextColor(tc[1], tc[2], tc[3], 1)
         end
@@ -240,11 +229,33 @@ function ItemRules.HideHUDPopover()
     end
 end
 
+-- A loot row can change identity while the menu stays open. Do not apply a
+-- choice to a replacement with the same key, even within the same session.
+local function current(t)
+    return t and (not t.session or (t.session == ns.db.session and t.session.items[t.key] == t.entry
+        and t.entry and (t.entry.count or 0) > 0))
+end
+
+-- Project the part that can still change. Money from a sale is final.
+local function customProjection(t, copper, L)
+    local entry = t and t.entry
+    local sold = entry and entry.soldCount or 0
+    local count = (entry and entry.count or 1) - sold
+    if count <= 0 then return L.RULE_SOLD end
+    if copper == 0 then return L.RULE_MODE_IGNORE end
+    local unit = ns.Prices.FormatInputMoney(copper)
+    if count == 1 and sold == 0 then return "= " .. unit end
+    local total = ns.Prices.FormatInputMoney(count * copper)
+    local sum = count .. " × " .. unit .. " = " .. total
+    if #sum > 33 then sum = "×" .. count .. " = " .. total end
+    return sold > 0 and L.RULE_REMAINDER:format(sum) or sum
+end
+
 local function ensurePopover()
     if popover then return popover end
     if type(CreateFrame) ~= "function" then return nil end
     local UI, C, L = ns.UI, ns.UI.COLOR, ns.L
-    local W = 296
+    local W = 312
     local ROW_W = W - 16
 
     catcher = CreateFrame("Button", "HIVEFarmItemPriceCatcher", UIParent)
@@ -263,27 +274,31 @@ local function ensurePopover()
     p:SetClampedToScreen(true)
     p:EnableMouse(true)
     p:Hide()
-    UI.Slab(p, C.night, 0.99, C.edge2)
+    UI.Slab(p, C.night, 1, C.edge2)
     UI.OuterKeyline(p, 0.92)
-    UI.AddSheen(p, 24)
 
-    p.icon = UI.ItemIcon(p, 20)
-    p.icon:SetPoint("TOPLEFT", 12, -11)
+    UI.Sheen(p, 52)
+    p.icon = UI.ItemIcon(p, 32)
+    p.icon:SetPoint("TOPLEFT", 12, -12)
 
     p.closeBtn = UI.IconButton(p, 22, "close", C.text2, C.emberRim, function()
         ItemRules.HidePopover()
     end, true)
-    p.closeBtn:SetPoint("TOPRIGHT", -8, -10)
+    p.closeBtn:SetPoint("TOPRIGHT", -8, -15)
 
-    p.title = UI.Text(p, 13, C.text, "strong")
-    p.title:SetPoint("LEFT", p.icon, "RIGHT", 8, 0)
-    p.title:SetPoint("RIGHT", p.closeBtn, "LEFT", -6, 0)
+    p.title = UI.Text(p, 14, C.text, "strong")
+    p.title:SetPoint("LEFT", p.icon, "RIGHT", 10, 9)
+    p.title:SetWidth(W - 90)
     p.title:SetJustifyH("LEFT")
     p.title:SetWordWrap(false)
 
+    p.scope = UI.Text(p, 12, C.text3, "body")
+    p.scope:SetPoint("LEFT", p.icon, "RIGHT", 10, -9)
+    p.scope:SetText(L.RULE_UNIT_SCOPE)
+
     local headDiv = p:CreateTexture(nil, "ARTWORK")
-    headDiv:SetPoint("TOPLEFT", 10, -40)
-    headDiv:SetPoint("TOPRIGHT", -10, -40)
+    headDiv:SetPoint("TOPLEFT", 10, -55)
+    headDiv:SetPoint("TOPRIGHT", -10, -55)
     headDiv:SetHeight(1)
     UI.SetColor(headDiv, C.edge, 0.65)
 
@@ -298,7 +313,7 @@ local function ensurePopover()
     local function applyRule(mode, copper, sell, keepOpen)
         local t = p._target
         if not t then return false end
-        if t.session and t.session ~= ns.db.session then
+        if not current(t) or inCombat() then
             ItemRules.HidePopover()
             return false
         end
@@ -354,24 +369,30 @@ local function ensurePopover()
 
     -- Custom price section (header + inline EditBox + 0g Ignore + Apply)
     p.customBox = CreateFrame("Frame", nil, p)
-    p.customBox:SetSize(ROW_W, 74)
+    p.customBox:SetSize(ROW_W, 80)
     p.customBox:SetPoint("TOPLEFT", 8, -162)
 
-    p.customDot = p.customBox:CreateTexture(nil, "ARTWORK")
-    p.customDot:SetSize(6, 6)
-    p.customDot:SetPoint("TOPLEFT", 10, -10)
-    UI.SetColor(p.customDot, C.edge2, 1)
+    p.customChoice = CreateFrame("Button", nil, p.customBox)
+    p.customChoice:SetSize(ROW_W, 25)
+    p.customChoice:SetPoint("TOPLEFT", 0, 0)
+    p.customRing = UI.Unsnap(p.customChoice:CreateTexture(nil, "ARTWORK"))
+    p.customRing:SetSize(16, 16)
+    p.customRing:SetPoint("LEFT", 6, 0)
+    ns.Media.SetIcon(p.customRing, "radio")
+    p.customDot = UI.Disc(p.customChoice, 6)
+    p.customDot:SetPoint("CENTER", p.customRing, "CENTER", 0, 0)
+    UI.Tint(p.customDot, C.sky)
 
     p.customLbl = UI.Text(p.customBox, 13, C.text, "strong")
-    p.customLbl:SetPoint("LEFT", p.customDot, "RIGHT", 8, 0)
+    p.customLbl:SetPoint("LEFT", p.customRing, "RIGHT", 7, 0)
     p.customLbl:SetText(L.RULE_MODE_CUSTOM)
 
     p.customActiveVal = UI.Text(p.customBox, 12, C.sky, "num")
     p.customActiveVal:SetPoint("TOPRIGHT", -10, -7)
 
     local eb = CreateFrame("EditBox", "HIVEFarmCustomPriceInput", p.customBox)
-    eb:SetSize(126, 24)
-    eb:SetPoint("TOPLEFT", 22, -26)
+    eb:SetSize(ROW_W - 170, 28)
+    eb:SetPoint("TOPLEFT", 29, -28)
     if eb.SetAutoFocus then eb:SetAutoFocus(false) end
     if eb.SetMaxLetters then eb:SetMaxLetters(20) end
     if eb.SetTextInsets then eb:SetTextInsets(7, 7, 0, 0) end
@@ -382,6 +403,9 @@ local function ensurePopover()
     ebBg:SetAllPoints(eb)
     UI.SetColor(ebBg, C.void, 0.96)
     local ebBorder = UI.Border(eb, C.edge2, 0.95)
+    p.customChoice:SetScript("OnClick", function()
+        if p._target and not p._target.ambiguous and not inCombat() then eb:SetFocus() end
+    end)
     p.customInput = eb
     p.customBorder = ebBorder
 
@@ -390,7 +414,7 @@ local function ensurePopover()
     p.customPlaceholder:SetText(L.RULE_CUSTOM_PLACEHOLDER)
 
     p.customPreview = UI.Text(p.customBox, 12, C.text3, "body")
-    p.customPreview:SetPoint("TOPLEFT", 22, -54)
+    p.customPreview:SetPoint("TOPLEFT", 29, -62)
     p.customPreview:SetWidth(ROW_W - 30)
     p.customPreview:SetJustifyH("LEFT")
     p.customPreview:SetWordWrap(false)
@@ -400,6 +424,9 @@ local function ensurePopover()
         local empty = txt == ""
         local focused = eb.HasFocus and eb:HasFocus()
         p.customPlaceholder:SetShown(empty and not focused)
+        local copper = not empty and ns.Prices.ParseMoney(txt) or nil
+        local saved = p._savedPrice
+        p.customActiveVal:SetShown(saved ~= nil and saved ~= copper)
         if empty then
             ebBorder:SetColor(focused and C.gold or C.edge2, 0.95)
             p.customPreview:SetText(L.RULE_CUSTOM_HINT)
@@ -407,18 +434,12 @@ local function ensurePopover()
             p.applyBtn:SetSoftDisabled(true)
             return nil
         end
-        local copper = ns.Prices.ParseMoney(txt)
         if copper ~= nil then
             ebBorder:SetColor(focused and C.gold or C.edge2, 0.95)
-            if copper == 0 then
-                p.customPreview:SetText("= " .. L.RULE_MODE_IGNORE)
-                p.customPreview:SetTextColor(C.text2[1], C.text2[2], C.text2[3], 1)
-            else
-                p.customPreview:SetText("= " .. ns.FormatCoins(copper))
-                local mc = UI.MoneyColor(copper, true)
-                p.customPreview:SetTextColor(mc[1], mc[2], mc[3], 1)
-            end
-            p.applyBtn:SetSoftDisabled(p._target and p._target.ambiguous)
+            ns.Media.SetText(p.customPreview, customProjection(p._target, copper, L))
+            local mc = copper == 0 and C.text2 or UI.MoneyColor(copper, true)
+            p.customPreview:SetTextColor(mc[1], mc[2], mc[3], 1)
+            p.applyBtn:SetSoftDisabled(copper == saved or (p._target and p._target.ambiguous))
             return copper
         end
         ebBorder:SetColor(C.emberRim, 0.95)
@@ -431,11 +452,11 @@ local function ensurePopover()
 
     local function commitCustom()
         local copper = syncCustomInput()
-        if copper == nil or (p._target and p._target.ambiguous) then return end
-        applyRule("custom", copper, false)
+        if copper == nil or p.applyBtn._disabled then return end
+        return applyRule("custom", copper, false)
     end
 
-    p.zeroBtn = UI.Button(p.customBox, 44, 24, "0g", "stone", function()
+    p.zeroBtn = UI.Button(p.customBox, 44, 28, "0g", "stone", function()
         if p._target and p._target.ambiguous then return end
         applyRule("custom", 0, false)
     end)
@@ -451,15 +472,19 @@ local function ensurePopover()
     end)
     p.zeroBtn:HookScript("OnLeave", hideTip)
 
-    p.applyBtn = UI.Button(p.customBox, 72, 24, L.RULE_APPLY, "emerald", commitCustom)
+    p.applyBtn = UI.Button(p.customBox, 76, 28, L.RULE_APPLY, "ember", commitCustom)
     p.applyBtn:SetPoint("LEFT", p.zeroBtn, "RIGHT", 6, 0)
 
     eb:SetScript("OnEditFocusGained", function() syncCustomInput() end)
     eb:SetScript("OnEditFocusLost", function() syncCustomInput() end)
     eb:SetScript("OnTextChanged", function() syncCustomInput() end)
     eb:SetScript("OnEnterPressed", function(self)
-        commitCustom()
-        if self.ClearFocus then self:ClearFocus() end
+        -- Only a typo keeps the keyboard. Otherwise movement keys would land in the field.
+        if not commitCustom() and self:GetText() ~= "" and syncCustomInput() == nil then
+            self:HighlightText()
+        else
+            self:ClearFocus()
+        end
     end)
     eb:SetScript("OnEscapePressed", function(self)
         if self.ClearFocus then self:ClearFocus() end
@@ -473,7 +498,7 @@ local function ensurePopover()
 
     p.sessionBtn = makeFooterButton(p, ROW_W, "coins", L.TIP_ACT_VENDOR_SESSION, C.text2, C.stone2, function()
         local t = p._target
-        if not t or not t.entry or (t.session and t.session ~= ns.db.session) then
+        if not current(t) or not t.entry or inCombat() then
             ItemRules.HidePopover()
             return
         end
@@ -483,7 +508,7 @@ local function ensurePopover()
 
     p.removeBtn = makeFooterButton(p, ROW_W, "close", L.TIP_ACT_REMOVE_ROW, C.emberRim, C.emberBg, function()
         local t = p._target
-        if not t or not t.entry or (t.session and t.session ~= ns.db.session) then
+        if not current(t) or not t.entry or inCombat() then
             ItemRules.HidePopover()
             return
         end
@@ -491,13 +516,11 @@ local function ensurePopover()
         ItemRules.HidePopover()
     end)
 
-    function p:Refresh()
-        if self._rawTarget then
-            self._target = resolveRuleTarget(self._rawTarget)
-        end
+    function p:Refresh(resolved, forceQuote)
+        self._target = resolved or resolveRuleTarget(self._rawTarget)
         local t = self._target
         if not t then return end
-        if t.session and t.session ~= ns.db.session then
+        if not current(t) or inCombat() then
             ItemRules.HidePopover()
             return
         end
@@ -511,11 +534,12 @@ local function ensurePopover()
         else
             self.icon.keyline:SetColorTexture(0, 0, 0, 0.90)
         end
-        self.title:SetText(t.name or "Item")
+        ns.Media.SetText(self.title, t.name or "Item")
+        self.scope:SetText(t.ambiguous and L.RULE_UNIT or L.RULE_UNIT_SCOPE)
         local qr, qg, qb = UI.QualityTextColor(t.quality or 1)
         self.title:SetTextColor(qr, qg, qb, 1)
 
-        local y = -46
+        local y = -61
         self.ambigNote:SetShown(t.ambiguous)
         if t.ambiguous then
             self.ambigNote:ClearAllPoints()
@@ -524,7 +548,7 @@ local function ensurePopover()
         end
 
         -- Auto preview (ignoreRule = true)
-        local autoQ = ns.Prices.GetQuote(t.link, t.id, false, nil, nil, true)
+        local autoQ = ns.Prices.GetQuote(t.link, t.id, forceQuote == true, nil, nil, true)
         local autoVal = autoQ and autoQ.value or t.sellPrice or 0
         local autoSrc = autoQ and autoQ.source or "VND"
         local autoTag = autoSrc == "VND" and L.SRC_CHIP_VND
@@ -578,16 +602,16 @@ local function ensurePopover()
         self.customBox:ClearAllPoints()
         self.customBox:SetPoint("TOPLEFT", 8, y - 2)
         local isCustom = activeMode == "custom"
-        UI.SetColor(self.customDot, isCustom and C.sky or C.edge2, 1)
+        self._savedPrice = isCustom and (rule.copper or 0) or nil
+        self.customDot:SetShown(isCustom)
+        UI.Tint(self.customRing, isCustom and C.sky or (t.ambiguous and C.edge2 or C.textDim))
         self.customLbl:SetTextColor(isCustom and C.white[1] or C.text[1], isCustom and C.white[2] or C.text[2], isCustom and C.white[3] or C.text[3], 1)
         if isCustom then
             local cVal = rule.copper or 0
-            self.customActiveVal:SetText(cVal == 0 and L.SRC_CHIP_IGNORED or ns.FormatGold(cVal, true))
+            local was = cVal == 0 and "0g" or ns.Prices.FormatInputMoney(cVal)
+            self.customActiveVal:SetText(L.RULE_SAVED:format(was))
             local cc = cVal == 0 and C.text3 or C.sky
             self.customActiveVal:SetTextColor(cc[1], cc[2], cc[3], 1)
-            self.customActiveVal:Show()
-        else
-            self.customActiveVal:Hide()
         end
         self.zeroBtn:SetSoftDisabled(t.ambiguous)
         self.customInput:EnableMouse(not t.ambiguous)
@@ -595,10 +619,12 @@ local function ensurePopover()
             self.customInput:SetText(isCustom and ns.Prices.FormatInputMoney(rule.copper or 0) or "")
         end
         self.syncCustomInput()
-        y = y - 78
+        y = y - 84
 
         -- Optional session footer (only when opened from a session loot row)
         local entry = t.entry
+        self._count = entry and entry.count
+        self._sold = entry and entry.soldCount
         if entry then
             local sold = (entry.soldCount or 0) >= (entry.count or 0) and (entry.count or 0) > 0
             local showSessBtn = not rule and not sold
@@ -636,13 +662,35 @@ local function ensurePopover()
         hideTip()
     end)
 
+    -- Most loot changes leave this one menu alone. Never requery price
+    -- providers just because a copy dropped while typing a new price.
+    ns.On("TRACKER_UPDATED", function()
+        local t = p._target
+        if not t or not t.entry then return end
+        if not current(t) then ItemRules.HidePopover()
+        elseif p._sold ~= t.entry.soldCount then p:Refresh()
+        elseif p._count ~= t.entry.count then
+            p._count = t.entry.count
+            syncCustomInput()
+        end
+    end)
+
     return p
+end
+
+function ItemRules.ShowEntry(anchor, entry, fromHUD)
+    if not entry then return false end
+    return ItemRules.ShowPopover(anchor, {
+        id = entry.id, key = entry.key, name = entry.name, quality = entry.quality,
+        link = entry.link, icon = entry.icon, vendorPrice = entry.vendorPrice,
+        ambiguousVariant = entry.ambiguousVariant, entry = entry, session = ns.db.session,
+    }, fromHUD)
 end
 
 function ItemRules.ShowPopover(anchor, target, fromHUD)
     if inCombat() then return false end
     local resolved = resolveRuleTarget(target)
-    if not resolved then return false end
+    if not current(resolved) then return false end
     local p = ensurePopover()
     if not p then return false end
     hideTip()
@@ -651,7 +699,7 @@ function ItemRules.ShowPopover(anchor, target, fromHUD)
     p._fromHUD = fromHUD and true or false
     if p.customInput and p.customInput.ClearFocus then p.customInput:ClearFocus() end
     p.customInput:SetText("")
-    p:Refresh()
+    p:Refresh(resolved)
     p:ClearAllPoints()
     if anchor and anchor.GetCenter and UIParent and UIParent.GetWidth then
         local cx = anchor:GetCenter()
@@ -661,12 +709,12 @@ function ItemRules.ShowPopover(anchor, target, fromHUD)
         if ns.PlainNum(cx) and ns.PlainNum(sw) and sw > 0
             and ns.PlainNum(aScale) and aScale > 0 and ns.PlainNum(uScale) and uScale > 0 then
             if cx * (aScale / uScale) > sw * 0.55 then
-                p:SetPoint("TOPRIGHT", anchor, "TOPLEFT", -6, 12)
+                p:SetPoint("RIGHT", anchor, "LEFT", -6, 0)
             else
-                p:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 6, 12)
+                p:SetPoint("LEFT", anchor, "RIGHT", 6, 0)
             end
         else
-            p:SetPoint("TOPLEFT", anchor, "TOPRIGHT", 6, 12)
+            p:SetPoint("LEFT", anchor, "RIGHT", 6, 0)
         end
     else
         p:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
@@ -680,7 +728,136 @@ end
 -- ---------------------------------------------------------------------------
 -- Saved Item Rules Manager (sub-view inside Prices tab; zero extra top-level tab)
 -- ---------------------------------------------------------------------------
-function ItemRules.BuildManager(parent, width, onBack)
+-- Show the item without asking any price source until the player drops it.
+local function cursorItem()
+    local getCursor = _G.GetCursorInfo
+    if inCombat() or type(getCursor) ~= "function" then return end
+    local ok, kind, id, link = pcall(getCursor)
+    if not ok or not ns.PlainStr(kind) or kind ~= "item" or not ns.PlainNum(id)
+        or id <= 0 or id % 1 ~= 0 or ns.IsSecret(link) then return end
+    if link ~= nil and link ~= "" then
+        if not ns.PlainStr(link) or tonumber(link:match("|Hitem:(%d+)") or link:match("^item:(%d+)")) ~= id then return end
+        return id, link
+    end
+    -- A bare ID cannot tell two equipment variants apart.
+    local meta = ns.Prices.GetItemMeta(nil, id)
+    if meta and meta.classID and meta.classID ~= 2 and meta.classID ~= 4 then return id end
+end
+
+local function ruleDropZone(parent, x, width, fullHeight)
+    local UI, C, L = ns.UI, ns.UI.COLOR, ns.L
+    local drop = CreateFrame("Button", nil, parent)
+    drop:SetPoint("TOPLEFT", x, -56)
+    drop:SetWidth(width)
+    drop:RegisterForClicks("LeftButtonUp")
+    drop.bg = drop:CreateTexture(nil, "BACKGROUND")
+    drop.bg:SetAllPoints(drop)
+    drop.border = UI.Border(drop, C.edge2, 0.90)
+    drop.ico = UI.Unsnap(drop:CreateTexture(nil, "ARTWORK"))
+    drop.ico:SetSize(14, 14)
+    drop.ico:SetPoint("LEFT", 12, 0)
+    ns.Media.SetIcon(drop.ico, "bag")
+    UI.Tint(drop.ico, C.text2)
+    drop.lbl = UI.Text(drop, 12, C.text2, "body")
+    drop.lbl:SetWordWrap(false)
+
+    local function paint(meta)
+        local empty = drop.expanded
+        local over = drop.itemID ~= nil
+        local hasIcon = meta and meta.icon ~= nil or false
+        if hasIcon and not drop.preview then drop.preview = UI.ItemIcon(drop, 44) end
+        if drop.preview then
+            local icon = drop.preview
+            if hasIcon then
+                ns.Media.SetTex(icon, meta.icon)
+                icon:ClearAllPoints()
+                if empty then
+                    icon:SetSize(46, 46)
+                    icon:SetPoint("CENTER", drop.art, "CENTER")
+                else
+                    icon:SetSize(22, 22)
+                    icon:SetPoint("CENTER", drop.ico, "CENTER")
+                end
+            end
+            icon:SetShown(hasIcon)
+            icon.keyline:SetShown(hasIcon)
+        end
+        if drop.art then
+            drop.art:SetShown(empty and not hasIcon)
+            drop.note:SetShown(empty)
+            drop.note:SetText(meta and L.RULES_DROP_HINT or L.RULES_EMPTY)
+        end
+        drop.ico:SetShown(not empty and not hasIcon)
+        local ink = over and C.gold or (empty and C.text or C.text2)
+        drop.lbl:SetTextColor(ink[1], ink[2], ink[3], 1)
+        ns.Media.SetText(drop.lbl, meta and meta.name or L.RULES_DROP_HINT)
+        UI.SetColor(drop.bg, over and C.stone2 or (empty and C.stone or C.night))
+        drop.border:SetColor(over and C.gold or C.edge2, over and 0.85 or 0.90)
+        drop.border:SetShown(over or not empty)
+    end
+    function drop:Cancel()
+        if not self.itemID then return end
+        self.itemID, self.itemLink = nil, nil
+        self:UnregisterEvent("CURSOR_CHANGED")
+        paint()
+    end
+    function drop:Preview()
+        if not self:IsVisible() then self:Cancel(); return end
+        local id, link = cursorItem()
+        if not id then self:Cancel(); return end
+        if not self.itemID then self:RegisterEvent("CURSOR_CHANGED") end
+        self.itemID, self.itemLink = id, link
+        paint(ns.Prices.GetItemMeta(link, id))
+    end
+    function drop:SetExpanded(empty)
+        if self.expanded == empty then return end
+        self.expanded = empty
+        self:SetHeight(empty and fullHeight or 34)
+        self.lbl:ClearAllPoints()
+        if empty then
+            self.lbl:SetPoint("CENTER", 0, -26)
+            self.lbl:SetWidth(width - 48)
+            self.lbl:SetJustifyH("CENTER")
+            ns.Media.SetFont(self.lbl, 15, "strong")
+            if not self.art then
+                self.art = UI.EmptyArt(self, self.lbl, 64, 12, ns.Media.SATCHEL)
+                self.note = UI.Text(self, 13, C.text3, "body")
+                self.note:SetPoint("TOP", self.lbl, "BOTTOM", 0, -5)
+            end
+        else
+            self.lbl:SetWidth(0)
+            self.lbl:SetPoint("LEFT", self.ico, "RIGHT", 12, 0)
+            self.lbl:SetPoint("RIGHT", -12, 0)
+            self.lbl:SetJustifyH("LEFT")
+            ns.Media.SetFont(self.lbl, 12, "body")
+        end
+        if self.itemID then self:Preview() else paint() end
+    end
+    local function accept(self)
+        if not self:IsVisible() then return end
+        local id, link = cursorItem()
+        if id and self.itemID and (self.itemID ~= id or self.itemLink ~= link) then
+            self:Preview()
+            return
+        end
+        self:Cancel()
+        if not id then return end
+        if ItemRules.ShowPopover(self, { id = id, link = link }, false) then
+            local clear = _G.ClearCursor
+            local currentID, currentLink = cursorItem()
+            if type(clear) == "function" and currentID == id and currentLink == link then pcall(clear) end
+        end
+    end
+    drop:SetScript("OnReceiveDrag", accept)
+    drop:SetScript("OnClick", accept)
+    drop:SetScript("OnEvent", drop.Preview)
+    drop:SetScript("OnEnter", drop.Preview)
+    drop:SetScript("OnLeave", drop.Cancel)
+    drop:SetScript("OnHide", drop.Cancel)
+    return drop
+end
+
+function ItemRules.BuildManager(parent, width)
     local UI, C, L = ns.UI, ns.UI.COLOR, ns.L
     local p = CreateFrame("Frame", nil, parent)
     p:SetAllPoints(parent)
@@ -689,23 +866,10 @@ function ItemRules.BuildManager(parent, width, onBack)
 
     local PAD = 16
     local W = width - PAD * 2
-    local ROWS = 9
+    local ROWS, HEADER = 9, 28
     local offset = 0
     local confirmClearUntil = 0
     local listCache = {}
-
-    p.head = UI.Text(p, 28, C.text, "title")
-    p.head:SetPoint("TOPLEFT", PAD, -13)
-    p.head:SetText((ns.Upper(L.RULES_TITLE)))
-
-    p.countFs = UI.Text(p, 12, C.text3, "body")
-    p.countFs:SetPoint("LEFT", p.head, "RIGHT", 12, -2)
-
-    p.backBtn = UI.Button(p, 78, 26, L.RULES_BACK, "stone", function()
-        ItemRules.HidePopover()
-        if onBack then onBack() end
-    end)
-    p.backBtn:SetPoint("TOPRIGHT", -PAD, -15)
 
     p.clearAllBtn = UI.ActionButton(p, 92, 26, "clear", L.STATS_RESET, "stone", function()
         local now = ns.Now()
@@ -723,84 +887,49 @@ function ItemRules.BuildManager(parent, width, onBack)
         ns.Prices.ClearAllItemRules()
         p:Refresh()
     end)
-    p.clearAllBtn:SetPoint("RIGHT", p.backBtn, "LEFT", -8, 0)
+    p.clearAllBtn:SetPoint("TOPRIGHT", -PAD, -15)
 
-    -- Drop zone: drag any item from bags to immediately set a price rule
-    local drop = CreateFrame("Button", nil, p)
-    drop:SetSize(W, 34)
-    drop:SetPoint("TOPLEFT", PAD, -56)
-    drop:EnableMouse(true)
-    if drop.RegisterForClicks then drop:RegisterForClicks("LeftButtonUp") end
-    drop.bg = drop:CreateTexture(nil, "BACKGROUND")
-    drop.bg:SetAllPoints(drop)
-    UI.SetColor(drop.bg, C.night, 1)
-    drop.border = UI.Border(drop, C.edge2, 0.90)
-
-    drop.ico = UI.Unsnap(drop:CreateTexture(nil, "ARTWORK"))
-    drop.ico:SetSize(14, 14)
-    drop.ico:SetPoint("LEFT", 12, 0)
-    ns.Media.SetIcon(drop.ico, "bag")
-    drop.ico:SetVertexColor(C.text2[1], C.text2[2], C.text2[3], 1)
-
-    drop.lbl = UI.Text(drop, 12, C.text2, "body")
-    drop.lbl:SetPoint("LEFT", drop.ico, "RIGHT", 8, 0)
-    drop.lbl:SetPoint("RIGHT", -12, 0)
-    drop.lbl:SetJustifyH("LEFT")
-    drop.lbl:SetWordWrap(false)
-    drop.lbl:SetText(L.RULES_DROP_HINT)
-
-    local function acceptCursorItem(self)
-        local getCursor = _G.GetCursorInfo
-        if type(getCursor) ~= "function" then return end
-        local ok, kind, itemID, itemLink = pcall(getCursor)
-        if not ok or kind ~= "item" or not ns.PlainNum(itemID) then return end
-        local clearCur = _G.ClearCursor
-        if type(clearCur) == "function" then pcall(clearCur) end
-        local link = ns.PlainStr(itemLink) and itemLink or nil
-        local key = ns.Tracker and ns.Tracker.ItemKey(link, itemID) or ("item:" .. itemID .. ":0")
-        ItemRules.ShowPopover(self, { id = itemID, key = key, link = link }, false)
-    end
-    drop:SetScript("OnReceiveDrag", acceptCursorItem)
-    drop:SetScript("OnClick", acceptCursorItem)
-    drop:SetScript("OnEnter", function(self)
-        UI.SetColor(self.bg, C.stone2, 0.92)
-        self.border:SetColor(C.gold, 0.85)
-    end)
-    drop:SetScript("OnLeave", function(self)
-        UI.SetColor(self.bg, C.night, 1)
-        self.border:SetColor(C.edge2, 0.90)
-    end)
+    local drop = ruleDropZone(p, PAD, W, 42 + HEADER + ROWS * 35 + 2)
     p.dropZone = drop
 
     local listBox = CreateFrame("Frame", nil, p)
-    listBox:SetSize(W, ROWS * 35 + 2)
+    listBox:SetSize(W, HEADER + ROWS * 35 + 2)
     listBox:SetPoint("TOPLEFT", PAD, -98)
     UI.Panel(listBox)
     listBox:EnableMouse(true)
     if listBox.EnableMouseWheel then listBox:EnableMouseWheel(true) end
-    listBox:SetScript("OnMouseWheel", function(_, delta)
+    local function moveRules(step)
         local maxOff = math.max(0, #listCache - ROWS)
         if maxOff == 0 then return end
-        local step = (ns.PlainNum(delta) and delta > 0) and -1 or 1
         local nextOff = math.max(0, math.min(maxOff, offset + step))
         if nextOff ~= offset then
+            ItemRules.HidePopover()
             offset = nextOff
-            p:Refresh()
+            p:Refresh(true)
         end
+    end
+    listBox:SetScript("OnMouseWheel", function(_, delta)
+        if ns.PlainNum(delta) then moveRules(delta > 0 and -1 or 1) end
     end)
 
-    p.empty = UI.Hint(listBox, 13, C.text2)
-    p.empty:SetPoint("CENTER", 0, 0)
-    p.empty:SetWidth(W - 80)
-    p.empty:SetJustifyH("CENTER")
-    p.empty:SetWordWrap(true)
-    p.empty:SetText(L.RULES_EMPTY)
+    local headings = CreateFrame("Frame", nil, listBox)
+    headings:SetPoint("TOPLEFT", 1, -1)
+    headings:SetSize(W - 2, HEADER)
+    local function heading(label, point, x)
+        local fs = UI.Text(headings, 12, C.text3, "body")
+        fs:SetPoint(point, x, 0)
+        fs:SetText(label)
+    end
+    local BASIS_X = W - 346
+    heading(L.RULE_ITEM, "LEFT", 9)
+    heading(L.RULE_BASIS, "LEFT", BASIS_X)
+    heading(L.RULE_UNIT, "RIGHT", -34)
 
     p.rows = {}
-    for i = 1, ROWS do
+    local function createRuleRow(i)
         local r = CreateFrame("Button", nil, listBox)
         r:SetSize(W - 2, 34)
-        r:SetPoint("TOPLEFT", 1, -1 - (i - 1) * 35)
+        r:SetPoint("TOPLEFT", 1, -1 - HEADER - (i - 1) * 35)
         if r.RegisterForClicks then r:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
 
         r.hl = r:CreateTexture(nil, "BACKGROUND", nil, 1)
@@ -810,32 +939,31 @@ function ItemRules.BuildManager(parent, width, onBack)
         r.icon = UI.ItemIcon(r, 20)
         r.icon:SetPoint("LEFT", 8, 0)
 
-        r.del = UI.IconButton(r, 20, "close", C.edge2, C.emberRim, function()
+        r.del = UI.IconButton(r, 20, "close", C.text3, C.emberRim, function()
             if not r._rule then return end
             ItemRules.HidePopover()
             ns.Prices.ClearItemRuleByKey(r._rule.ruleKey)
-        end, true)
+        end, true, r)
         r.del:SetPoint("RIGHT", -6, 0)
 
         r.val = UI.Text(r, 13, C.goldCoin, "num")
         r.val:SetPoint("RIGHT", r.del, "LEFT", -8, 0)
-        r.val:SetWidth(90)
+        r.val:SetWidth(126)
         r.val:SetJustifyH("RIGHT")
 
-        r.chipBg = r:CreateTexture(nil, "BACKGROUND", nil, 2)
-        r.chipBg:SetSize(74, 18)
-        r.chipBg:SetPoint("RIGHT", r.val, "LEFT", -10, 0)
-        r.chipBorder = UI.RectBorder(r, r.chipBg, C.edge, 0)
-        r.chipTxt = UI.Text(r, 12, C.text2, "caps")
-        r.chipTxt:SetPoint("CENTER", r.chipBg, "CENTER", 0, 0)
+        r.chipTxt = UI.Text(r, 12, C.text3, "strong")
+        r.chipTxt:SetSize(176, 18)
+        r.chipTxt:SetPoint("LEFT", BASIS_X, 0)
+        r.chipTxt:SetJustifyH("LEFT")
+        r.chipTxt:SetWordWrap(false)
 
         r.name = UI.Text(r, 13, C.text, "strong")
         r.name:SetPoint("LEFT", r.icon, "RIGHT", 8, 0)
-        r.name:SetPoint("RIGHT", r.chipBg, "LEFT", -10, 0)
+        r.name:SetPoint("RIGHT", r.chipTxt, "LEFT", -10, 0)
         r.name:SetJustifyH("LEFT")
         r.name:SetWordWrap(false)
 
-        r:SetScript("OnEnter", function(self)
+        function r:ShowRuleTip()
             UI.SetColor(self.hl, C.stone2, 0.90)
             local tip, rec = _G.GameTooltip, self._rule
             if not tip or not rec then return end
@@ -848,16 +976,17 @@ function ItemRules.BuildManager(parent, width, onBack)
                 tip:AddLine(rec.name or "Item", qr, qg, qb)
             end
             UI.TipSpacer(tip)
-            local _, tipTitle, col = formatChip(rec, L, C)
+            local _, tipTitle, col = ItemRules.FormatChip(rec)
             UI.TipHeader(tip, L.TIP_VALUATION, C.gold, tipTitle, col)
             UI.TipHint(tip, L.TIP_KEY_LCLICK, L.RULES_EDIT_HINT)
             tip:Show()
-        end)
+        end
+        r:SetScript("OnEnter", r.ShowRuleTip)
         r:SetScript("OnLeave", function(self)
             UI.SetColor(self.hl, C.stone2, 0)
             hideTip()
         end)
-        r:SetScript("OnClick", function(self)
+        UI.RowClick(r, r, function(self)
             if not self._rule then return end
             ItemRules.ShowPopover(self, self._rule, false)
         end)
@@ -865,7 +994,7 @@ function ItemRules.BuildManager(parent, width, onBack)
     end
 
     -- One item with a rule of its own: Demonic Runes sell at the Dark Rune's price
-    local special = UI.Box(p, PAD, -98 - ROWS * 35 - 2 - 12, W)
+    local special = UI.Box(p, PAD, -98 - HEADER - ROWS * 35 - 2 - 12, W)
     p.tDemonicRune = special:Add(UI.Toggle(special, special.inner, L.OPT_DEMONIC_RUNE, L.OPT_DEMONIC_RUNE_SUB,
         function() return ns.db.prices.demonicRuneAsDarkRune == true end,
         function(v)
@@ -876,36 +1005,54 @@ function ItemRules.BuildManager(parent, width, onBack)
 
     p:SetScript("OnHide", function()
         confirmClearUntil = 0
+        drop:Cancel()
         ItemRules.HidePopover()
     end)
 
-    function p:Refresh()
+    function p:ItemLoaded(id)
+        if drop.itemID == id then drop:Preview() end
+        for i = 1, #listCache do
+            if listCache[i].id == id then
+                self:Refresh()
+                return
+            end
+        end
+    end
+
+    function p:Refresh(scrollOnly)
         local now = ns.Now()
         if confirmClearUntil > 0 and now >= confirmClearUntil then confirmClearUntil = 0 end
-        listCache = ns.Prices.ListItemRules()
+        if not scrollOnly then listCache = ns.Prices.ListItemRules() end
         p.tDemonicRune:Sync()
         local n = #listCache
-        p.countFs:SetText(n == 0 and "" or (n == 1 and L.RULES_COUNT_ONE or L.RULES_COUNT_FMT:format(n)))
+        p.count = n
 
-        if now < confirmClearUntil then
-            p.clearAllBtn:SetSoftDisabled(false)
-            p.clearAllBtn:SetAction("clear", L.STATS_RESET_CONFIRM)
-            p.clearAllBtn:SetPalette(C.emberSol, C.emberHover, C.emberRim, C.emberRim, C.white, C.white, 0.90)
-        else
-            p.clearAllBtn:SetAction("clear", L.STATS_RESET)
-            p.clearAllBtn:SetPalette(C.stone2, C.stone3, C.edge2, C.text3, C.text2, C.text3, 0.70)
-            p.clearAllBtn:SetSoftDisabled(n == 0)
-        end
+        UI.SyncClearButton(p.clearAllBtn, now < confirmClearUntil,
+            L.RULES_RESET_CONFIRM, n == 0)
 
-        p.empty:SetShown(n == 0)
+        listBox:SetShown(n > 0)
+        drop:SetExpanded(n == 0)
 
         local maxOff = math.max(0, n - ROWS)
         if offset > maxOff then offset = maxOff end
         if offset < 0 then offset = 0 end
+        if maxOff > 0 and not p.pager then
+            p.pager = UI.PageSteps(p, moveRules, ROWS, PAD, -61)
+            p.range = UI.Text(p, 12, C.text2, "num")
+            p.range:SetPoint("RIGHT", p.pager.up, "LEFT", -5, 0)
+        end
+        if p.pager then
+            drop:SetWidth(maxOff > 0 and W - 150 or W)
+            p.pager:Sync(offset, maxOff)
+            p.range:SetShown(maxOff > 0)
+            if maxOff > 0 then p.range:SetText(L.LOOT_RANGE_FMT:format(offset + 1, offset + ROWS, n)) end
+        end
 
-        for i = 1, ROWS do
+        for i = #p.rows + 1, math.min(ROWS, n) do createRuleRow(i) end
+        for i = 1, #p.rows do
             local r = p.rows[i]
             local rec = listCache[offset + i]
+            if (r._rule and r._rule.ruleKey) ~= (rec and rec.ruleKey) then UI.RebindRow(r) end
             r._rule = rec
             if rec then
                 local mktVal = (rec.mode ~= "custom" and rec.mode ~= "vendor")
@@ -934,15 +1081,15 @@ function ItemRules.BuildManager(parent, width, onBack)
                     local qr, qg, qb = UI.QualityTextColor(qual)
                     r.name:SetTextColor(qr, qg, qb, 1)
 
-                    local chipTxt, _, chipCol, chipBg, chipBorder = formatChip(rec, L, C)
-                    r.chipTxt:SetText(chipTxt or "")
+                    local chipTxt, label, chipCol = ItemRules.FormatChip(rec)
+                    if rec.mode == "vendor" and rec.sell then label = L.RULE_MODE_SELL end
+                    if rec.mode == "custom" and cVal == 0 then label = chipTxt end
+                    r.chipTxt:SetText(label)
                     r.chipTxt:SetTextColor(chipCol[1], chipCol[2], chipCol[3], 1)
-                    UI.SetColor(r.chipBg, chipBg, 0.95)
-                    r.chipBorder:SetColor(chipBorder or C.edge, chipBorder and 0.65 or 0)
 
                     local valTxt, valCol
                     if rec.mode == "custom" then
-                        valTxt = cVal == 0 and "0g" or ns.FormatGold(cVal, true)
+                        valTxt = cVal == 0 and "0g" or ns.Prices.FormatInputMoney(cVal)
                         valCol = cVal == 0 and C.textDim or UI.MoneyColor(cVal, false)
                     elseif rec.mode == "vendor" then
                         valTxt = sp and ns.FormatGold(sp, true) or "–"
@@ -958,6 +1105,9 @@ function ItemRules.BuildManager(parent, width, onBack)
                 r._cKey = nil
                 r:Hide()
             end
+            if _G.GameTooltip and _G.GameTooltip:IsOwned(r) then
+                if rec then r:ShowRuleTip() else hideTip() end
+            end
         end
     end
     return p
@@ -965,11 +1115,17 @@ end
 
 ns.On("LOGIN_UI", function()
     ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
+        if manager then manager.dropZone:Cancel() end
         ItemRules.HidePopover()
     end)
-    local function onItemData()
-        if manager and manager:IsShown() then manager:Refresh() end
-        if popover and popover:IsShown() then popover:Refresh() end
+    local function onItemData(_, id, success)
+        if not ns.PlainNum(id) or ns.IsSecret(success) or success ~= true then return end
+        if manager and manager:IsVisible() then manager:ItemLoaded(id) end
+        local t = popover and popover._target
+        if t and (t.id == id or (id == ns.Prices.DARK_RUNE_ID and ns.Prices.IsDemonicRuneProxy(t.id))) then
+            -- The automatic preview has its own cache, even under a custom rule.
+            popover:Refresh(nil, true)
+        end
     end
     ns.RegisterEvent("ITEM_DATA_LOAD_RESULT", onItemData)
     ns.RegisterEvent("GET_ITEM_INFO_RECEIVED", onItemData)
@@ -982,6 +1138,5 @@ ns.On("HUD_CHANGED", function()
 end)
 
 ns.On("PRICES_UPDATED", function()
-    if manager and manager:IsShown() then manager:Refresh() end
     if popover and popover:IsShown() then popover:Refresh() end
 end)
