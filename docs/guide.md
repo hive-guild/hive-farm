@@ -57,9 +57,9 @@ HIVE Farm uses English, German or Korean according to your WoW client. Other lan
 
 ## Optional Zul'Farrak standings
 
-If you also use HIVE Guild Tools, you can share your character’s Zul’Farrak totals under **Guild → Rankings → Die Mine**. Sharing is off by default. Start Farm with `/hf start` before your first pull or turn on **Start in instances**. Farm measures your runs locally. Guild Tools shares gold, time, run count and your best full hour with your guild. Your item list stays on your computer.
+Starting with version 0.13.4, HIVE Guild Tools shares your Zul’Farrak totals with your guild by default. You can turn sharing off for this character in this guild under **Guild → Rankings → Die Mine**. If you already turned it off, it stays off. Start Farm with `/hf start` before your first pull or turn on **Start in instances**. Farm measures your runs locally. Guild Tools shares gold, time, run count and your best full hour with your guild. Your item list stays on your computer.
 
-The first time you opt in, Farm checks the last 20 saved runs across all characters and dungeons. Only complete Zul’Farrak runs with this character’s ID count, using their saved safe gold. New runs count coins and vendor prices, regardless of your auction settings. Your best hour starts with new runs and includes time spent resetting. If a vendor price is missing or Farm can’t confirm a group roll, Guild Tools shows you the number of unresolved drops. Those minutes can’t count toward a record until the drop is confirmed.
+The first time you share, Farm checks the last 20 saved runs across all characters and dungeons. Only complete Zul’Farrak runs with this character’s ID count, using their saved safe gold. New runs count coins and vendor prices, regardless of your auction settings. Your best hour starts with new runs and includes time spent resetting. If a vendor price is missing or Farm can’t confirm a group roll, Guild Tools shows you the number of unresolved drops. Those minutes can’t count toward a record until the drop is confirmed.
 
 ## Instance lockouts (5/hour) & group resets
 

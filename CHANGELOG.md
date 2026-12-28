@@ -4,19 +4,19 @@
 
 ### English
 
-- **Zul’Farrak** — With HIVE Guild Tools 0.12.0 or later, you can share your gold, time, runs and best full hour with your guild. Sharing is off by default. Turn it on under **Guild → Rankings → Die Mine**.
+- **Zul’Farrak** — With HIVE Guild Tools 0.12.0 or later, you can share your gold, time, runs and best full hour with your guild. Sharing is off by default in 0.12.0 to 0.13.3 and on by default from 0.13.4. You’ll find the switch under **Guild → Rankings → Die Mine**.
 - The first time you share, Farm checks the last 20 saved runs across all characters and dungeons. Only complete Zul’Farrak runs that belong to this character count. Your best hour starts with new runs.
 - Restart WoW once after updating so the new files load.
 
 ### Deutsch
 
-- **Zul’Farrak** — Mit HIVE Guild Tools ab 0.12.0 kannst du Gold, Farmzeit, Runs und deine beste volle Stunde mit der Gilde teilen. Das Teilen ist anfangs aus. Du findest den Schalter unter **Guild → Rankings → Die Mine**.
+- **Zul’Farrak** — Mit HIVE Guild Tools ab 0.12.0 kannst du Gold, Farmzeit, Runs und deine beste volle Stunde mit der Gilde teilen. Von 0.12.0 bis 0.13.3 ist das Teilen anfangs aus, ab 0.13.4 standardmäßig an. Du findest den Schalter unter **Guild → Rankings → Die Mine**.
 - Beim ersten Teilen prüft Farm die letzten 20 gespeicherten Runs aller Charaktere und Instanzen. Nur vollständige ZF-Runs, die eindeutig diesem Charakter gehören, zählen mit. Deine beste Stunde wird erst ab den neuen Runs gemessen.
 - Starte WoW nach dem Update einmal komplett neu, damit die neuen Dateien geladen werden.
 
 ### 한국어
 
-- **줄파락** — HIVE Guild Tools 0.12.0 이상에서 획득한 골드, 파밍 시간, 공략 횟수와 한 시간 최고 기록을 길드원과 공유할 수 있습니다. 기본 설정은 꺼짐입니다. **Guild → Rankings → Die Mine**에서 켜세요.
+- **줄파락** — HIVE Guild Tools 0.12.0 이상에서 획득한 골드, 파밍 시간, 공략 횟수와 한 시간 최고 기록을 길드원과 공유할 수 있습니다. 공유 기본 설정은 0.12.0~0.13.3에서는 꺼짐, 0.13.4부터는 켜짐입니다. 설정은 **Guild → Rankings → Die Mine**에 있습니다.
 - 처음 공유할 때 모든 캐릭터와 던전의 최근 기록 20개를 확인합니다. 현재 캐릭터의 줄파락 기록 중 처음부터 끝까지 측정한 것만 반영합니다. 한 시간 최고 기록은 공유를 시작한 뒤 새로 측정합니다.
 - 새 파일을 불러오려면 업데이트 후 WoW를 완전히 종료한 다음 다시 실행하세요.
 
