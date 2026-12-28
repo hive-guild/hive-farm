@@ -98,6 +98,79 @@ function Tracker.ResumeRun(now)
     state.emitTrackerUpdated()
 end
 
+local function announceBest(name, duration, diff, t)
+    pbFlashUntil = t + 12
+    if ns.L and ns.L.MSG_NEW_PB then
+        local diffStr = ns.FormatDurationShort and ns.FormatDurationShort(diff) or ns.FormatDuration(diff)
+        ns.Print(ns.L.MSG_NEW_PB:format(name, ns.FormatDuration(duration), diffStr))
+    end
+end
+
+-- After a login in a possibly reset dungeon. Close the saved run where it
+-- was left and give everything since the login a run of its own. Both keep
+-- the same visit until the player or the group leader settles it.
+function Tracker.SplitRun(cur, late)
+    local old = ns.db.run
+    local elapsed, resumedAt, mine, lastSec
+    if type(old) == "table" and old.instanceID == cur.instanceID then
+        elapsed, resumedAt = math.max(0, (old.elapsed or 0) - late.elapsed), old.resumedAt
+        old.elapsed, old.resumedAt = late.elapsed, nil
+        mine = ns.Mine.Part(old)
+        old.unsettled = true
+        local rec = ns.db.bestRuns[old.key]
+        lastSec = rec and rec.lastSec
+        Tracker.FinishRun(late.left)
+    end
+    Tracker.StartRun(cur.instanceID, cur.name, late.since)
+    local run = ns.db.run
+    run.apart = { since = late.since, left = late.left, mine = mine, lastSec = lastSec,
+        previousSession = type(old) == "table" and old.previousSession or nil }
+    -- A pause since the login only matters once something was pulled in it.
+    run.measured = run.measured or late.running == true
+    if elapsed then
+        run.elapsed, run.resumedAt = elapsed, resumedAt
+        -- Without a pull there is no finished run to come back to.
+        if not ns.RunReview.Previous(run) then run.apart.idle = late.elapsed end
+    end
+end
+
+-- It was the same copy after all. Continue as if the player had walked out
+-- and back in. FinishRun calls this too if the question was never answered.
+function Tracker.JoinRun()
+    local run = ns.db and ns.db.run
+    local apart = type(run) == "table" and run.apart
+    if not apart then return end
+    run.apart = nil
+    run.previousSession = run.previousSession or apart.previousSession
+    if ns.RunReview.Previous(run) then
+        if not run.hadActivity then run.measured = true end
+        ns.RunReview.Resume(run)
+        run.returnedAt = apart.since
+        ns.RunReview.SettleHeld(run, apart)
+        local rec = ns.db.bestRuns[run.key]
+        if rec then rec.lastSec = apart.lastSec end
+        state.settleVisit(run)
+    else
+        run.elapsed = run.elapsed + (apart.idle or 0)
+    end
+    ns.Mine.Join(run, apart.mine)
+    state.emitTrackerUpdated()
+end
+
+function Tracker.RenewRun(visit)
+    local run = ns.db.run
+    local apart, old = run.apart, ns.RunReview.Previous(run)
+    run.apart = nil
+    if old and old.heldBest then
+        old.heldBest = nil
+        announceBest(old.name, old.duration, -old.delta, ns.Now())
+    end
+    ns.RunReview.CountHeld(old, apart or {})
+    ns.Mine.Renew(run, visit, old, apart)
+    run.visit = visit
+    state.emitTrackerUpdated()
+end
+
 local function recordRunTime(key, run, duration, t)
     if run.missedActivity or run.noRecord then return nil, nil, false end
     local rec = ns.db.bestRuns[key]
@@ -110,18 +183,15 @@ local function recordRunTime(key, run, duration, t)
     local best, prevBest, isNewPB = ns.Routes.Record(rec, run, duration, t)
     if run.continuation and not prevBest then isNewPB = false end
     if prevBest and isNewPB and not (run.continuation and not run.hadActivity) then
-        pbFlashUntil = t + 12
-        if ns.L and ns.L.MSG_NEW_PB then
-            local diff = prevBest - duration
-            local diffStr = ns.FormatDurationShort and ns.FormatDurationShort(diff) or ns.FormatDuration(diff)
-            ns.Print(ns.L.MSG_NEW_PB:format(rec.name, ns.FormatDuration(duration), diffStr))
-        end
+        if run.unsettled then run.heldBest = true
+        else announceBest(rec.name, duration, prevBest - duration, t) end
     end
     return best, prevBest, isNewPB
 end
 
 function Tracker.FinishRun(now, forceIfActivity)
     if not ns.db or type(ns.db.run) ~= "table" then return false end
+    Tracker.JoinRun()
     local run = ns.db.run
     local t = now or ns.Now()
     local live = (ns.PlainNum(run.resumedAt) and t >= run.resumedAt) and (t - run.resumedAt) or 0
@@ -190,14 +260,18 @@ function Tracker.FinishRun(now, forceIfActivity)
             end
             serial = serial or prev.lootSerial
         end
-        if not prev.partial or prev.ledger ~= ns.db.sessionSerial then
+        if not (prev.partial or prev.uncounted) or prev.ledger ~= ns.db.sessionSerial then
             run.previousSession = prev.sessionStart or run.previousSession
         end
     end
     local counted = prev and prev.countedSession
     if not partial and not counted and measured and not run.previousSession and s.startedAt and t >= s.startedAt then
-        s.runsCompleted = (s.runsCompleted or 0) + 1
-        counted = true
+        if run.unsettled then
+            run.uncounted = true
+        else
+            s.runsCompleted = (s.runsCompleted or 0) + 1
+            counted = true
+        end
     end
 
     local key = run.key or state.instanceKey(run.instanceID, run.name)
@@ -220,6 +294,7 @@ function Tracker.FinishRun(now, forceIfActivity)
     local charName = (ns.PlainStr(run.char) and run.char ~= "") and run.char or fallbackChar
     local hist = {
         visit = run.visit, bosses = run.bosses, lastBoss = run.lastBoss, missedActivity = run.missedActivity,
+        heldBest = run.heldBest, uncounted = run.uncounted,
         partial = partial or nil, countedSession = counted, ledger = ns.db.sessionSerial, serials = serials,
         key = key,
         instanceID = run.instanceID or 0,

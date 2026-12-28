@@ -164,6 +164,49 @@ function Mine.Resume(run, now)
     end
 end
 
+-- After a login in a possibly reset dungeon, the visit so far steps aside
+-- without being counted. Tracker keeps it next to the run that replaces it.
+function Mine.Part(run)
+    local open = book and book.open
+    if not open or run.visit ~= open.visit then return end
+    book.open = nil
+    return open
+end
+
+-- Whatever interrupted the second half in the meantime (a pull before the
+-- guild is known, sharing switched off) also rules out the first.
+local function secondHalf(run)
+    local open = book and book.open
+    if open and open.visit == run.visit then return open end
+end
+
+function Mine.Join(run, before)
+    local open = secondHalf(run)
+    if not open then
+        if before and candidate and candidate.run == run then book.open, candidate = before, nil end
+        return
+    end
+    if not before then interrupt(); return end
+    for at, copper in pairs(before.coins) do add(open.coins, at, copper) end
+    for _, item in ipairs(before.waiting) do open.waiting[#open.waiting + 1] = item end
+    for at, count in pairs(before.rolls or {}) do
+        open.rolls = open.rolls or {}
+        add(open.rolls, at, count)
+    end
+    local breaks = before.breaks or {}
+    for _, split in ipairs(open.breaks or {}) do breaks[#breaks + 1] = split end
+    open.breaks = #breaks > 0 and breaks or nil
+    open.started = before.started
+    open.active, open.missed = open.active or before.active, open.missed or before.missed
+end
+
+local function heldExit(hist)
+    return {
+        visit = hist.visit, duration = hist.duration, at = hist.at, measured = hist.measured,
+        missedActivity = hist.missedActivity, unverifiedOwner = hist.unverifiedOwner, partial = hist.partial,
+    }
+end
+
 -- Hold uncertain drops on the tracker's own transient map record. A
 -- discarded portal, different destination or changed binding drops them.
 function Mine.ResolveMap(pending, run)
@@ -352,6 +395,24 @@ local function commit(hist)
     changed()
 end
 
+-- The second half is a visit of its own. Count the first as of the logout.
+function Mine.Renew(run, visit, hist, apart)
+    local open, before = secondHalf(run), apart and apart.mine
+    if before and hist and (open or (candidate and candidate.run == run)) then
+        -- The login had already resumed it. That pause is not part of it.
+        local breaks = before.breaks
+        local last = breaks and breaks[#breaks]
+        before.left = before.left or apart.left
+        if last and last.resume >= apart.since then
+            breaks[#breaks] = nil
+            before.left = last.left or last.logout
+        end
+        book.open = before
+        if listener then commit(hist) else book.heldExit = heldExit(hist) end
+    end
+    if open then open.visit, book.open = visit, open end
+end
+
 ns.On("RUN_FINISHED", function(hist)
     if not book or hist.instanceID ~= ZF or hist.owner ~= ns.CharKey() then return end
     if not book.open or hist.visit ~= book.open.visit then return end
@@ -359,12 +420,7 @@ ns.On("RUN_FINISHED", function(hist)
     -- replayed during a return must not close that return or discard it.
     if ns.db.run and ns.db.run.visit == hist.visit then return end
     if not listener then
-        if not book.heldExit then
-            book.heldExit = {
-                visit = hist.visit, duration = hist.duration, at = hist.at, measured = hist.measured,
-                missedActivity = hist.missedActivity, unverifiedOwner = hist.unverifiedOwner, partial = hist.partial,
-            }
-        end
+        book.heldExit = book.heldExit or heldExit(hist)
         return
     end
     local quiet = ns.TrackerState.perf.quietExit

@@ -113,9 +113,14 @@ end
 -- A confirmed disenchant during a return consumes the original drop.
 -- Preserve the first exit snapshot until the combined visit replaces it.
 function Review.ConsumeGear(run, origin, key)
-    if not run or not run.continuation or not origin or not origin.run then return end
+    if not run or not (run.continuation or run.apart) or not origin or not origin.run then return end
     local prev = Review.Previous(run)
     if not Review.Owns(prev, origin.run) then return end
+    if run.apart then
+        local gear = run.apart.gear or {}
+        gear[#gear + 1], run.apart.gear = { run = origin.run, key = key }, gear
+        return
+    end
     local inputs = prev.combineValues
     local value = inputs and inputs[key]
     if not value or value.count <= 0 then return end
@@ -127,15 +132,76 @@ function Review.ConsumeGear(run, origin, key)
     run.hadActivity = true
 end
 
+-- While a login question is open, nobody knows whether gear from before the
+-- logout belongs to this run. Note what it turned into until then.
+function Review.HoldMaterial(run, origin, key, qty)
+    if not run or not run.apart or run.corpsePaused or not Review.Owns(Review.Previous(run), origin.run) then return end
+    local held = run.apart.materials or {}
+    held[key], run.apart.materials = (held[key] or 0) + qty, held
+end
+
+function Review.SettleHeld(run, apart)
+    for _, piece in ipairs(apart.gear or {}) do Review.ConsumeGear(run, piece, piece.key) end
+    for key, qty in pairs(apart.materials or {}) do run.items[key] = (run.items[key] or 0) + qty end
+    run.frozenItemCopper = (run.frozenItemCopper or 0) + (apart.total or 0)
+    run.frozenVendorCopper = (run.frozenVendorCopper or 0) + (apart.fixed or 0)
+    run.liveItems = nil
+end
+
+-- New takes the prices with it. Keep only the difference, for either answer.
+function Review.FreezeHeld(run, session)
+    local apart = run.apart
+    if not apart or apart.loggedAt then return end
+    apart.loggedAt = ns.Now()
+    local total, fixed = 0, 0
+    local prev = Review.Previous(run)
+    for _, piece in ipairs(apart.gear or {}) do
+        local value = prev and prev.combineValues and prev.combineValues[piece.key]
+        if value and value.count > 0 then
+            total = total - floor(value.total / value.count + 0.5)
+            fixed = fixed - floor(value.fixed / value.count + 0.5)
+        end
+    end
+    for key, qty in pairs(apart.materials or {}) do
+        local entry = session.items[key]
+        if entry and not entry.pendingQualityCheck then
+            local safe, est = ns.TrackerState.splitValue(entry, qty)
+            total, fixed = total + safe + est, fixed + safe
+        end
+    end
+    apart.gear, apart.materials, apart.total, apart.fixed = nil, nil, total, fixed
+end
+
+-- The first half only counts for its session once it is a run of its own.
+-- New may have moved that session to the log in the meantime.
+function Review.CountHeld(hist, apart)
+    if not hist or not hist.uncounted then return end
+    hist.uncounted, hist.countedSession = nil, true
+    if not apart.loggedAt then
+        local s = ns.db.session
+        s.runsCompleted = (s.runsCompleted or 0) + 1
+        return
+    end
+    for _, rec in ipairs(ns.db.sessionLog) do
+        if rec.at == apart.loggedAt then
+            rec.runs, rowCache.valid = (rec.runs or 0) + 1, false
+            return
+        end
+    end
+end
+
+-- A run split off at the login joins its first half with time and bosses
+-- of its own. A return through the portal starts at zero.
 function Review.Resume(run)
     run.continuation = true
     local prev = Review.Previous(run)
     run.measured = prev and prev.measured and run.measured or false
     if not prev then return end
-    run.elapsed, run.lastBoss = prev.duration, prev.lastBoss
-    run.missedActivity, run.excludedFromStats = prev.missedActivity, prev.excludedFromStats
+    run.elapsed, run.lastBoss = run.elapsed + prev.duration, run.lastBoss or prev.lastBoss
+    run.missedActivity = run.missedActivity or prev.missedActivity
+    run.excludedFromStats = run.excludedFromStats or prev.excludedFromStats
     if prev.bosses then
-        run.bosses = {}
+        run.bosses = run.bosses or {}
         for id, name in pairs(prev.bosses) do run.bosses[id] = name end
     end
 end

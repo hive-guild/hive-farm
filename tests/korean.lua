@@ -36,7 +36,7 @@ return function(test, eq, boot)
             matchingText(key, english, ko.L[key])
             matchingText(key, english, de.L[key])
         end
-        eq(count, 565)
+        eq(count, 570)
         eq(ko.L.MERCHANT_BOP, "획귀")
         eq(ko.L.PART_DROP_FROM, "최소 금액")
         eq(ko.L.OPT_MIN_QUALITY, "전리품 집계 최소 등급")

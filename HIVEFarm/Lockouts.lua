@@ -23,6 +23,7 @@ local scheduledForTime = nil
 local reconcileGen = 0
 local latestTransfer, lootingItem, currentVisit, warnedAlt
 local awaitingZone, loadingVisit
+local arrived, lateGen = nil, 0
 local exitDoor, freshDoor, forecastOwner
 
 local function clearDoor()
@@ -343,6 +344,134 @@ function Lockouts.HasUnresetInstance(now)
     return true
 end
 
+local function leadsGroup(unit)
+    local ok, leads = pcall(UnitIsGroupLeader, unit)
+    if not ok or not ns.Plain(leads) then return false end
+    return leads == true
+end
+
+local function groupLeader()
+    if not isInAnyGroup() or leadsGroup("player") then return end
+    local raid = type(IsInRaid) == "function" and IsInRaid()
+    for i = 1, raid and 40 or 4 do
+        local unit = (raid and "raid" or "party") .. i
+        if leadsGroup(unit) then return unit end
+    end
+end
+
+local function isOnMap(unit, id)
+    local ok, _, _, _, map = pcall(UnitPosition, unit)
+    if ok and ns.PlainNum(map) then return map == id end
+    local seen, visible = pcall(UnitIsVisible, unit)
+    return seen and ns.Plain(visible) and visible == true
+end
+
+local function subzone()
+    local ok, text = pcall(GetSubZoneText)
+    return ok and ns.PlainStr(text) and text or nil
+end
+
+-- A second account can reset the dungeon while the farmer is offline. Inside
+-- a dungeon WoW hides the position and disguises the copy number in creature
+-- GUIDs, so nothing local proves a fresh copy. The leader has to stand
+-- elsewhere to reset it. A named area away from the door rules it out too.
+local function mayBeFresh(cur)
+    local leader = groupLeader()
+    if not leader then return false end
+    local ok, online = pcall(UnitIsConnected, leader)
+    if (ok and ns.Plain(online) and online == false) or isOnMap(leader, cur.instanceID) then return false end
+    local here = subzone()
+    return not (here and here ~= "" and here == cur.leftSpot and cur.doorSpot and here ~= cur.doorSpot)
+end
+
+-- Loot and time since the login get a run of their own. Until the player
+-- answers it still belongs to the saved visit, so a question left open
+-- never changes the count.
+local function splitLate(cur)
+    if cur.late.split then return end
+    cur.late.split = true
+    ns.Tracker.SplitRun(cur, cur.late)
+end
+
+local function keepVisit(cur)
+    if not cur or not cur.late then return end
+    cur.late = nil
+    ns.Tracker.JoinRun()
+end
+
+local function countLate(cur)
+    local late, db = cur.late, ns.db
+    splitLate(cur)
+    if currentVisit then
+        -- The old copy ended with the logout, not with the answer.
+        currentVisit.lastAt, currentVisit.reset = max(currentVisit.time, late.left), true
+        currentVisit.dirty, currentVisit.wasInGroup = late.dirty, true
+        currentVisit = nil
+    end
+    latestTransfer, db.entryDeniedUntil = nil, nil
+    db.visitSerial = (db.visitSerial or 0) + 1
+    setActive({
+        visit = db.visitSerial, instanceID = cur.instanceID, name = cur.name, enteredAt = late.since,
+        dirty = db.run ~= nil and db.run.hadActivity == true, counted = true, inside = true,
+        doorSpot = cur.doorSpot, wasReload = false, wasInGroup = false,
+    })
+    ns.Tracker.RenewRun(db.visitSerial)
+    Lockouts.RecordSlot(cur.name, cur.instanceID, late.since, true)
+    ns.Emit("LATE_RESET", (select(2, Lockouts.GetSlots())))
+end
+
+-- The dungeon the player may have logged back into after a missed reset.
+function Lockouts.LateReset()
+    local cur = Lockouts.GetCurrentInstance()
+    return cur and cur.late and cur.late.shown and cur or nil
+end
+
+function Lockouts.AnswerLateReset(fresh)
+    local cur = Lockouts.LateReset()
+    if not cur then return end
+    if fresh then countLate(cur) else keepVisit(cur) end
+    ns.Emit("LOCKOUTS_CHANGED")
+end
+
+-- Survives a /reload of the leader. Another character leads another group.
+local function ownResets()
+    local own = ns.db.groupResets
+    if type(own) ~= "table" or own.owner ~= ns.CharKey() then
+        own = { owner = ns.CharKey() }
+        ns.db.groupResets = own
+    end
+    return own
+end
+
+local function sendToGroup(msg)
+    if not isInAnyGroup() or not C_ChatInfo or type(C_ChatInfo.SendAddonMessage) ~= "function" then return end
+    pcall(C_ChatInfo.SendAddonMessage, ADDON_PREFIX, msg, IsInRaid and IsInRaid() and "RAID" or "PARTY")
+end
+
+-- Ask the leader's Farm first. The roster can arrive after the map, and a
+-- leader between two loading screens misses the first message.
+local function watchLate()
+    lateGen = lateGen + 1
+    local gen = lateGen
+    local function pending()
+        local cur = Lockouts.GetCurrentInstance()
+        return gen == lateGen and cur and cur.late and cur or nil
+    end
+    local function ask()
+        local cur = pending()
+        if cur then sendToGroup(("LATE:%d:%d"):format(cur.instanceID, cur.late.left)) end
+    end
+    ask()
+    if not (C_Timer and type(C_Timer.After) == "function") then return end
+    C_Timer.After(1.5, ask)
+    C_Timer.After(3, function()
+        local cur = pending()
+        if not cur or cur.late.shown then return end
+        if mayBeFresh(cur) then cur.late.shown = true else keepVisit(cur) end
+        ns.Emit("LOCKOUTS_CHANGED")
+    end)
+end
+
 -- Zero-allocation drift check: reconciles live IsInInstance() if a portal transition or /reload
 -- settled slightly after PLAYER_ENTERING_WORLD without firing ZONE_CHANGED_NEW_AREA.
 function Lockouts.NeedsZoneCheck()
@@ -383,6 +512,8 @@ end
 local function confirmZone()
     loadingVisit = nil
     Lockouts.ReconcileZone()
+    local cur = Lockouts.GetCurrentInstance()
+    if cur and not cur.doorSpot and ns.PlainNum(cur.enteredAt) and ns.Now() - cur.enteredAt <= 5 then cur.doorSpot = subzone() end
 end
 
 local function scheduleZoneReconcile(portal)
@@ -513,6 +644,13 @@ local function warnBeforeReset(event)
     if event == "GROUP_ROSTER_UPDATE" then ns.Emit("LOCKOUTS_CHANGED") end
 end
 
+-- The first pull after a login must not end up in the wrong run, even if
+-- the leader's answer is still on its way. The same goes for New.
+function Lockouts.PartLate()
+    local cur = Lockouts.GetCurrentInstance()
+    if cur and cur.late then splitLate(cur) end
+end
+
 function Lockouts.OnZoneCheck()
     local now = ns.Now()
     local beforeLen = ns.db and type(ns.db.lockouts) == "table" and #ns.db.lockouts or 0
@@ -562,7 +700,20 @@ function Lockouts.OnZoneCheck()
 
         if isSameUnreset then
             local wasOutside = not cur.inside
-            if wasOutside then latestTransfer = nil end
+            local left
+            if wasOutside then
+                latestTransfer = nil
+                -- Only a corpse run still belongs to the question.
+                local run = ns.db.run
+                if not run or not run.corpsePaused or run.instanceID ~= instID then cur.late = nil end
+            elseif arrived and not cur.wasReload then
+                -- Any older question ends with the logout that followed it.
+                keepVisit(cur)
+                if cur.wasInGroup and cur.counted and not cur.refused and not cur.awaitActivity
+                    and instanceType == "party" and ns.PlainNum(cur.loggedOutAt) and cur.loggedOutAt <= started then
+                    left = cur.loggedOutAt
+                end
+            end
             cur.inside = true
             cur.exitedAt = nil
             cur.loggedOutAt = nil
@@ -585,6 +736,12 @@ function Lockouts.OnZoneCheck()
                 ns.Emit("INSTANCE_REENTERED", instID, name, started, wasOutside and cur.dirty)
             elseif not pending then
                 ns.Tracker.ResumeSpot(instID, name, now)
+            end
+            if left then
+                local run = ns.db.run
+                cur.late = { left = left, since = started, elapsed = run and run.elapsed or 0, dirty = cur.dirty,
+                    running = ns.db.session.running }
+                watchLate()
             end
         else
             local await = ns.db.entryDeniedUntil
@@ -615,14 +772,18 @@ function Lockouts.OnZoneCheck()
             end
             ns.Emit("INSTANCE_ENTERED", instID, name, started, await ~= nil)
         end
+        arrived = nil
         local buffered = pending and ns.Tracker.PendingVisit()
         if buffered then
-            if not buffered.doorOnly then markCurrentDirty() end
+            if not buffered.doorOnly then
+                Lockouts.PartLate()
+                markCurrentDirty()
+            end
             ns.Tracker.ResolveMap(instID, name)
         end
     else
         if awaitingZone then changed = true end
-        awaitingZone = nil
+        awaitingZone, arrived = nil, nil
         if pending then
             changed = true
             ns.Tracker.ResolveMap()
@@ -632,6 +793,7 @@ function Lockouts.OnZoneCheck()
             closeActiveVisit(cur, now)
             cur.inside = false
             local dead = isDeadOrGhost()
+            if not dead then cur.late = nil end -- FinishRun joins both halves
             if not dead and not cur.loggedOutAt and not ns.Tracker.InCityOrResting(false) then exitDoor = cur end
             cur.exitedAt = ns.PlainNum(cur.loggedOutAt) and cur.loggedOutAt or now
             cur.loggedOutAt = nil
@@ -662,6 +824,7 @@ function Lockouts.OnActivity(source)
         ns.Tracker.HoldMapActivity()
         return
     end
+    Lockouts.PartLate()
     markCurrentDirty()
     ns.Tracker.MarkRunActivity()
 end
@@ -771,8 +934,26 @@ function Lockouts.OnAddonMessage(prefix, msg, channel, sender)
     if not ns.PlainStr(prefix) or prefix ~= ADDON_PREFIX then return end
     if not ns.PlainStr(msg) then return end
     if not ns.PlainStr(channel) or (channel ~= "PARTY" and channel ~= "RAID") then return end
-    if not ns.PlainStr(sender) or isFarmInstance() ~= false then return end
+    if not ns.PlainStr(sender) then return end
 
+    -- A farmer who just logged in asks what happened in the meantime. Both
+    -- clients read the same server clock.
+    local kind, askedID, at = msg:match("^(%u+):(%d+):(%d+)$")
+    askedID, at = tonumber(askedID), tonumber(at)
+    if kind == "LATE" then
+        local done = ownResets()[askedID]
+        if done and done >= at and leadsGroup("player") then sendToGroup(("DONE:%d:%d"):format(askedID, done)) end
+        return
+    elseif kind == "DONE" then
+        local cur = Lockouts.GetCurrentInstance()
+        local late = cur and cur.late
+        if late and cur.instanceID == askedID and at >= late.left and at <= late.since and isSenderGroupLeader(sender) then
+            countLate(cur)
+        end
+        return
+    end
+
+    if isFarmInstance() ~= false then return end
     local idStr, sentName = msg:match("^RESET:(%d+):(.*)$")
     if not idStr then return end
     if not isSenderGroupLeader(sender) then return end
@@ -880,6 +1061,7 @@ function Lockouts.OnSystemMessage(msg)
             local resetID = resolveInstanceID(resetName, cur)
             markReset(resetID)
             markOfflineReset(resetID, now)
+            if resetID > 0 and isInAnyGroup() then ownResets()[resetID] = now end
             local matchesCur = (not cur)
                 or (resetID > 0 and cur.instanceID == resetID)
                 or (resetName == "")
@@ -1121,11 +1303,14 @@ ns.On("DB_READY", function()
 end)
 
 ns.On("LOGIN", function()
+    arrived = true
     if C_ChatInfo and type(C_ChatInfo.RegisterAddonMessagePrefix) == "function" then
         pcall(C_ChatInfo.RegisterAddonMessagePrefix, ADDON_PREFIX)
     end
     ns.RegisterEvent("PLAYER_ENTERING_WORLD", function(_, initial, reload)
         lootingItem = nil
+        local reloaded = not ns.IsSecret(reload) and reload == true
+        if reloaded then arrived = nil end
         -- A positive map ID can resume a saved visit immediately.
         if ns.Tracker.waitingForMap then
             local visit = Lockouts.GetCurrentInstance()
@@ -1134,6 +1319,8 @@ ns.On("LOGIN", function()
             Lockouts.OnZoneCheck()
             warnBeforeReset()
         end
+        local open = Lockouts.GetCurrentInstance()
+        if reloaded and open and open.late then watchLate() end
         scheduleZoneReconcile(not ns.IsSecret(initial) and not ns.IsSecret(reload) and initial == false and reload == false)
     end)
     ns.RegisterEvent("LOADING_SCREEN_DISABLED", confirmZone)
@@ -1166,7 +1353,10 @@ ns.On("LOGIN", function()
         local cur = getActive()
         if cur then
             cur.loggedOutAt = ns.Now()
-            if cur.inside then closeVisit(cur.loggedOutAt) end
+            if cur.inside then
+                closeVisit(cur.loggedOutAt)
+                cur.leftSpot = subzone()
+            end
             cur.wasReload = ns.pendingReload and true or false
             cur.wasInGroup = isInAnyGroup()
         end

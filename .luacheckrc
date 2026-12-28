@@ -22,6 +22,7 @@ files["HIVEFarm"] = {
         "CanMerchantRepair", "GetRepairAllCost", "CursorHasItem", "GetCursorInfo", "ClearCursor", "DeleteCursorItem", "EquipCursorItem",
         "GetNumBuybackItems", "GetBuybackItemInfo", "GetBuybackItemLink",
         "IsInGroup", "IsInRaid", "GetNumGroupMembers", "UnitIsGroupLeader", "IsShiftKeyDown",
+        "UnitIsConnected", "UnitIsVisible", "UnitPosition", "GetSubZoneText",
         "GetLocale", "GetPhysicalScreenSize", "GetCursorPosition", "GetItemInfo", "GetItemInfoInstant",
         "UISpecialFrames",
         "hooksecurefunc", "issecretvalue", "PlaySound", "SOUNDKIT",

@@ -1177,10 +1177,14 @@ function Tracker.ResetSession(startImmediately)
     local now = ns.Now()
     clearAutoStart()
     if type(ns.db.session) == "table" then
+        ns.Lockouts.PartLate()
         ns.RunReview.LogSession(ns.db.session, Tracker.FillStats(perf.statsScratch, now), now)
         state.flushActiveZoneTime(ns.db.session, now)
         state.commitSessionToLifetime(ns.db.session, now)
-        if type(ns.db.run) == "table" then freezeSessionRun(ns.db.run, ns.db.session) end
+        if type(ns.db.run) == "table" then
+            ns.RunReview.FreezeHeld(ns.db.run, ns.db.session)
+            freezeSessionRun(ns.db.run, ns.db.session)
+        end
         for _, parked in pairs(ns.db.parkedRuns or {}) do freezeSessionRun(parked, ns.db.session) end
         if ns.BagActions and ns.BagActions.PersistSessionVendorLoot then
             ns.BagActions.PersistSessionVendorLoot()
@@ -1568,6 +1572,7 @@ function Tracker.DecrementItem(key, qty, origin)
     if drop <= 0 then return end
     if entry.missingVisit and origin then ns.RunReview.CloseMissing(origin.run, key, drop) end
     if entry.looter and not COMBINE_INPUT_ITEMS[entry.id] then
+        ns.Lockouts.PartLate()
         ns.RunReview.ConsumeGear(ns.db.run, origin, key)
     end
     if (entry.count or 0) + (entry.filteredCount or 0) <= drop then
@@ -1773,6 +1778,7 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed, valueO
     if followup and followup.session ~= s then return end
     if not s.running and not (followup and (isBetweenFarms(s) or followup.disenchant or followup.combine)) then return end
     clearAutoStart()
+    if followup and followup.disenchant then ns.Lockouts.PartLate() end
 
     local key = Tracker.LootKey(itemLink, itemID)
     if not key then return end
@@ -1939,6 +1945,8 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed, valueO
         else
             activeRun.liveItems = nil
         end
+    elseif followup and followup.disenchant then
+        ns.RunReview.HoldMaterial(ns.db.run, followup, key, qty)
     elseif followup and followup.finished then
         local hist = followup.finished
         ns.RouteValues.Received(followup)

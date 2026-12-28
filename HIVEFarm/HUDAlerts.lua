@@ -1,4 +1,5 @@
--- HUDAlerts.lua: single, non-interactive notification surface for loot, goals and instance slots.
+-- HUDAlerts.lua: single, non-interactive notification surface for loot, goals and instance slots,
+-- plus the one question a player may have to answer after logging back in.
 local _, ns = ...
 local HUD, UI, C = ns.HUD, ns.UI, ns.UI.COLOR
 local measureTextW = UI.TextWidth
@@ -282,8 +283,71 @@ function HUD.View.checkGoldGoalAlert(stats)
     end
 end
 
+local ask
+
+-- Sits right below the toast. It stays until answered or until the player
+-- leaves the dungeon, and never blocks combat.
+local function buildAsk()
+    local f = CreateFrame("Frame", "HIVEFarmLateReset", UIParent)
+    f:SetPoint("TOP", UIParent, "TOP", 0, -226)
+    f:SetFrameStrata("HIGH")
+    f:EnableMouse(true)
+    f:Hide()
+    f.keyline = UI.OuterKeyline(f, 0.85)
+    f.bg = f:CreateTexture(nil, "BACKGROUND")
+    f.bg:SetAllPoints(f)
+    UI.SetColor(f.bg, C.void, 0.96)
+    f.sheen = UI.Sheen(f, 62)
+    f.border = UI.Border(f, C.edge2, 0.88)
+    f.stateLine = UI.StateLine(f)
+    f.stateLine:SetPoint("TOPLEFT", 1, 0)
+    UI.Tint(f.stateLine, C.amber)
+    f.title = UI.Text(f, 15, C.text, "strong")
+    f.title:SetPoint("TOPLEFT", 16, -14)
+    f.title:SetWordWrap(false)
+    f.tip = UI.Text(f, 12, C.text2, "body")
+    f.tip:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -6)
+    f.tip:SetWordWrap(false)
+    f.fresh = UI.Button(f, 10, 28, "", "go", function() ns.Lockouts.AnswerLateReset(true) end)
+    f.fresh:SetPoint("BOTTOMLEFT", 16, 14)
+    f.keep = UI.Button(f, 10, 28, "", "stone", function() ns.Lockouts.AnswerLateReset(false) end)
+    f.keep:SetPoint("LEFT", f.fresh, "RIGHT", 8, 0)
+    return f
+end
+
+local function refreshAsk()
+    if not ns.Lockouts.LateReset() then
+        if ask then ask:Hide() end
+        return
+    end
+    ask = ask or buildAsk()
+    local L, text = ns.L, ns.Media.SetText
+    text(ask.title, L.LATE_RESET_ASK)
+    text(ask.tip, L.LATE_RESET_TIP)
+    text(ask.fresh.label, L.LATE_RESET_NEW)
+    text(ask.keep.label, L.LATE_RESET_KEEP)
+    local button = math.max(measureTextW(ask.fresh.label, 130), measureTextW(ask.keep.label, 130)) + 28
+    local width = math.max(TOAST_W - 32, measureTextW(ask.title, 300), measureTextW(ask.tip, 320), 2 * button + 8)
+    button = math.floor((width - 8) / 2)
+    ask.fresh:SetWidth(button)
+    ask.keep:SetWidth(button)
+    ask:SetSize(2 * button + 40, 110)
+    ask:Show()
+end
+
 ns.On("FONTS_CHANGED", function()
     if toast and toast.current then paint(toast, toast.current) end
+    refreshAsk()
+end)
+ns.On("LOGIN_UI", refreshAsk)
+ns.On("LOCKOUTS_CHANGED", refreshAsk)
+ns.On("LATE_RESET", function(count)
+    HUD.ShowNoticeToast({
+        title = ns.L.NOTICE_LATE_RESET,
+        rightText = ("%d/%d"):format(count, HUD.View.CAP),
+        accentColor = C.ok,
+        icon = ns.Media.GATE,
+    })
 end)
 ns.On("BIG_DROP", HUD.ShowDropAlert)
 ns.On("LOCKOUT_SLOT_FREED", function(count, cap)

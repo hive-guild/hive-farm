@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.13.0
+
+### English
+
+- **Reset while you’re offline** — Log out in a dungeon, reset it from your second account and HIVE Farm counts the new visit when you log back in. It does that by itself if the group leader runs HIVE Farm 1.13.0 or later too. Otherwise it asks you, as long as the group leader is online and outside the dungeon.
+
+### Deutsch
+
+- **Reset, während du offline bist** — Logg im Dungeon aus, setz ihn mit deinem zweiten Account zurück, und HIVE Farm zählt beim Einloggen den neuen Besuch mit. Das geht von selbst, wenn auch der Gruppenleiter HIVE Farm ab 1.13.0 nutzt. Sonst fragt Farm kurz nach, solange der Gruppenleiter online und außerhalb des Dungeons ist.
+
+### 한국어
+
+- **접속 종료 중 초기화** — 인던 안에서 접속을 끊고 두 번째 계정으로 초기화해도, 다시 접속하면 HIVE Farm이 새 입장을 집계합니다. 파티장도 HIVE Farm 1.13.0 이상을 사용하면 자동으로 처리됩니다. 그렇지 않으면 파티장이 접속 중이고 인던 밖에 있을 때 한 번 물어봅니다.
+
 ## 1.12.0
 
 ### English

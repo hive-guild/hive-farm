@@ -7503,6 +7503,7 @@ dofile("tests/costs.lua")(test, eq, boot)
 dofile("tests/korean.lua")(test, eq, boot)
 dofile("tests/loot_list.lua")(test, eq, boot)
 dofile("tests/databar.lua")(test, eq, boot)
+dofile("tests/late_reset.lua")(test, eq, boot)
 
 if failed > 0 then
     io.stderr:write(("\n%d passed, %d FAILED\n"):format(passed, failed))
