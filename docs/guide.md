@@ -55,6 +55,12 @@ HIVE Farm uses English, German or Korean according to your WoW client. Other lan
 
 - **With waits:** Compare the same session on active time and on time spent online, including travel and waiting between runs until you press **New**. Manual pauses, automatic AFK pauses and time offline are excluded. If you turn off automatic pauses, AFK time counts in both columns. A dash means the timing or prices are incomplete, or you farmed for less than a minute. Older sessions have no record of waits.
 
+## Optional Zul'Farrak standings
+
+If you also use HIVE Guild Tools, you can share your character’s Zul’Farrak totals under **Guild → Rankings → Die Mine**. Sharing is off by default. Start Farm with `/hf start` before your first pull or turn on **Start in instances**. Farm measures your runs locally. Guild Tools shares gold, time, run count and your best full hour with your guild. Your item list stays on your computer.
+
+The first time you opt in, Farm checks the last 20 saved runs across all characters and dungeons. Only complete Zul’Farrak runs with this character’s ID count, using their saved safe gold. New runs count coins and vendor prices, regardless of your auction settings. Your best hour starts with new runs and includes time spent resetting. If a vendor price is missing or Farm can’t confirm a group roll, Guild Tools shows you the number of unresolved drops. Those minutes can’t count toward a record until the drop is confirmed.
+
 ## Instance lockouts (5/hour) & group resets
 
 - **Local 5/h counter:** Each new instance counts as soon as you enter and shows **Inside** while you are in the dungeon. After you leave or log out inside, the visit stays on the counter for one hour. Re-entering the same known copy uses the same slot, and resetting an instance never frees a slot. Characters without HIVE Farm will not show up in the local count, and WoW always has the final say on entry.

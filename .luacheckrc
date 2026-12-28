@@ -4,6 +4,7 @@ self = false
 files["HIVEFarm"] = {
     globals = {
         "HIVEFarmDB",
+        "HIVEFarmAPI",
         "SLASH_HIVEFARM1", "SLASH_HIVEFARM2",
         "SlashCmdList",
         "HIVEFarm_OnAddonCompartmentClick",

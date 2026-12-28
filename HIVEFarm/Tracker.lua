@@ -1167,7 +1167,7 @@ local function freezeSessionRun(run, session)
         if entry and entry.missingPrice and not entry.forcedVendor and ns.Prices.HasMarketSource() then run.routeMeasured = nil end
     end
     for _, roll in pairs(state.rolls) do
-        if roll.run == run.lootSerial and roll.expires >= ns.Now() then run.routeMeasured = nil end
+        if roll.session and roll.run == run.lootSerial and roll.expires >= ns.Now() then run.routeMeasured = nil end
     end
     state.runTotals(run, session, true)
 end
@@ -1186,7 +1186,18 @@ function Tracker.ResetSession(startImmediately)
             ns.BagActions.PersistSessionVendorLoot()
         end
     end
-    openLoot, state.rolls, state.pendingMap = nil, {}, nil
+    -- Keep only the outstanding Mine receipts. They can still win after
+    -- New but may never add an item to the new session or its bag ledger.
+    for token, roll in pairs(state.rolls) do
+        if roll.mine and roll.expires >= now then
+            roll.session, roll.finished, roll.run, roll.zone = nil, nil, nil, nil
+            roll.key = roll.key:gsub("@%d+$", "")
+        else
+            state.rolls[token] = nil
+            ns.Mine.CancelRoll(roll)
+        end
+    end
+    openLoot, state.pendingMap = nil, nil
     pendingCombine, recentCombine = nil, nil
     combineRows = {}
     perf.itemKeys, perf.itemKeyN = {}, 0
@@ -1700,6 +1711,7 @@ function Tracker.ResolveMap(id, name)
     if id then
         run = ns.db.run
         if not run or run.instanceID ~= id or run.corpsePaused then return end
+        ns.Mine.ResolveMap(pending, run)
         zone = "inst:" .. id
         if pending.started and s.running then
             s.startedAt = min(s.startedAt, pending.since)
@@ -2114,6 +2126,7 @@ local function discardRoll(id)
     local roll = state.rolls[id]
     if not roll then return end
     state.rolls[id] = nil
+    ns.Mine.CancelRoll(roll)
     ns.RouteValues.Expire(roll)
 end
 
@@ -2138,6 +2151,7 @@ local function watchRoll(_, id, rollTime, handle)
         run = runSerial(s, run), roll = true, expires = now + rollTime / 1000 + ROLL_GRACE,
         handle = ns.PlainNum(handle) and handle or nil, quantity = quantity,
     }
+    ns.Mine.Roll(state.rolls[id], now)
 end
 
 -- The win identifies the source, not a second drop. Only the matching
@@ -2148,7 +2162,9 @@ local function matchingRoll(s, key, qty, confirming, confirmedOnly)
     for token, roll in pairs(state.rolls) do
         if roll.expires < now then
             discardRoll(token)
-        elseif roll.session == s and roll.key == key and (not confirming or not roll.won)
+        elseif ((roll.session == s and roll.key == key)
+            or (not roll.session and roll.mine and (confirming or roll.won) and roll.key == key:gsub("@%d+$", "")))
+            and (not confirming or not roll.won)
             and (not confirmedOnly or roll.won)
             and (roll.quantity == qty or (not roll.quantity and (confirming or qty == 1))) then
             local chosen = state.rolls[best]
@@ -2165,7 +2181,7 @@ local function rollWon(_, link, qty)
     if roll then
         roll.won, roll.quantity = true, qty
         local run = ns.db.run
-        if not roll.finished and run and run.lootSerial == roll.run then
+        if roll.session and not roll.finished and run and run.lootSerial == roll.run then
             run.unpaidWins = (run.unpaidWins or 0) + 1
         end
     end
@@ -2619,7 +2635,7 @@ local function lootSource(s, link, id, qty)
         and ns.Disenchant.CaptureMaterial(s, link, id, qty) then return nil, true end
     if roll then
         local run = ns.db.run
-        if roll.won and not roll.finished and run and run.lootSerial == roll.run and run.unpaidWins then
+        if roll.session and roll.won and not roll.finished and run and run.lootSerial == roll.run and run.unpaidWins then
             run.unpaidWins = run.unpaidWins - 1
         end
         state.rolls[token] = nil
@@ -2646,13 +2662,17 @@ function Tracker.OnChatLoot(msg)
     local wantAlert = (ns.db and ns.db.hud and ns.db.hud.dropAlert == true) or false
     local canResume = (not s.running) and canAutoResumeOnLoot(s) or false
     if not s.running and not canResume and not wantAlert and not ns.db.run and not isInFarmInstance()
-        and not Tracker.AwaitingLoot(s) then
+        and not next(state.rolls) and not Tracker.AwaitingLoot(s) then
         return
     end
     local followup, captured
     if not isPushed then
         followup, captured = lootSource(s, link, id, qty)
         if captured then return end
+        if followup and followup.mine and not followup.session then
+            ns.Mine.Loot(link, id, qty, followup)
+            return
+        end
     end
     -- CHAT_MSG_LOOT can arrive before the idle flag event. Resume before
     -- recording the first pull, and keep the original roll/container attached.
@@ -2661,6 +2681,9 @@ function Tracker.OnChatLoot(msg)
         Tracker.StartSession()
     end
     if not isPushed and not followup then ns.Lockouts.OnActivity("loot") end
+    if not isPushed and (followup or not isNonFarmUIActive()) then
+        ns.Mine.Loot(link, id, qty, followup)
+    end
     if not s.running and state.pendingMap and state.pendingMap.auto and not isPushed and not followup and not ns.Lockouts.IsItemLoot() then
         local drops = state.pendingMap.drops or {}
         drops[#drops + 1] = { link = link, id = id, qty = qty }
@@ -2689,6 +2712,7 @@ function Tracker.OnChatMoney(msg)
         if ns.Lockouts.IsItemLoot() and (not s.running or ns.LootIdentity.Blocked()) then return end
         if not s.running and canAutoResumeOnLoot(s) then Tracker.StartSession() end
         ns.Lockouts.OnActivity("loot")
+        if not isNonFarmUIActive() then ns.Mine.Loot(nil, nil, nil, nil, copper) end
         if not s.running then
             if state.pendingMap and state.pendingMap.auto then state.pendingMap.coins = (state.pendingMap.coins or 0) + copper end
             return
@@ -2848,6 +2872,7 @@ function Tracker.OnItemDataLoaded(itemID, success)
         return
     end
     if not success then return end
+    ns.Mine.ItemData(itemID)
     local cost = pendingCosts[itemID]
     if cost then
         pendingCosts[itemID] = nil
@@ -3191,6 +3216,9 @@ function Tracker.OnLogout()
     end
     s.resumedAt = nil
 
+    for _, roll in pairs(state.rolls) do
+        if roll.expires < now then ns.Mine.CancelRoll(roll) end
+    end
     if ns.db and type(ns.db.run) == "table" then
         local r = ns.db.run
         if ns.PlainNum(r.resumedAt) and now >= r.resumedAt then
@@ -3199,7 +3227,7 @@ function Tracker.OnLogout()
         r.resumedAt = nil
         r.loggedOutAt = now
         for _, roll in pairs(state.rolls) do
-            if roll.run == r.lootSerial and roll.expires >= now then r.routeMeasured = nil end
+            if roll.session and roll.run == r.lootSerial and roll.expires >= now then r.routeMeasured = nil end
         end
     end
 end
@@ -3212,6 +3240,7 @@ local function restoreCharacterRun(s)
     local r = db.run
     if r and not r.owner then
         -- 0.9.7 recorded only the name. Prefer the corresponding instance record.
+        r.unverifiedOwner = true
         local prefix = (r.char or name) .. "-"
         for key, cur in pairs(db.activeInstances) do
             local named = key == owner and ns.legacyCharacter or key
@@ -3235,6 +3264,7 @@ local function restoreCharacterRun(s)
     if not db.run and db.parkedRuns then
         db.run = db.parkedRuns[owner]
         db.parkedRuns[owner] = nil
+        if db.run and db.run.owner ~= owner then db.run.unverifiedOwner = true end
     end
     if db.run then
         if db.run.resumedAt ~= nil and not ns.PlainNum(db.run.resumedAt) then db.run.resumedAt = nil end
@@ -3322,7 +3352,7 @@ local function resumeLegacyVisit(id)
     end
     if parked then
         db.parkedRuns[legacy], db.run = nil, parked
-        parked.owner = owner
+        parked.owner, parked.unverifiedOwner = owner, true
         local s = db.session
         parked.sessionPaused = not s.running and (s.startedAt ~= nil or s.autoPauseReason ~= nil)
     end
@@ -3365,6 +3395,7 @@ function Tracker.ReconcileLoginRun(now, checkExit)
                 -- fresh copy or a return to a different, still-open run.
                 Tracker.FinishRun(r.loggedOutAt or now)
             else
+                ns.Mine.Resume(r, now)
                 if not r.sessionPaused and not r.corpsePaused then
                     r.resumedAt = now
                 else

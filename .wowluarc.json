@@ -24,6 +24,7 @@
       "ERR_TOO_MANY_INSTANCES"
     ],
     "write": [
+      "HIVEFarmAPI",
       "HIVEFarm_OnAddonCompartmentClick",
       "HIVEFarm_OnAddonCompartmentEnter",
       "HIVEFarm_OnAddonCompartmentLeave"

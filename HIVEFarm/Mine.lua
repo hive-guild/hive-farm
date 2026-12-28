@@ -1,0 +1,462 @@
+-- Optional, local Zul'Farrak ledger. Only Guild Tools knows the guild and
+-- whether to share. Nothing here sends messages or changes Farm's prices.
+local _, ns = ...
+local Mine, Hour = {}, ns.MineHour
+ns.Mine = Mine
+local ZF, MAX_PENDING = 209, 256
+local floor, min, max = math.floor, math.min, math.max
+local character, book, listener, binding, consent
+local candidate, delayed
+local function snapshot()
+    return {
+        v = 1, zone = ZF, rev = book.rev, copper = book.copper,
+        seconds = book.seconds, runs = book.runs, bestCopper = book.bestCopper,
+        bestEnd = book.bestEnd, pending = book.pending > 0 and book.pending or nil,
+    }
+end
+
+local function changed()
+    book.rev = book.rev + 1
+    if listener then pcall(listener, snapshot()) end
+end
+
+local function interrupt()
+    book.window, book.open, book.last = nil, nil, nil
+    candidate, delayed, book.heldExit = nil, nil, nil
+end
+
+local function validTime(t)
+    return ns.PlainNum(t) and t > 0 and t == floor(t)
+end
+
+local function amount(link, qty)
+    -- Query the exact item string. Falling back to a base ID could price a
+    -- different variant. The regular metadata helper also requests cold data.
+    local meta = ns.Prices.GetItemMeta(link)
+    if meta and meta.vendorKnown then return meta.sellPrice * qty end
+end
+
+local function add(coins, at, copper)
+    if copper > 0 then coins[at] = (coins[at] or 0) + copper end
+end
+
+local function gap(w, at, delta)
+    local n = (w.missing[at] or 0) + delta
+    w.missing[at] = n > 0 and n or nil
+end
+
+local function waitForPrice(item, section)
+    book.pending = book.pending + 1
+    local last = book.last
+    if last and item.visit == last.visit then last.pending = last.pending + 1 end
+    -- Even if data never arrives, retain the gap rather than crediting
+    -- zero or growing SavedVariables without bound.
+    if #book.waiting < MAX_PENDING then
+        item.section = section or book.section
+        book.waiting[#book.waiting + 1] = item
+    end
+end
+
+local function pricesReady(id)
+    local from, to, resolved
+    for i = #book.waiting, 1, -1 do
+        local item = book.waiting[i]
+        if not id or id == item.id then
+            local copper = amount(item.link, item.qty)
+            if copper then
+                table.remove(book.waiting, i)
+                book.pending, book.copper = book.pending - 1, book.copper + copper
+                local last = book.last
+                if last and item.visit == last.visit then last.pending, last.copper = last.pending - 1, last.copper + copper end
+                resolved = true
+                local w, at = book.window, item.at
+                if w and item.section == book.section and w.missing[at] then
+                    add(w.coins, at, copper)
+                    gap(w, at, -1)
+                    from = min(from or at + 1, at + 1)
+                    to = max(to or at + 3600, at + 3600)
+                end
+            end
+        end
+    end
+    if from then Hour.Check(book, from, to) end
+    if resolved then changed() end
+end
+
+function Mine.ItemData(id)
+    if not listener then return end
+    local open = book.open
+    if open then
+        for i = #open.waiting, 1, -1 do
+            local item = open.waiting[i]
+            if item.id == id then
+                local copper = amount(item.link, item.qty)
+                if copper then
+                    add(open.coins, item.at, copper)
+                    table.remove(open.waiting, i)
+                end
+            end
+        end
+    end
+    if #book.waiting > 0 then pricesReady(id) end
+end
+
+local function begin(visit, started)
+    return { visit = visit, started = started, coins = {}, waiting = {} }
+end
+
+local function start(run, at)
+    local open, last = book.open, book.last
+    if open and open.visit == run.visit and run.continuation then
+        Hour.Resume(open, open.left, at)
+        open.left = nil
+        return
+    end
+    if open and open.active then interrupt() end
+    if run.continuation and (not last or last.visit ~= run.visit) then interrupt(); return end
+    if not validTime(at) then interrupt(); return end
+    book.open = begin(run.visit, at)
+end
+
+function Mine.Start(run, at)
+    if not book or run.instanceID ~= ZF or not run.visit then return end
+    if delayed then delayed() end
+    if listener then
+        start(run, at)
+    else
+        -- Returning subscribers can bind after PLAYER_ENTERING_WORLD.
+        -- Never start retroactively after an unobserved pull.
+        candidate = { run = run, at = at }
+    end
+end
+
+function Mine.Activity(run)
+    if not book then return end
+    if not listener then
+        -- An alt reset can close the parked visit before the guild has
+        -- been confirmed. Only the new, unobserved copy is incomplete.
+        if book.heldExit then
+            book.heldExit.breakAfter, candidate = true, nil
+        else
+            interrupt()
+        end
+        return
+    end
+    local open = book.open
+    if open and open.visit == run.visit then
+        open.active = true
+        if run.sessionPaused or not ns.db.session.running then open.missed = true end
+    end
+end
+
+-- The timer can stop at a door without producing a history row. Keep the
+-- first exit even if the player logs out or gives up during a corpse run.
+function Mine.Leave(run, now)
+    local open = book and book.open
+    if open and run.visit == open.visit then open.left = open.left or now end
+end
+
+function Mine.Resume(run, now)
+    local open = book and book.open
+    if open and run.visit == open.visit then
+        Hour.Resume(open, open.left or run.loggedOutAt, now)
+        open.left = nil
+    end
+end
+
+-- Hold uncertain drops on the tracker's own transient map record. A
+-- discarded portal, different destination or changed binding drops them.
+function Mine.ResolveMap(pending, run)
+    if not book or run.instanceID ~= ZF then return end
+    if pending.skipMine then interrupt(); return end
+    if not pending.doorOnly then Mine.Activity(run) end
+    if book.open and run.visit == book.open.visit and not pending.doorOnly and not pending.measured and not pending.started then
+        book.open.missed = true
+    end
+    local held = pending.mine
+    if not held or held.consent ~= consent or not listener or not book.open or run.visit ~= book.open.visit then return end
+    local open = book.open
+    for at, copper in pairs(held.coins) do add(open.coins, at, copper) end
+    for _, item in ipairs(held.waiting) do open.waiting[#open.waiting + 1] = item end
+end
+
+local function destination()
+    if not listener then return end
+    local pending = ns.Tracker.PendingVisit()
+    if pending then
+        local held = pending.mine
+        if not held or held.consent ~= consent then
+            held = begin(nil, pending.since)
+            held.consent = consent
+            pending.mine = held
+        end
+        return held
+    end
+    local run, open = ns.db.run, book.open
+    if open and run and run.visit == open.visit and not run.corpsePaused then return open end
+end
+
+local function capture(open, at, copper, link, id, qty)
+    if not validTime(at) or at < open.started then interrupt(); return end
+    if copper then
+        add(open.coins, at, copper)
+    else
+        open.waiting[#open.waiting + 1] = { at = at, link = link, id = id, qty = qty }
+    end
+end
+
+function Mine.Roll(roll, now)
+    if not listener or ns.Lockouts.IsItemLoot() then return end
+    local open = destination()
+    if not open or not open.visit then return end
+    -- Only counts per second survive reload. A roll handle is transient
+    -- and cannot prove that a later chat line belongs to this visit.
+    open.rolls = open.rolls or {}
+    add(open.rolls, now, 1)
+    roll.mine = { open = open, at = now, consent = consent }
+end
+
+-- A group receipt can come after the portal or during the next copy.
+-- Its time and identity were fixed when the roll opened.
+local function settleRoll(source, link, id, qty)
+    if not book or source.consent ~= consent or (link and not listener) then return end
+    local at, open = source.at, source.open
+    if open == book.open then
+        local count = open.rolls[at]
+        open.rolls[at] = count > 1 and count - 1 or nil
+        if link then capture(open, at, amount(link, qty), link, id, qty) end
+        return
+    end
+    if not source.section or source.visit.withdrawn then return end
+    book.pending = book.pending - 1
+    source.visit.pending = source.visit.pending - 1
+    local w = book.window
+    local overlap = w and source.section == book.section and w.missing[at]
+    local copper = not link and 0 or amount(link, qty)
+    if copper then
+        book.copper = book.copper + copper
+        source.visit.copper = source.visit.copper + copper
+        if overlap then
+            add(w.coins, at, copper)
+            gap(w, at, -1)
+        end
+    else
+        -- The same gap now awaits an item price instead of a receipt.
+        waitForPrice({ at = at, id = id, link = link, qty = qty, visit = open.visit }, source.section)
+        return
+    end
+    if overlap then Hour.Check(book, at + 1, at + 3600) end
+    changed()
+end
+
+function Mine.CancelRoll(roll)
+    if roll.mine and not roll.won then
+        local source = roll.mine
+        roll.mine = nil
+        settleRoll(source)
+    end
+end
+
+function Mine.Loot(link, id, qty, followup, copper)
+    if followup then
+        if followup.mine then
+            local source = followup.mine
+            followup.mine = nil
+            settleRoll(source, link, id, qty)
+        end
+        return
+    end
+    if ns.Lockouts.IsItemLoot() then return end
+    local open = destination()
+    if open then capture(open, ns.Now(), copper or amount(link, qty), link, id, qty) end
+end
+
+-- Only the most recent copy can be reopened. Keep its exact contribution
+-- and the previous maximum, including late receipts for earlier visits.
+local function withdraw(last)
+    last.withdrawn = true
+    book.runs, book.seconds = book.runs - 1, book.seconds - last.duration
+    book.copper, book.pending = book.copper - last.copper, book.pending - last.pending
+    book.bestCopper, book.bestEnd = last.bestCopper, last.bestEnd
+    for i = #book.waiting, 1, -1 do
+        if book.waiting[i].visit == last.visit then table.remove(book.waiting, i) end
+    end
+    local prior = Hour.Close(book.window, last.cutoff)
+    interrupt()
+    book.window = prior
+    changed()
+end
+
+local function commit(hist)
+    local open, last = book.open, book.last
+    local duration, stop = hist.duration, open.left or hist.at
+    local previous = last and last.visit == open.visit and last.duration or 0
+    -- Farm's session labels a continued run partial after New or a manual
+    -- pause. The Mine has the earlier active leg. A quiet return can
+    -- extend the clock too, provided no pull was missed.
+    local covered = previous > 0 and not open.missed
+    local incomplete = (not hist.measured and not covered) or hist.missedActivity or hist.unverifiedOwner
+    if previous > 0 and incomplete then withdraw(last); return end
+    if incomplete or hist.partial or not validTime(stop)
+        or stop < open.started or duration <= previous then interrupt(); return end
+    if previous == 0 then
+        last = { visit = open.visit, copper = 0, pending = 0, bestCopper = book.bestCopper, bestEnd = book.bestEnd,
+            cutoff = book.window and book.window.stop or 0 }
+        book.last = last
+    end
+    local before = book.copper
+    local w, from = Hour.Extend(book, open.started, stop)
+    last.duration = duration
+    book.runs = book.runs + (previous == 0 and 1 or 0)
+    book.seconds = book.seconds + duration - previous
+    for at, copper in pairs(open.coins) do
+        book.copper = book.copper + copper
+        add(w.coins, at, copper)
+    end
+    for _, item in ipairs(open.waiting) do
+        local copper = amount(item.link, item.qty)
+        if copper then
+            book.copper = book.copper + copper
+            add(w.coins, item.at, copper)
+        else
+            item.visit = open.visit
+            waitForPrice(item)
+            gap(w, item.at, 1)
+        end
+    end
+    last.copper = last.copper + (book.copper - before)
+    open.coins, open.waiting = nil, nil
+    for _, roll in pairs(ns.TrackerState.rolls) do
+        local source = roll.mine
+        if source and source.open == open then
+            if not roll.won and roll.expires < stop then
+                Mine.CancelRoll(roll)
+            else
+                source.section, source.visit = book.section, last
+                C_Timer.After(max(1, roll.expires - stop + 1), function()
+                    if roll.mine == source then Mine.CancelRoll(roll) end
+                end)
+            end
+        end
+    end
+    if open.rolls then
+        for at, count in pairs(open.rolls) do
+            gap(w, at, count)
+            book.pending, last.pending = book.pending + count, last.pending + count
+        end
+        open.rolls = nil
+    end
+    book.open = nil
+    Hour.Finish(book, from, stop, open.breaks)
+    open.breaks = nil
+    changed()
+end
+
+ns.On("RUN_FINISHED", function(hist)
+    if not book or hist.instanceID ~= ZF or hist.owner ~= ns.CharKey() then return end
+    if not book.open or hist.visit ~= book.open.visit then return end
+    -- RunTimer clears the active timer before emitting. A previous exit
+    -- replayed during a return must not close that return or discard it.
+    if ns.db.run and ns.db.run.visit == hist.visit then return end
+    if not listener then
+        if not book.heldExit then
+            book.heldExit = {
+                visit = hist.visit, duration = hist.duration, at = hist.at, measured = hist.measured,
+                missedActivity = hist.missedActivity, unverifiedOwner = hist.unverifiedOwner, partial = hist.partial,
+            }
+        end
+        return
+    end
+    local quiet = ns.TrackerState.perf.quietExit
+    if quiet and quiet.hist == hist then
+        -- A refusal may follow an immediate bounce outside. RunReview
+        -- restores the previous duration during this transfer window.
+        local open = book.open
+        local function confirm()
+            if delayed ~= confirm then return end
+            delayed = nil
+            if not book or book.open ~= open then return end
+            if hist.duration > quiet.prior.duration and not hist.partial then commit(hist)
+            elseif not quiet.prior.partial then book.open = nil end
+        end
+        delayed = confirm
+        C_Timer.After(11, confirm)
+    else
+        commit(hist)
+    end
+end)
+
+local function whole(n, limit)
+    return ns.PlainNum(n) and n >= 0 and n <= limit and n == floor(n)
+end
+
+-- Only Guild Tools' own direct, local totals can restore a missing book.
+-- Do not keep a reference to the caller's table or resume its time window.
+local function restore(baseline)
+    if not ns.Plain(baseline) or type(baseline) ~= "table" then return end
+    local now = ns.Now()
+    local copper, seconds, runs = baseline.copper, baseline.seconds, baseline.runs
+    if not whole(copper, 1e13) or not whole(seconds, now) or not whole(runs, seconds) or runs == 0 then return end
+    local best, at = baseline.bestCopper, baseline.bestEnd
+    if ns.IsSecret(best) or ns.IsSecret(at) then return end
+    if (best ~= nil or at ~= nil) and not (whole(best, copper) and whole(at, now) and at >= 3600) then return end
+    book.rev, book.copper, book.seconds, book.runs = 1, copper, seconds, runs
+    book.bestCopper, book.bestEnd = best, at
+end
+
+local function subscribe(scope, callback, restart, baseline)
+    if not ns.PlainStr(scope) or scope == "" or type(callback) ~= "function" then return end
+    local owner = ns.CharKey()
+    if not owner:match("^Player%-%d+%-%x+$") then return end
+    local db = ns.db
+    db.mine = db.mine or {}
+    character = character or { guilds = {} }
+    db.mine[owner] = character
+    -- A new callback for the same permission may still receive a late roll.
+    -- A different guild or explicit opt-in must start at the next door.
+    if restart == true or character.scope ~= scope then
+        if book then interrupt() end
+        consent = nil
+    end
+    consent = consent or {}
+    character.scope = scope
+    book = character.guilds[scope]
+    if not book then
+        book = { rev = 0, copper = 0, seconds = 0, runs = 0, pending = 0, waiting = {} }
+        if ns.IsSecret(baseline) or baseline ~= nil then
+            restore(baseline)
+        elseif restart == true and not next(character.guilds) then
+            ns.MineHistory.Seed(book, owner)
+        end
+        character.guilds[scope] = book
+    end
+    listener = nil
+    local held = book.heldExit
+    book.heldExit = nil
+    if held and book.open and book.open.visit == held.visit then
+        commit(held)
+        if held.breakAfter then book.window, book.last = nil, nil end
+    end
+    if candidate and candidate.run == db.run and not db.run.hadActivity then start(db.run, candidate.at) end
+    candidate = nil
+    local pending = ns.Tracker.PendingVisit()
+    if pending and not pending.doorOnly and (not pending.mine or pending.mine.consent ~= consent) then pending.skipMine = true end
+    pricesReady()
+    local token = {}
+    binding, listener = token, callback
+    local function stop(revoke)
+        if binding ~= token then return end
+        listener = nil
+        if revoke == true then
+            interrupt()
+            binding, consent, book, character.scope = nil, nil, nil, nil
+        end
+    end
+    return stop, snapshot()
+end
+
+ns.On("LOGIN_DATA", function()
+    character = ns.db.mine and ns.db.mine[ns.CharKey()]
+    book = character and character.guilds[character.scope]
+    HIVEFarmAPI = { v1 = { SubscribeZF = subscribe } }
+end)

@@ -922,6 +922,7 @@ local function getItemInfoSafe(itemLink, itemID, scope)
         minLevel = (ns.PlainNum(minLevel) and minLevel > 0) and floor(minLevel) or 0,
         icon = ns.Plain(icon) and icon or nil,
         sellPrice = safeNum(sellPrice) or 0,
+        vendorKnown = ns.PlainNum(sellPrice) and sellPrice >= 0 and sellPrice == floor(sellPrice),
         saleDataReady = qNum and quality >= 0 and ns.PlainNum(bindType) and cid ~= nil
             and ns.PlainNum(sellPrice) and sellPrice >= 0,
         classID = cid,

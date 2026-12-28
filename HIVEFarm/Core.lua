@@ -4,7 +4,7 @@ local ADDON_NAME, ns = ...
 
 ns.NAME = ADDON_NAME or "HIVEFarm"
 ns.TITLE = "HIVE Farm"
-ns.VERSION = "1.11.0"
+ns.VERSION = "1.12.0"
 ns.FOREVER_CAP = 5
 ns.LOCKOUT_WINDOW = 3600
 ns.DEFAULT_MIN_PROFIT_PCT = 5
@@ -98,7 +98,10 @@ local function bindCharacter()
     move(db.pendingVendor)
     if s then move(s.lootGuids); move(s.combineEquipped); move(s.lootReview); move(s.carried); move(s.upgradeReview); move(s.looters) end
     local function reassign(run)
-        if run and run.owner == legacy then run.owner = guid end
+        if run and run.owner == legacy then
+            -- A first name and realm alone cannot prove who earned a guild score.
+            run.owner, run.unverifiedOwner = guid, true
+        end
     end
     reassign(db.run)
     reassign(db.parkedRuns and db.parkedRuns[guid])

@@ -28,6 +28,7 @@ function Tracker.MarkRunActivity()
     if state.pendingMap then return end
     local r = ns.db and ns.db.run
     if r and not r.corpsePaused and not ns.Lockouts.IsItemLoot() then
+        if r.instanceID == 209 then ns.Mine.Activity(r) end
         r.hadActivity = true
         -- Ready times the entire dungeon. A stopped clock during a pull
         -- cannot supply a full run time even if the player resumes later.
@@ -68,6 +69,7 @@ function Tracker.StartRun(instID, name, now, returning)
         state.settleVisit(ns.db.run)
         pbFlashUntil = 0
     end
+    ns.Mine.Start(ns.db.run, t)
     state.emitTrackerUpdated()
 end
 
@@ -80,12 +82,14 @@ function Tracker.PauseRunForCorpse(now)
     end
     r.resumedAt = nil
     r.corpsePaused = true
+    ns.Mine.Leave(r, t)
     state.emitTrackerUpdated()
 end
 
 function Tracker.ResumeRun(now)
     if not ns.db or type(ns.db.run) ~= "table" then return end
     local r = ns.db.run
+    ns.Mine.Resume(r, now or ns.Now())
     r.loggedOutAt = nil
     r.corpsePaused = false
     if not r.resumedAt and not r.sessionPaused then
@@ -122,6 +126,7 @@ function Tracker.FinishRun(now, forceIfActivity)
     local t = now or ns.Now()
     local live = (ns.PlainNum(run.resumedAt) and t >= run.resumedAt) and (t - run.resumedAt) or 0
     local duration = math.floor((run.elapsed or 0) + live + 0.5)
+    ns.Mine.Leave(run, t)
     ns.db.run = nil
 
     local prev, index, slot = ns.RunReview.Previous(run)
@@ -231,7 +236,7 @@ function Tracker.FinishRun(now, forceIfActivity)
         delta = prevBest and (duration - prevBest) or nil,
         at = t,
         char = charName,
-        owner = run.owner,
+        owner = run.owner, unverifiedOwner = run.unverifiedOwner or (prev and (prev.owner ~= run.owner or prev.unverifiedOwner)),
         lootSerial = serial,
         sessionStart = run.previousSession or s.startedAt,
         -- New may be pressed mid-run. Only the new loot ledger owns this serial.
