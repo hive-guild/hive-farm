@@ -18,7 +18,7 @@ return function(test, eq, boot, stub, addonDir)
             local t = e.HIVEFarmDropToast
             local glow = t.stateLine._reflection
             eq(t.val:GetText(), "53g 12s")
-            eq(t.detail:GetText(), n.L.TIP_LOOT_COUNT:format(4) .. " · " .. n.L.DROP_AUCTION .. " · " .. n.L.SRC_AUCTIONATOR)
+            eq(t.detail:GetText(), "×4 · " .. n.L.DROP_AUCTION .. " · " .. n.L.SRC_AUCTIONATOR)
             eq(t.name._font[2], 15)
             assert(t:GetWidth() <= 484)
             local now = t.since
@@ -35,15 +35,15 @@ return function(test, eq, boot, stub, addonDir)
             eq(t.val:GetText(), "4/5")
             eq(t.name._font[2], 18)
             eq(t.detail:IsShown(), false)
-            eq(t.addonIcon:GetTexture(), n.Media.GATE)
-            eq(t.itemIcon.keyline:IsShown(), false)
+            eq(t.addonIcon._farmGlyph, "dungeon")
+            eq(t.glyphBg:IsShown(), true)
             for _, value in ipairs({ n.L.DROP_MATERIALS, n.L.RULE_MODE_CUSTOM, n.L.RULE_MODE_VENDOR }) do
                 t.anim:Finish()
                 eq(t.icon, t.itemIcon)
                 eq(t.name:GetText(), "Stone")
                 eq(t.itemIcon.keyline:IsShown(), true)
                 eq(t.detail:IsShown(), true)
-                eq(t.detail:GetText(), n.L.TIP_LOOT_COUNT:format(4) .. " · " .. value)
+                eq(t.detail:GetText(), "×4 · " .. value)
                 eq(t.stateLine._reflection, glow)
             end
             t.anim:Finish()
@@ -265,7 +265,7 @@ return function(test, eq, boot, stub, addonDir)
         n.db.hud.bgAlpha = 0.9
         target._scripts.OnEnter(target)
         eq(target.light:IsShown(), true)
-        n.db.hud.clickThroughCombat = true
+        n.db.hud.clickThroughCombat = false -- legacy saved false must still pass clicks in combat
         e.state.combat = true
         e.FireEvent("PLAYER_REGEN_DISABLED")
         eq(target.light:IsShown(), false)
@@ -274,8 +274,8 @@ return function(test, eq, boot, stub, addonDir)
         target._scripts.OnLeave(target)
         n.db.hud.frameless = true
         n.HUD.Refresh()
-        eq(tile.pace:IsShown(), false)
-        eq(tile.pace.track:IsShown(), false)
+        eq(tile.pace:IsShown(), true)
+        eq(tile.pace.track:IsShown(), true)
         eq(tile.runPbIco._farmShade:IsShown(), true)
         n.db.bestRuns = {}
         n.HUD.Refresh()
@@ -435,7 +435,7 @@ return function(test, eq, boot, stub, addonDir)
         n.db.run.resumedAt = s.now
         n.db.hud.frameless = true
         drop()
-        eq(tile.pace:IsShown(), false)
+        eq(tile.pace:IsShown(), true)
         eq(tile.runTime._shadow[1], 1)
         n.db.hud.frameless = false
         n.Emit("FONTS_CHANGED")
@@ -485,13 +485,15 @@ return function(test, eq, boot, stub, addonDir)
         eq(#page.srcRows, 1)
         eq(vendor._key, "vendor")
         eq(vendor.downBtn.border, nil)
+        e.TSM_API = { GetCustomPriceValue = function() end }
         e.Auctionator = { API = { v1 = { GetAuctionPriceByItemLink = function() end } } }
         n.Prices.InvalidateCache()
         n.Window.Refresh()
-        eq(#page.srcRows, 2)
+        eq(#page.srcRows, 3)
         local second = page.srcRows[2]
         second._scripts.OnDragStart(second)
         eq(second:GetAlpha(), 0.35)
+        e.TSM_API = nil
         e.Auctionator = nil
         n.Prices.InvalidateCache()
         n.Window.Refresh()
@@ -514,7 +516,7 @@ return function(test, eq, boot, stub, addonDir)
         eq(next(n.Diagnostics), nil)
     end)
 
-    test("Price rows show the vendor cutoff and remember each switch across it", function()
+    test("Price rows pin vendor at the bottom and toggle auction sources cleanly", function()
         for _, locale in ipairs({ "enUS", "deDE", "koKR" }) do
             local e, n = boot({ locale = locale })
             metadata(e, 10003)
@@ -528,37 +530,25 @@ return function(test, eq, boot, stub, addonDir)
             eq(price(), 950)
             eq(p.tsmSeg:IsShown(), true)
             eq(p.vendorStop, nil)
-            local source = n.db.prices.tsmSource
-            last.upBtn:Click()
-            eq(first._key, "vendor")
-            eq(p.vendorStop:IsShown(), true)
-            eq(last._key, "tsm")
-            eq(last._belowVendor, true)
-            eq(last.onBtn._muted, true)
-            eq(last.onBtn._syncOn, true)
-            eq(p.tsmSeg:IsShown(), false)
-            eq(price(), 100)
-            for _, button in ipairs({ first, last, last.onBtn }) do
-                button._scripts.OnEnter(button)
-                eq(e.GameTooltip.lines[2], button == first and n.L.PRICE_VENDOR_HINT or n.L.PRICE_BELOW_VENDOR)
-                button._scripts.OnLeave(button)
-            end
-            last.onBtn:Click()
-            eq(n.db.prices.enabled.tsm, false)
-            eq(last.onBtn._syncOn, false)
-            last.upBtn:Click()
-            eq(p.vendorStop:IsShown(), false)
             eq(first._key, "tsm")
-            eq(first._belowVendor, false)
-            eq(first.onBtn._muted, false)
+            eq(last._key, "vendor")
+            eq(last.upBtn:IsShown(), false)
+            eq(last.grip:IsShown(), false)
+            eq(last.onBtn:IsShown(), false)
+            local source = n.db.prices.tsmSource
+            last._scripts.OnEnter(last)
+            eq(e.GameTooltip.lines[2], n.L.PRICE_VENDOR_FALLBACK)
+            last._scripts.OnLeave(last)
+            first._scripts.OnEnter(first)
+            eq(e.GameTooltip.lines[2], n.L.PRICE_HINT)
+            first._scripts.OnLeave(first)
+            first.onBtn:Click()
+            eq(n.db.prices.enabled.tsm, false)
             eq(p.tsmSeg:IsShown(), false)
             eq(price(), 100)
             first.onBtn:Click()
-            eq(price(), 950)
+            eq(n.db.prices.enabled.tsm, true)
             eq(p.tsmSeg:IsShown(), true)
-            first.downBtn:Click()
-            eq(price(), 100)
-            first.downBtn:Click()
             eq(price(), 950)
             eq(n.db.prices.tsmSource, source)
             eq(next(n.Diagnostics), nil)
@@ -606,6 +596,9 @@ return function(test, eq, boot, stub, addonDir)
             assert(n.Prices.SetItemRule(20000 + i, nil, "custom", i * 100, false,
                 { name = ("Boots %02d"):format(i), quality = 1, icon = 132535 }))
         end
+        e.TSM_API = { GetCustomPriceValue = function() end }
+        e.Auctionator = { API = { v1 = { GetAuctionPriceByItemLink = function() end } } }
+        n.Prices.InvalidateCache()
         n.Window.Show("prices")
         local page = find("sections")
         local src = page.srcRows[1]
@@ -760,30 +753,27 @@ return function(test, eq, boot, stub, addonDir)
         eq(next(n.Diagnostics), nil)
     end)
 
-    test("Empty stats reuse one picture across filters and hide it as soon as the first spot has value", function()
+    test("Empty stats show a calm surface across filters and hide the prompt on the first spot", function()
         for _, locale in ipairs({ "enUS", "deDE", "koKR" }) do
             local e, n = boot({ locale = locale })
             n.Window.Show("stats")
             local stats
             for _, f in ipairs(e.state.frames) do if f.colHeads then stats = f end end
-            local art = stats.emptyArt
-            eq(art:GetTexture(), n.Media.COMPASS)
+            eq(stats.emptyArt, nil)
+            eq(stats.clearBtn:IsShown(), false)
             eq(stats.empty:GetText(), n.L.STATS_EMPTY)
             stats.SetView("log")
-            eq(art:GetTexture(), n.Media.CHEST)
             eq(stats.empty:GetText(), n.L.SESSIONS_EMPTY)
             stats.SetView("inst")
-            eq(art:GetTexture(), n.Media.GATE)
             eq(stats.empty:GetText(), n.L.STATS_EMPTY_INST)
             stats.SetView("all")
-            eq(art:GetTexture(), n.Media.COMPASS)
-            eq(stats.emptyArt, art)
+            eq(stats.empty:GetText(), n.L.STATS_EMPTY)
             n.Tracker.StartSession()
             e.FireEvent("CHAT_MSG_MONEY", locale == "deDE" and "Ihr plündert 1 Gold."
                 or locale == "koKR" and "획득: 1골드" or "You loot 1 Gold")
             n.Window.Refresh()
-            eq(art:IsVisible(), false)
             eq(stats.empty:IsVisible(), false)
+            eq(stats.clearBtn:IsShown(), true)
             eq(next(n.Diagnostics), nil)
         end
     end)
@@ -834,7 +824,6 @@ return function(test, eq, boot, stub, addonDir)
         assert(n.Window.SessionVisible())
         micro.gphHit:Click()
         assert(micro.goalEdit:IsShown())
-        n.db.hud.clickThroughCombat = true
         s.combat = true
         e.FireEvent("PLAYER_REGEN_DISABLED")
         eq(micro.goalEdit:IsShown(), false)
@@ -855,7 +844,8 @@ return function(test, eq, boot, stub, addonDir)
             n.SetGoldGoal(100)
             n.Window.Show("session")
             local page = frames(e)("lootBox")
-            eq(page.chest:IsShown(), true)
+            eq(page.chest, nil)
+            eq(page.lootEmpty:IsShown(), true)
             local rate = page.kpis[1]
             local rows = page.lootRows
             eq(#rows, 0)
@@ -876,7 +866,7 @@ return function(test, eq, boot, stub, addonDir)
             t.AddLootedItem(link(4338), 4338, 20)
             eq(#rows, 2)
             n.Window.Refresh()
-            eq(page.chest:IsShown(), false)
+            eq(page.lootEmpty:IsShown(), false)
             eq(rate.unit:GetText(), "")
             eq(rows[1].val:GetText(), n.FormatGold(history.copper, true))
             assert(rows[1].val:GetWidth() >= measure(rows[1].val))
@@ -905,7 +895,7 @@ return function(test, eq, boot, stub, addonDir)
             assert(rows[1].name:GetWidth() > room)
             t.NewSession()
             n.Window.Refresh()
-            eq(page.chest:IsShown(), true)
+            eq(page.lootEmpty:IsShown(), true)
             eq(next(n.Diagnostics), nil)
         end
     end)
@@ -927,7 +917,6 @@ return function(test, eq, boot, stub, addonDir)
             end
             pill.fs.GetUnboundedStringWidth = measure
             row.gph.GetUnboundedStringWidth = measure
-            row.effective.GetUnboundedStringWidth = measure
             eq(row.gph:GetWidth(), 90)
             eq(row.gph:GetText(), "--")
             e.state.now = e.state.now + 1
@@ -947,7 +936,7 @@ return function(test, eq, boot, stub, addonDir)
             t.ResetSession(false)
             p.SetView("log")
             eq(row.gph:GetText(), rate .. "*")
-            eq(row.effective:GetWidth(), 118)
+            eq(row.gph:GetWidth(), 118)
             assert(measure(row.gph) <= row.gph:GetWidth())
             assert(row.typical:GetWidth() >= 70)
             eq(next(n.Diagnostics), nil)

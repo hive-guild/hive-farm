@@ -180,7 +180,10 @@ local function buildCombineAction(hudCfg)
         local rem = cand.cooldownRem
         if rem then
             local vt = opt.cdVal[rem]
-            if not vt then vt = rem .. L.HUD_SECONDS; opt.cdVal[rem] = vt end
+            if not vt then
+                vt = ("%d:%02d"):format(math.floor(rem / 60), rem % 60)
+                opt.cdVal[rem] = vt
+            end
             combineSpec.valText = vt
         else
             combineSpec.valText = "…"

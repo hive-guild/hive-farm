@@ -797,8 +797,11 @@ return function(test, eq, boot)
                 eq(select(2, page.LootHints(shown._entry)), n.L.TIP_RULE_UNCLEAR)
                 eq(shown._badgeTxt, n.L.SRC_CHIP_AH)
                 shown:Click()
+                assert(e.HIVEFarmItemPriceMenu and e.HIVEFarmItemPriceMenu:IsShown())
+                e.HIVEFarmItemPriceMenu.sessionBtn:Click()
                 eq(row.unitValue, 8000)
                 shown:Click()
+                e.HIVEFarmItemPriceMenu.sessionBtn:Click()
                 eq(row.unitValue, 95000)
                 checked = true
                 break
@@ -1936,11 +1939,11 @@ return function(test, eq, boot)
             local gross
             e.state.items[10002] = { id = 10002, name = "Cloth", link = link, quality = 1, sellPrice = 1000, bindType = 0, classID = 7 }
             e.Auctionator = { API = { v1 = { GetAuctionPriceByItemLink = function() return gross end } } }
-            local thresholds = { 1054, 1105, 1158, 1263, 1368 }
+            local thresholds = { 1054, 1105, 1263 }
             for _, cut in ipairs({ true, false }) do
                 if not cut then page.tAH:Click() end
                 eq(n.db.prices.deductAHCut, cut)
-                for i, pct in ipairs({ 0, 5, 10, 20, 30 }) do
+                for i, pct in ipairs({ 0, 5, 20 }) do
                     local button = page.profitSeg.buttons[i]
                     local required = 1000 + math.max(1, pct * 10)
                     local price = cut and thresholds[i] or required
@@ -1987,7 +1990,7 @@ return function(test, eq, boot)
         eq(n.BagActions.SellBatch(), 0)
         page.profitSeg.buttons[3]:Click()
         eq(#n.BagActions.GetMerchantQueue(), 1)
-        gross = 11579 -- 1g 10s net, exactly the saved threshold
+        gross = 12632 -- 1g 20s net, meets the 20% threshold
         e.HIVEFarmMerchantSellBtn:Click()
         eq(#e.state.soldItems, 0, "new price wins over the visible offer")
         eq(#n.BagActions.GetMerchantQueue(), 0)

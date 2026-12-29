@@ -45,10 +45,15 @@ local function buildDropToast()
     t.iconKeyline:SetPoint("TOPLEFT", -1, 1)
     t.iconKeyline:SetPoint("BOTTOMRIGHT", 1, -1)
     t.iconKeyline:SetColorTexture(0, 0, 0, 1)
+    t.glyphBg = t.iconBox:CreateTexture(nil, "BORDER", nil, 1)
+    t.glyphBg:SetPoint("TOPLEFT", 1, -1)
+    t.glyphBg:SetPoint("BOTTOMRIGHT", -1, 1)
+    UI.SetColor(t.glyphBg, C.stone, 0.96)
+    t.glyphBg:Hide()
     -- Separate Blizzard-icon vs addon-TRILINEAR texture objects so neither ever switches filter mode
     t.addonIcon = UI.Unsnap(t.iconBox:CreateTexture(nil, "ARTWORK"))
-    t.addonIcon:SetAllPoints(t.iconBox)
-    t.addonIcon:SetTexCoord(0, 1, 0, 1)
+    t.addonIcon:SetSize(24, 24)
+    t.addonIcon:SetPoint("CENTER", t.iconBox, "CENTER", 0, 0)
     t.addonIcon:Hide()
     t.itemIcon = UI.ItemIcon(t.iconBox, 44)
     t.itemIcon:SetPoint("CENTER", 0, 0)
@@ -114,7 +119,7 @@ local function dropDetail(entry)
         provider = ns.LootTip.SourceNames()[base or src]
     end
     if ns.PlainNum(entry.qty) and entry.qty > 1 then
-        local amount = L.TIP_LOOT_COUNT:format(entry.qty)
+        local amount = "×" .. entry.qty
         detail = detail and (amount .. " · " .. detail) or amount
     end
     return detail, provider
@@ -122,11 +127,12 @@ end
 
 local function layoutToast(t, color, detail, provider)
     local media = ns.Media
-    local symbol = t.icon == t.addonIcon
+    local isGlyph = t.icon == t.addonIcon
     UI.Tint(t.stateLine, color)
-    t.iconKeyline:SetShown(not symbol)
-    t.itemIcon.keyline:SetShown(not symbol)
-    if not symbol then UI.SetColor(t.itemIcon.keyline, color, 0.97) end
+    t.iconKeyline:Show()
+    t.glyphBg:SetShown(isGlyph)
+    t.itemIcon.keyline:Show()
+    UI.SetColor(t.itemIcon.keyline, color, isGlyph and 0.45 or 0.97)
     -- Give long item names room before stepping the text down. The price
     -- always owns its column, even for an unusually large stack.
     local valueWidth = measureTextW(t.val, 72)
@@ -163,15 +169,20 @@ local function paint(t, entry)
     if entry.kind == "notice" then
         local ac = entry.accentColor or C.ok
         local tc = entry.titleColor or C.text
-        local nIcon = entry.icon or (ns.Media and ns.Media.ICON) or 134400
-        local isAddonTex = type(nIcon) == "string" and nIcon:find("AddOns\\HIVEFarm\\Media\\", 1, true) ~= nil
-        local activeTex = isAddonTex and t.addonIcon or t.itemIcon
-        local otherTex = isAddonTex and t.itemIcon or t.addonIcon
-        ns.Media.SetTex(activeTex, nIcon)
-        activeTex:SetVertexColor(1, 1, 1, 1)
-        activeTex:Show()
-        otherTex:Hide()
-        t.icon = activeTex
+        if entry.glyph then
+            ns.Media.SetIcon(t.addonIcon, entry.glyph)
+            t.addonIcon:SetVertexColor(ac[1], ac[2], ac[3], 1)
+            t.addonIcon:Show()
+            t.itemIcon:Hide()
+            t.icon = t.addonIcon
+        else
+            local nIcon = entry.icon or (ns.Media and ns.Media.ICON_MERCHANT) or 134400
+            ns.Media.SetTex(t.itemIcon, nIcon)
+            t.itemIcon:SetVertexColor(1, 1, 1, 1)
+            t.itemIcon:Show()
+            t.addonIcon:Hide()
+            t.icon = t.itemIcon
+        end
         ns.Media.SetText(t.name, entry.title or "")
         t.name:SetTextColor(tc[1], tc[2], tc[3], 1)
         ns.Media.SetText(t.val, entry.rightText or "")
@@ -249,6 +260,7 @@ function HUD.ShowNoticeToast(opts)
         accentColor = opts.accentColor,
         titleColor = opts.titleColor,
         icon = opts.icon,
+        glyph = opts.glyph,
         sound = opts.sound,
     })
 end
@@ -272,13 +284,12 @@ function HUD.View.checkGoldGoalAlert(stats)
     if current >= goalCopper and not s.goalAlerted then
         s.goalAlerted = true
         s.goalAlertedGold = goalGold
-        local L = ns.L or {}
         HUD.ShowNoticeToast({
-            title = L.NOTICE_GOLD_GOAL or "Gold goal reached",
+            title = ns.L.NOTICE_GOLD_GOAL,
             rightText = ns.FormatGoal(goalGold),
             accentColor = C.ok,
             titleColor = C.text,
-            icon = ns.Media.GOAL,
+            icon = ns.Media.ICON_MERCHANT,
         })
     end
 end
@@ -342,21 +353,21 @@ end)
 ns.On("LOGIN_UI", refreshAsk)
 ns.On("LOCKOUTS_CHANGED", refreshAsk)
 ns.On("LATE_RESET", function(count)
+    refreshAsk()
     HUD.ShowNoticeToast({
         title = ns.L.NOTICE_LATE_RESET,
         rightText = ("%d/%d"):format(count, HUD.View.CAP),
         accentColor = C.ok,
-        icon = ns.Media.GATE,
+        glyph = "dungeon",
     })
 end)
 ns.On("BIG_DROP", HUD.ShowDropAlert)
 ns.On("LOCKOUT_SLOT_FREED", function(count, cap)
-    local L = ns.L or {}
     HUD.ShowNoticeToast({
-        title = L.NOTICE_SLOT_FREED or "Estimated count",
+        title = ns.L.NOTICE_SLOT_FREED,
         rightText = ("%d/%d"):format(count or 0, cap or HUD.View.CAP),
         accentColor = C.amber,
         titleColor = C.text,
-        icon = ns.Media.GATE,
+        glyph = "dungeon",
     })
 end)

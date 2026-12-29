@@ -43,7 +43,7 @@ function Window.BuildSessionLoot(p)
     p.lootBox = lootBox
 
     p.lootEmpty = UI.Hint(lootBox, 14, C.text2)
-    p.lootEmpty:SetPoint("CENTER", 0, -HEAD_H / 2 - 30)
+    p.lootEmpty:SetPoint("CENTER", 0, -HEAD_H / 2)
     p.lootEmpty:SetWidth(LEFT_W - 60)
     p.lootEmpty:SetJustifyH("CENTER")
     p.lootEmpty:SetText(L.NO_LOOT_YET)
@@ -77,7 +77,7 @@ function Window.BuildSessionLoot(p)
     end)
     local function showLootTip(self)
         UI.SetColor(self.hl, C.stone2, 0.95)
-        local action, rule, permanent, entryRule = lootHints(self._entry)
+        local _, _, permanent, entryRule = lootHints(self._entry)
         local tip = _G.GameTooltip
         if tip and self._entry then
             local it = self._entry
@@ -117,13 +117,9 @@ function Window.BuildSessionLoot(p)
                 local note = (entryRule.copper or 0) == 0 and L.TIP_IGNORE_RULE_ACTIVE or L.TIP_CUSTOM_RULE_ACTIVE
                 local nc = (entryRule.copper or 0) == 0 and C.text2 or C.sky
                 tip:AddLine(note, nc[1], nc[2], nc[3], true)
-            elseif action then
-                tip:AddLine(L.TIP_VENDOR_SCOPE, C.text2[1], C.text2[2], C.text2[3], true)
             end
             UI.TipSpacer(tip)
-            if action then UI.TipHint(tip, L.TIP_KEY_LCLICK, action) end
-            UI.TipHint(tip, L.TIP_KEY_SHIFT, rule)
-            UI.TipHint(tip, L.TIP_KEY_RCLICK, L.TIP_ACT_PRICE_MENU)
+            UI.TipHint(tip, L.TIP_KEY_LCLICK, L.TIP_ACT_PRICE_MENU)
             tip:Show()
         end
     end
@@ -136,20 +132,13 @@ function Window.BuildSessionLoot(p)
     local function clickRow(self, btn)
         local item = self._entry
         if not item or ns.db.session.items[item.key] ~= item or item.count <= 0 then return end
-        if btn == "RightButton" then
-            if ns.ItemRules and ns.ItemRules.ShowEntry then
-                ns.ItemRules.ShowEntry(self, self._entry, false)
-            end
-        elseif type(IsShiftKeyDown) == "function" and IsShiftKeyDown() then
-            local _, err = ns.Tracker.ToggleVendorOverride(self._entry.key, self._entry.id)
-            if err and ns.Print then
-                local msg = err == "loading" and L.MSG_PRICE_RULE_LOADING
-                    or err == "ambiguous" and L.TIP_RULE_UNCLEAR
-                    or nil
-                if msg then ns.Print(msg) end
-            end
-        elseif (self._entry.soldCount or 0) < self._entry.count and not ns.Prices.GetEntryRule(self._entry) then
-            ns.Tracker.ToggleForceVendorItem(self._entry.key)
+        local insertLink = (_G.ChatFrameUtil and _G.ChatFrameUtil.InsertLink) or _G.ChatEdit_InsertLink
+        if btn == "LeftButton" and type(IsShiftKeyDown) == "function" and IsShiftKeyDown()
+            and item.link and type(insertLink) == "function" and insertLink(item.link) then
+            return
+        end
+        if ns.ItemRules and ns.ItemRules.ShowEntry then
+            ns.ItemRules.ShowEntry(self, self._entry, false)
         end
     end
 
@@ -334,10 +323,8 @@ function Window.BuildSessionLoot(p)
         local empty = (#items == 0)
         p.lootEmpty:SetShown(empty)
         if empty then
-            if not p.chest then p.chest = UI.EmptyArt(lootBox, p.lootEmpty, 60, 8) end
             ns.Media.SetText(p.lootEmpty, running and L.LOOT_WAIT or (isPaused and L.LOOT_PAUSED or L.NO_LOOT_YET))
         end
-        if p.chest then p.chest:SetShown(empty) end
         local maxLootOff = math.max(0, #items - LOOT_ROWS)
         -- A requested page change wins over the previous anchor.
         if lootOffset > 0 and self.first == lootOffset and maxLootOff > 0 then

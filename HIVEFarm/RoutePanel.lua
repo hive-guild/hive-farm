@@ -228,7 +228,7 @@ function ns.Window.RoutePanel(parent, back)
             self.pager = UI.PageSteps(self, move, #rows, 186)
         end
         if self.pager then self.pager:Sync(offset, last) end
-        layout.emptyList(self, self, #self.list == 0, L.ROUTE_EMPTY, ns.Media.COMPASS)
+        layout.emptyList(self, self, #self.list == 0, L.ROUTE_EMPTY)
         local rateWidth = UI.RateColumnWidth(self.ceiling, 78)
         local barWidth = (self.safeOnly and 316 or 185) - rateWidth
         for i, row in ipairs(rows) do

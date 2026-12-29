@@ -714,6 +714,36 @@ function Prices.ClearItemRuleByKey(rk)
     return true
 end
 
+function Prices.RestoreItemRule(rec)
+    if not ns.db or type(rec) ~= "table" or rec.ruleKey == nil then return false end
+    local rk = rec.ruleKey
+    if type(ns.db.prices.vendorOverrides) ~= "table" then ns.db.prices.vendorOverrides = {} end
+    if type(ns.db.prices.itemRules) ~= "table" then ns.db.prices.itemRules = {} end
+    if type(ns.db.prices.itemRuleMeta) ~= "table" then ns.db.prices.itemRuleMeta = {} end
+    local meta = { name = rec.name, link = rec.link, quality = rec.quality, icon = rec.icon }
+    if rec.mode == "vendor" and rec.sell == true then
+        ns.db.prices.vendorOverrides[rk] = true
+        ns.db.prices.itemRules[rk] = nil
+        storeRuleMeta(rk, meta)
+    elseif rec.mode == "market" or rec.mode == "vendor" or rec.mode == "custom" then
+        ns.db.prices.vendorOverrides[rk] = nil
+        ns.db.prices.itemRules[rk] = {
+            mode = rec.mode,
+            copper = rec.mode == "custom" and (rec.copper or 0) or nil,
+            name = meta.name,
+            link = meta.link,
+            quality = meta.quality,
+            icon = meta.icon,
+        }
+        ns.db.prices.itemRuleMeta[rk] = nil
+    else
+        return false
+    end
+    Prices.InvalidateCache()
+    ns.Emit("PRICES_UPDATED")
+    return true
+end
+
 function Prices.HasItemRules()
     local prices = ns.db and ns.db.prices
     return type(prices) == "table" and (

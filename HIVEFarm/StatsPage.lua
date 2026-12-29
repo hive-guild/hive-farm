@@ -43,7 +43,7 @@ function Window.Pages.stats(parent)
     local stc = {}
     p:SetScript("OnHide", function() confirmSpotKey, confirmClearUntil, confirmSpotUntil = nil, 0, 0 end)
 
-    local title = pageTitle(p, L.STATS_SCOPE)
+    local title = pageTitle(p, L.TAB_STATS)
     local strip = kpiPanel(p)
     p.kpis = {}
     local kpiDefs = {
@@ -200,7 +200,7 @@ function Window.Pages.stats(parent)
         zBox:SetShown(not open)
         p.viewSeg:SetShown(not open)
         p.clearBtn:SetShown(not open)
-        title:SetText(ns.Upper(open and L.ROUTE_COMPARE or L.STATS_SCOPE))
+        title:SetText(ns.Upper(open and L.ROUTE_COMPARE or L.TAB_STATS))
         p.spotBasis:ClearAllPoints()
         if open then
             p.spotBasis:SetPoint("TOPRIGHT", -PAD, ROW_Y)
@@ -226,7 +226,8 @@ function Window.Pages.stats(parent)
             local active = view ~= "log" and byRate == rate
             local ink = active and (safeSpots and C.okText or C.gold) or (hover and C.white or C.text3)
             self.fs:SetTextColor(ink[1], ink[2], ink[3], 1)
-            UI.Tint(self.arrow, active and ink or (hover and C.white or C.textDim))
+            self.arrow:SetShown(active or hover)
+            UI.Tint(self.arrow, active and ink or C.white)
         end
         b:SetScript("OnClick", function()
             if view == "log" then return end
@@ -314,10 +315,6 @@ function Window.Pages.stats(parent)
         r.gph:SetPoint("RIGHT", -126, 0)
         r.gph:SetJustifyH("RIGHT")
         r.gph:SetWordWrap(false)
-
-        r.effective = UI.Text(r, 13, C.sky, "num")
-        r.effective:SetJustifyH("RIGHT")
-        r.effective:SetWordWrap(false)
 
         r.val = UI.Text(r, 13, C.gold, "num")
         r.val:SetPoint("RIGHT", -26, 0)
@@ -409,7 +406,7 @@ function Window.Pages.stats(parent)
             UI.TipSpacer(tip)
             UI.TipRow(tip, L.KPI_TIME, ns.FormatDuration(rec.elapsed, true), C.text2, C.text)
             if z.effectiveGph then
-                UI.TipRow(tip, L.EFFECTIVE, ns.FormatDuration(rec.effective, true), C.text2, C.sky)
+                UI.TipRow(tip, L.EFFECTIVE, ns.FormatGPH(z.effectiveGph) .. L.GPH_UNIT_SHORT .. " (" .. ns.FormatDuration(rec.effective, true) .. ")", C.text2, C.sky)
                 tip:AddLine(L.EFFECTIVE_NOTE, C.text3[1], C.text3[2], C.text3[3], true)
             end
             if rec.spots and #rec.spots > 1 then
@@ -419,7 +416,6 @@ function Window.Pages.stats(parent)
             end
             if rec.char then UI.TipRow(tip, L.RUN_TIP_CHAR, rec.char, C.text2, C.text2) end
             UI.TipSpacer(tip)
-            tip:AddLine(L.SESSIONS_PRICES, C.text3[1], C.text3[2], C.text3[3], true)
             local chan = ns.Tracker.ShareChannelLabel(ns.Tracker.ResolveShareChannel(nil))
             UI.TipHint(tip, L.TIP_KEY_SHIFT, ("%s (%s)"):format(L.SESSIONS_SHARE, chan))
             UI.TipHint(tip, L.TIP_KEY_RCLICK, L.SESSIONS_REMOVE)
@@ -439,33 +435,24 @@ function Window.Pages.stats(parent)
                 local tag = z.isInstance and L.STATS_TAG_INST or L.STATS_TAG_WORLD
                 local zTex = ns.Media.ZoneIcon(z.name, z.key)
                 UI.TipHeader(tip, z.name, C.gold, tag, z.isInstance and C.goldCoin or C.sky, zTex, zTex ~= nil)
-                UI.TipRow(tip, L.STATS_TIP_RAW_LBL, ns.FormatGold(z.rawCopper, true), C.text2, C.okText)
-                UI.TipRow(tip, L.STATS_TIP_VENDOR_LBL, ns.FormatGold(z.vendorCopper, true), C.text2, C.okText)
+                UI.TipRow(tip, L.STATS_CONFIRMED, ns.FormatGold(z.confirmed, true), C.text2, C.okText)
                 if (z.ahEstCopper or 0) > 0 then
                     UI.TipRow(tip, L.STATS_TIP_AH_LBL, ns.FormatGold(z.ahEstCopper, true), C.text2, C.amber)
                 end
                 if (z.elapsed or 0) > 0 then
-                    UI.TipSpacer(tip)
                     UI.TipRow(tip, L.STATS_TIP_TIME_LBL, ns.FormatDuration(z.elapsed, true), C.text2, C.text)
                 end
                 if z.elapsed >= 60 then
-                    UI.TipRow(tip, L.STATS_TIP_SAFE_GPH_LBL,
-                        ns.FormatGPH(z.safeGph or 0) .. L.GPH_UNIT_SHORT, C.text2, C.okText)
                     local star = (z.ahEstCopper or 0) > 0 and "*" or ""
                     UI.TipRow(tip, L.STATS_TIP_TOTAL_GPH_LBL .. star,
                         ns.FormatGPH(z.gph or 0) .. L.GPH_UNIT_SHORT, C.text2, UI.MoneyColor(z.gph or 0, true))
                 end
-                if self._sharePct then
-                    UI.TipRow(tip, L.STATS_TIP_SHARE_LBL, ("%d%%"):format(self._sharePct), C.text2, C.text)
-                end
                 if (z.runs or 0) > 0 then
-                    UI.TipSpacer(tip)
                     if z.isInstance and z.avgPerRun and z.measuredRuns > 0 then
                         local avgTime = z.avgRunSec and ns.FormatDuration(z.avgRunSec) or "--:--"
                         UI.TipRow(tip, L.STATS_TIP_RUNS_LBL,
-                            ("%d · Ø %s · Ø %s"):format(z.measuredRuns, ns.FormatGold(z.avgPerRun or 0, true), avgTime),
+                            L.STATS_TIP_RUNS_AVG_FMT:format(z.measuredRuns, ns.FormatGold(z.avgPerRun or 0, true), avgTime),
                             C.text2, C.text)
-                        ns.RunReview.AddTypical(tip, z.key:match("^inst:(.*)$"), true)
                         if z.elapsed >= 60 and z.capGph then
                             UI.TipRow(tip, L.STATS_TIP_CAP5_LBL,
                                 ns.FormatGPH(z.capGph) .. L.GPH_UNIT_SHORT, C.text2, C.sky)
@@ -474,9 +461,6 @@ function Window.Pages.stats(parent)
                         UI.TipRow(tip, L.STATS_TIP_RUNS_LBL,
                             z.runs == 1 and L.STATS_RUN_ONE or L.STATS_RUNS_FMT:format(z.runs), C.text2, C.text)
                     end
-                end
-                if z.isInstance then
-                    tip:AddLine(L.TIP_TYPICAL, C.text3[1], C.text3[2], C.text3[3], true)
                 end
                 UI.TipSpacer(tip)
                 if z.isInstance then UI.TipHint(tip, L.TIP_KEY_LCLICK, L.ROUTE_COMPARE) end
@@ -673,18 +657,19 @@ function Window.Pages.stats(parent)
         for i = 1, #zones do
             local z = zones[i]
             sumZone = sumZone + (safeOnly and z.confirmed or z.total)
-            peak = math.max(peak, math.abs(safeOnly and z.safeGph or z.gph), math.abs(z.effectiveGph or 0))
+            peak = math.max(peak, math.abs(safeOnly and z.safeGph or z.gph))
         end
         local rateWidth = UI.RateColumnWidth(peak, 90)
         stc.rateWidth = rateWidth
         local extra = rateWidth - 90
-        local waitWidth = math.max(102, rateWidth)
         local splitRight = -225 - extra
-        local typicalRight = isLog and splitRight - waitWidth - 7 or splitRight
+        local typicalRight = splitRight
         barWidth = 114 - extra
 
-        UI.SyncClearButton(p.clearBtn, now < confirmClearUntil,
+        local clearArmed = now < confirmClearUntil
+        UI.SyncClearButton(p.clearBtn, clearArmed,
             isLog and L.SESSIONS_RESET_CONFIRM or L.STATS_RESET_CONFIRM, not hasAny)
+        p.clearBtn:SetShown(hasAny or clearArmed)
 
         -- Safe + AH/DE always adds up to Total, less the costs named under it.
         -- One tile without silver means all of them go without.
@@ -722,18 +707,16 @@ function Window.Pages.stats(parent)
 
         local empty = #zones == 0
         Window.Layout.emptyList(p, zBox, empty,
-            isLog and L.SESSIONS_EMPTY or view == "inst" and L.STATS_EMPTY_INST or L.STATS_EMPTY,
-            isLog and ns.Media.CHEST or view == "inst" and ns.Media.GATE or ns.Media.COMPASS)
-        for i = 1, #p.colHeads do p.colHeads[i]:SetShown(#zones > 0) end
+            isLog and L.SESSIONS_EMPTY or view == "inst" and L.STATS_EMPTY_INST or L.STATS_EMPTY)
+        for i = 1, #p.colHeads do p.colHeads[i]:SetShown(#zones > 0 and (not isLog or i ~= 3)) end
         zBox.head:SetText(isLog and UPPER_SESSIONS_HEAD or (st.costs > 0 and UPPER_SPOTS_GROSS or UPPER_STATS_BY_ZONE))
         p.colHeads[1]:SetText(isLog and L.SESSION_LABEL or L.STATS_COL_SPOT)
         p.colHeads[4]:SetText(isLog and L.GOLD_RECEIVED or L.STATS_COL_TYPICAL)
-        p.colHeads[5]:SetText(isLog and L.ROUTE_ACTIVE or L.STATS_COL_RATE)
+        p.colHeads[5]:SetText(L.STATS_COL_RATE)
         p.colHeads[4]:ClearAllPoints()
         p.colHeads[4]:SetPoint("RIGHT", zBox, "TOPRIGHT", typicalRight, -HEAD_H - 16)
         colSplit:ClearAllPoints()
-        if isLog then colSplit:SetPoint("RIGHT", zBox, "TOPRIGHT", splitRight, -HEAD_H - 16)
-        else colSplit:SetPoint("LEFT", zBox, "TOPLEFT", 270, -HEAD_H - 16) end
+        colSplit:SetPoint("LEFT", zBox, "TOPLEFT", 270, -HEAD_H - 16)
         estNote:SetShown(isLog and not empty)
         dotSafe:SetShown(not isLog and not empty)
         dotAH:SetShown(not isLog and not empty and not safeOnly)
@@ -758,7 +741,7 @@ function Window.Pages.stats(parent)
                 -- Half a minute with one lucky drop is not a record.
                 if (zones[i].log.pending or 0) == 0 and zones[i].elapsed >= 600 and (not best or zones[i].gph > best.gph) then best = zones[i] end
                 if (zones[i].log.pending or 0) == 0 then
-                    topMetric = math.max(topMetric, zones[i].gph, zones[i].effectiveGph or 0)
+                    topMetric = math.max(topMetric, zones[i].gph)
                 end
             end
             footnote:SetText(best and best.gph > 0 and #zones > 1
@@ -856,23 +839,16 @@ function Window.Pages.stats(parent)
                     r._typicalRight = typicalRight
                     r.barBg:SetWidth(barWidth)
                     r.gph:SetWidth(rateWidth)
-                    r.effective:SetWidth(waitWidth)
-                    r.effective:ClearAllPoints()
-                    r.effective:SetPoint("RIGHT", splitRight, 0)
                     r.typical:ClearAllPoints()
                     r.typical:SetPoint("RIGHT", typicalRight, 0)
                     r.typical:SetWidth(math.min(102, ROW_W + typicalRight - 270))
                 end
                 r.barBg:SetShown(not isLog)
-                r.effective:SetShown(isLog)
                 local priced = isLog and (z.log.pending or 0) == 0
                 UI.RateBar(r, r.gph, priced and z.gph, maxMetric, C.gold, 11)
-                UI.RateBar(r, r.effective, priced and z.effectiveGph, maxMetric, C.sky, 11)
                 if isLog then
                     r.fillAH:Hide()
                     r.fillSafe:Hide()
-                    local star = z.ahEstCopper > 0 and "*" or ""
-                    UI.TableNumber(r.effective, z.effectiveGph and ns.FormatGPH(z.effectiveGph) .. L.GPH_UNIT_SHORT .. star or "–")
                 else
                     updateRowBars(r, z, maxMetric)
                 end

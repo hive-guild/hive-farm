@@ -47,12 +47,6 @@ Media.TOUR = BASE .. "Shapes\\instance"
 Media.LIGHT = BASE .. "Shapes\\light"
 Media.CONTOUR = BASE .. "Shapes\\contour"
 Media.GLYPHS = BASE .. "Shapes\\glyphs"
-Media.GOAL = BASE .. "Shapes\\goal"
-Media.GATE = BASE .. "Shapes\\gate"
-Media.RECORD = BASE .. "Shapes\\record"
-Media.CHEST = BASE .. "Shapes\\chest"
-Media.COMPASS = BASE .. "Shapes\\compass"
-Media.SATCHEL = BASE .. "Shapes\\satchel"
 Media.SHEEN = BASE .. "Shapes\\sheen"
 Media.CIRCLE = BASE .. "Shapes\\circle"
 Media.RING = BASE .. "Shapes\\ring"
@@ -78,8 +72,8 @@ local TRILINEAR_OK = {
     [Media.RING] = true,
 }
 
--- Colored or plain shapes with a drawing on the glyph sheet, beside the icons.
-local iconCache = { record = Media.RECORD, disc = Media.CIRCLE }
+-- Plain shapes on the glyph sheet, beside the icons.
+local iconCache = { disc = Media.CIRCLE }
 function Media.Icon(name)
     if not name then return nil end
     local path = iconCache[name]
@@ -143,7 +137,7 @@ do
     local names = { "bag", "chart", "check", "chevron-down", "chevron-right", "chevron-up", "clear", "close", "coins",
         "collapse", "disenchant", "dungeon", "expand", "gear", "grip", "layout", "lock", "micro", "open",
         "pause", "play", "plus", "radio", "reset", "share", "sort-latest", "sort-value", "stopwatch", "tag",
-        "target", "tile", "trophy", "world", "record", "disc" }
+        "target", "tile", "trophy", "world", "disc" }
     for i, name in ipairs(names) do glyphIndex[name] = i - 1 end
     local y = 0
     for size = FIRST, LAST do

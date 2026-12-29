@@ -66,7 +66,7 @@ test("load-time silence, defaults and schema 1->2 migration", function()
     eq(#env.state.frames, 1, "only boot driver at load time")
     env.FireEvent("ADDON_LOADED", "HIVEFarm")
     env.FireEvent("PLAYER_LOGIN")
-    eq(ns.db.schema, 5, "schema 5")
+    eq(ns.db.schema, 6, "schema 6")
     eq(ns.db.hud.showLootTicker, true, "the loot list is on from the start")
     eq(ns.db.hud.lootSort, "value", "the most valuable item leads")
     eq(ns.db.hud.showSplit, false, "the earnings split is a choice")
@@ -92,12 +92,12 @@ test("load-time silence, defaults and schema 1->2 migration", function()
         session = { running = true, itemCopper = 6520000, items = { fake = { count = 1 } } },
     }
     local _, nsM = boot({ savedDB = oldDB })
-    eq(nsM.db.schema, 5, "migrated to schema 5")
+    eq(nsM.db.schema, 6, "migrated to schema 6")
     eq(nsM.db.hud.lockoutDisplay, "auto", "migration sets auto lockout display")
     eq(nsM.db.hud.autoPauseIdle, true, "migration enables autoPauseIdle once")
     -- 1.4.0 turns the earnings split off once. Whoever wants it back keeps it.
     local _, nsSplit = boot({ savedDB = { schema = 3, tourSeen = true, hud = { showSplit = true, autoPauseIdle = false } } })
-    eq(nsSplit.db.schema, 5)
+    eq(nsSplit.db.schema, 6)
     eq(nsSplit.db.hud.showSplit, false, "the update tidies the tile once")
     eq(nsSplit.db.hud.autoPauseIdle, false, "an opt-out from before stays")
     eq(nsSplit.db.hud.autoStart, false, "the update never starts sessions by itself")
@@ -108,7 +108,7 @@ test("load-time silence, defaults and schema 1->2 migration", function()
         local _, nsLoot = boot({ savedDB = { schema = schema, tourSeen = true, hud = { shown = true, showLootTicker = false } } })
         eq(nsLoot.db.hud.showLootTicker, true, "the update from schema " .. schema .. " turns the loot list on")
         eq(nsLoot.db.hud.lootSort, "value")
-        eq(nsLoot.db.schema, 5)
+        eq(nsLoot.db.schema, 6)
         nsLoot.db.hud.showLootTicker, nsLoot.db.hud.lootSort = false, "latest"
         local _, nsOff = boot({ savedDB = nsLoot.db })
         eq(nsOff.db.hud.showLootTicker, false, "turned off again stays off")
@@ -120,7 +120,7 @@ test("load-time silence, defaults and schema 1->2 migration", function()
     -- Existing schema 2 DB with old default autoPauseIdle=false upgrades once (true);
     -- explicit opt-out since schema 3 stays false forever.
     local _, nsM2 = boot({ savedDB = { schema = 2, hud = { autoPauseIdle = false } } })
-    eq(nsM2.db.schema, 5, "schema 2 migrated to schema 5")
+    eq(nsM2.db.schema, 6, "schema 2 migrated to schema 6")
     eq(nsM2.db.hud.autoPauseIdle, true, "schema 2->3 enables autoPauseIdle")
     local _, nsM3 = boot({ savedDB = { schema = 3, hud = { autoPauseIdle = false } } })
     eq(nsM3.db.hud.autoPauseIdle, false, "explicit schema 3 opt-out preserved")
@@ -1391,14 +1391,23 @@ test("price hygiene (#3): Trash-BoE protection, DE queue safety and persistent S
     -- Row 1 is goodBoE (highest value 25g)
     eq(sessPage.lootRows[1]._entry.id, 20003, "goodBoE is top loot row")
 
-    -- Normal Left-click -> session-only forcedVendor (NOT permanent override)
+    -- Normal Left-click opens the price popover (never silently mutates forcedVendor);
+    -- Shift+Left-click inserts the item link into chat like everywhere else in WoW.
+    local linked
+    envN.ChatEdit_InsertLink = function(l) linked = l; return true end
+    envN.state.shiftDown = true
+    sessPage.lootRows[1]:Click("LeftButton")
+    eq(linked, goodBoE, "Shift+left-click links item in chat")
+    eq(nsN.Prices.IsVendorOverride(20003), false, "Shift+left-click does NOT set permanent override")
     envN.state.shiftDown = false
     sessPage.lootRows[1]:Click("LeftButton")
+    assert(envN.HIVEFarmItemPriceMenu and envN.HIVEFarmItemPriceMenu:IsShown(), "normal left-click opens price popover")
     eq(nsN.Prices.IsVendorOverride(20003), false, "normal left-click does NOT set permanent override")
-    eq(nsN.db.session.items[nsN.Tracker.ItemKey(goodBoE, 20003)].forcedVendor, true, "normal left-click sets session forcedVendor")
+    eq(nsN.db.session.items[nsN.Tracker.ItemKey(goodBoE, 20003)].forcedVendor, nil, "normal left-click leaves forcedVendor untouched until chosen")
+    envN.HIVEFarmItemPriceMenu.sessionBtn:Click("LeftButton")
+    eq(nsN.db.session.items[nsN.Tracker.ItemKey(goodBoE, 20003)].forcedVendor, true, "popover session button sets forcedVendor")
 
-    -- Shift+Left-click -> permanent vendor override ON (shows the sale rule and persists in DB)
-    envN.state.shiftDown = true
+    -- Permanent vendor sale override via popover -> shows the sale rule and persists in DB
     local targetRow
     for i = 1, #sessPage.lootRows do
         if sessPage.lootRows[i]._entry and sessPage.lootRows[i]._entry.id == 20003 then
@@ -1407,8 +1416,10 @@ test("price hygiene (#3): Trash-BoE protection, DE queue safety and persistent S
         end
     end
     assert(targetRow ~= nil, "goodBoE row located")
-    targetRow:Click("LeftButton")
-    eq(nsN.Prices.IsVendorOverride(20003), true, "Shift+click enables permanent vendor override")
+    targetRow:Click("RightButton")
+    envN.HIVEFarmItemPriceMenu.sellSwitch:Click("LeftButton")
+    envN.HIVEFarmItemPriceMenu:Hide()
+    eq(nsN.Prices.IsVendorOverride(20003), true, "sell switch enables permanent vendor override")
     eq(targetRow.src:GetText(), nsN.L.SRC_CHIP_RULE, "a permanent sale rule has its own label")
     targetRow._scripts.OnEnter(targetRow)
     assert(table.concat(envN.GameTooltip.lines, "\n"):find(nsN.L.TIP_PERM_VENDOR_ACTIVE, 1, true),
@@ -1456,9 +1467,10 @@ test("first-launch single-page tour, default-off HUD, combat deferral and /hf to
     eq(env.HIVEFarmTour.backBtn, nil, "no multi-page Back button")
     eq(env.HIVEFarmTour.skipBtn, nil, "no multi-page Skip button")
     assert(env.HIVEFarmTour.demo ~= nil, "mini-HUD visual example strip built inside tour")
-    eq(env.HIVEFarmTour.hint:GetText(), ns.L.TOUR_START, "one sentence, about Start")
-    eq(env.HIVEFarmTour.laterBtn:IsShown(), true, "Later visible immediately on single page")
+    eq(env.HIVEFarmTour.hint, nil, "no redundant helper sentence in tour footer")
+    eq(env.HIVEFarmTour.laterBtn, nil, "no redundant Later button")
     eq(env.HIVEFarmTour.showHudBtn:IsShown(), true, "Show HUD visible immediately on single page")
+    eq(env.HIVEFarmTour.menuBtn:IsShown(), true, "Menu shortcut visible in tour footer")
 
     -- Click 'HUD einblenden' -> shows HUD, closes tour, marks tourSeen = true
     env.HIVEFarmTour.showHudBtn:Click()
@@ -1489,12 +1501,12 @@ test("first-launch single-page tour, default-off HUD, combat deferral and /hf to
     eq(nsEsc.db.tourSeen, true, "ESC / Hide marks tourSeen = true")
     eq(envEsc.HIVEFarmHUD:IsShown(), false, "ESC keeps fresh HUD hidden")
 
-    -- Fresh user clicking 'Later' keeps HUD hidden and marks tourSeen = true
+    -- Fresh user clicking close (×) keeps HUD hidden and marks tourSeen = true
     local envLat, nsLat = boot()
-    envLat.HIVEFarmTour.laterBtn:Click()
-    eq(nsLat.db.tourSeen, true, "Later marks tourSeen = true")
-    eq(nsLat.db.hud.shown, false, "Later keeps HUD hidden")
-    eq(envLat.HIVEFarmHUD:IsShown(), false, "HIVEFarmHUD stays hidden after Later")
+    envLat.HIVEFarmTour.closeBtn:Click()
+    eq(nsLat.db.tourSeen, true, "Close marks tourSeen = true")
+    eq(nsLat.db.hud.shown, false, "Close keeps HUD hidden")
+    eq(envLat.HIVEFarmHUD:IsShown(), false, "HIVEFarmHUD stays hidden after Close")
 
     -- Login while in combat: tour does NOT pop up during combat, opens cleanly on PLAYER_REGEN_ENABLED
     local envC, nsC = stub.LoadAddon(addonDir, { locale = "deDE" })
@@ -1853,14 +1865,12 @@ test("Forever 5/h cap-pacing tooltip and account-wide slot-freed notification", 
     nsP.Lockouts.RecordSlot("Düsterbruch", 429, envP.state.now - 120) -- 2/5
     nsP.Lockouts.RecordSlot("Düsterbruch", 429, envP.state.now - 60)  -- 3/5
     compactBox.runBlock._scripts.OnEnter(compactBox.runBlock)
-    local hasPacingAt3, hasSlotsAt3 = false, false
+    local hasPacingAt3 = false
     for i = 1, #envP.GameTooltip.lines do
         local line = envP.GameTooltip.lines[i]
         if line:find("12:00", 1, true) then hasPacingAt3 = true end
-        if line:find("3/5", 1, true) then hasSlotsAt3 = true end
     end
     assert(hasPacingAt3, "12-min cap-pacing hint shown from 3/5 onward")
-    assert(hasSlotsAt3, "pacing tooltip shows current 3/5 slot count")
 
     -- Combat click-through disables mouse on runBlock & gphBlock, while Start/Pause & New (with 2-click Sure?)
     -- stay safely clickable mid-fight (pure non-secure Lua buttons, zero combat taint).
@@ -2617,7 +2627,7 @@ test("Context Bag Action priority (Junk > DE > Open), safety guards and combat-l
     eq(junkBtn:GetWidth(), junkWidth)
     eq(junkBtn:GetHeight(), junkHeight)
     assert(table.concat(env.GameTooltip.lines):find(junkBtn._junk.name, 1, true))
-    eq(junkBtn._bgCol, ns.UI.COLOR.emberSol, "red while the next click deletes")
+    eq(junkBtn._bgCol, ns.UI.COLOR.emberBg, "calm emberBg with ember border while the next click deletes")
     junkBtn:Click("LeftButton")
     eq(#env.state.deletedItems, 1, "1 gray stack deleted")
     eq(env.state.deletedItems[1].slot, 3, "exact cheapest gray stack deleted")
@@ -2809,9 +2819,9 @@ end)
 test("stats zone icons: EN + deDE umlaut lookup, 20px cropped badge & vector fallback", function()
     local env, ns = boot({ locale = "deDE" })
     eq(ns.Media.ZoneIcon("Stratholme"), "Interface\\AddOns\\HIVEFarm\\Media\\Zones\\stratholme", "Stratholme endboss icon")
-    eq(ns.Media.ZoneIcon("Dire Maul"), "Interface\\AddOns\\HIVEFarm\\Media\\Zones\\dire-maul", "Dire Maul EN endboss icon")
-    eq(ns.Media.ZoneIcon("Düsterbruch"), "Interface\\AddOns\\HIVEFarm\\Media\\Zones\\dire-maul", "Dire Maul deDE umlaut endboss icon")
-    eq(ns.Media.ZoneIcon("Scholomance"), "Interface\\AddOns\\HIVEFarm\\Media\\Zones\\scholomance", "Scholomance endboss icon")
+    eq(ns.Media.ZoneIcon("Dire Maul"), 132767, "Dire Maul EN native icon")
+    eq(ns.Media.ZoneIcon("Düsterbruch"), 132767, "Dire Maul deDE umlaut native icon")
+    eq(ns.Media.ZoneIcon("Scholomance"), 133728, "Scholomance native icon")
     eq(ns.Media.ZoneIcon("Molten Core"), 254652, "Molten Core EN endboss icon")
     eq(ns.Media.ZoneIcon("Geschmolzener Kern"), 254652, "Molten Core deDE endboss icon")
     eq(ns.Media.ZoneIcon("Winterspring"), "Interface\\Icons\\Spell_Frost_FrostNova", "Winterspring EN icon")
@@ -2962,11 +2972,12 @@ test("auto-pause zone/delayed check, stale run cleanup, non-Enchanter BoP sell, 
     eq(pricesPage.srcRows[2]._key, "auctionator")
     eq(pricesPage.srcRows[3]._key, "vendor")
     eq(#pricesPage.srcRows, 3, "only installed price sources allocate rows")
-    assert(pricesPage.missing:GetText():find("NaowhForever", 1, true), "what is not installed takes one line")
-    pricesPage.srcRows[3].upBtn:Click()
-    eq(nsNE.db.prices.priority[2], "vendor", "an arrow steps over what is not installed")
-    eq(nsNE.db.prices.priority[3], "auctionator")
-    pricesPage.srcRows[2].downBtn:Click()
+    eq(pricesPage.srcRows[3].upBtn:IsShown(), false, "vendor stays pinned at the bottom")
+    pricesPage.srcRows[2].upBtn:Click()
+    eq(nsNE.db.prices.priority[1], "auctionator", "arrow swaps installed auction sources")
+    eq(nsNE.db.prices.priority[2], "tsm")
+    pricesPage.srcRows[1].downBtn:Click()
+    eq(nsNE.db.prices.priority[1], "tsm")
     eq(nsNE.db.prices.priority[2], "auctionator")
     pricesPage.srcRows[2]._scripts.OnDragStart(pricesPage.srcRows[2])
     pricesPage._updateDragPreview(594) -- 6 below the box's top: first row
@@ -2976,7 +2987,7 @@ test("auto-pause zone/delayed check, stale run cleanup, non-Enchanter BoP sell, 
     eq(pricesPage._scripts.OnUpdate, nil, "OnUpdate cleared immediately after drag stop")
 
     -- Cancelling drag via OnHide leaves order untouched and clears OnUpdate
-    pricesPage.srcRows[3]._scripts.OnDragStart(pricesPage.srcRows[3])
+    pricesPage.srcRows[2]._scripts.OnDragStart(pricesPage.srcRows[2])
     pricesPage._updateDragPreview(594)
     pricesPage:Hide()
     eq(nsNE.db.prices.priority[1], "auctionator", "OnHide cancels drag without reordering")
@@ -2998,8 +3009,8 @@ test("auto-pause zone/delayed check, stale run cleanup, non-Enchanter BoP sell, 
     eq(envT.HIVEFarmTour.demoCompact:IsShown(), false, "Compact preview hidden after swap")
     eq(envT.HIVEFarmTour.demoMicro:IsShown(), true, "Micro preview visible after swap")
     eq(nsT.db.hud.mode, "compact", "style preview leaves the HUD alone")
-    envT.HIVEFarmTour.laterBtn:Click()
-    eq(nsT.db.hud.mode, "compact", "Later discards the preview")
+    envT.HIVEFarmTour.closeBtn:Click()
+    eq(nsT.db.hud.mode, "compact", "Close discards the preview")
     nsT.Tour.Show()
     eq(nsT.Tour.GetSelectedMode(), "compact", "tour reopens with the active style")
     nsT.Tour.SelectMode("micro")
@@ -3563,7 +3574,7 @@ test("visual tuning pass: locale formatting, MoneyColor, Toast DE source, /hf st
     eq(sessPage.kpis[2].sub:GetText(), "Sicher 15g 00s", "Session value retains the safe amount")
     eq(sessPage.kpis[3].lbl:GetText(), "ERHALTEN", "Received has its own column")
     eq(sessPage.kpis[3]:GetText(), "15g 00s", "All the looted gold has been received")
-    eq(sessPage.kpis[3].sub:GetText(), "Unverkauft 0g", "No item value left to realise")
+    eq(sessPage.kpis[3].sub:GetText(), nsDE.L.KPI_RECEIVED_SUB, "Received shows short coins + sold label")
     assert(sessPage.kpis[4].sub:GetText() == nsDE.L.STATUS_ACTIVE, "Session KPI 4 shows Active status")
 
     nsDE.Window.Show("hud")
@@ -3574,11 +3585,11 @@ test("visual tuning pass: locale formatting, MoneyColor, Toast DE source, /hf st
     end
     nsDE.HUD.SetMode("micro")
     nsDE.Window.Refresh()
-    eq(hudPage.partToggles[2]._disabled, true, "Split toggle soft-disabled in Micro mode")
-    eq(hudPage.partToggles[3]._disabled, true, "Loot ticker toggle soft-disabled in Micro mode")
+    eq(hudPage.tLoot:IsShown(), false, "Loot ticker hidden in Micro mode")
+    eq(hudPage.partToggles[2]:IsShown(), false, "Split toggle hidden in Micro mode")
     nsDE.db.hud.frameless = true
     nsDE.Window.Refresh()
-    eq(hudPage.alphaSl._disabled, true, "Opacity slider soft-disabled in Frameless mode")
+    eq(hudPage.alphaSl:IsShown(), false, "Opacity slider hidden in Frameless mode")
 
     nsDE.Window.Show("prices")
     local pricesPage
@@ -3973,16 +3984,22 @@ test("30. HUD top-anchor migration, drag normalization & steady New-session rese
     compactBox.gphBlock._scripts.OnDragStop(compactBox.gphBlock)
     eq(ns.db.hud.point, "TOPRIGHT", "child stopRootDrag normalizes right-side drop to TOPRIGHT")
 
-    -- 4. Steady HUD dimensions & top edge across 0 -> 1 -> 3 -> 5 drops -> New -> Sure? reset
+    -- 4. Ready state hides empty loot block & New; running with 0 drops shows compact loot block; steady width across drops
     ns.db.hud.scale = 1.0
     ns.HUD.Refresh()
-    local baseW, baseH = root:GetWidth(), root:GetHeight()
+    local baseW, readyH = root:GetWidth(), root:GetHeight()
     local baseTop = root:GetTop()
-    eq(compactBox.lootBlock:IsShown(), true, "lootBlock stays visible when showLootTicker is enabled and empty")
-    eq(compactBox.lootEmpty:IsShown(), true, "empty drop list displays calm placeholder")
+    eq(compactBox.lootBlock:IsShown(), false, "lootBlock hidden in Ready state before starting")
+    eq(compactBox.newBtn:IsShown(), false, "New button hidden in Ready state")
     eq(compactBox.lootFoot, nil, "no More toggle before the first drops")
 
     ns.Tracker.StartSession()
+    ns.HUD.Refresh()
+    local emptyH = root:GetHeight()
+    assert(emptyH > readyH, "running with 0 drops shows compact loot placeholder")
+    eq(compactBox.lootBlock:IsShown(), true, "lootBlock visible once session starts even at 0 drops")
+    eq(compactBox.lootEmpty:IsShown(), true, "empty drop list displays calm placeholder")
+    local baseH
     for k = 1, 5 do
         local iid = 9100 + k
         env.state.items[iid] = {
@@ -3997,6 +4014,10 @@ test("30. HUD top-anchor migration, drag normalization & steady New-session rese
         }
         env.FireEvent("CHAT_MSG_LOOT", "You receive loot: " .. env.state.items[iid].link .. ".")
         ns.HUD.Refresh()
+        if k == 1 then
+            baseH = root:GetHeight()
+            assert(baseH > emptyH, "first drop expands from compact 1-row empty loot height to 3 rows")
+        end
         eq(root:GetWidth(), baseW, "HUD width unchanged at " .. k .. " drops")
         eq(root:GetHeight(), baseH, "HUD height unchanged at " .. k .. " drops")
         eq(root:GetTop(), baseTop, "HUD top edge unchanged at " .. k .. " drops")
@@ -4014,10 +4035,9 @@ test("30. HUD top-anchor migration, drag normalization & steady New-session rese
 
     compactBox.newBtn:Click("LeftButton")
     eq(root:GetWidth(), baseW, "HUD width identical after Sure? reset")
-    eq(root:GetHeight(), baseH, "HUD height identical after Sure? reset (no shrink)")
+    eq(root:GetHeight(), readyH, "HUD returns to clean Ready height after Sure? reset")
     eq(root:GetTop(), baseTop, "HUD top edge identical after Sure? reset (no vertical shift)")
-    eq(compactBox.lootBlock:IsShown(), true, "lootBlock remains visible after New reset")
-    eq(compactBox.lootEmpty:IsShown(), true, "lootEmpty placeholder returns after New reset")
+    eq(compactBox.lootBlock:IsShown(), false, "lootBlock hides again in Ready state after New reset")
     eq(compactBox.lootFoot:IsShown(), false, "More toggle hides after New reset")
     local clearedTip = table.concat(env.GameTooltip.lines, "\n")
     assert(clearedTip:find(ns.L.TIP_NEW_SESSION, 1, true) ~= nil, "New tooltip refreshes immediately after 2nd click")
@@ -4037,14 +4057,13 @@ test("30. HUD top-anchor migration, drag normalization & steady New-session rese
     eq(root:GetTop(), baseTop, "expanding More keeps HUD top edge rock-steady")
     compactBox.newBtn:Click("LeftButton")
     compactBox.newBtn:Click("LeftButton")
-    eq(root:GetHeight(), baseH, "New reset from expanded list returns cleanly to base height")
+    eq(root:GetHeight(), readyH, "New reset from expanded list returns cleanly to Ready height")
     eq(root:GetTop(), baseTop, "New reset from expanded list keeps HUD top edge rock-steady")
 
     -- 6. Frameless + Combat lockdown safety
     ns.db.hud.frameless = true
     ns.HUD.Refresh()
-    eq(compactBox.lootLine:IsShown(), false, "frameless mode hides loot divider")
-    eq(compactBox.lootEmpty:IsShown(), true, "frameless empty drop list stays visible")
+    eq(compactBox.lootBlock:IsShown(), false, "frameless empty drop list stays hidden")
     env.state.combat = true
     ns.HUD.Refresh()
     env.state.combat = false
@@ -4190,7 +4209,7 @@ test("31. Shared profit margin (saved 10% + menu), [x] skip icon button & combat
         if fr.profitSeg and fr.tBoP then pricesPage = fr; break end
     end
     assert(pricesPage, "Prices tab profitSeg control built")
-    eq(#pricesPage.profitSeg.buttons, 5, "profitSeg exposes 5 preset steps (0/5/10/20/30%)")
+    eq(#pricesPage.profitSeg.buttons, 3, "profitSeg exposes 3 preset steps (0/5/20%)")
 
     -- The slow item is more valuable intact even at 0%.
     pricesPage.profitSeg.buttons[1]:Click("LeftButton")
@@ -4199,14 +4218,17 @@ test("31. Shared profit margin (saved 10% + menu), [x] skip icon button & combat
     eq(#ns.BagActions.ScanMerchant(), 0, "at 0% margin below-margin items become DE and leave merchant sell")
 
     -- Click 20% -> only bigBlue (+150%) remains
-    pricesPage.profitSeg.buttons[4]:Click("LeftButton")
+    pricesPage.profitSeg.buttons[3]:Click("LeftButton")
     eq(ns.db.prices.deMinMarginPct, 20, "clicking 20% updates deMinMarginPct live")
     eq(#ns.Disenchant.GetQueue(), 1, "at 20% margin only bigBlue (+150%) remains")
 
-    -- Restore 10% -> back to 2 items (bigBlue, borderBoP)
-    pricesPage.profitSeg.buttons[3]:Click("LeftButton")
-    eq(ns.db.prices.deMinMarginPct, 10, "clicking 10% restores the original margin")
+    -- Restore 10% directly in DB -> saved custom/legacy values stay respected and visible
+    ns.db.prices.deMinMarginPct = 10
+    ns.Prices.InvalidateCache()
+    ns.Emit("PRICES_UPDATED")
+    eq(ns.Prices.GetMinProfitPct(), 10, "saved 10% margin stays respected")
     eq(#ns.Disenchant.GetQueue(), 2, "2 items back in DE queue at 10%")
+    assert(pricesPage.profitLbl:GetText():find("10%%", 1), "non-preset saved margin stays visible on caption")
 
     -- 4. Crisp [x] skip icon button on HUD (Compact, Micro, Frameless) and Session Window
     local hudDe = env.HIVEFarmHUDDisenchantBtn
@@ -4214,7 +4236,7 @@ test("31. Shared profit margin (saved 10% + menu), [x] skip icon button & combat
     eq(hudDe:IsShown(), true, "HUD DE button visible")
     eq(hudDe.skipBtn:IsShown(), true, "HUD DE [x] skip button visible")
     eq(hudDe.skipSep:IsShown(), true, "HUD DE separator visible in framed mode")
-    eq(hudDe.skipBtn.ico._farmGlyph, "close", "skip button uses crisp vector close icon")
+    eq(hudDe.skipBtn.ico._farmGlyph, "chevron-right", "skip button uses crisp vector chevron-right icon")
     assert(hudDe.skipBtn:GetFrameLevel() > hudDe:GetFrameLevel(), "skipBtn sits above secure DE button")
 
     -- Frameless hides separator but keeps [x] icon button clickable
@@ -4377,10 +4399,10 @@ test("32. Skip [x] keeps hover across 1s ticks, uses crisp >=12px icon and avoid
     hudDe._mouseOver = true
     hudDe.skipBtn._mouseOver = true
     hudDe.skipBtn._scripts.OnEnter(hudDe.skipBtn)
-    eq(hudDe.skipBtn.bg._color[4], 0.62, "frameless skipBtn hover uses 0.62 ember fill")
-    eq(hudDe.skipBtn.border.top._color[4], 0.85, "frameless skipBtn hover uses 0.85 emberRim border")
+    eq(hudDe.skipBtn.bg._color[4], 0.72, "frameless skipBtn hover uses calm 0.72 stone fill")
+    eq(hudDe.skipBtn.border.top._color[4], 0.85, "frameless skipBtn hover uses 0.85 border")
     ns.HUD.Refresh()
-    eq(hudDe.skipBtn.bg._color[4], 0.62, "frameless skipBtn hover survives 1s HUD tick")
+    eq(hudDe.skipBtn.bg._color[4], 0.72, "frameless skipBtn hover survives 1s HUD tick")
     hudDe.skipBtn._mouseOver = false
     hudDe.skipBtn._scripts.OnLeave(hudDe.skipBtn)
     eq(hudDe.skipBtn.bg._color[4], 0, "frameless skipBtn clears hover on OnLeave")
@@ -4649,9 +4671,6 @@ test("Highlight drop alert reliability: stopped session, NaowhForever, TSM DBMar
     end
     assert(pPage ~= nil and #pPage.srcRows == 1, "the vendor needs only one row")
     eq(pPage.srcRows[1]._key, "vendor", "without a price addon only the vendor has a row")
-    for _, name in ipairs({ "NaowhForever", "Goldwright", nsU.L.SRC_AHDB }) do
-        assert(pPage.missing:GetText():find(name, 1, true), name .. " is named as not installed")
-    end
 
     -- Scenario C: TSM DBMinBuyout nil -> falls back to DBMarket; explicit DBRegionSaleAvg stays strict
     local envT, nsT = boot({ now = 1700300000, locale = "enUS" })
@@ -4873,7 +4892,7 @@ test("Highlight drop edge cases: paused session, UI guards, vendor-first migrati
     eq(ns.db.session.running, false, "auto-paused session does not resume on pushed item")
     eq(toastShown(env), false, "auto-paused session does not toast on pushed item")
 
-    -- Vendor-first SavedVariables migration preserves user's vendor #1 choice (does NOT put naowh ahead of vendor)
+    -- Schema 6 migration pins vendor at the end and preserves vendor-only behavior by disabling sources that sat below vendor
     local vendorFirstDB = {
         schema = 3,
         prices = {
@@ -4882,11 +4901,10 @@ test("Highlight drop edge cases: paused session, UI guards, vendor-first migrati
         },
     }
     local _, nsVF = boot({ now = 1700400000, locale = "enUS", savedDB = vendorFirstDB })
-    eq(nsVF.db.prices.priority[1], "vendor", "vendor-first user keeps vendor at #1 after migration")
-    eq(nsVF.db.prices.priority[6], "naowh", "naowh appended at end when vendor is not last")
-    eq(nsVF.db.prices.priority[7], "goldwright", "goldwright appended at end when vendor is not last")
-    eq(nsVF.db.prices.priority[9], "bbb", "broker also stays after vendor")
-    eq(nsVF.db.prices.priority[8], "ahdb", "ahdb appended at end when vendor is not last")
+    eq(nsVF.db.prices.priority[9], "vendor", "schema 6 pins vendor at last fallback")
+    for _, k in ipairs({ "tsm", "auctionator", "auctioneer", "aux", "naowh", "goldwright", "ahdb", "bbb" }) do
+        eq(nsVF.db.prices.enabled[k], false, k .. " disabled to preserve vendor-first choice")
+    end
 
     -- Async standalone failure (success=false) cleans up pending entry; >60s stale standalone entry is discarded
     local envF, nsF = boot({ now = 1700400000, locale = "enUS" })
@@ -5789,7 +5807,6 @@ test("All-9-sources cascade fits cleanly above TSM label (EN + deDE), vendor sto
             assert(shown[name], loc .. ": the ordered list names " .. name)
         end
         eq(pricesPage.srcRows[1].rank:GetText(), "1")
-        eq(pricesPage.missing:IsShown(), false)
 
         local function topOffsetY(w)
             local pt = w._points and w._points[1]
@@ -6397,16 +6414,16 @@ test("Guided HUD combine flow: Equip -> 30s cooldown countdown -> Combine (/use 
         eq(act2.spec.disabled, true, locale .. ": button disabled during equip cooldown")
         eq(btn:GetAttribute("type1"), nil, locale .. ": secure type1 cleared during cooldown")
         eq(btn:GetAttribute("macrotext1"), nil, locale .. ": secure macrotext1 cleared during cooldown")
-        eq(btn.valFs:GetText(), locale == "koKR" and "30초" or "30s", locale .. ": HUD button displays 30s countdown")
+        eq(btn.valFs:GetText(), "0:30", locale .. ": HUD button displays 0:30 countdown")
 
         -- Clicking during cooldown stays quiet without hiding the button
         btn._scripts.PreClick(btn, "LeftButton")
         eq(btn:IsShown(), true, locale .. ": clicking during cooldown does not hide/flicker button")
 
-        -- Tick 12 seconds forward -> live HUD tick refreshes countdown to 18s
+        -- Tick 12 seconds forward -> live HUD tick refreshes countdown to 0:18
         env.state.now = env.state.now + 12
         ns.HUD.Refresh(true, env.state.now)
-        eq(btn.valFs:GetText(), locale == "koKR" and "18초" or "18s", locale .. ": 1s HUD tick updates countdown live to 18s")
+        eq(btn.valFs:GetText(), "0:18", locale .. ": 1s HUD tick updates countdown live to 0:18")
         ns.BagActions.ShowCombineTooltip(btn)
         assert(#env.GameTooltip.lines >= 4, locale .. ": combine cooldown tooltip renders cleanly")
 
@@ -6887,7 +6904,7 @@ test("multi-copy/worn Sang'thraze, bag-before-equip race, cold link, DE waiting/
         local btn = env.HIVEFarmHUDDisenchantBtn
         env.state.now = env.state.now + 29
         ticker.cb()
-        eq(btn.valFs:GetText(), "1s", "resting 1s ticker reaches 1s")
+        eq(btn.valFs:GetText(), "0:01", "resting 1s ticker reaches 0:01")
 
         -- Next second (no BAG_UPDATE_COOLDOWN fired): ticker MUST flip button from 1s disabled -> ready /use 16
         env.state.now = env.state.now + 2
@@ -7438,11 +7455,12 @@ test("AHDB direct pricing (Forever v2.x, suffixes, DE, live refresh, legacy) & T
                     break
                 end
             end
-            assert(pricesPage and #pricesPage.tsmSeg.buttons == 4, loc .. ": tsmSeg exposes 4 TSM price options")
+            assert(pricesPage and #pricesPage.tsmSeg.buttons == 3, loc .. ": tsmSeg exposes 3 TSM price options")
 
-            -- Click 4th TSM button (AHDBMinBuyout)
-            pricesPage.tsmSeg.buttons[4]:Click()
-            eq(ns.db.prices.tsmSource, "AHDBMinBuyout", loc .. ": clicking 4th TSM option selects AHDBMinBuyout")
+            -- Legacy/saved AHDBMinBuyout stays respected until the user picks one of the 3 options
+            ns.db.prices.tsmSource = "AHDBMinBuyout"
+            ns.Prices.InvalidateCache()
+            pricesPage:Refresh()
             eq(pricesPage.tsmHint:IsShown(), false, loc .. ": tsmHint stays hidden when AHDBMinBuyout is valid in TSM")
 
             local vValid, srcValid, _, _, srValid = ns.Prices.Evaluate(itemLink, 252899, true)
@@ -7458,7 +7476,7 @@ test("AHDB direct pricing (Forever v2.x, suffixes, DE, live refresh, legacy) & T
 
             -- If AHDBMinBuyout is NOT registered in TSM (e.g. Forever AHDB v2.x without MoLib bridge):
             -- queryTSM returns nil instead of silently substituting DBMinBuyout/DBMarket, cascade uses direct AHDB,
-            -- and Prices tab shows clear unavailable hint + tooltip note.
+            -- and Prices tab shows clear unavailable hint.
             ahdbRegisteredInTSM = false
             ns.Prices.InvalidateCache()
             pricesPage:Refresh()
@@ -7469,11 +7487,10 @@ test("AHDB direct pricing (Forever v2.x, suffixes, DE, live refresh, legacy) & T
             eq(vUnreg, 114000, loc .. ": unregistered TSM AHDBMinBuyout never substitutes DBMinBuyout/DBMarket")
             eq(srcUnreg, "AHDB", loc .. ": unregistered TSM AHDBMinBuyout falls cleanly through to direct AHDB")
 
-            -- Hover 4th button tooltip shows exact string "AHDBMinBuyout" + unavailable note
-            pricesPage.tsmSeg.buttons[4]._scripts.OnEnter(pricesPage.tsmSeg.buttons[4])
+            -- Hover 3rd button tooltip shows exact string "DBRegionSaleAvg"
+            pricesPage.tsmSeg.buttons[3]._scripts.OnEnter(pricesPage.tsmSeg.buttons[3])
             local btnTip = table.concat(env.GameTooltip.lines, "\n")
-            assert(btnTip:find("AHDBMinBuyout", 1, true), loc .. ": 4th TSM button tooltip shows exact AHDBMinBuyout string")
-            assert(btnTip:find(ns.L.TIP_TSM_SOURCE_UNAVAILABLE, 1, true), loc .. ": tooltip warns when AHDBMinBuyout is not active in TSM")
+            assert(btnTip:find("DBRegionSaleAvg", 1, true), loc .. ": 3rd TSM button tooltip shows DBRegionSaleAvg")
 
             -- Switching back to MinBuyout clears the unavailable hint immediately
             pricesPage.tsmSeg.buttons[1]:Click()

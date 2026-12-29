@@ -835,7 +835,7 @@ function DE.CreateSecureButton(name, width, height)
     skipBtn.ico = UI.Unsnap(skipBtn:CreateTexture(nil, "ARTWORK"))
     skipBtn.ico:SetSize(14, 14)
     skipBtn.ico:SetPoint("CENTER", 0, 0)
-    ns.Media.SetIcon(skipBtn.ico, "close")
+    ns.Media.SetIcon(skipBtn.ico, "chevron-right")
     skipBtn:Hide()
     btn.skipBtn = skipBtn
 
@@ -868,13 +868,13 @@ function DE.CreateSecureButton(name, width, height)
     local function paintSkip(hover)
         local restCol = btn._frameless and FRAMELESS_SKIP_COL or C.text2
         if hover then
-            UI.SetColor(skipBtn.bg, C.emberSol, btn._frameless and 0.62 or 0.44)
-            skipBtn.border:SetColor(C.emberRim, btn._frameless and 0.85 or 0.80)
+            UI.SetColor(skipBtn.bg, C.stone3, btn._frameless and 0.72 or 0.85)
+            skipBtn.border:SetColor(C.edge2, btn._frameless and 0.85 or 0.80)
             skipBtn.ico:SetVertexColor(C.white[1], C.white[2], C.white[3], 1)
             btn.skipSep:SetAlpha(0)
         else
-            UI.SetColor(skipBtn.bg, C.emberSol, 0)
-            skipBtn.border:SetColor(C.emberRim, 0)
+            UI.SetColor(skipBtn.bg, C.stone3, 0)
+            skipBtn.border:SetColor(C.edge2, 0)
             skipBtn.ico:SetVertexColor(restCol[1], restCol[2], restCol[3], btn._frameless and 0.95 or 0.88)
             btn.skipSep:SetAlpha(1)
         end
@@ -1173,29 +1173,29 @@ function DE.ShowTooltip(owner)
     local C = UI and UI.COLOR
     local cand = queue[1]
     if not tip or not owner or not L or not C then return end
-    local rightTag = (#queue > 0) and ((#queue == 1 and (L.LOOT_COUNT_ONE or "1 item")) or (L.LOOT_COUNT_FMT or "%d items"):format(#queue)) or nil
+    local rightTag = (#queue > 0) and ((#queue == 1 and L.LOOT_COUNT_ONE) or L.LOOT_COUNT_FMT:format(#queue)) or nil
     local anchor = UI.TipAnchor(owner)
     tip:SetOwner(owner, anchor, 0, (anchor == "ANCHOR_BOTTOM") and -4 or 4)
     tip:ClearLines()
     UI.TipHeader(tip, L.DE_TIP_TITLE, C.arcane, rightTag, C.text2, DE.GetSpellIcon(), true)
     if inCombat() then
-        tip:AddLine(L.DE_TIP_COMBAT, C.amber[1], C.amber[2], C.amber[3], true)
+        tip:AddLine(L.TIP_COMBAT_LOCKED, C.amber[1], C.amber[2], C.amber[3], true)
     elseif cand then
         local qr, qg, qb = UI.QualityTextColor(cand.quality)
-        local itemLeft = UI.TipIcon(cand.icon or 134400, true) .. (cand.name or "Item")
+        local itemLeft = UI.TipIcon(cand.icon or 134400, true) .. (cand.name or L.RULE_ITEM)
         local gainStr = (cand.gainPct and cand.gainPct > 0)
-            and (L.TIP_DE_GAIN_PCT or "+%s (+%d%%)"):format(ns.FormatGold(cand.gain, true), cand.gainPct)
+            and L.TIP_DE_GAIN_PCT:format(ns.FormatGold(cand.gain, true), cand.gainPct)
             or ("+" .. ns.FormatGold(cand.gain, true))
         UI.TipRow(tip, itemLeft, gainStr, { qr, qg, qb }, UI.MoneyColor(cand.gain, true))
-        UI.TipRow(tip, L.TIP_DE_EXPECTED or "Disenchant", ns.FormatGold(cand.deValue, true), C.text2, C.arcane)
-        UI.TipRow(tip, L.TIP_DE_ALT or "Alt", ns.FormatGold(cand.altValue, true), C.text2, C.text2)
+        UI.TipRow(tip, L.TIP_DE_EXPECTED, ns.FormatGold(cand.deValue, true), C.text2, C.arcane)
+        UI.TipRow(tip, L.TIP_DE_ALT, ns.FormatGold(cand.altValue, true), C.text2, C.text2)
         if #queue > 1 then
             UI.TipSpacer(tip)
-            UI.TipRow(tip, (L.TIP_DE_QUEUE_FMT or "Queue (%d)"):format(#queue), "+" .. ns.FormatGold(totalGain, true), C.text2, UI.MoneyColor(totalGain, true))
+            UI.TipRow(tip, L.TIP_DE_QUEUE_FMT:format(#queue), "+" .. ns.FormatGold(totalGain, true), C.text2, UI.MoneyColor(totalGain, true))
         end
         UI.TipSpacer(tip)
-        UI.TipHint(tip, L.TIP_KEY_LCLICK or "Left-click", L.TIP_ACT_DISENCHANT or "Disenchant")
-        UI.TipHint(tip, L.TIP_KEY_SKIP_DE or "× / Right-click", L.TIP_ACT_SKIP or "Skip item")
+        UI.TipHint(tip, L.TIP_KEY_LCLICK, L.TIP_ACT_DISENCHANT)
+        UI.TipHint(tip, L.TIP_KEY_SKIP_DE, L.TIP_ACT_SKIP)
     end
     tip:Show()
 end
@@ -1207,21 +1207,20 @@ function DE.ShowSkipTooltip(owner)
     local C = UI and UI.COLOR
     local cand = queue[1]
     if not tip or not owner or not L or not C then return end
-    local rightTag = (#queue > 0) and ((#queue == 1 and (L.LOOT_COUNT_ONE or "1 item")) or (L.LOOT_COUNT_FMT or "%d items"):format(#queue)) or nil
+    local rightTag = (#queue > 0) and ((#queue == 1 and L.LOOT_COUNT_ONE) or L.LOOT_COUNT_FMT:format(#queue)) or nil
     local anchor = UI.TipAnchor(owner)
     tip:SetOwner(owner, anchor, 0, (anchor == "ANCHOR_BOTTOM") and -4 or 4)
     tip:ClearLines()
-    UI.TipHeader(tip, L.DE_SKIP_TIP_TITLE or "Skip disenchant", C.emberRim, rightTag, C.text2)
+    UI.TipHeader(tip, L.DE_SKIP_TIP_TITLE, C.text2, rightTag, C.text2)
     if cand then
         local qr, qg, qb = UI.QualityTextColor(cand.quality)
-        local itemLeft = UI.TipIcon(cand.icon or 134400, true) .. (cand.name or "Item")
+        local itemLeft = UI.TipIcon(cand.icon or 134400, true) .. (cand.name or L.RULE_ITEM)
         local gainStr = (cand.gainPct and cand.gainPct > 0)
-            and (L.TIP_DE_GAIN_PCT or "+%s (+%d%%)"):format(ns.FormatGold(cand.gain, true), cand.gainPct)
+            and L.TIP_DE_GAIN_PCT:format(ns.FormatGold(cand.gain, true), cand.gainPct)
             or ("+" .. ns.FormatGold(cand.gain, true))
         UI.TipRow(tip, itemLeft, gainStr, { qr, qg, qb }, UI.MoneyColor(cand.gain, true))
     end
-    tip:AddLine(L.DE_SKIP_TIP_BODY or "Removes this item from the disenchant list for this session.",
-        C.text2[1], C.text2[2], C.text2[3], true)
+    tip:AddLine(L.DE_SKIP_TIP_BODY, C.text2[1], C.text2[2], C.text2[3], true)
     tip:Show()
 end
 

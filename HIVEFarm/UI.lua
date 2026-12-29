@@ -23,6 +23,7 @@ local COLOR = {
     emberHover = { 0.855, 0.125, 0.247 }, -- #da203f (4.85:1 AA with white)
     emberRim = { 1.000, 0.420, 0.478 }, -- #ff6b7a
     emberBg  = { 0.188, 0.090, 0.122 }, -- #30171f
+    emberBgHover = { 0.243, 0.114, 0.153 }, -- #3e1d27
     gold     = { 1.000, 0.812, 0.329 }, -- #ffcf54
     goldCoin = { 0.914, 0.725, 0.286 }, -- #e9b949
     silver   = { 0.706, 0.749, 0.800 }, -- #b4bfcc (cool sterling silver for 1s-99s, clearly distinct from #eef0f3 white)
@@ -831,7 +832,7 @@ function UI.SyncClearButton(button, armed, label, empty)
         button:SetWidth(armed and 248 or 92)
         local c = COLOR
         if armed then
-            button:SetPalette(c.emberSol, c.emberHover, c.emberRim, c.emberRim, c.white, c.white, 0.90)
+            button:SetPalette(c.emberBg, c.emberBgHover, c.ember, c.emberRim, c.emberRim, c.emberRim, 0.95)
         else
             button:SetPalette(c.stone2, c.stone3, c.edge2, c.text3, c.text2, c.text3, 0.70)
         end
@@ -865,8 +866,12 @@ function UI.Button(parent, width, height, label, style, onClick)
             border:SetColor(COLOR.edge, 0.75)
             fs:SetTextColor(COLOR.textDim[1], COLOR.textDim[2], COLOR.textDim[3], 1)
         elseif btn._style == "ember" then
-            UI.SetColor(bg, hover and COLOR.emberHover or COLOR.emberSol, 1)
-            border:SetColor(COLOR.emberRim, 1)
+            UI.SetColor(bg, hover and COLOR.emberBgHover or COLOR.emberBg, 0.96)
+            border:SetColor(hover and COLOR.emberRim or COLOR.ember, 0.95)
+            fs:SetTextColor(COLOR.emberRim[1], COLOR.emberRim[2], COLOR.emberRim[3], 1)
+        elseif btn._style == "gold" then
+            UI.SetColor(bg, hover and COLOR.edge2 or COLOR.stone3, 1)
+            border:SetColor(COLOR.gold, hover and 1 or 0.65)
             fs:SetTextColor(1, 1, 1, 1)
         elseif btn._style == "go" then
             -- The same calm surface with a green edge as the play button (UI.StylePlayback).
@@ -1089,14 +1094,6 @@ function UI.StateLine(parent)
     t:SetTexCoord(0.5, 1, 0.49, 0.51)
     UI.Tint(t, COLOR.edge2, 0)
     return t
-end
-
-function UI.EmptyArt(parent, label, size, gap, texture)
-    local art = UI.Unsnap(parent:CreateTexture(nil, "ARTWORK"))
-    ns.Media.SetTex(art, texture or ns.Media.CHEST)
-    art:SetSize(size, size)
-    art:SetPoint("BOTTOM", label, "TOP", 0, gap)
-    return art
 end
 
 -- A single glint on arrival. Leave the resting light in place when the
@@ -1737,15 +1734,19 @@ end
 function UI.AddReceipts(tip, stats)
     local L = ns.L
     UI.TipRow(tip, L.GOLD_RECEIVED, ns.FormatCoins(stats.receivedCopper), COLOR.okText, COLOR.okText)
-    UI.TipRow(tip, L.GOLD_COINS, ns.FormatCoins(stats.rawCopper))
-    UI.TipRow(tip, L.GOLD_SALES, ns.FormatCoins(stats.salesCopper))
+    if stats.salesCopper > 0 then
+        if stats.rawCopper > 0 then UI.TipRow(tip, L.GOLD_COINS, ns.FormatCoins(stats.rawCopper)) end
+        UI.TipRow(tip, L.GOLD_SALES, ns.FormatCoins(stats.salesCopper))
+    end
     if stats.unvaluedSalesCopper > 0 then
         local c = COLOR.amber
         tip:AddLine(L.GOLD_EXCLUDED:format(ns.FormatCoins(stats.unvaluedSalesCopper)), c[1], c[2], c[3], true)
     end
-    UI.TipSpacer(tip)
-    local mark = stats.ahEstCopper > 0 and "*" or ""
-    UI.TipRow(tip, L.GOLD_UNSOLD, ns.FormatCoins(stats.unsoldCopper) .. mark, COLOR.text2, COLOR.goldCoin)
+    if stats.unsoldCopper > 0 then
+        UI.TipSpacer(tip)
+        local mark = stats.ahEstCopper > 0 and "*" or ""
+        UI.TipRow(tip, L.GOLD_UNSOLD, ns.FormatCoins(stats.unsoldCopper) .. mark, COLOR.text2, COLOR.goldCoin)
+    end
 end
 
 -- What the session value is made of, in exact coins so the rows add up to the last line.

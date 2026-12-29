@@ -400,15 +400,15 @@ function BA.ShowJunkTooltip(owner)
     tip:ClearLines()
     UI.TipHeader(tip, L.JUNK_TIP_TITLE, C.amber, freeTag, C.emberRim, jIco, true)
     if inCombat() then
-        tip:AddLine(L.JUNK_TIP_COMBAT, C.amber[1], C.amber[2], C.amber[3], true)
+        tip:AddLine(L.TIP_COMBAT_LOCKED, C.amber[1], C.amber[2], C.amber[3], true)
     elseif actions.cheapestJunk then
         local qr, qg, qb = UI.QualityTextColor(0)
         local qty = (actions.cheapestJunk.stackCount and actions.cheapestJunk.stackCount > 1) and (" " .. actions.cheapestJunk.stackCount .. "×") or ""
         local val = actions.cheapestJunk.totalValue or 0
-        UI.TipRow(tip, UI.TipIcon(jIco, true) .. (actions.cheapestJunk.name or "Item") .. qty, ns.FormatGold(val, true), { qr, qg, qb }, UI.MoneyColor(val, false))
+        UI.TipRow(tip, UI.TipIcon(jIco, true) .. (actions.cheapestJunk.name or L.RULE_ITEM) .. qty, ns.FormatGold(val, true), { qr, qg, qb }, UI.MoneyColor(val, false))
         tip:AddLine(owner._confirmJunk and L.JUNK_TIP_ARMED or L.JUNK_TIP_CLICK, C.text2[1], C.text2[2], C.text2[3], true)
         UI.TipSpacer(tip)
-        UI.TipHint(tip, L.TIP_KEY_LCLICK or "Left-click", owner._confirmJunk and L.TIP_ACT_DELETE_JUNK or L.TIP_ACT_CHECK_JUNK)
+        UI.TipHint(tip, L.TIP_KEY_LCLICK, owner._confirmJunk and L.TIP_ACT_DELETE_JUNK or L.TIP_ACT_CHECK_JUNK)
     end
     tip:Show()
 end
@@ -547,23 +547,20 @@ function BA.ShowOpenTooltip(owner)
     local C = UI and UI.COLOR
     local cand = actions.openQueue[1]
     if not tip or not owner or not L or not C then return end
-    local rightTag = (actions.openCount > 0) and ((actions.openCount == 1 and (L.LOOT_COUNT_ONE or "1 item")) or (L.LOOT_COUNT_FMT or "%d items"):format(actions.openCount)) or nil
+    local rightTag = (actions.openCount > 0) and ((actions.openCount == 1 and L.LOOT_COUNT_ONE) or L.LOOT_COUNT_FMT:format(actions.openCount)) or nil
     local openIco = (cand and cand.icon) or (ns.Media and ns.Media.ICON_OPEN) or actions.OPEN_ICON_FALLBACK
     tip:SetOwner(owner, UI.TipAnchor(owner))
     tip:ClearLines()
     UI.TipHeader(tip, L.OPEN_TIP_TITLE, C.sky, rightTag, C.text2, openIco, true)
     if inCombat() then
-        tip:AddLine(L.OPEN_TIP_COMBAT, C.amber[1], C.amber[2], C.amber[3], true)
+        tip:AddLine(L.TIP_COMBAT_LOCKED, C.amber[1], C.amber[2], C.amber[3], true)
     elseif cand then
         local qr, qg, qb = UI.QualityTextColor(cand.quality)
         local qty = (cand.stackCount and cand.stackCount > 1) and (" " .. cand.stackCount .. "×") or ""
-        tip:AddLine(UI.TipIcon(openIco, true) .. (cand.name or "Item") .. qty, qr, qg, qb)
-        if actions.openCount > 1 then
-            tip:AddLine(L.OPEN_TIP_COUNT:format(actions.openCount), C.text2[1], C.text2[2], C.text2[3])
-        end
+        tip:AddLine(UI.TipIcon(openIco, true) .. (cand.name or L.RULE_ITEM) .. qty, qr, qg, qb)
         UI.TipSpacer(tip)
-        UI.TipHint(tip, L.TIP_KEY_LCLICK or "Left-click", L.TIP_ACT_OPEN or "Open container")
-        UI.TipHint(tip, L.TIP_KEY_RCLICK or "Right-click", L.TIP_ACT_SKIP or "Skip item")
+        UI.TipHint(tip, L.TIP_KEY_LCLICK, L.TIP_ACT_OPEN)
+        UI.TipHint(tip, L.TIP_KEY_RCLICK, L.TIP_ACT_SKIP)
     end
     tip:Show()
 end
@@ -1337,39 +1334,39 @@ function BA.ShowCombineTooltip(owner)
     local anchor = UI.TipAnchor(owner)
     tip:SetOwner(owner, anchor, 0, (anchor == "ANCHOR_BOTTOM") and -4 or 4)
     tip:ClearLines()
-    UI.TipHeader(tip, L.COMBINE_TIP_TITLE or "Combine for more gold", C.gold, rightTag, UI.MoneyColor(cand and cand.gain or 0, true), ico, true)
+    UI.TipHeader(tip, L.COMBINE_TIP_TITLE, C.gold, rightTag, UI.MoneyColor(cand and cand.gain or 0, true), ico, true)
     if inCombat() then
-        tip:AddLine(L.COMBINE_TIP_COMBAT or "Finish combat before combining.", C.amber[1], C.amber[2], C.amber[3], true)
+        tip:AddLine(L.TIP_COMBAT_LOCKED, C.amber[1], C.amber[2], C.amber[3], true)
     elseif cand then
         local qr, qg, qb = UI.QualityTextColor(cand.quality or 4)
-        local resName = cand.name or "Item"
-        local useName = cand.useName or "Item"
+        local resName = cand.name or L.RULE_ITEM
+        local useName = cand.useName or L.RULE_ITEM
         UI.TipRow(tip, UI.TipIcon(ico, true) .. resName, ns.FormatGold(cand.resultValue or 0, true), { qr, qg, qb }, C.gold)
-        UI.TipRow(tip, L.COMBINE_TIP_PARTS or "Individual parts", ns.FormatGold(cand.partsValue or 0, true), C.text2, C.text2)
+        UI.TipRow(tip, L.COMBINE_TIP_PARTS, ns.FormatGold(cand.partsValue or 0, true), C.text2, C.text2)
         UI.TipSpacer(tip)
         if cand.stage == "equip" then
-            tip:AddLine((L.COMBINE_TIP_EQUIP or "Equips %s."):format(useName), C.text2[1], C.text2[2], C.text2[3], true)
+            tip:AddLine(L.COMBINE_TIP_EQUIP:format(useName), C.text2[1], C.text2[2], C.text2[3], true)
             UI.TipSpacer(tip)
-            UI.TipHint(tip, L.TIP_KEY_LCLICK or "Left-click", L.COMBINE_ACT_EQUIP or "Equip sword")
+            UI.TipHint(tip, L.TIP_KEY_LCLICK, L.COMBINE_ACT_EQUIP)
         elseif cand.stage == "cooldown" and not cand.cooldownRem then
             tip:AddLine(L.COMBINE_TIP_CHECK, C.amber[1], C.amber[2], C.amber[3], true)
         elseif cand.stage == "cooldown" then
             local sec = cand.cooldownRem
-            tip:AddLine((L.COMBINE_TIP_COOLDOWN or "Equip cooldown: %ds left for %s."):format(sec, resName), C.amber[1], C.amber[2], C.amber[3], true)
+            tip:AddLine(L.COMBINE_TIP_COOLDOWN:format(sec, resName), C.amber[1], C.amber[2], C.amber[3], true)
             UI.TipSpacer(tip)
-            UI.TipHint(tip, L.COMBINE_KEY_WAIT or "Cooldown", (L.COMBINE_ACT_WAIT or "Ready in %ds"):format(sec))
+            UI.TipHint(tip, L.COMBINE_KEY_WAIT, L.COMBINE_ACT_WAIT:format(sec))
         else
             local restore = getCombineRestore()
             local prevName = restore and restore.useGuid == cand.guid and restore.prev and restore.prev.name
-            if prevName and L.COMBINE_TIP_READY_RESTORE then
+            if prevName then
                 tip:AddLine(L.COMBINE_TIP_READY_RESTORE:format(useName, resName, prevName), C.okText[1], C.okText[2], C.okText[3], true)
             else
-                tip:AddLine((L.COMBINE_TIP_READY or "%s ready to forge %s."):format(useName, resName), C.okText[1], C.okText[2], C.okText[3], true)
+                tip:AddLine(L.COMBINE_TIP_READY:format(useName, resName), C.okText[1], C.okText[2], C.okText[3], true)
             end
             UI.TipSpacer(tip)
-            UI.TipHint(tip, L.TIP_KEY_LCLICK or "Left-click", L.COMBINE_ACT_COMBINE or "Combine swords")
+            UI.TipHint(tip, L.TIP_KEY_LCLICK, L.COMBINE_ACT_COMBINE)
         end
-        UI.TipHint(tip, L.TIP_KEY_SKIP_DE or "× / Right-click", L.COMBINE_ACT_SKIP or "Skip combine")
+        UI.TipHint(tip, L.TIP_KEY_SKIP_DE, L.COMBINE_ACT_SKIP)
     end
     tip:Show()
 end
@@ -1384,14 +1381,13 @@ function BA.ShowCombineSkipTooltip(owner)
     local anchor = UI.TipAnchor(owner)
     tip:SetOwner(owner, anchor, 0, (anchor == "ANCHOR_BOTTOM") and -4 or 4)
     tip:ClearLines()
-    UI.TipHeader(tip, L.COMBINE_SKIP_TIP_TITLE or "Skip combine", C.emberRim)
+    UI.TipHeader(tip, L.COMBINE_SKIP_TIP_TITLE, C.text2)
     if cand then
         local qr, qg, qb = UI.QualityTextColor(cand.quality or 4)
-        UI.TipRow(tip, UI.TipIcon(cand.icon or actions.COMBINE_ICON_FALLBACK, true) .. (cand.name or "Item"),
+        UI.TipRow(tip, UI.TipIcon(cand.icon or actions.COMBINE_ICON_FALLBACK, true) .. (cand.name or L.RULE_ITEM),
             "+" .. ns.FormatGold(cand.gain or 0, true), { qr, qg, qb }, UI.MoneyColor(cand.gain or 0, true))
     end
-    tip:AddLine(L.COMBINE_SKIP_TIP_BODY or "Hides this combine prompt for this session and releases the swords for vendor sell.",
-        C.text2[1], C.text2[2], C.text2[3], true)
+    tip:AddLine(L.COMBINE_SKIP_TIP_BODY, C.text2[1], C.text2[2], C.text2[3], true)
     tip:Show()
 end
 

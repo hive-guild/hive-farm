@@ -1,4 +1,4 @@
--- Window.lua: Slim, calm 4-tab HIVE Farm window (Session / Stats / Prices / HUD), in the look of
+-- Window.lua: Slim, calm 4-tab HIVE Farm window (Session / Stats / Prices / Options), in the look of
 -- HIVE Guild Tools and HIVE Combat: big page titles, small caps over plain boxes, no icons beside headings.
 -- Pages are built on first use. All settings apply immediately.
 local _, ns = ...
@@ -50,8 +50,8 @@ local function ensureWinDeBtn()
 end
 
 local function pageTitle(parent, text)
-    local fs = UI.Text(parent, 28, C.text, "title")
-    fs:SetPoint("TOPLEFT", PAD, -13)
+    local fs = UI.Text(parent, ns.isKorean and 24 or 28, C.text, "title")
+    fs:SetPoint("TOPLEFT", PAD, ns.isKorean and -12 or -13)
     fs:SetText((ns.Upper(text)))
     return fs
 end
@@ -132,21 +132,16 @@ local function sectionCard(parent, w, h, title)
     return box
 end
 
-local function emptyList(owner, box, empty, label, art)
+local function emptyList(owner, box, empty, label)
     if empty then
         if not owner.empty then
             owner.empty = UI.Hint(box, 14, C.text2)
-            owner.empty:SetPoint("CENTER", 0, -48)
-            owner.emptyArt = UI.EmptyArt(box, owner.empty, 60, 10, art)
-        elseif art ~= owner.emptyTexture then
-            ns.Media.SetTex(owner.emptyArt, art)
+            owner.empty:SetPoint("CENTER", 0, -14)
         end
-        owner.emptyTexture = art
         ns.Media.SetText(owner.empty, label)
     end
     if owner.empty then
         owner.empty:SetShown(empty)
-        owner.emptyArt:SetShown(empty)
     end
 end
 
@@ -496,7 +491,7 @@ local function build()
         b.icon:SetPoint("RIGHT", b.fs, "LEFT", -8, -1)
         ns.Media.SetIcon(b.icon, def.icon)
         ns.Media.SetText(b.fs, def.label)
-        local width = i < 3 and 108 or 94
+        local width = i == 4 and 104 or (i < 3 and 108 or 94)
         b:SetSize(width, 52)
         b:SetPoint("LEFT", tabX, 0)
         tabX = tabX + width + 2

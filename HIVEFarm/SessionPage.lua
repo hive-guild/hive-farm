@@ -202,7 +202,7 @@ function Window.Pages.session(parent)
     end)
 
     -- Right Top: 5/h Lockouts + 1-Click Reset
-    local LOCK_H, PB_H, GAP = 190, 108, 12
+    local LOCK_H, PB_H, GAP = 196, 104, 10
     local lockBox = sectionCard(p, RIGHT_W, LOCK_H)
     lockBox:SetPoint("TOPRIGHT", -PAD, ROW_Y)
     p.lockHead = lockBox.head
@@ -224,7 +224,7 @@ function Window.Pages.session(parent)
     for i = 1, CAP do
         local r = CreateFrame("Frame", nil, lockBox)
         r:SetSize(slotW, 21)
-        r:SetPoint("TOPLEFT", 8, -HEAD_H - 7 - (i - 1) * 23)
+        r:SetPoint("TOPLEFT", 8, -HEAD_H - 6 - (i - 1) * 22)
         r.number = UI.Text(r, 12, C.text3, "num")
         r.number:SetPoint("LEFT", 3, 0)
         r.number:SetText(("%02d"):format(i))
@@ -807,7 +807,7 @@ function Window.Pages.session(parent)
         if rebuild or canR ~= sc.canReset then
             sc.canReset = canR
             p.resetBtn:SetSoftDisabled(not canR)
-            p.resetBtn:SetAction(canR and "reset" or "lock", L.RESET_BTN)
+            p.resetBtn:SetAction("reset", L.RESET_BTN)
         end
     end
 
@@ -895,7 +895,7 @@ function Window.Pages.session(parent)
         -- Received + not sold - costs reads as the net value, also after shortening. Sales of
         -- filtered loot are received but not part of it, so the tile names them instead.
         local costs, whole = stats.deductedCosts, math.abs(stats.net) >= 1000000
-        local _, received, unsold, shownCosts, precision = UI.FitTiles(stats.receivedCopper, stats.unsoldCopper, costs, whole)
+        local _, received, _, shownCosts, precision = UI.FitTiles(stats.receivedCopper, stats.unsoldCopper, costs, whole)
         p.kpis[2].lbl:SetText(costs > 0 and UPPER_KPI_NET or UPPER_KPI_SESSION)
         p.kpis[2]:SetAmount((precision == "coins" and UI.PartText(stats.net, precision) or ns.FormatGold(stats.net, true)) .. star)
         local amountCol = stats.net ~= 0 and UI.MoneyColorNum(stats.net, false) or C.textDim
@@ -913,7 +913,7 @@ function Window.Pages.session(parent)
         elseif stats.unvaluedSalesCopper > 0 then
             p.kpis[3].sub:SetText(L.GOLD_EXCLUDED_SHORT:format(ns.FormatGold(stats.unvaluedSalesCopper, true)))
         else
-            p.kpis[3].sub:SetText(L.GOLD_UNSOLD_SHORT:format(UI.PartText(unsold, precision)) .. star)
+            p.kpis[3].sub:SetText(stats.receivedCopper > 0 and L.KPI_RECEIVED_SUB or "")
         end
         local subCol = stats.pendingCount > 0 and C.amber or C.text2
         p.kpis[3].sub:SetTextColor(subCol[1], subCol[2], subCol[3], 1)
@@ -953,8 +953,8 @@ function Window.Pages.session(parent)
         UI.StylePlayback(p.playBtn, stats.running, isPaused, false)
         if now < confirmNewUntil then
             p.newBtn:SetSoftDisabled(false)
-            p.newBtn:SetAction("plus", L.BTN_CONFIRM)
-            p.newBtn:SetPalette(C.emberSol, C.emberHover, C.emberRim, C.emberRim, C.white, C.white, 0.90)
+            p.newBtn:SetAction("clear", L.BTN_CONFIRM)
+            p.newBtn:SetPalette(C.emberBg, C.emberBgHover, C.ember, C.emberRim, C.emberRim, C.emberRim, 0.95)
         else
             p.newBtn:SetAction("plus", L.BTN_NEW_SHORT)
             p.newBtn:SetPalette(C.stone2, C.stone3, C.edge, C.edge2, C.text2, C.text3, 0.70)

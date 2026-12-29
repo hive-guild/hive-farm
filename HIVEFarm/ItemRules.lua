@@ -68,7 +68,7 @@ local function resolveRuleTarget(target)
     local key = target.key or ns.Tracker.ItemKey(link or (meta and meta.link), id)
     local variant = target.entry and target.entry.variantKey or key
     local display = ns.Prices.RuleDisplayMeta(meta, id, variant)
-    local name = (display and display.name) or target.name or ("Item #" .. tostring(id))
+    local name = (display and display.name) or target.name or ((ns.L and ns.L.RULE_ITEM or "Item") .. " #" .. tostring(id))
     local quality = (display and display.quality) or target.quality or 1
     local icon = (display and display.icon) or target.icon or 134400
     local sellPrice = (meta and meta.sellPrice) or target.vendorPrice or target.sellPrice or 0
@@ -391,7 +391,7 @@ local function ensurePopover()
     p.customActiveVal:SetPoint("TOPRIGHT", -10, -7)
 
     local eb = CreateFrame("EditBox", "HIVEFarmCustomPriceInput", p.customBox)
-    eb:SetSize(ROW_W - 170, 28)
+    eb:SetSize(ROW_W - 192, 28)
     eb:SetPoint("TOPLEFT", 29, -28)
     if eb.SetAutoFocus then eb:SetAutoFocus(false) end
     if eb.SetMaxLetters then eb:SetMaxLetters(20) end
@@ -456,7 +456,7 @@ local function ensurePopover()
         return applyRule("custom", copper, false)
     end
 
-    p.zeroBtn = UI.Button(p.customBox, 44, 28, "0g", "stone", function()
+    p.zeroBtn = UI.Button(p.customBox, 78, 28, L.RULE_IGNORE_BTN, "stone", function()
         if p._target and p._target.ambiguous then return end
         applyRule("custom", 0, false)
     end)
@@ -472,7 +472,7 @@ local function ensurePopover()
     end)
     p.zeroBtn:HookScript("OnLeave", hideTip)
 
-    p.applyBtn = UI.Button(p.customBox, 76, 28, L.RULE_APPLY, "ember", commitCustom)
+    p.applyBtn = UI.Button(p.customBox, 72, 28, L.RULE_APPLY, "gold", commitCustom)
     p.applyBtn:SetPoint("LEFT", p.zeroBtn, "RIGHT", 6, 0)
 
     eb:SetScript("OnEditFocusGained", function() syncCustomInput() end)
@@ -534,7 +534,7 @@ local function ensurePopover()
         else
             self.icon.keyline:SetColorTexture(0, 0, 0, 0.90)
         end
-        ns.Media.SetText(self.title, t.name or "Item")
+        ns.Media.SetText(self.title, t.name or L.RULE_ITEM)
         self.scope:SetText(t.ambiguous and L.RULE_UNIT or L.RULE_UNIT_SCOPE)
         local qr, qg, qb = UI.QualityTextColor(t.quality or 1)
         self.title:SetTextColor(qr, qg, qb, 1)
@@ -560,23 +560,26 @@ local function ensurePopover()
         self.optAuto:SetState(activeMode == "auto", t.ambiguous, C.ok, autoTxt, UI.MoneyColor(autoVal, false))
         y = y - 30
 
-        -- Market (AH) preview
+        -- Market (AH) preview (hidden for soulbound items, which can never use AH pricing)
         local mktVal, _, mktStale, mktBound, mktFallback = ns.Prices.GetMarketPreview(t.link, t.id)
-        local mktDis = t.ambiguous or t.isBound or mktBound
-        local mktTxt, mktCol
-        if mktBound or t.isBound then
-            mktTxt, mktCol = L.RULE_SOULBOUND, C.textDim
-        elseif mktVal then
-            local prefix = mktFallback and "~" or ""
-            mktTxt = prefix .. ns.FormatGold(mktVal, true) .. (mktStale and "!" or "")
-            mktCol = (mktStale or mktFallback) and C.amber or UI.MoneyColor(mktVal, false)
+        local showMarket = not (t.isBound or mktBound)
+        self.optMarket:SetShown(showMarket)
+        if showMarket then
+            local mktTxt, mktCol
+            if mktVal then
+                local prefix = mktFallback and "~" or ""
+                mktTxt = prefix .. ns.FormatGold(mktVal, true) .. (mktStale and "!" or "")
+                mktCol = (mktStale or mktFallback) and C.amber or UI.MoneyColor(mktVal, false)
+            else
+                mktTxt, mktCol = L.RULE_NO_AH, C.text3
+            end
+            self.optMarket:ClearAllPoints()
+            self.optMarket:SetPoint("TOPLEFT", 8, y)
+            self.optMarket:SetState(activeMode == "market", t.ambiguous, C.sky, mktTxt, mktCol)
+            y = y - 30
         else
-            mktTxt, mktCol = L.RULE_NO_AH, C.text3
+            self.optMarket:SetState(false, true, C.sky, "", C.textDim)
         end
-        self.optMarket:ClearAllPoints()
-        self.optMarket:SetPoint("TOPLEFT", 8, y)
-        self.optMarket:SetState(activeMode == "market", mktDis, C.sky, mktTxt, mktCol)
-        y = y - 30
 
         -- Vendor price
         local vndTxt = ns.FormatGold(t.sellPrice or 0, true)
@@ -627,7 +630,7 @@ local function ensurePopover()
         self._sold = entry and entry.soldCount
         if entry then
             local sold = (entry.soldCount or 0) >= (entry.count or 0) and (entry.count or 0) > 0
-            local showSessBtn = not rule and not sold
+            local showSessBtn = not rule and not sold and (entry.forcedVendor or autoSrc ~= "VND")
             self.footDiv:ClearAllPoints()
             self.footDiv:SetPoint("TOPLEFT", 10, y - 2)
             self.footDiv:Show()
@@ -772,8 +775,8 @@ local function ruleDropZone(parent, x, width, fullHeight)
                 ns.Media.SetTex(icon, meta.icon)
                 icon:ClearAllPoints()
                 if empty then
-                    icon:SetSize(46, 46)
-                    icon:SetPoint("CENTER", drop.art, "CENTER")
+                    icon:SetSize(44, 44)
+                    icon:SetPoint("BOTTOM", drop.lbl, "TOP", 0, 14)
                 else
                     icon:SetSize(22, 22)
                     icon:SetPoint("CENTER", drop.ico, "CENTER")
@@ -782,8 +785,7 @@ local function ruleDropZone(parent, x, width, fullHeight)
             icon:SetShown(hasIcon)
             icon.keyline:SetShown(hasIcon)
         end
-        if drop.art then
-            drop.art:SetShown(empty and not hasIcon)
+        if drop.note then
             drop.note:SetShown(empty)
             drop.note:SetText(meta and L.RULES_DROP_HINT or L.RULES_EMPTY)
         end
@@ -792,8 +794,8 @@ local function ruleDropZone(parent, x, width, fullHeight)
         drop.lbl:SetTextColor(ink[1], ink[2], ink[3], 1)
         ns.Media.SetText(drop.lbl, meta and meta.name or L.RULES_DROP_HINT)
         UI.SetColor(drop.bg, over and C.stone2 or (empty and C.stone or C.night))
-        drop.border:SetColor(over and C.gold or C.edge2, over and 0.85 or 0.90)
-        drop.border:SetShown(over or not empty)
+        drop.border:SetColor(over and C.gold or C.edge2, over and 0.85 or (empty and 0.55 or 0.90))
+        drop.border:SetShown(true)
     end
     function drop:Cancel()
         if not self.itemID then return end
@@ -815,14 +817,13 @@ local function ruleDropZone(parent, x, width, fullHeight)
         self:SetHeight(empty and fullHeight or 34)
         self.lbl:ClearAllPoints()
         if empty then
-            self.lbl:SetPoint("CENTER", 0, -26)
+            self.lbl:SetPoint("CENTER", 0, 8)
             self.lbl:SetWidth(width - 48)
             self.lbl:SetJustifyH("CENTER")
             ns.Media.SetFont(self.lbl, 15, "strong")
-            if not self.art then
-                self.art = UI.EmptyArt(self, self.lbl, 64, 12, ns.Media.SATCHEL)
+            if not self.note then
                 self.note = UI.Text(self, 13, C.text3, "body")
-                self.note:SetPoint("TOP", self.lbl, "BOTTOM", 0, -5)
+                self.note:SetPoint("TOP", self.lbl, "BOTTOM", 0, -6)
             end
         else
             self.lbl:SetWidth(0)
@@ -869,6 +870,7 @@ function ItemRules.BuildManager(parent, width)
     local ROWS, HEADER = 9, 28
     local offset = 0
     local confirmClearUntil = 0
+    local lastDeleted = nil
     local listCache = {}
 
     p.clearAllBtn = UI.ActionButton(p, 92, 26, "clear", L.STATS_RESET, "stone", function()
@@ -883,11 +885,25 @@ function ItemRules.BuildManager(parent, width)
             return
         end
         confirmClearUntil = 0
+        lastDeleted = nil
         ItemRules.HidePopover()
         ns.Prices.ClearAllItemRules()
         p:Refresh()
     end)
     p.clearAllBtn:SetPoint("TOPRIGHT", -PAD, -15)
+
+    p.undoBtn = UI.ActionButton(p, 114, 26, "reset", L.RULES_UNDO, "gold", function()
+        local rec = lastDeleted
+        lastDeleted = nil
+        if rec then
+            local ok, err = ns.Tracker.SetItemRule(rec.key, rec.id, rec.mode, rec.copper, rec.sell, rec.link)
+            if not ok and err == "loading" and ns.Prices.RestoreItemRule then
+                ns.Prices.RestoreItemRule(rec)
+            end
+        end
+        p:Refresh()
+    end)
+    p.undoBtn:Hide()
 
     local drop = ruleDropZone(p, PAD, W, 42 + HEADER + ROWS * 35 + 2)
     p.dropZone = drop
@@ -941,8 +957,26 @@ function ItemRules.BuildManager(parent, width)
 
         r.del = UI.IconButton(r, 20, "close", C.text3, C.emberRim, function()
             if not r._rule then return end
+            local rec = r._rule
+            lastDeleted = {
+                id = rec.id,
+                key = rec.key,
+                ruleKey = rec.ruleKey,
+                mode = rec.mode,
+                copper = rec.copper,
+                sell = rec.sell,
+                link = rec.link,
+                name = rec.name,
+                quality = rec.quality,
+                icon = rec.icon,
+                untilAt = ns.Now() + 5,
+            }
             ItemRules.HidePopover()
-            ns.Prices.ClearItemRuleByKey(r._rule.ruleKey)
+            ns.Prices.ClearItemRuleByKey(rec.ruleKey)
+            if C_Timer and type(C_Timer.After) == "function" then
+                C_Timer.After(5.1, function() if p:IsShown() then p:Refresh() end end)
+            end
+            p:Refresh()
         end, true, r)
         r.del:SetPoint("RIGHT", -6, 0)
 
@@ -973,7 +1007,7 @@ function ItemRules.BuildManager(parent, width)
                 pcall(tip.SetHyperlink, tip, rec.link)
             else
                 local qr, qg, qb = UI.QualityTextColor(rec.quality or 1)
-                tip:AddLine(rec.name or "Item", qr, qg, qb)
+                tip:AddLine(rec.name or L.RULE_ITEM, qr, qg, qb)
             end
             UI.TipSpacer(tip)
             local _, tipTitle, col = ItemRules.FormatChip(rec)
@@ -993,8 +1027,9 @@ function ItemRules.BuildManager(parent, width)
         p.rows[i] = r
     end
 
-    -- One item with a rule of its own: Demonic Runes sell at the Dark Rune's price
+    -- One item with a rule of its own: shown only when Demonic Runes are relevant or already enabled.
     local special = UI.Box(p, PAD, -98 - HEADER - ROWS * 35 - 2 - 12, W)
+    p.specialBox = special
     p.tDemonicRune = special:Add(UI.Toggle(special, special.inner, L.OPT_DEMONIC_RUNE, L.OPT_DEMONIC_RUNE_SUB,
         function() return ns.db.prices.demonicRuneAsDarkRune == true end,
         function(v)
@@ -1003,8 +1038,27 @@ function ItemRules.BuildManager(parent, width)
             ns.Emit("PRICES_UPDATED")
         end, 46))
 
+    local function showDemonicRune()
+        if ns.db.prices.demonicRuneAsDarkRune == true then return true end
+        local runeID = ns.Prices.DEMONIC_RUNE_ID
+        if ns.Prices.GetItemRule(runeID) then return true end
+        local items = ns.db.session and ns.db.session.items
+        if type(items) == "table" then
+            for _, entry in pairs(items) do
+                if entry and entry.id == runeID and (entry.count or 0) > 0 then return true end
+            end
+        end
+        local getCount = C_Item and C_Item.GetItemCount or _G.GetItemCount
+        if type(getCount) == "function" then
+            local ok, cnt = pcall(getCount, runeID, false)
+            if ok and ns.PlainNum(cnt) and cnt > 0 then return true end
+        end
+        return false
+    end
+
     p:SetScript("OnHide", function()
         confirmClearUntil = 0
+        lastDeleted = nil
         drop:Cancel()
         ItemRules.HidePopover()
     end)
@@ -1022,13 +1076,29 @@ function ItemRules.BuildManager(parent, width)
     function p:Refresh(scrollOnly)
         local now = ns.Now()
         if confirmClearUntil > 0 and now >= confirmClearUntil then confirmClearUntil = 0 end
+        if lastDeleted and now >= lastDeleted.untilAt then lastDeleted = nil end
         if not scrollOnly then listCache = ns.Prices.ListItemRules() end
-        p.tDemonicRune:Sync()
+        local showRune = showDemonicRune()
+        special:SetShown(showRune)
+        if showRune then p.tDemonicRune:Sync() end
         local n = #listCache
         p.count = n
 
-        UI.SyncClearButton(p.clearAllBtn, now < confirmClearUntil,
-            L.RULES_RESET_CONFIRM, n == 0)
+        local showClear = n > 0 or now < confirmClearUntil
+        p.clearAllBtn:SetShown(showClear)
+        if showClear then
+            UI.SyncClearButton(p.clearAllBtn, now < confirmClearUntil, L.RULES_RESET_CONFIRM, false)
+        end
+        local showUndo = lastDeleted ~= nil
+        p.undoBtn:SetShown(showUndo)
+        if showUndo then
+            p.undoBtn:ClearAllPoints()
+            if showClear then
+                p.undoBtn:SetPoint("RIGHT", p.clearAllBtn, "LEFT", -8, 0)
+            else
+                p.undoBtn:SetPoint("TOPRIGHT", -PAD, -15)
+            end
+        end
 
         listBox:SetShown(n > 0)
         drop:SetExpanded(n == 0)
@@ -1059,7 +1129,7 @@ function ItemRules.BuildManager(parent, width)
                     and ns.Prices.GetMarketPreview(rec.link, rec.id) or nil
                 local qual = rec.quality or 1
                 local ico = rec.icon or 134400
-                local nm = rec.name or "Item"
+                local nm = rec.name or L.RULE_ITEM
                 local cVal = rec.copper or 0
                 local sp = rec.sellPrice
                 local sellFlag = rec.sell and true or false

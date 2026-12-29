@@ -1,5 +1,5 @@
 -- Tour.lua: Compact single-page first-launch overview for HIVE Farm (WoW Forever 16001).
--- Preview clicks leave the active session alone. Both show actions apply the selected style.
+-- Preview clicks leave the active session alone. Showing the HUD applies the selected style.
 -- Builds lazily on first Show(); zero frames at load time, zero OnUpdate, combat-safe login deferral.
 local _, ns = ...
 
@@ -35,45 +35,11 @@ local function inCombat()
     return false
 end
 
--- Wrapped height: trust GetStringHeight, but never below lines estimated from unbounded width
-local function textH(fs, lineH)
-    local h = fs.GetStringHeight and fs:GetStringHeight() or 0
-    if not ns.PlainNum(h) or h <= 0 then h = lineH end
-    local w = fs.GetWidth and fs:GetWidth() or 0
-    local uw = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or 0
-    if ns.PlainNum(w) and w > 0 and ns.PlainNum(uw) and uw > 0 then
-        h = math.max(h, math.ceil(uw / w) * lineH)
-    end
-    return math.ceil(h)
-end
-
-local function fresh()
-    local s = ns.db and ns.db.session
-    return not s or (not s.running and not s.startedAt and not s.autoPauseReason)
-end
-
-local function start()
-    if not fresh() then return end
-    Tour.Dismiss(true)
-    if fresh() then ns.Tracker.StartSession() end
-end
-
 local function layoutCard()
     if not frame then return end
     local L = ns.L
     local isMicro = (selectedMode == "micro")
-
-    local ready = fresh()
-    frame.startBtn:SetShown(ready)
-    frame.showHudBtn:SetStyle(ready and "stone" or "go")
-    frame.showHudBtn:ClearAllPoints()
-    if ready then
-        frame.showHudBtn:SetPoint("RIGHT", frame.startBtn, "LEFT", -8, 0)
-    else
-        frame.showHudBtn:SetPoint("RIGHT", frame.foot, "RIGHT", -16, 0)
-    end
     local showReady = preview == "ready"
-    frame.hint:SetText(ready and L.TOUR_START or L.TOUR_EXAMPLE)
 
     local key = isMicro and "demoMicro" or "demoCompact"
     if not frame[key] then frame[key] = buildSample(frame.demo, isMicro) end
@@ -86,7 +52,9 @@ local function layoutCard()
     sample.example:SetShown(not showReady)
     UI.StylePlayback(sample.playBtn, preview == "run", preview == "paused", false, isMicro)
     if not isMicro then
-        sample.newBtn:SetSoftDisabled(showReady)
+        sample.newBtn:SetShown(not showReady)
+        sample.playBtn:SetWidth(showReady and 262 or 170)
+        sample.playBtn:RefreshLayout()
         local state = preview == "paused" and C.amber or C.ok
         UI.Tint(sample.dot, state)
         UI.Tint(sample.stateLine, state, 0.9)
@@ -108,10 +76,10 @@ local function layoutCard()
         frame.modeSeg:Sync()
     end
 
-    local height = STAGE_Y + STAGE_H + 8 + textH(frame.hint, 17) + 15 + 56
+    local height = STAGE_Y + STAGE_H + 54
     frame:SetHeight(height)
     if not frame.placed then
-        -- Switching the example keeps the selector and both actions in place.
+        -- Switching the example keeps the selector and footer actions in place.
         frame:SetPoint("TOP", UIParent, "CENTER", 0, height / 2)
         frame.placed = true
     end
@@ -236,7 +204,8 @@ function buildSample(parent, micro)
     logo:SetPoint("LEFT", d, "TOPLEFT", 8, -midY)
     d.swapBtn = UI.IconButton(d, 24, micro and "expand" or "collapse", C.text2, C.white, swapPreview, true)
     d.swapBtn:SetPoint("RIGHT", d, "TOPRIGHT", -5, -midY)
-    local marker = UI.Caption(d, L.TOUR_PREVIEW, C.text3)
+    local marker = UI.Text(d, 12, C.text3, "body")
+    marker:SetText(L.TOUR_PREVIEW)
     marker:SetPoint("RIGHT", d.swapBtn, "LEFT", -6, 0)
 
     local total = ns.FormatGold(180000, true) .. "*"
@@ -367,17 +336,11 @@ local function build()
     scene:SetAllPoints(f.demo)
     ns.Media.SetTex(scene, ns.Media.TOUR)
 
-    f.hint = UI.Text(f, 13, C.text2, "body")
-    f.hint:SetWordWrap(true)
-    f.hint:SetPoint("TOPLEFT", PAD_X, -STAGE_Y - STAGE_H - 8)
-    f.hint:SetWidth(contentW - 116)
-    f.hint:SetJustifyH("LEFT")
-
     -- Opening the menu leaves the current HUD and session untouched.
     local foot = CreateFrame("Frame", nil, f)
     foot:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 1, 1)
     foot:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -1, 1)
-    foot:SetHeight(56)
+    foot:SetHeight(54)
 
     local footRule = foot:CreateTexture(nil, "ARTWORK")
     footRule:SetPoint("TOPLEFT", 0, 0)
@@ -385,21 +348,14 @@ local function build()
     footRule:SetHeight(1)
     UI.SetColor(footRule, C.edge, 0.50)
 
-    f.menuBtn = shortcut(f, 104, "gear", L.TOUR_MENU, "/hf", openMenu)
-    f.menuBtn:SetPoint("LEFT", f.hint, "RIGHT", 12, 0)
+    f.menuBtn = shortcut(foot, 108, "gear", L.TOUR_MENU, "/hf", openMenu)
+    f.menuBtn:SetPoint("LEFT", foot, "LEFT", 14, 0)
 
     f.foot = foot
-    f.startBtn = UI.Button(foot, 178, 32, L.TOUR_GO, "go", start)
-    f.startBtn:SetPoint("RIGHT", foot, "RIGHT", -16, 0)
-    f.showHudBtn = UI.Button(foot, 120, 32, L.TOUR_SHOW_HUD, "stone", function()
+    f.showHudBtn = UI.Button(foot, 144, 32, L.TOUR_SHOW_HUD, "go", function()
         Tour.Dismiss(true)
     end)
-    f.showHudBtn:SetPoint("RIGHT", foot, "RIGHT", -14, 0)
-
-    f.laterBtn = UI.Button(foot, 72, 32, L.TOUR_LATER, "ghost", function()
-        Tour.Dismiss(false)
-    end)
-    f.laterBtn:SetPoint("LEFT", foot, "LEFT", 16, 0)
+    f.showHudBtn:SetPoint("RIGHT", foot, "RIGHT", -16, 0)
 
     frame = f
     built = true
@@ -458,10 +414,6 @@ function Tour.MaybeShowOnLogin()
     Tour.Show()
     return true
 end
-
-ns.On("TRACKER_UPDATED", function()
-    if frame and frame:IsShown() and frame.startBtn:IsShown() ~= fresh() then layoutCard() end
-end)
 
 ns.On("LOGIN_UI", function()
     ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()

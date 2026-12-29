@@ -102,69 +102,66 @@ return function(test, eq, boot)
             loot(14344, 1, 5)
             eq(names(), "Large Brilliant Shard, Silk Cloth, Mageweave Cloth", "an item moves up when it drops again")
             n.Window.Show("hud")
-            local page = find(e, "sortSeg")
-            page.sortSeg.buttons[1]:Click()
+            local page = find(e, "tLoot")
+            eq(page.sortSeg, nil, "sort order lives on the HUD, not duplicated in Options")
+            tile.lootSortBtn:Click()
             eq(n.db.hud.lootSort, "value")
             eq(names(), "Large Brilliant Shard, Runecloth, Mageweave Cloth")
-            page.partToggles[3]:Click()
+            page.tLoot:Click()
             eq(n.db.hud.showLootTicker, false)
-            eq(page.sortSeg._disabled, true, "no order without a list")
             eq(tile.lootBlock:IsShown(), false)
         end
     end)
 
     test("In combat tooltips, sorting, the long list, the wheel and the cross work while clicks pass through", function()
-        for _, through in ipairs({ true, false }) do
-            local e, n, tile, loot, names, settle = setup()
-            for i, id in ipairs({ 14047, 4338, 14344, 12364, 4306, 9999 }) do loot(id, i) end
-            settle()
-            n.db.hud.clickThroughCombat = through
-            n.db.hud.lockoutDisplay = "always"
-            n.SetGoldGoal(100)
-            assert(tile.lockTipHit and tile.resetBtn and tile.goalRow:IsShown())
-            e.state.combat = true
-            e.FireEvent("PLAYER_REGEN_DISABLED")
-            n.HUD.SetMode("micro")
-            local micro = find(e, "pipBox")
-            n.HUD.SetMode("compact")
-            eq(e.HIVEFarmHUD:IsMouseClickEnabled(), not through)
-            for name, frame in pairs({ gph = tile.gphBlock, run = tile.runBlock, slots = tile.lockTipHit, goal = tile.goalRow,
-                reset = tile.resetBtn, row = tile.lootRows[1], microGph = micro.gphHit, microRun = micro.runHit,
-                microBags = micro.bagHit, microSlots = micro.pipBox, microReset = micro.resetBtn }) do
-                eq(frame:IsMouseMotionEnabled(), true, name .. " shows its tooltip")
-                eq(frame:IsMouseClickEnabled(), not through, name .. " leaves clicks to the game")
-            end
-            for name, frame in pairs({ sort = tile.lootSortBtn, more = tile.lootExpandBtn, close = tile.closeBtn,
-                microClose = micro.closeBtn }) do eq(frame:IsMouseClickEnabled(), true, name) end
-            eq(tile.lootBlock:IsMouseWheelEnabled(), true)
-
-            local row = tile.lootRows[1]
-            row._scripts.OnEnter(row)
-            eq(e.GameTooltip:IsOwned(row), true)
-            eq(e.GameTooltip.lines[1], row._item.link)
-            loot(row._item.id)
-            eq(e.GameTooltip:IsOwned(row), true, "a drop mid-fight keeps it open")
-            e.state.combat = false
-            e.FireEvent("PLAYER_REGEN_ENABLED")
-            eq(e.GameTooltip:IsOwned(row), true, "and so does the end of the fight")
-            eq(row:IsMouseClickEnabled(), true)
-            e.state.combat = true
-            e.FireEvent("PLAYER_REGEN_DISABLED")
-            row._scripts.OnLeave(row)
-            eq(e.GameTooltip:IsOwned(row), false, "it closes when the mouse leaves")
-
-            settle()
-            local before = names()
-            tile.lootBlock._scripts.OnMouseWheel(tile.lootBlock, -1)
-            assert(names() ~= before, "the wheel scrolls")
-            tile.lootSortBtn:Click()
-            eq(n.db.hud.lootSort, "latest")
-            tile.lootExpandBtn:Click()
-            eq(tile.lootRows[6]:IsShown(), true)
-            tile.closeBtn:Click()
-            eq(n.db.hud.shown, false)
-            eq(e.HIVEFarmHUD:IsShown(), false)
+        local e, n, tile, loot, names, settle = setup()
+        for i, id in ipairs({ 14047, 4338, 14344, 12364, 4306, 9999 }) do loot(id, i) end
+        settle()
+        n.db.hud.lockoutDisplay = "always"
+        n.SetGoldGoal(100)
+        assert(tile.lockTipHit and tile.resetBtn and tile.goalRow:IsShown())
+        e.state.combat = true
+        e.FireEvent("PLAYER_REGEN_DISABLED")
+        n.HUD.SetMode("micro")
+        local micro = find(e, "pipBox")
+        n.HUD.SetMode("compact")
+        eq(e.HIVEFarmHUD:IsMouseClickEnabled(), false)
+        for name, frame in pairs({ gph = tile.gphBlock, run = tile.runBlock, slots = tile.lockTipHit, goal = tile.goalRow,
+            reset = tile.resetBtn, row = tile.lootRows[1], microGph = micro.gphHit, microRun = micro.runHit,
+            microBags = micro.bagHit, microSlots = micro.pipBox, microReset = micro.resetBtn }) do
+            eq(frame:IsMouseMotionEnabled(), true, name .. " shows its tooltip")
+            eq(frame:IsMouseClickEnabled(), false, name .. " leaves clicks to the game")
         end
+        for name, frame in pairs({ sort = tile.lootSortBtn, more = tile.lootExpandBtn, close = tile.closeBtn,
+            microClose = micro.closeBtn }) do eq(frame:IsMouseClickEnabled(), true, name) end
+        eq(tile.lootBlock:IsMouseWheelEnabled(), true)
+
+        local row = tile.lootRows[1]
+        row._scripts.OnEnter(row)
+        eq(e.GameTooltip:IsOwned(row), true)
+        eq(e.GameTooltip.lines[1], row._item.link)
+        loot(row._item.id)
+        eq(e.GameTooltip:IsOwned(row), true, "a drop mid-fight keeps it open")
+        e.state.combat = false
+        e.FireEvent("PLAYER_REGEN_ENABLED")
+        eq(e.GameTooltip:IsOwned(row), true, "and so does the end of the fight")
+        eq(row:IsMouseClickEnabled(), true)
+        e.state.combat = true
+        e.FireEvent("PLAYER_REGEN_DISABLED")
+        row._scripts.OnLeave(row)
+        eq(e.GameTooltip:IsOwned(row), false, "it closes when the mouse leaves")
+
+        settle()
+        local before = names()
+        tile.lootBlock._scripts.OnMouseWheel(tile.lootBlock, -1)
+        assert(names() ~= before, "the wheel scrolls")
+        tile.lootSortBtn:Click()
+        eq(n.db.hud.lootSort, "latest")
+        tile.lootExpandBtn:Click()
+        eq(tile.lootRows[6]:IsShown(), true)
+        tile.closeBtn:Click()
+        eq(n.db.hud.shown, false)
+        eq(e.HIVEFarmHUD:IsShown(), false)
     end)
 
     test("The hidden rest of the loot list shows its count and value, and both parts make up all loot", function()
@@ -434,14 +431,12 @@ return function(test, eq, boot)
         settle()
         tile.lootBlock._scripts.OnMouseWheel(tile.lootBlock, -1)
         eq(names(), "Item9, Item8, Item7")
-        n.Window.Show("hud")
-        local seg = find(e, "sortSeg").sortSeg
-        seg.buttons[1]:Click()
+        tile.lootSortBtn:Click()
         eq(names(), "Item1, Item2, Item3")
         tile.lootBlock._scripts.OnMouseWheel(tile.lootBlock, -1)
         eq(tile.lootExpandBtn.lbl:GetText(), n.L.LOOT_RANGE_FMT:format(2, 4, 10) .. " · " .. n.FormatGold(55000 - 9000 - 8000 - 7000, true),
             "the value stays while scrolling")
-        seg.buttons[2]:Click()
+        tile.lootSortBtn:Click()
         eq(names(), "Item10, Item9, Item8")
         eq(tile.lootExpandBtn.lbl:GetText():find(n.L.LOOT_MORE_N:format(7), 1, true), 1)
     end)

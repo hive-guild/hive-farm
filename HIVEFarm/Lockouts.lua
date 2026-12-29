@@ -1146,7 +1146,7 @@ function Lockouts.ShowLockoutTooltip(owner)
     for i = 1, #list do
         local e = list[i]
         local leftSec, inside = Lockouts.TimeLeft(e, now)
-        local label = ("%d. %s"):format(i, e.name or "Instance")
+        local label = ("%d. %s"):format(i, e.name or L.LOCKOUTS_LABEL)
         if e.char and e.char ~= "" then label = label .. " · " .. e.char end
         local right = inside and L.VISIT_ACTIVE or L.TIP_LOCKOUT_SLOT_FREE:format(ns.FormatDuration(leftSec))
         local first = i == math.max(1, #list - CAP + 1)
@@ -1183,7 +1183,7 @@ function Lockouts.ResetTooltip(owner)
     local bodyCol = C.text2
     if not ok then
         if reason == "combat" then
-            body = L.TIP_RESET_COMBAT
+            body = L.TIP_COMBAT_LOCKED
             bodyCol = C.amber
         elseif reason == "inside" then
             body = L.TIP_RESET_INSIDE
@@ -1219,9 +1219,9 @@ function Lockouts.TriggerReset(allowCapOverride)
         if reason == "combat" then
             ns.Print(L.MSG_RESET_BLOCKED_COMBAT)
         elseif reason == "inside" then
-            ns.Print(L.MSG_RESET_BLOCKED_INSIDE)
+            ns.Print(L.TIP_RESET_INSIDE)
         elseif reason == "leader" then
-            ns.Print(L.MSG_RESET_BLOCKED_LEADER)
+            ns.Print(L.TIP_RESET_LEADER)
         elseif reason == "capped" and not nextIn then
             ns.Print(L.TIP_LOCKOUT_SERVER .. (altAtRisk(CAP) and " " .. L.MSG_ALT_RESET_RISK or ""))
         elseif reason == "capped" then

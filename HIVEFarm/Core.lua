@@ -4,7 +4,7 @@ local ADDON_NAME, ns = ...
 
 ns.NAME = ADDON_NAME or "HIVEFarm"
 ns.TITLE = "HIVE Farm"
-ns.VERSION = "1.13.0"
+ns.VERSION = "1.14.0"
 ns.FOREVER_CAP = 5
 ns.LOCKOUT_WINDOW = 3600
 ns.DEFAULT_MIN_PROFIT_PCT = 5
@@ -376,7 +376,6 @@ local DEFAULTS = {
         scale = 1.0,
         bgAlpha = 0.90,
         frameless = false,
-        clickThroughCombat = true,
         showSessionTotal = true,
         showSplit = false,       -- earnings split and gold received, also in the tooltip
         showRunTimer = true,
@@ -505,8 +504,24 @@ function ns.InitDB()
     if isExistingInstall and oldSchema < 5 then
         HIVEFarmDB.hud.showLootTicker = true
     end
-    HIVEFarmDB.schema = 5
     HIVEFarmDB.prices.priority = sanitizePriority(HIVEFarmDB.prices.priority)
+    -- Schema 6 (1.14.0): Vendor is always the final fallback in the UI. Any source
+    -- previously placed below Vendor stays disabled via its own switch instead.
+    if isExistingInstall and oldSchema < 6 then
+        local prio = HIVEFarmDB.prices.priority
+        local vendorIdx
+        for i = 1, #prio do
+            if prio[i] == "vendor" then vendorIdx = i; break end
+        end
+        if vendorIdx and vendorIdx < #prio then
+            for i = vendorIdx + 1, #prio do
+                HIVEFarmDB.prices.enabled[prio[i]] = false
+            end
+            table.remove(prio, vendorIdx)
+            prio[#prio + 1] = "vendor"
+        end
+    end
+    HIVEFarmDB.schema = 6
     HIVEFarmDB.prices.enabled.vendor = true
     if HIVEFarmDB.prices.protectTrashBoE == nil then
         HIVEFarmDB.prices.protectTrashBoE = true
@@ -849,15 +864,15 @@ function ns.HandleSlash(raw)
             return
         end
         local meta = ns.Prices.GetItemMeta(itemLink, itemID)
-        local display = itemLink or (meta and (meta.link or meta.name)) or ("Item #" .. itemID)
-        ns.Print((L.MSG_PRICE_RULE_SET or "%s · %s"):format(display, label))
+        local display = itemLink or (meta and (meta.link or meta.name)) or (L.RULE_ITEM .. " #" .. itemID)
+        ns.Print(L.MSG_PRICE_RULE_SET:format(display, label))
     elseif cmd == "stats" then
         if ns.Window then ns.Window.Show("stats") end
     elseif cmd == "lock" or cmd == "unlock" then
         if ns.db then
             ns.db.hud.locked = (cmd == "lock")
             ns.Emit("HUD_CHANGED")
-            ns.Print(ns.db.hud.locked and (L.MSG_HUD_LOCKED or "HUD locked.") or (L.MSG_HUD_UNLOCKED or "HUD unlocked."))
+            ns.Print(ns.db.hud.locked and L.MSG_HUD_LOCKED or L.MSG_HUD_UNLOCKED)
         end
     elseif cmd == "status" then
         local st = ns.Tracker and ns.Tracker.GetStats and ns.Tracker.GetStats() or {}
@@ -867,11 +882,11 @@ function ns.HandleSlash(raw)
         end
         local stateTxt
         if st.running then
-            stateTxt = "|cff9ef1c1" .. (L.STATUS_ACTIVE or "Active") .. "|r"
+            stateTxt = "|cff9ef1c1" .. L.STATUS_ACTIVE .. "|r"
         elseif st.hasData or st.autoPauseReason then
-            stateTxt = "|cfff59e24" .. (L.PAUSED or "Paused") .. "|r"
+            stateTxt = "|cfff59e24" .. L.PAUSED .. "|r"
         else
-            stateTxt = "|cffa2acbb" .. (L.READY or "Ready") .. "|r"
+            stateTxt = "|cffa2acbb" .. L.READY .. "|r"
         end
         stateTxt = "|cff949dac" .. ns.VERSION .. "|r · " .. stateTxt
         local lockStr = L.LOCKOUTS_LABEL .. " " .. ns.Lockouts.CountText(lCount, nextIn)
@@ -912,7 +927,7 @@ function ns.HandleSlash(raw)
             local sampleIcon = (_G.C_Item and type(_G.C_Item.GetItemIconByID) == "function" and _G.C_Item.GetItemIconByID(647))
                 or "Interface\\Icons\\INV_Sword_19"
             ns.HUD.ShowDropAlert({
-                name = L.BIG_DROP_SAMPLE or "Destiny",
+                name = L.BIG_DROP_SAMPLE,
                 quality = 4,
                 icon = sampleIcon,
                 qty = 1,
@@ -923,15 +938,11 @@ function ns.HandleSlash(raw)
     else
         local swap = ns.db.hud.mode == "micro" and "expand" or "collapse"
         ns.Print(L.SLASH_HELP_HEAD:format(ns.UI.TipIcon(ns.Media.Icon(swap)), ns.UI.TipIcon(ns.Media.Icon("gear"))))
-        printRaw("  " .. (L.SLASH_HELP_1 or "|cffffcf54/hf|r window · |cffffcf54/hf show / hide|r HUD · |cffffcf54/hf swap|r style"))
-        printRaw("  " .. (L.SLASH_HELP_2 or "|cffffcf54/hf start / pause / new|r session · |cffffcf54/hf status|r summary"))
-        printRaw("  " .. (L.SLASH_HELP_3 or "|cffffcf54/hf reset|r instances · |cffffcf54/hf lock / unlock|r position · |cffffcf54/hf tour|r"))
-        if L.SLASH_HELP_4 then
-            printRaw("  " .. L.SLASH_HELP_4)
-        end
-        if L.SLASH_PRICE_USAGE then
-            printRaw("  " .. L.SLASH_PRICE_USAGE)
-        end
+        printRaw("  " .. L.SLASH_HELP_1)
+        printRaw("  " .. L.SLASH_HELP_2)
+        printRaw("  " .. L.SLASH_HELP_3)
+        printRaw("  " .. L.SLASH_HELP_4)
+        printRaw("  " .. L.SLASH_PRICE_USAGE)
         printRaw("  " .. L.SLASH_GOAL_USAGE)
         printRaw("  " .. L.SLASH_GOLD)
     end

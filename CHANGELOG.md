@@ -1,73 +1,120 @@
 # Changelog
 
+## 1.14.0
+
+### English
+
+- Before you start a session, the compact tile hides the empty loot list and disabled **New** button so **Start** spans the full width.
+- Empty lists no longer show cartoon illustrations, alert icons use native WoW icons or flat HIVE glyphs, and generated dungeon portraits are replaced with native WoW icons (keeping only the five 3D boss renders).
+- Confirmation and action prompts (**Delete?**, **Sure?**, **Add to offer**, **Apply**) now use a dark fill with a thin colored border, and the Disenchant and Combine skip button now uses **›** instead of **×**.
+- Split view drops the redundant fifth gold figure, and the gold-goal tooltip is shorter.
+- On the micro bar, the 5/5 **Denied** label aligns cleanly, run recaps keep the run duration and the Sul'thraze cooldown shows `0:30` instead of `30s`.
+- First-login tour now shows one **Show HUD** button and a **Menu** link.
+- The settings tab is now **Options** and the stats heading is **Stats**. Rarely changed HUD and price controls sit under collapsible sections while keeping all saved settings, combat click-through is always on, enchanter-only switches stay hidden on other characters, **Vendor** is pinned at the bottom of price sources, and **Sessions** drops the duplicate **With waits** column.
+- The vendor review popup lets you toggle **All** or **None** per group and shows clearer selection totals like `+5s`.
+- Left-clicking or right-clicking an item in session loot opens the price menu (now with a one-click **Ignore** button), deleting an item rule offers a 5-second **Undo**, and Shift-clicking links the item in chat like everywhere else in WoW.
+- Tooltips are shorter across the addon, text mismatches in English, German and Korean are fixed, and Korean titles use proper spacing.
+- Restart WoW completely once after updating so the updated icon sheet loads cleanly. A `/reload` isn't enough for that.
+
+### Deutsch
+
+- Solange keine Session läuft, blendet die Kachel den leeren Beute-Block und das ausgegraute **Neu** aus, sodass **Start** über die volle Breite geht.
+- Leere Listen verzichten auf Deko-Illustrationen, Meldungen nutzen echte WoW-Icons oder flache HIVE-Symbole, und generierte Dungeon-Bilder sind durch echte WoW-Icons ersetzt (geblieben sind nur die fünf 3D-Boss-Renders).
+- Rückfragen und Aktionsknöpfe (**Löschen?**, **Sicher?**, **Ins Angebot**, **Setzen**) tragen jetzt eine dunkle Fläche mit feinem Rand, und der Überspringen-Knopf beim Entzaubern und Kombinieren nutzt jetzt **›** statt **×**.
+- Die Aufschlüsselung streicht den doppelten fünften Goldwert, und der Tooltip am Goldziel ist kürzer.
+- In der Micro-Leiste sitzt die 5/5-Anzeige bei abgewiesenem Eintritt bündig, der Run-Rückblick behält die Laufzeit, und der Sul'thraze-Cooldown zeigt `0:30` statt `30s`.
+- Die Tour beim ersten Login zeigt jetzt nur noch **HUD anzeigen** und einen Link zum **Menü**.
+- Der Einstellungsreiter heißt jetzt **Optionen**, die Überschrift der **Statistik** einfach **Statistik**. Seltene HUD- und Preis-Schalter liegen eingeklappt eine Ebene tiefer (alle gespeicherten Einstellungen bleiben erhalten), Durchklicken im Kampf ist immer aktiv, Verzauberer-Schalter bleiben bei anderen Berufen ausgeblendet, **Händler** steht fest unten in den Preisquellen, und unter **Sessions** fällt die doppelte Spalte **Mit Wartezeit** weg.
+- Im Prüf-Popup beim Händler wählst du Gruppen direkt mit **Alle** oder **Keine** an und siehst den Betrag klarer (etwa `+5s`).
+- Links- und Rechtsklick auf ein Item in der Session-Beute öffnen beide das Preismenü (jetzt mit **Ignorieren**-Knopf), gelöschte Item-Regeln lassen sich 5 Sekunden lang **Rückgängig** machen, und Shift-Klick verlinkt das Item wie gewohnt im Chat.
+- Tooltips im gesamten Addon sind kürzer, Textabweichungen auf Deutsch, Englisch und Koreanisch sind behoben, und koreanische Überschriften haben saubere Abstände.
+- Starte WoW nach dem Update einmal ganz neu, damit die aktualisierten Icons sauber laden. Ein `/reload` reicht dafür nicht.
+
+### 한국어
+
+- 세션을 시작하기 전에는 요약창에서 빈 전리품 영역과 비활성 **새 세션** 버튼을 숨겨 **시작** 버튼이 전체 너비를 채웁니다.
+- 빈 목록의 만화풍 그림과 알림용 클립아트를 빼고 WoW 기본 아이콘과 단색 HIVE 심볼을 쓰며, 생성형 던전 초상화를 WoW 기본 아이콘으로 교체했습니다(3D 보스 렌더 5개만 유지).
+- 확인 및 실행 버튼(삭제, 확인, 판매 목록 추가, 적용)을 어두운 바탕과 얇은 테두리로 바꾸고, 마력 추출·합치기 건너뛰기 버튼 아이콘을 **×**에서 **›**로 바꿨습니다.
+- 세부 금액 표시에서 중복된 다섯 번째 골드 수치를 빼고 골드 목표 툴팁을 줄였습니다.
+- 미니 바에서 5/5 입장 거부 표시의 정렬을 바로잡고, 회차 요약에 소요 시간을 유지하며, 술트라제 재사용 대기시간을 `30s` 대신 `0:30`으로 표시합니다.
+- 첫 접속 안내를 **HUD 표시** 버튼 하나와 **메뉴** 링크로 간소화했습니다.
+- 설정 탭 이름을 **옵션**으로, 통계 제목을 **통계**로 바꿨습니다. 자주 쓰지 않는 HUD 및 가격 설정은 접이식 항목으로 옮겼고(저장된 설정은 그대로 유지), 전투 중 클릭 통과는 항상 켜져 있으며, 마법부여가 없는 캐릭터에게는 마력 추출 전용 스위치를 숨기고, 가격 출처 맨 아래에 **상점**을 고정했으며 **세션** 목록의 중복된 **대기 포함** 열을 제거했습니다.
+- 상점 판매 검토 팝업에 묶음별 전체 선택/해제 버튼과 더 알아보기 쉬운 합계 표시(`+5s` 등)를 추가했습니다.
+- 세션 전리품 목록에서 아이템을 좌클릭하거나 우클릭하면 가격 메뉴가 열리고(**제외** 버튼 추가), 삭제한 아이템 규칙은 5초 동안 **실행 취소**할 수 있으며, Shift+클릭은 WoW 기본 동작대로 채팅창에 아이템을 링크합니다.
+- 애드온 전반의 툴팁을 줄이고 영어, 독일어, 한국어 문구 불일치와 한국어 제목의 띄어쓰기를 수정했습니다.
+- 변경된 아이콘 시트가 제대로 불러와지도록 업데이트 후 WoW를 한 번 완전히 종료한 뒤 다시 실행해 주세요. `/reload`만으로는 적용되지 않습니다.
+
 ## 1.13.0
 
 ### English
 
-- **Reset while you’re offline** — Log out in a dungeon, reset it from your second account and HIVE Farm counts the new visit when you log back in. It does that by itself if the group leader runs HIVE Farm 1.13.0 or later too. Otherwise it asks you, as long as the group leader is online and outside the dungeon.
+- If you log out inside a dungeon and reset it on a second account, HIVE Farm counts the new visit when you log back in. This happens automatically if the group leader runs 1.13.0 or later; otherwise Farm asks once while the leader is online outside the dungeon.
 
 ### Deutsch
 
-- **Reset, während du offline bist** — Logg im Dungeon aus, setz ihn mit deinem zweiten Account zurück, und HIVE Farm zählt beim Einloggen den neuen Besuch mit. Das geht von selbst, wenn auch der Gruppenleiter HIVE Farm ab 1.13.0 nutzt. Sonst fragt Farm kurz nach, solange der Gruppenleiter online und außerhalb des Dungeons ist.
+- Loggst du im Dungeon aus und setzt über einen zweiten Account zurück, zählt HIVE Farm den neuen Besuch beim Einloggen mit. Nutzt der Gruppenleiter auch 1.13.0 oder neuer, passiert das automatisch; sonst fragt Farm kurz nach, solange der Gruppenleiter online und außerhalb des Dungeons ist.
 
 ### 한국어
 
-- **접속 종료 중 초기화** — 인던 안에서 접속을 끊고 두 번째 계정으로 초기화해도, 다시 접속하면 HIVE Farm이 새 입장을 집계합니다. 파티장도 HIVE Farm 1.13.0 이상을 사용하면 자동으로 처리됩니다. 그렇지 않으면 파티장이 접속 중이고 인던 밖에 있을 때 한 번 물어봅니다.
+- 인던 안에서 접속을 끊고 두 번째 계정으로 초기화해도 다시 접속하면 HIVE Farm이 새 입장을 집계합니다. 파티장도 1.13.0 이상을 쓰면 자동으로 처리되고, 아니면 파티장이 인던 밖에 접속해 있을 때 한 번 물어봅니다.
 
 ## 1.12.0
 
 ### English
 
-- **Zul’Farrak** — With HIVE Guild Tools 0.12.0 or later, you can share your gold, time, runs and best full hour with your guild. Sharing is off by default in 0.12.0 to 0.13.3 and on by default from 0.13.4. You’ll find the switch under **Guild → Rankings → Die Mine**.
-- The first time you share, Farm checks the last 20 saved runs across all characters and dungeons. Only complete Zul’Farrak runs that belong to this character count. Your best hour starts with new runs.
-- Restart WoW once after updating so the new files load.
+- With HIVE Guild Tools 0.12.0 or later, you can share your Zul'Farrak gold, time, runs and best hour under **Guild → Rankings → Die Mine** (on by default from Guild Tools 0.13.4).
+- First sync checks your last 20 saved runs and counts only complete Zul'Farrak runs from this character; your best hour starts fresh.
+- Restart WoW completely once after updating so the new files load.
 
 ### Deutsch
 
-- **Zul’Farrak** — Mit HIVE Guild Tools ab 0.12.0 kannst du Gold, Farmzeit, Runs und deine beste volle Stunde mit der Gilde teilen. Von 0.12.0 bis 0.13.3 ist das Teilen anfangs aus, ab 0.13.4 standardmäßig an. Du findest den Schalter unter **Guild → Rankings → Die Mine**.
-- Beim ersten Teilen prüft Farm die letzten 20 gespeicherten Runs aller Charaktere und Instanzen. Nur vollständige ZF-Runs, die eindeutig diesem Charakter gehören, zählen mit. Deine beste Stunde wird erst ab den neuen Runs gemessen.
-- Starte WoW nach dem Update einmal komplett neu, damit die neuen Dateien geladen werden.
+- Mit HIVE Guild Tools ab 0.12.0 kannst du Gold, Farmzeit, Runs und deine beste Stunde in Zul'Farrak unter **Guild → Rankings → Die Mine** teilen (ab 0.13.4 standardmäßig an).
+- Beim ersten Teilen prüft Farm die letzten 20 gespeicherten Runs und zählt nur vollständige Zul'Farrak-Runs dieses Charakters; die beste Stunde startet neu.
+- Starte WoW nach dem Update einmal komplett neu, damit die neuen Dateien laden.
 
 ### 한국어
 
-- **줄파락** — HIVE Guild Tools 0.12.0 이상에서 획득한 골드, 파밍 시간, 공략 횟수와 한 시간 최고 기록을 길드원과 공유할 수 있습니다. 공유 기본 설정은 0.12.0~0.13.3에서는 꺼짐, 0.13.4부터는 켜짐입니다. 설정은 **Guild → Rankings → Die Mine**에 있습니다.
-- 처음 공유할 때 모든 캐릭터와 던전의 최근 기록 20개를 확인합니다. 현재 캐릭터의 줄파락 기록 중 처음부터 끝까지 측정한 것만 반영합니다. 한 시간 최고 기록은 공유를 시작한 뒤 새로 측정합니다.
-- 새 파일을 불러오려면 업데이트 후 WoW를 완전히 종료한 다음 다시 실행하세요.
+- HIVE Guild Tools 0.12.0 이상에서 줄파락 골드, 파밍 시간, 회차, 한 시간 최고 기록을 **Guild → Rankings → Die Mine**에서 공유할 수 있습니다(0.13.4부터 기본 켜짐).
+- 처음 공유할 때 최근 기록 20개 중 현재 캐릭터의 완료된 줄파락 기록만 반영하며, 한 시간 최고 기록은 새로 측정합니다.
+- 새 파일을 불러오려면 업데이트 후 WoW를 완전히 종료한 뒤 다시 실행하세요.
 
 ## 1.11.0
 
 ### English
 
-- **HUD and window** — Both have a clearer layout. Text is sharper and lines up with the icons next to it, and icons stay sharp at any UI size. **Start** and **Resume** swap the red for a calm button with a green play icon and a thin green edge. On the compact tile with a background, a thin line under the header is green while you farm and orange when you’re paused.
-- **Runs** — On the tile, your time and the gap to your best sit on one line, with a bar in between if the background is on. Your best time gets a trophy, and it grows for a few seconds when you beat it. The micro bar shows your best too when there’s room.
-- **Stats** — Before there are enough runs to compare routes, you see your first visits one by one. Bars help you compare the rates, and **Safe gold only** leaves estimates out of spots and routes.
-- **Item rules** — Type your own price and you’ll see what it adds up to for the items you haven’t sold yet. Drag an item from your bags onto the list and check its icon and name before you drop it.
-- **First login** — Try both HUDs with a sample run in Scholomance. Your own session stays as it is.
-- **Long lists** — Right-click a page arrow to jump to the start or end. If you’ve scrolled down your loot, new drops no longer shift what you’re reading.
-- **Fixes** — A click no longer lands on a different row when the list moves under your mouse, and the vendor button ignores a click you started before hitting **New**. With consumable costs on, a used potion now counts even when WoW is late with the item data.
-- **After updating** — Restart WoW completely once so the new icons and fonts load. A `/reload` isn’t enough for that.
+- Text and icons stay sharp at any UI scale, and text lines up with the icons beside it across the HUD and window.
+- **Start** and **Resume** are now calm buttons with a green play icon and thin border instead of red, and a thin line under the compact header shows active (green) or paused (orange).
+- On the tile, run time and the gap to your best share one line with a progress bar and a trophy for your best time.
+- **Stats** now lists your first visits before enough runs exist to compare routes, adds comparison bars and lets you filter to **Safe gold only**.
+- Custom item prices preview the total for your unsold stack, and dragging an item onto the list shows its icon and name before you drop it.
+- First login lets you try both HUD layouts in a sample Scholomance run without changing your session.
+- Right-click page arrows to jump to the start or end, and scrolling down your loot list holds your spot when new drops arrive.
+- Fixed misclicks when a list shifts under the cursor, stale vendor clicks across **New**, and delayed potion costs.
+- Restart WoW completely once so the new icons and fonts load. A `/reload` isn't enough for that.
 
 ### Deutsch
 
-- **HUD und Fenster** — Beide sind neu und klarer aufgeteilt. Die Schrift ist schärfer und sitzt auf einer Höhe mit den Symbolen daneben, und die bleiben bei jeder UI-Größe scharf. **Start** und **Weiter** sind nicht mehr rot, sondern ruhig, mit grünem Play-Symbol und feinem grünem Rand. Auf der Kachel mit Hintergrund ist die feine Linie unter dem Kopf grün, solange du farmst, und orange bei Pause.
-- **Runs** — Auf der Kachel stehen Zeit und Abstand zur Bestzeit in einer Zeile, mit Hintergrund liegt dazwischen noch ein Fortschrittsbalken. Deine Bestzeit hat einen Pokal, und wenn du sie schlägst, wird er kurz größer. Ist Platz, zeigt auch die Micro-Leiste deine Bestzeit.
-- **Statistik** — Solange es für den Routenvergleich noch nicht reicht, siehst du deine ersten Besuche einzeln. Balken helfen dir beim Vergleichen der Raten, und **Nur sicheres Gold** blendet bei Spots und Routen die Schätzungen aus.
-- **Item-Regeln** — Gibst du einen eigenen Preis ein, siehst du, was er für die noch unverkauften Stücke ausmacht. Ziehst du ein Item aus der Tasche auf die Liste, siehst du Icon und Name, bevor du es ablegst.
-- **Erster Login** — Probier beide HUDs mit einem Beispielrun in Scholomance aus. Deine Session bleibt dabei unverändert.
-- **Lange Listen** — Ein Rechtsklick auf einen Seitenpfeil springt an den Anfang oder ans Ende. Hast du in der Beute nach unten gescrollt, bleibst du jetzt an derselben Stelle, auch wenn neue Drops dazukommen.
-- **Behoben** — Verschiebt sich eine Liste unter der Maus, trifft dein Klick nicht mehr eine andere Zeile. Der Händlerknopf ignoriert einen Klick, den du vor **Neu** begonnen hast. Ziehst du Verbrauch ab, zählt ein genutzter Trank jetzt auch dann, wenn WoW die Itemdaten erst später liefert.
-- **Nach dem Update** — Starte WoW einmal ganz neu, damit die neuen Symbole und Schriften geladen werden. Ein `/reload` reicht dafür nicht.
+- Schrift und Icons bleiben bei jeder UI-Größe scharf und sitzen in HUD und Fenster auf einer Höhe.
+- **Start** und **Weiter** sind nicht mehr rot, sondern ruhig mit grünem Play-Symbol und feinem Rand; eine dünne Linie unter dem Kopf der Kachel zeigt aktiv (grün) oder pausiert (orange).
+- Auf der Kachel stehen Laufzeit und Abstand zur Bestzeit jetzt in einer Zeile mit Fortschrittsbalken und Pokal.
+- **Statistik** zeigt erste Besuche einzeln, vergleicht Raten mit Balken und blendet mit **Nur sicheres Gold** Schätzungen aus.
+- Eigene Item-Preise zeigen sofort den Gesamtwert deiner unverkauften Stücke, und beim Ziehen aus der Tasche siehst du Icon und Name vor dem Ablegen.
+- Beim ersten Login kannst du beide HUDs in einem Scholomance-Beispiel ausprobieren, ohne deine Session zu ändern.
+- Ein Rechtsklick auf Seitenpfeile springt an Anfang oder Ende, und beim Scrollen in der Beuteliste bleibst du bei neuen Drops an derselben Stelle.
+- Behoben sind Fehlklicks bei springenden Listen, hängende Händlerklicks nach **Neu** und verspätete Trankkosten.
+- Starte WoW einmal ganz neu, damit die neuen Icons und Schriften laden. Ein `/reload` reicht dafür nicht.
 
 ### 한국어
 
-- **HUD와 창** — 화면 구성이 더 보기 쉬워졌습니다. 글자가 더 선명해지고 옆의 아이콘과 높이가 맞으며, 아이콘은 어떤 UI 크기에서도 선명합니다. **시작**과 **재개** 버튼은 빨간색 대신 차분한 바탕에 초록색 재생 아이콘과 가는 초록색 테두리로 바뀌었습니다. 배경이 있는 요약창에서는 상단 아래의 가는 선이 파밍 중에는 초록색, 일시 정지 중에는 주황색으로 표시됩니다.
-- **회차** — 요약창에서는 소요 시간이 최고 기록과의 차이와 함께 한 줄에 보이고, 배경을 켜면 그 사이에 진행 막대도 나타납니다. 최고 기록에는 트로피가 붙으며, 기록을 깨면 몇 초 동안 커집니다. 미니 바에도 자리가 있으면 최고 기록이 표시됩니다.
-- **통계** — 경로를 비교할 만큼 기록이 쌓이기 전에도 첫 방문들을 하나씩 볼 수 있습니다. 막대로 수익률을 쉽게 비교할 수 있고, **확정액만**을 고르면 장소와 경로에서 예상액이 빠집니다.
-- **아이템 규칙** — 사용자 지정 가격을 입력하면 아직 팔지 않은 수량의 합계를 미리 보여 줍니다. 가방의 아이템을 목록으로 끌어오면 내려놓기 전에 아이콘과 이름을 확인할 수 있습니다.
-- **첫 접속** — 스칼로맨스 예시 회차로 두 가지 HUD를 미리 써 볼 수 있습니다. 진행 중인 세션은 그대로 유지됩니다.
-- **긴 목록** — 페이지 화살표를 우클릭하면 처음이나 끝으로 바로 이동합니다. 전리품 목록을 내려 보는 동안 새 아이템이 들어와도 보던 위치가 유지됩니다.
-- **수정** — 목록이 움직이는 순간에 클릭해도 다른 줄이 눌리지 않고, **새 세션**을 누르기 전에 시작한 상점 판매 버튼 클릭은 무시됩니다. 소모품 비용을 차감할 때, WoW가 아이템 정보를 늦게 보내도 사용한 물약이 비용에 반영됩니다.
-- **업데이트 후** — 새 아이콘과 글꼴을 불러오려면 WoW를 한 번 완전히 종료한 뒤 다시 실행해 주세요. `/reload`만으로는 적용되지 않습니다.
+- 어떤 UI 크기에서도 글자와 아이콘이 선명하게 유지되고, HUD와 창에서 글자와 아이콘 높이가 맞습니다.
+- **시작**과 **재개** 버튼은 빨간색 대신 차분한 바탕에 초록색 재생 아이콘과 얇은 테두리로 바뀌었고, 요약창 상단 아래 가는 선이 진행 중(초록)과 일시 정지(주황)를 표시합니다.
+- 요약창에서 회차 시간과 최고 기록 차이가 진행 막대 및 트로피와 함께 한 줄에 표시됩니다.
+- **통계**에서 경로 비교 전 첫 방문들을 하나씩 보여 주고, 비교 막대와 **확정액만** 필터를 추가했습니다.
+- 사용자 지정 가격을 입력하면 팔지 않은 수량의 합계를 미리 보여 주며, 가방에서 아이템을 끌어올 때 놓기 전에 아이콘과 이름을 확인할 수 있습니다.
+- 첫 접속 시 스칼로맨스 예시 회차로 두 HUD를 미리 써 볼 수 있고, 진행 중인 세션은 바뀌지 않습니다.
+- 페이지 화살표를 우클릭하면 처음이나 끝으로 이동하며, 전리품 목록을 내려 보는 중 새 아이템이 들어와도 위치가 유지됩니다.
+- 목록이 움직일 때 다른 줄이 눌리는 문제, **새 세션** 전에 시작한 상점 판매 클릭, 아이템 정보 지연 시 물약 비용 누락을 수정했습니다.
+- 새 아이콘과 글꼴을 불러오려면 WoW를 한 번 완전히 종료한 뒤 다시 실행해 주세요. `/reload`만으로는 적용되지 않습니다.
 
 ## 1.10.3
 

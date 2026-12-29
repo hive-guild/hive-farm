@@ -98,7 +98,7 @@ function view.buildMicro(parent)
         HUD.SwapMode()
     end, true)
     f.swapBtn:SetPoint("RIGHT", f.winBtn, "LEFT", -2, 0)
-    wireTip(f.swapBtn, L.MODE_COMPACT, L.TIP_SWAP_TO_COMPACT)
+    wireTip(f.swapBtn, L.MODE_COMPACT, L.TIP_SWAP_TO_MICRO)
 
     -- Row 2 (only shown in instances / with lockouts or low bags): Run Timer + Low Bags | Pips + x/5 + Reset
     f.row2 = CreateFrame("Frame", nil, f)
@@ -278,23 +278,25 @@ function view.layoutMicro(f, stats, run, lockCount, nextFreeIn, now, sameRun, sa
 
     UI.StylePlayback(f.playBtn, stats.running, stats.hasData or stats.autoPauseReason, fl, true)
 
+    local readyState = not isLiveOrData and not stats.autoPauseReason
     local gphKey = UI.GphDisplayKey(shownGph)
-    local gphStr = stats.elapsed < 60 and UI.TickDuration(stats.elapsed, false) or UI.TickGPH(shownGph, gphKey)
+    local gphStr = readyState and L.READY
+        or (stats.elapsed < 60 and UI.TickDuration(stats.elapsed, false) or UI.TickGPH(shownGph, gphKey))
     -- Seven figures would push the total out of the bar.
-    local gphSize = #gphStr > 8 and 13 or 16
+    local gphSize = (readyState and 14) or (#gphStr > 8 and 13 or 16)
     if f._gphSize ~= gphSize or f._gphFl ~= fl then
         f._gphSize, f._gphFl = gphSize, fl
-        UI.SetFloatingLegibility(f.gph, fl, gphSize, "num")
+        UI.SetFloatingLegibility(f.gph, fl, gphSize, readyState and "strong" or "num")
     end
     f.gph:SetText(gphStr)
-    f.gphUnit:SetText(stats.elapsed < 60 and "" or L.GPH_UNIT_SHORT .. (stats.ahEstCopper > 0 and "*" or ""))
+    f.gphUnit:SetText((readyState or stats.elapsed < 60) and "" or L.GPH_UNIT_SHORT .. (stats.ahEstCopper > 0 and "*" or ""))
     local gphCol
     if isLiveOrData then
         gphCol = shownGph ~= 0 and UI.MoneyColorNum(shownGph, true) or (fl and C.text2 or C.textDim)
         f.gph:SetTextColor(gphCol[1], gphCol[2], gphCol[3], 1)
         f.gphUnit:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
     else
-        gphCol = fl and C.text2 or C.textDim
+        gphCol = fl and C.text or (readyState and C.text2 or C.textDim)
         f.gph:SetTextColor(gphCol[1], gphCol[2], gphCol[3], 1)
         f.gphUnit:SetTextColor(gphCol[1], gphCol[2], gphCol[3], 1)
     end
@@ -366,14 +368,14 @@ function view.layoutMicro(f, stats, run, lockCount, nextFreeIn, now, sameRun, sa
             f.runFs:ClearAllPoints()
             f.runFs:SetPoint("LEFT", f.runIco, "RIGHT", 5, 0)
             local recap = last and ns.RunReview.Amount(last)
-            if best then
+            if last then
                 local duration = ns.FormatDuration(last.duration)
                 ns.Media.SetText(f.runFs, duration .. " · " .. recap)
                 if measureTextW(f.runFs) > (lowBags and 98 or 144) then ns.Media.SetText(f.runFs, duration) end
             else
-                f.runFs:SetText(recap or UI.TickDuration(run.elapsed, false))
+                f.runFs:SetText(UI.TickDuration(run.elapsed, false))
             end
-            local rc = best and C.gold or (last and UI.MoneyColor(last.copper, true) or (run.paused and C.amber or C.text))
+            local rc = best and C.gold or (last and C.text or (run.paused and C.amber or C.text))
             f.runFs:SetTextColor(rc[1], rc[2], rc[3], 1)
             runSlotW = measureTextW(f.runFs, 40)
             if not last then
@@ -416,26 +418,38 @@ function view.layoutMicro(f, stats, run, lockCount, nextFreeIn, now, sameRun, sa
 
         f.pipBox:SetShown(showInst)
         local rightW = 8
-        if showInst and sameCount and f._resetShown == showReset
+        local soloLock = showInst and not showRun and not lowBags
+        if showInst and sameCount and f._resetShown == showReset and f._soloLock == soloLock
             and (lockCount < CAP or hudCache.lockNextSec == nextFreeIn) then
             rightW = f._lockWidth
         elseif showInst then
             updatePips(f.pips, lockCount, fl)
             local full = lockCount >= CAP
-            f.lockTxt:SetText(ns.Lockouts.StartText(lockCount, nextFreeIn, true))
+            local txt = ns.Lockouts.StartText(lockCount, nextFreeIn, true)
+            if full and not nextFreeIn then
+                txt = ("%d/%d · %s"):format(lockCount, CAP, txt)
+            end
+            f.lockTxt:SetText(txt)
             local lc = lockCount >= CAP and C.emberRim or (lockCount == CAP - 1 and C.amber or C.text2)
             f.lockTxt:SetTextColor(lc[1], lc[2], lc[3], 1)
             local pipW = math.max(80, (full and 0 or CAP * 11 + 4) + measureTextW(f.lockTxt, 22))
             f.pipBox:SetWidth(pipW)
             f.pipBox:ClearAllPoints()
-            if showReset then
+            f.lockTxt:ClearAllPoints()
+            if soloLock and full then
+                f.lockTxt:SetPoint("LEFT", f.pipBox, "LEFT", 0, 0)
+                f.pipBox:SetPoint("LEFT", f.row2, "LEFT", 8, 0)
+                rightW = (showReset and 32 or 8) + pipW
+            elseif showReset then
+                f.lockTxt:SetPoint("RIGHT", f.pipBox, "RIGHT", 0, 0)
                 f.pipBox:SetPoint("RIGHT", f.resetBtn, "LEFT", -6, 0)
                 rightW = 6 + 20 + 6 + pipW
             else
+                f.lockTxt:SetPoint("RIGHT", f.pipBox, "RIGHT", 0, 0)
                 f.pipBox:SetPoint("RIGHT", f.row2, "RIGHT", -8, 0)
                 rightW = 8 + pipW
             end
-            f._lockWidth, f._resetShown = rightW, showReset
+            f._lockWidth, f._resetShown, f._soloLock = rightW, showReset, soloLock
         end
         row2MinW = leftW + 12 + rightW
     end

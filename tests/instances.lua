@@ -50,7 +50,7 @@ return function(test, eq, boot)
         eq(tex._texture, "model:10729")
         eq(renders, 1)
         n.Media.SetZone(tex, "Scholomance", 289)
-        eq(tex._texture, prefix .. "scholomance")
+        eq(tex._texture, 133728)
         n.Media.SetZone(tex, "Excavation Site", 2998)
         eq(tex._texture, 134708)
         n.Media.SetZone(tex, "Hall of Thanes", 3065)
@@ -63,8 +63,7 @@ return function(test, eq, boot)
             if path == 236406 then return false end
             return set(self, path, ...)
         end
-        n.Media.SetZone(tex, "Zul'Farrak", 209)
-        eq(tex._texture, prefix .. "zul-farrak")
+        eq(n.Media.SetZone(tex, "Zul'Farrak", 209), false)
         e.SetPortraitTextureFromCreatureDisplayID = nil
         n.Media.SetZone(tex, "Stratholme", 329)
         eq(tex._texture, prefix .. "stratholme")
@@ -86,7 +85,7 @@ return function(test, eq, boot)
                 local micro = mode == "micro"
                 local demo = micro and tour.demoMicro or tour.demoCompact
                 eq(demo:IsShown(), true)
-                eq(demo.runIcon:GetTexture(), native and "model:11070" or prefix .. "scholomance")
+                eq(demo.runIcon:GetTexture(), native and "model:11070" or 133728)
                 eq(demo.runTime:GetText(), "09:42")
                 local point, timer, edge, gap, y = demo.runIcon:GetPoint()
                 eq(point, "RIGHT")

@@ -162,14 +162,13 @@ return function(test, eq, boot)
         end
     end)
 
-    test("Session tiles read received plus unsold less costs as the net value", function()
+    test("Session tiles keep received, net and costs aligned and show the short received subtitle", function()
         for _, locale in ipairs({ "deDE", "enUS" }) do
             local e, n = boot({ locale = locale })
             n.db.prices.deductConsumables = true
             n.Tracker.StartSession()
             n.Window.Show("session")
             local p = find(e, "slotRows")
-            local prefix = n.L.GOLD_UNSOLD_SHORT:format("")
             for i, case in ipairs(CASES) do
                 set(n, unpack(case))
                 local net = p.kpis[2]:GetText():gsub("%*", "")
@@ -178,9 +177,12 @@ return function(test, eq, boot)
                     costs = copper(named)
                     if costs < 10000 and not net:find("[sc]") then costs = 0 end
                 end
-                local unsold = p.kpis[3].sub:GetText():gsub("%*", ""):sub(#prefix + 1)
-                eq(copper(p.kpis[3]:GetText()) + copper(unsold) - costs, copper(net), ("%s case %d: %s + %s, %s = %s"):format(
-                    locale, i, p.kpis[3]:GetText(), unsold, p.kpis[2].sub:GetText(), net))
+                local st = n.Tracker.GetStats()
+                eq(st.receivedCopper + st.unsoldCopper - st.deductedCosts, st.net, locale .. " exact case " .. i)
+                eq(p.kpis[3].sub:GetText(), st.receivedCopper > 0 and n.L.KPI_RECEIVED_SUB or "", locale .. " case " .. i)
+                local _, _, unsold, _, precision = n.UI.FitTiles(st.receivedCopper, st.unsoldCopper, st.deductedCosts, math.abs(st.net) >= 1000000)
+                eq(copper(p.kpis[3]:GetText()) + copper(n.UI.PartText(unsold, precision)) - costs, copper(net), ("%s case %d: %s + %s - %d = %s"):format(
+                    locale, i, p.kpis[3]:GetText(), n.UI.PartText(unsold, precision), costs, net))
             end
         end
     end)

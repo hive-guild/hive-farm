@@ -22,6 +22,52 @@ local SOURCE_NAMES = {
     vendor = "SRC_VENDOR",
 }
 
+local function isEnchanter()
+    return ns.Disenchant and ns.Disenchant.IsEnchanter and ns.Disenchant.IsEnchanter() or false
+end
+
+local function expanderButton(parent, width, onClick)
+    local b = CreateFrame("Button", nil, parent)
+    b:SetSize(width, 28)
+    if b.RegisterForClicks then b:RegisterForClicks("LeftButtonUp") end
+    b.bg = b:CreateTexture(nil, "BACKGROUND")
+    b.bg:SetAllPoints(b)
+    UI.SetColor(b.bg, C.stone, 1)
+    b.border = UI.Border(b, C.edge, 0.75)
+
+    b.ico = UI.Unsnap(b:CreateTexture(nil, "ARTWORK"))
+    b.ico:SetSize(14, 14)
+    b.ico:SetPoint("LEFT", 10, 0)
+    ns.Media.SetIcon(b.ico, "chevron-right")
+    UI.Tint(b.ico, C.text2)
+
+    b.fs = UI.Text(b, 13, C.text2, "strong")
+    b.fs:SetPoint("LEFT", b.ico, "RIGHT", 7, 0)
+    b.fs:SetPoint("RIGHT", -10, 0)
+    b.fs:SetJustifyH("LEFT")
+    b.fs:SetWordWrap(false)
+
+    function b:SetState(open, text)
+        ns.Media.SetIcon(self.ico, open and "chevron-down" or "chevron-right")
+        ns.Media.SetText(self.fs, text)
+    end
+
+    b:SetScript("OnEnter", function(self)
+        UI.SetColor(self.bg, C.stone2, 1)
+        self.border:SetColor(C.edge2, 0.90)
+        self.fs:SetTextColor(C.white[1], C.white[2], C.white[3], 1)
+        UI.Tint(self.ico, C.white)
+    end)
+    b:SetScript("OnLeave", function(self)
+        UI.SetColor(self.bg, C.stone, 1)
+        self.border:SetColor(C.edge, 0.75)
+        self.fs:SetTextColor(C.text2[1], C.text2[2], C.text2[3], 1)
+        UI.Tint(self.ico, C.text2)
+    end)
+    b:SetScript("OnClick", onClick)
+    return b
+end
+
 function Window.Pages.prices(parent)
     local L = ns.L
     local p = CreateFrame("Frame", nil, parent)
@@ -58,9 +104,9 @@ function Window.Pages.prices(parent)
     local LX, LW = SET_LX, SET_LW
     local RX, RW = SET_RX, SET_RW
 
-    -- Left: the installed sources in the order they are asked. What is not installed takes one line below.
+    -- Left: installed auction sources in priority order, with Vendor pinned as the final fallback.
     local ROW_H = 30
-    local srcCount = 1
+    local srcCount, movableCount = 1, 0
     local srcBox = CreateFrame("Frame", nil, sView)
     srcBox:SetPoint("TOPLEFT", LX, -PAGE_Y - 20)
     srcBox:SetSize(LW, ROW_H)
@@ -70,8 +116,8 @@ function Window.Pages.prices(parent)
     srcHead:SetPoint("BOTTOMLEFT", srcBox, "TOPLEFT", 0, 6)
 
     local dragFrom, dragTarget = nil, nil
-
     local dragGhost, dropLine
+
     local function buildDragPreview()
         dropLine = srcBox:CreateTexture(nil, "OVERLAY")
         dropLine:SetSize(LW, 2)
@@ -92,7 +138,7 @@ function Window.Pages.prices(parent)
     end
 
     local function updateDragPreview(cursorY)
-        if not dragFrom then return end
+        if not dragFrom or movableCount < 2 then return end
         local topY = (srcBox.GetTop and srcBox:GetTop()) or nil
         local relY
         if ns.PlainNum(cursorY) and ns.PlainNum(topY) and topY > 0 then
@@ -100,11 +146,11 @@ function Window.Pages.prices(parent)
         else
             relY = (dragFrom - 0.5) * ROW_H
         end
-        local clampedY = math.max(0, math.min((srcCount - 1) * ROW_H, relY - ROW_H / 2))
+        local clampedY = math.max(0, math.min((movableCount - 1) * ROW_H, relY - ROW_H / 2))
         dragGhost:ClearAllPoints()
         dragGhost:SetPoint("TOPLEFT", srcBox, "TOPLEFT", 0, -math.floor(clampedY + 0.5))
 
-        local target = math.max(1, math.min(srcCount, math.floor(relY / ROW_H) + 1))
+        local target = math.max(1, math.min(movableCount, math.floor(relY / ROW_H) + 1))
         dragTarget = target
         if target ~= dragFrom then
             dropLine:ClearAllPoints()
@@ -115,20 +161,20 @@ function Window.Pages.prices(parent)
         end
     end
 
-    -- Rows count only what is installed. The saved order keeps the others in place.
+    -- Rows count only what is installed. Vendor stays pinned as the last fallback.
     local function moveSource(from, to)
         local a, b = p.srcRows[from], p.srcRows[to]
-        if from == to or to < 1 or to > srcCount or not a or not b then return end
+        if from == to or from < 1 or from > movableCount or to < 1 or to > movableCount or not a or not b then return end
         ns.Prices.MovePriorityTo(a._prio, b._prio)
     end
 
     local function cancelDrag()
         if not dragFrom then return end
-        p.srcRows[dragFrom]:SetAlpha(1)
+        if p.srcRows[dragFrom] then p.srcRows[dragFrom]:SetAlpha(1) end
         dragFrom, dragTarget = nil, nil
         p:SetScript("OnUpdate", nil)
-        dragGhost:Hide()
-        dropLine:Hide()
+        if dragGhost then dragGhost:Hide() end
+        if dropLine then dropLine:Hide() end
     end
 
     local function finishDrag()
@@ -157,7 +203,7 @@ function Window.Pages.prices(parent)
 
     local function startDrag(idx)
         local r = p.srcRows[idx]
-        if not r or not r._key then return end
+        if not r or not r._key or r._key == "vendor" or movableCount < 2 then return end
         if not dragGhost then buildDragPreview() end
         dragFrom = idx
         dragTarget = idx
@@ -205,12 +251,12 @@ function Window.Pages.prices(parent)
         r.name:SetJustifyH("LEFT")
         r.name:SetWordWrap(false)
 
-        -- Keep the click alternative visible, even before the first drag.
         local function hover(on)
+            local movable = r._key ~= nil and r._key ~= "vendor"
             UI.Tint(r.grip, on and C.text2 or C.textDim)
-            UI.SetColor(r.bg, C.stone2, on and not dragFrom and 0.55 or 0)
-            r.upBtn:SetAlpha(on and 1 or 0.80)
-            r.downBtn:SetAlpha(on and 1 or 0.80)
+            UI.SetColor(r.bg, C.stone2, on and movable and not dragFrom and 0.55 or 0)
+            r.upBtn:SetAlpha(on and movable and 1 or 0)
+            r.downBtn:SetAlpha(on and movable and 1 or 0)
         end
         local function enter(self)
             hover(true)
@@ -219,7 +265,7 @@ function Window.Pages.prices(parent)
             tip:SetOwner(self, UI.TipAnchor(self))
             tip:ClearLines()
             UI.TipHeader(tip, r.name:GetText(), C.gold)
-            local hint = r._belowVendor and L.PRICE_BELOW_VENDOR or r._key == "vendor" and L.PRICE_VENDOR_HINT or L.PRICE_HINT
+            local hint = r._key == "vendor" and L.PRICE_VENDOR_FALLBACK or L.PRICE_HINT
             tip:AddLine(hint, C.text2[1], C.text2[2], C.text2[3], true)
             tip:Show()
         end
@@ -250,9 +296,7 @@ function Window.Pages.prices(parent)
                 end
             end, srcBox)
         sw:SetPoint("RIGHT", -UI.BOX_PAD, 0)
-        sw:HookScript("OnEnter", function(self)
-            if r._belowVendor then enter(self) else hover(true) end
-        end)
+        sw:HookScript("OnEnter", function() hover(true) end)
         sw:HookScript("OnLeave", leave)
         r.onBtn = sw
         r.downBtn:SetPoint("RIGHT", -UI.BOX_PAD - 38, 0)
@@ -263,19 +307,7 @@ function Window.Pages.prices(parent)
         return r
     end
 
-    local expanded = false
-    p.missingBtn = UI.ActionButton(sView, 184, 24, "chevron-down", "", "ghost", function()
-        expanded = not expanded
-        p:Refresh()
-    end)
-    p.missingBtn:SetPoint("TOPLEFT", srcBox, "BOTTOMLEFT", 0, -6)
-    p.missing = UI.Text(sView, 12, C.text3, "body")
-    p.missing:SetPoint("TOPLEFT", p.missingBtn, "BOTTOMLEFT", 0, -5)
-    p.missing:SetWidth(LW)
-    p.missing:SetJustifyH("LEFT")
-    p.missing:SetWordWrap(true)
-
-    -- Only offer a TSM price while the search can reach it.
+    -- Only offer TSM pricing while TSM is active.
     local tsmLbl = UI.Caption(sView, L.OPT_TSM_SOURCE)
     p.tsmLbl = tsmLbl
     p.tsmHint = UI.Text(sView, 12, C.amber, "body")
@@ -287,7 +319,6 @@ function Window.Pages.prices(parent)
         { value = "DBMinBuyout",     label = "MinBuyout",  tipKey = "TIP_TSM_MINBUYOUT" },
         { value = "DBMarket",        label = "DBMarket",   tipKey = "TIP_TSM_MARKET" },
         { value = "DBRegionSaleAvg", label = "RegionSale", tipKey = "TIP_TSM_REGION" },
-        { value = "AHDBMinBuyout",   label = "AHDBMin",    tipKey = "TIP_TSM_AHDB" },
     }
     p.tsmSeg = UI.Segmented(sView, LW, 28, tsmOptions, function() return ns.db.prices.tsmSource end, function(v)
         ns.db.prices.tsmSource = v
@@ -313,15 +344,8 @@ function Window.Pages.prices(parent)
         button:HookScript("OnLeave", hideTip)
     end
 
-    -- Right: what is taken off, how loot is valued
+    -- Right: everyday cost deductions on top, expert valuation rules collapsed underneath.
     local costs = UI.Box(sView, RX, -PAGE_Y, RW, L.SEC_COSTS_FEES)
-    p.tAH = costs:Add(UI.Toggle(costs, costs.inner, L.OPT_AH_CUT, nil,
-        function() return ns.db.prices.deductAHCut end,
-        function(v)
-            ns.db.prices.deductAHCut = v
-            ns.Prices.InvalidateCache()
-            ns.Emit("PRICES_UPDATED")
-        end))
     p.tRep = costs:Add(UI.Toggle(costs, costs.inner, L.OPT_REPAIRS, nil,
         function() return ns.db.prices.deductRepairs end,
         function(v)
@@ -338,39 +362,70 @@ function Window.Pages.prices(parent)
             ns.Emit("TRACKER_UPDATED")
         end))
 
-    local value = UI.Box(sView, RX, -PAGE_Y - 20 - costs.used - 18, RW, L.SEC_VALUATION_FILTER)
-    p.tBoP = value:Add(UI.Toggle(value, value.inner, L.OPT_BOP_DE, L.OPT_BOP_DE_SUB,
-        function() return ns.db.prices.bopUseDisenchant end,
+    local qLbl = UI.Caption(sView, L.OPT_MIN_QUALITY)
+    qLbl:SetPoint("TOPLEFT", costs, "BOTTOMLEFT", 0, -18)
+    p.qSeg = UI.Segmented(sView, RW, 28, {
+        { value = 0, label = L.QUALITY_0, dotColor = UI.QUALITY[0] },
+        { value = 1, label = L.QUALITY_1, dotColor = UI.QUALITY[1] },
+        { value = 2, label = L.QUALITY_2, dotColor = UI.QUALITY[2] },
+        { value = 3, label = L.QUALITY_3, dotColor = UI.QUALITY[3] },
+    }, function() return ns.db.prices.minQuality end, function(v)
+        ns.db.prices.minQuality = v
+    end)
+    p.qSeg:SetPoint("TOPLEFT", qLbl, "BOTTOMLEFT", 0, -6)
+
+    local advOpen = false
+    p.advBtn = expanderButton(sView, RW, function()
+        advOpen = not advOpen
+        p:Refresh()
+    end)
+    p.advBtn:SetPoint("TOPLEFT", p.qSeg, "BOTTOMLEFT", 0, -16)
+
+    local advBox = UI.Box(sView, 0, 0, RW)
+    advBox:ClearAllPoints()
+    advBox:SetPoint("TOPLEFT", p.advBtn, "BOTTOMLEFT", 0, -4)
+    advBox:Hide()
+    p.advBox = advBox
+
+    p.tAH = advBox:Add(UI.Toggle(advBox, advBox.inner, L.OPT_AH_CUT, nil,
+        function() return ns.db.prices.deductAHCut end,
         function(v)
-            ns.db.prices.bopUseDisenchant = v
+            ns.db.prices.deductAHCut = v
             ns.Prices.InvalidateCache()
             ns.Emit("PRICES_UPDATED")
-        end))
-    p.tTrashBoE = value:Add(UI.Toggle(value, value.inner, L.OPT_TRASH_BOE, L.OPT_TRASH_BOE_SUB,
+        end, 32))
+    p.tTrashBoE = advBox:Add(UI.Toggle(advBox, advBox.inner, L.OPT_TRASH_BOE, nil,
         function() return ns.db.prices.protectTrashBoE ~= false end,
         function(v)
             ns.db.prices.protectTrashBoE = v
             ns.Prices.InvalidateCache()
             ns.Emit("PRICES_UPDATED")
-        end))
+        end, 32))
+    p.tBoP = advBox:Add(UI.Toggle(advBox, advBox.inner, L.OPT_BOP_DE, L.OPT_BOP_DE_SUB,
+        function() return ns.db.prices.bopUseDisenchant end,
+        function(v)
+            ns.db.prices.bopUseDisenchant = v
+            ns.Prices.InvalidateCache()
+            ns.Emit("PRICES_UPDATED")
+        end, 44))
 
-    local belowValue = -PAGE_Y - 40 - costs.used - 18 - value.used - 18
-    local profitLbl = UI.Caption(sView, L.OPT_MIN_PROFIT)
-    profitLbl:SetPoint("TOPLEFT", RX, belowValue)
-
+    local profitWrap = CreateFrame("Frame", nil, advBox)
+    profitWrap:SetSize(advBox.inner, 50)
+    local profitLbl = UI.Caption(profitWrap, L.OPT_MIN_PROFIT)
+    profitLbl:SetPoint("TOPLEFT", 0, 0)
+    p.profitLbl = profitLbl
+    local profitCap = ns.Upper(L.OPT_MIN_PROFIT)
     local margins = {
         { value = 0,  label = "0%" },
         { value = 5,  label = "5%" },
-        { value = 10, label = "10%" },
         { value = 20, label = "20%" },
-        { value = 30, label = "30%" },
     }
-    p.profitSeg = UI.Segmented(sView, RW, 28, margins, ns.Prices.GetMinProfitPct, function(v)
+    p.profitSeg = UI.Segmented(profitWrap, advBox.inner, 28, margins, ns.Prices.GetMinProfitPct, function(v)
         ns.db.prices.deMinMarginPct = v
         ns.Prices.InvalidateCache()
         ns.Emit("PRICES_UPDATED")
     end)
-    p.profitSeg:SetPoint("TOPLEFT", RX, belowValue - 20)
+    p.profitSeg:SetPoint("TOPLEFT", 0, -20)
     for i, button in ipairs(p.profitSeg.buttons) do
         local option = margins[i]
         button:HookScript("OnEnter", function(self)
@@ -388,22 +443,9 @@ function Window.Pages.prices(parent)
         end)
         button:HookScript("OnLeave", hideTip)
     end
+    advBox:Add(profitWrap, 58)
 
-    local qLbl = UI.Caption(sView, L.OPT_MIN_QUALITY)
-
-    p.qSeg = UI.Segmented(sView, LW, 28, {
-        { value = 0, label = L.QUALITY_0, dotColor = UI.QUALITY[0] },
-        { value = 1, label = L.QUALITY_1, dotColor = UI.QUALITY[1] },
-        { value = 2, label = L.QUALITY_2, dotColor = UI.QUALITY[2] },
-        { value = 3, label = L.QUALITY_3, dotColor = UI.QUALITY[3] },
-    }, function() return ns.db.prices.minQuality end, function(v)
-        ns.db.prices.minQuality = v
-    end)
-    p.qSeg:SetPoint("TOPLEFT", qLbl, "BOTTOMLEFT", 0, -6)
-
-    local missing = {}
-    local lastExpanded
-    local lastSrcCount, lastMissStr, lastTsmActive = nil, nil, nil
+    local lastSrcCount, lastTsmActive, lastAdvOpen, lastEnch = nil, nil, nil, nil
 
     function p:Refresh()
         if viewMode == "rules" and p.rulesView then
@@ -417,35 +459,50 @@ function Window.Pages.prices(parent)
 
         if viewMode == "rules" then return end
         local prio = ns.db.prices.priority
-        local vendor, tsmActive = nil, false
-        for i = #missing, 1, -1 do missing[i] = nil end
+        local tsmActive, vendorPrio = false, nil
         srcCount = 0
         for i = 1, #prio do
             local key = prio[i]
-            if ns.Prices.IsInstalled(key) then
+            if key == "vendor" then
+                vendorPrio = i
+            elseif ns.Prices.IsInstalled(key) then
                 srcCount = srcCount + 1
                 local r = sourceRow(srcCount)
-                local on = key == "vendor" or ns.db.prices.enabled[key] ~= false
-                -- A newly loaded addon can change which source is under the pointer.
+                local on = ns.db.prices.enabled[key] ~= false
                 if r._key ~= key or r._prio ~= i then
                     if dragFrom then cancelDrag() end
                     UI.RebindRow(srcBox)
                 end
-                r._key, r._prio, r._belowVendor = key, i, vendor ~= nil
-                if key == "vendor" then vendor = r end
-                if key == "tsm" then tsmActive = on and not r._belowVendor end
-                r.rank:SetText(r._belowVendor and "" or tostring(srcCount))
+                r._key, r._prio, r._belowVendor = key, i, false
+                if key == "tsm" then tsmActive = on end
+                r.rank:SetText(tostring(srcCount))
                 r.name:SetText(L[SOURCE_NAMES[key]] or key)
-                local nc = on and not r._belowVendor and C.text or C.text3
+                local nc = on and C.text or C.text3
                 r.name:SetTextColor(nc[1], nc[2], nc[3], 1)
                 r:SetAlpha(dragFrom == srcCount and 0.35 or 1)
-                r.onBtn:SetShown(key ~= "vendor")
-                r.onBtn:Sync(r._belowVendor)
+                r.onBtn:Show()
+                r.onBtn:Sync(false)
                 r:Show()
-            else
-                missing[#missing + 1] = L[SOURCE_NAMES[key]] or key
             end
         end
+        movableCount = srcCount
+        srcCount = srcCount + 1
+        local vr = sourceRow(srcCount)
+        if vr._key ~= "vendor" or vr._prio ~= (vendorPrio or srcCount) then
+            if dragFrom then cancelDrag() end
+            UI.RebindRow(srcBox)
+        end
+        vr._key, vr._prio, vr._belowVendor = "vendor", vendorPrio or #prio, false
+        vr.rank:SetText(tostring(srcCount))
+        vr.name:SetText(L.SRC_VENDOR)
+        vr.name:SetTextColor(C.text2[1], C.text2[2], C.text2[3], 1)
+        vr:SetAlpha(1)
+        vr.onBtn:Hide()
+        vr.grip:Hide()
+        vr.upBtn:Hide()
+        vr.downBtn:Hide()
+        vr:Show()
+
         for i = srcCount + 1, #p.srcRows do
             if p.srcRows[i]._key then
                 if dragFrom then cancelDrag() end
@@ -454,54 +511,32 @@ function Window.Pages.prices(parent)
             p.srcRows[i]._key, p.srcRows[i]._prio, p.srcRows[i]._belowVendor = nil, nil, nil
             p.srcRows[i]:Hide()
         end
-        for i = 1, srcCount do
+        for i = 1, movableCount do
             p.srcRows[i].upBtn:SetShown(i > 1)
-            p.srcRows[i].downBtn:SetShown(i < srcCount)
-            p.srcRows[i].grip:SetShown(srcCount > 1)
+            p.srcRows[i].downBtn:SetShown(i < movableCount)
+            p.srcRows[i].grip:SetShown(movableCount > 1)
         end
-        if vendor and vendor ~= p.srcRows[srcCount] then
-            if not p.vendorStop then
-                p.vendorStop = UI.Text(srcBox, 12, C.gold, "strong")
-                p.vendorStop:SetText(L.PRICE_STOP)
-            end
-            p.vendorStop:ClearAllPoints()
-            p.vendorStop:SetPoint("RIGHT", vendor.upBtn, "LEFT", -8, 0)
-            p.vendorStop:Show()
-        elseif p.vendorStop then
-            p.vendorStop:Hide()
-        end
-        local missStr = #missing > 0 and table.concat(missing, ", ") or ""
         p.tsmHint:SetShown(tsmActive and not ns.Prices.IsTSMSourceValid(ns.db.prices.tsmSource))
         p.tsmSeg:Sync()
 
-        if expanded ~= lastExpanded or srcCount ~= lastSrcCount or missStr ~= lastMissStr or tsmActive ~= lastTsmActive then
-            lastSrcCount, lastMissStr, lastTsmActive = srcCount, missStr, tsmActive
+        local ench = isEnchanter()
+        if srcCount ~= lastSrcCount or tsmActive ~= lastTsmActive then
+            lastSrcCount, lastTsmActive = srcCount, tsmActive
             srcBox:SetHeight(srcCount * ROW_H)
-            lastExpanded = expanded
-            p.missingBtn:SetShown(missStr ~= "")
-            p.missingBtn:SetAction(expanded and "chevron-up" or "chevron-down", L.PRICE_HIDE:format(#missing))
-            p.missing:SetShown(expanded and missStr ~= "")
-            p.missing:SetText(missStr)
             p.tsmLbl:SetShown(tsmActive)
             p.tsmSeg:SetShown(tsmActive)
-
-            -- Below the sources everything moves up with them
-            local y = -PAGE_Y - 20 - srcCount * ROW_H
-            if missStr ~= "" then y = y - 30 end
-            if expanded and missStr ~= "" then
-                -- The client may not have measured a fresh text yet: never less than its width asks for.
-                local h = p.missing.GetStringHeight and p.missing:GetStringHeight() or 0
-                local w = p.missing.GetUnboundedStringWidth and p.missing:GetUnboundedStringWidth() or 0
-                local lines = ns.PlainNum(w) and math.ceil(w * 1.05 / LW) or 1
-                y = y - 8 - math.max(15 * math.max(1, lines), ns.PlainNum(h) and math.ceil(h) or 0)
-            end
             if tsmActive then
+                local y = -PAGE_Y - 20 - srcCount * ROW_H
                 tsmLbl:ClearAllPoints()
                 tsmLbl:SetPoint("TOPLEFT", LX, y - 18)
-                y = y - 66
             end
-            qLbl:ClearAllPoints()
-            qLbl:SetPoint("TOPLEFT", LX, y - 18)
+        end
+        if advOpen ~= lastAdvOpen or ench ~= lastEnch then
+            lastAdvOpen, lastEnch = advOpen, ench
+            p.tBoP:SetShown(ench)
+            p.advBtn:SetState(advOpen, L.OPT_ADVANCED:format(ench and 4 or 3))
+            advBox:SetShown(advOpen)
+            if advOpen then advBox:Reflow() end
         end
 
         p.tAH:Sync()
@@ -509,6 +544,9 @@ function Window.Pages.prices(parent)
         p.tCons:Sync()
         p.tBoP:Sync()
         p.tTrashBoE:Sync()
+        local marginPct = ns.Prices.GetMinProfitPct()
+        local isPreset = marginPct == 0 or marginPct == 5 or marginPct == 20
+        profitLbl:SetText(isPreset and profitCap or (profitCap .. " · " .. marginPct .. "%"))
         p.profitSeg:Sync()
         p.qSeg:Sync()
     end
@@ -523,7 +561,7 @@ function Window.Pages.hud(parent)
     local LX, LW = SET_LX, SET_LW
     local RX, RW = SET_RX, SET_RW
 
-    pageTitle(p, L.SETTINGS)
+    pageTitle(p, L.TAB_HUD)
     p.tShow = UI.Toggle(p, 140, L.HUD_VISIBLE, nil, function() return ns.db.hud.shown end,
         function(v) ns.HUD.SetShown(v) end, 28)
     p.tShow:SetPoint("TOPRIGHT", -Window.Layout.PAD - UI.BOX_PAD, -14)
@@ -531,7 +569,7 @@ function Window.Pages.hud(parent)
     local function groupBelow(previous, caption)
         local group = UI.Box(p, 0, 0, previous:GetWidth(), caption)
         group:ClearAllPoints()
-        group:SetPoint("TOPLEFT", previous, "BOTTOMLEFT", 0, -38)
+        group:SetPoint("TOPLEFT", previous, "BOTTOMLEFT", 0, -34)
         return group
     end
 
@@ -576,10 +614,6 @@ function Window.Pages.hud(parent)
     p.tAutoPause.tip = L.OPT_AUTO_PAUSE_TIP
 
     local behave = groupBelow(session, L.SEC_HUD_BEHAVIOR)
-    p.tClick = behave:Add(UI.Toggle(behave, behave.inner, L.OPT_COMBAT_CLICK, nil,
-        function() return ns.db.hud.clickThroughCombat end,
-        function(v) ns.db.hud.clickThroughCombat = v; changed() end))
-    p.tClick.tip = L.OPT_COMBAT_CLICK_TIP
     p.tLock = behave:Add(UI.Toggle(behave, behave.inner, L.OPT_LOCK_HUD, nil,
         function() return ns.db.hud.locked end,
         function(v) ns.db.hud.locked = v; changed() end))
@@ -590,36 +624,11 @@ function Window.Pages.hud(parent)
             if ns.MinimapButton then ns.MinimapButton.Refresh() end
         end))
 
+    -- Right: everyday HUD choices on top, granular element toggles collapsed below.
     local shown = UI.Box(p, RX, -PAGE_Y, RW, L.SEC_HUD_PARTS)
-    local parts = {
-        { key = "showSessionTotal", label = L.PART_TOTAL },
-        { key = "showSplit",        label = L.PART_SPLIT, tileOnly = true },
-        { key = "showLootTicker",   label = L.PART_LOOT,  tileOnly = true },
-        { key = "showRunTimer",     label = L.PART_RUN },
-        { key = "showResetBtn",     label = L.PART_RESET },
-        { key = "showDisenchant",   label = L.PART_DE },
-        { key = "showBagActions",   label = L.PART_BAG_ACTIONS },
-    }
-    p.partToggles = {}
-    p.partDefs = parts
-    for i = 1, #parts do
-        local def = parts[i]
-        p.partToggles[i] = shown:Add(UI.Toggle(shown, shown.inner, def.label, nil,
-            function() return ns.db.hud[def.key] end,
-            function(v) ns.db.hud[def.key] = v; changed() end))
-        if def.key == "showLootTicker" then
-            local sortRow = shown:Add(UI.Row(shown, shown.inner, L.PART_LOOT_SORT, 40))
-            p.sortRow = sortRow
-            p.sortSeg = UI.Segmented(sortRow, 162, 26, {
-                { value = "value",  label = L.SORT_VALUE },
-                { value = "latest", label = L.SORT_LATEST },
-            }, function() return ns.db.hud.lootSort end, function(v)
-                ns.db.hud.lootSort = v
-                changed()
-            end)
-            p.sortSeg:SetPoint("RIGHT", 0, 0)
-        end
-    end
+    p.tLoot = shown:Add(UI.Toggle(shown, shown.inner, L.PART_LOOT, nil,
+        function() return ns.db.hud.showLootTicker end,
+        function(v) ns.db.hud.showLootTicker = v; changed() end))
     local lockRow = shown:Add(UI.Row(shown, shown.inner, L.PART_LOCKOUTS, 40))
     p.lockSeg = UI.Segmented(lockRow, 162, 26, {
         { value = "auto",   label = L.LOCK_AUTO },
@@ -648,45 +657,76 @@ function Window.Pages.hud(parent)
     end)
     p.dropSeg:SetPoint("RIGHT", 0, 0)
 
-    local lastMicro, lastFrame, lastLoot, lastDrop
+    local moreOpen = false
+    p.moreBtn = expanderButton(p, RW, function()
+        moreOpen = not moreOpen
+        p:Refresh()
+    end)
+    p.moreBtn:SetPoint("TOPLEFT", drops, "BOTTOMLEFT", 0, -14)
+
+    local moreBox = UI.Box(p, 0, 0, RW)
+    moreBox:ClearAllPoints()
+    moreBox:SetPoint("TOPLEFT", p.moreBtn, "BOTTOMLEFT", 0, -4)
+    moreBox:Hide()
+    p.moreBox = moreBox
+
+    local parts = {
+        { key = "showSessionTotal", label = L.PART_TOTAL },
+        { key = "showSplit",        label = L.PART_SPLIT, tileOnly = true },
+        { key = "showRunTimer",     label = L.PART_RUN },
+        { key = "showResetBtn",     label = L.PART_RESET },
+        { key = "showBagActions",   label = L.PART_BAG_ACTIONS },
+        { key = "showDisenchant",   label = L.PART_DE, enchanterOnly = true },
+    }
+    p.partToggles = {}
+    p.partDefs = parts
+    for i = 1, #parts do
+        local def = parts[i]
+        p.partToggles[i] = moreBox:Add(UI.Toggle(moreBox, moreBox.inner, def.label, nil,
+            function() return ns.db.hud[def.key] end,
+            function(v) ns.db.hud[def.key] = v; changed() end, 30))
+    end
+
+    local lastMicro, lastFrame, lastDrop, lastMoreOpen, lastEnch
     function p:Refresh()
         local isMicro = (ns.db.hud.mode == "micro")
         local isFrameless = ns.db.hud.frameless and true or false
-        local loot, drop = ns.db.hud.showLootTicker, ns.db.hud.dropAlert
-        if lastMicro ~= isMicro or lastFrame ~= isFrameless or lastLoot ~= loot or lastDrop ~= drop then
-            lastMicro, lastFrame, lastLoot, lastDrop = isMicro, isFrameless, loot, drop
+        local drop = ns.db.hud.dropAlert
+        local ench = isEnchanter()
+        if lastMicro ~= isMicro or lastFrame ~= isFrameless or lastDrop ~= drop or lastMoreOpen ~= moreOpen or lastEnch ~= ench then
+            lastMicro, lastFrame, lastDrop, lastMoreOpen, lastEnch = isMicro, isFrameless, drop, moreOpen, ench
             p.alphaSl:SetShown(not isFrameless)
-            for i, def in ipairs(parts) do
-                p.partToggles[i]:SetShown(not def.tileOnly or not isMicro)
-            end
-            p.sortRow:SetShown(not isMicro and loot)
+            p.tLoot:SetShown(not isMicro)
             dropRow:SetShown(drop)
             look:Reflow()
             shown:Reflow()
             drops:Reflow()
+            local visibleMore = 0
+            for i, def in ipairs(parts) do
+                local show = (not def.tileOnly or not isMicro) and (not def.enchanterOnly or ench)
+                p.partToggles[i]:SetShown(show)
+                if show then visibleMore = visibleMore + 1 end
+            end
+            p.moreBtn:SetState(moreOpen, L.OPT_MORE_HUD:format(visibleMore))
+            moreBox:SetShown(moreOpen)
+            if moreOpen then moreBox:Reflow() end
         end
         p.tShow:Sync()
         p.modeSeg:Sync()
         p.scaleSl:Sync()
-        p.alphaSl:SetSoftDisabled(isFrameless, L.OPT_OPACITY_FRAMELESS)
+        p.alphaSl:SetSoftDisabled(isFrameless)
         p.tFrame:Sync()
         p.tLock:Sync()
-        p.tClick:Sync()
         p.tMini:Sync()
         p.tAutoPause:Sync()
         p.tAutoStart:Sync()
-        for i = 1, #p.partToggles do
-            local t = p.partToggles[i]
-            if p.partDefs[i].tileOnly then
-                t:SetSoftDisabled(isMicro)
-                t:SetNote(isMicro and L.TILE_ONLY or nil)
-            end
-            t:Sync()
-        end
-        p.sortSeg:SetSoftDisabled(isMicro or not ns.db.hud.showLootTicker)
+        p.tLoot:Sync()
         p.lockSeg:Sync()
         p.tDrop:Sync()
-        p.dropSeg:SetSoftDisabled(not ns.db.hud.dropAlert)
+        p.dropSeg:Sync()
+        for i = 1, #p.partToggles do
+            p.partToggles[i]:Sync()
+        end
     end
     return p
 end

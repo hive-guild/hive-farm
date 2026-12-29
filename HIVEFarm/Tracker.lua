@@ -3135,7 +3135,7 @@ function Tracker.FormatShareText(kind, now, runEntry)
         elseif rec.isNewPB == nil and ns.PlainNum(rec.pb) and rec.duration == rec.pb then
             pbTag = (" (%s)"):format(L.SHARE_PB_TAG or "PB")
         end
-        local parts = { ("%s: %s%s"):format(rec.name or "Instance", durStr, pbTag) }
+        local parts = { ("%s: %s%s"):format(rec.name or L.LOCKOUTS_LABEL, durStr, pbTag) }
         if ns.PlainNum(rec.copper) and rec.copper > 0 then
             local estimate = rec.confirmed and rec.copper > rec.confirmed
             parts[#parts + 1] = ns.FormatGold(rec.copper, true) .. (estimate and "*" or "") .. " " .. L.RUN_BEFORE_COSTS
@@ -3171,21 +3171,21 @@ function Tracker.ShareSummary(channel, kind, runEntry)
     local L = ns.L or {}
     local text = Tracker.FormatShareText(kind, nil, runEntry)
     if not text then
-        ns.Print(L.MSG_SHARE_EMPTY or "Nothing to share yet — start a session or finish a run first.")
+        ns.Print(L.SHARE_TIP_EMPTY)
         return false, nil, nil
     end
     local chan, unavail = Tracker.ResolveShareChannel(channel)
     if chan then
         local nowMono = monoNow()
         if (nowMono - lastShareSentAt) < SHARE_COOLDOWN_SEC then
-            ns.Print(L.MSG_SHARE_COOLDOWN or "Hold on a second before sharing again.")
+            ns.Print(L.MSG_SHARE_COOLDOWN)
             return false, "COOLDOWN", nil
         end
         local chatLocked = C_ChatInfo and type(C_ChatInfo.InChatMessagingLockdown) == "function"
             and safeBoolCall(C_ChatInfo.InChatMessagingLockdown)
         if chatLocked then
             ns.Print(text)
-            ns.Print(L.MSG_SHARE_LOCKED or "Chat is currently restricted — shown only to you.")
+            ns.Print(L.MSG_SHARE_LOCKED)
             return false, "LOCKDOWN", text
         end
         local sendFn = (C_ChatInfo and type(C_ChatInfo.SendChatMessage) == "function" and C_ChatInfo.SendChatMessage)
@@ -3200,9 +3200,9 @@ function Tracker.ShareSummary(channel, kind, runEntry)
     end
     ns.Print(text)
     if unavail == "INVALID" then
-        ns.Print(L.MSG_SHARE_INVALID or "Use party, raid, guild or say — shown only to you.")
+        ns.Print(L.MSG_SHARE_INVALID)
     elseif unavail then
-        ns.Print((L.MSG_SHARE_NO_CHAN or "Channel (%s) isn't active right now — shown only to you."):format(Tracker.ShareChannelLabel(unavail)))
+        ns.Print(L.MSG_SHARE_NO_CHAN:format(Tracker.ShareChannelLabel(unavail)))
     elseif not channel or channel == "" or (ns.PlainStr(channel) and channel:lower():match("^%s*(.-)%s*$") == "auto") then
         -- The command shares the current session, so it is no advice for an earlier run or session.
         ns.Print(runEntry and L.MSG_SHARE_LOCAL_PAST or L.MSG_SHARE_LOCAL)

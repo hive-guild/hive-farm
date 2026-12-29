@@ -20,7 +20,6 @@ local runDeltaSlotW = view.runDeltaSlotW
 local runTimeClass = view.runTimeClass
 local runTimeSlotW = view.runTimeSlotW
 local shouldShowInstances = view.shouldShowInstances
-local showGphTooltip = view.showGphTooltip
 local showLockoutTooltip = view.showLockoutTooltip
 local showNewSessionTooltip = view.showNewSessionTooltip
 local showPlayTip = view.showPlayTip
@@ -246,8 +245,6 @@ function view.buildCompact(parent)
 
     f.bagWarn = UI.Text(f.gphBlock, 12, C.amber, "strong")
     f.bagWarn:SetPoint("RIGHT", f.gphBlock, "TOPRIGHT", -11, -13)
-    f.received = UI.Text(f.gphBlock, 12, C.okText, "num")
-    f.received:SetPoint("RIGHT", f.gphBlock, "TOPRIGHT", -11, -13)
     f.bagIco = UI.Unsnap(f.gphBlock:CreateTexture(nil, "ARTWORK"))
     f.bagIco:SetSize(12, 12)
     f.bagIco:SetPoint("RIGHT", f.bagWarn, "LEFT", -4, 0)
@@ -404,7 +401,7 @@ local function buildGoal(f)
     f.goalPct:SetPoint("RIGHT", f.goalRow, "TOPRIGHT", 0, -7)
     f.goalRow:SetScript("OnEnter", function(self)
         UI.SetColor(f.goalHl, C.stone3, 0.42)
-        showGphTooltip(self)
+        view.showGoalTooltip(self)
     end)
     f.goalRow:SetScript("OnLeave", function()
         UI.SetColor(f.goalHl, C.stone3, 0)
@@ -669,15 +666,24 @@ local function styleCompactButtons(f, stats, confirming, frameless)
     local L = ns.L
     UI.StylePlayback(f.playBtn, stats.running, stats.hasData or stats.autoPauseReason, frameless)
 
+    local showNew = confirming or stats.hasData or false
+    f.newBtn:SetShown(showNew)
+    local playW = showNew and 170 or (TILE_W - 20)
+    if f._playW ~= playW then
+        f._playW = playW
+        f.playBtn:SetWidth(playW)
+        f.playBtn:RefreshLayout()
+    end
+
     if confirming then
         f.newBtn:SetSoftDisabled(false)
-        f.newBtn:SetAction("plus", L.BTN_CONFIRM)
-        f.newBtn:SetPalette(C.emberSol, C.emberHover, C.emberRim, C.emberRim, C.white, C.white, 0.90)
+        f.newBtn:SetAction("clear", L.BTN_CONFIRM)
+        f.newBtn:SetPalette(C.emberBg, C.emberBgHover, C.ember, C.emberRim, C.emberRim, C.emberRim, 0.95)
         f.newBtn:SetFrameless(false)
-    else
+    elseif showNew then
         f.newBtn:SetAction("plus", L.BTN_NEW_SHORT)
         f.newBtn:SetPalette(C.stone, C.stone3, C.stone, C.edge2, C.text2, C.text3, 1)
-        f.newBtn:SetSoftDisabled(not stats.hasData)
+        f.newBtn:SetSoftDisabled(false)
         f.newBtn:SetFrameless(frameless)
     end
 end
@@ -726,10 +732,11 @@ end
 -- No comparable run means no bar. Repaint only when a whole pixel changes.
 function view.showPace(f, elapsed, best, paused, floating)
     local line = f.pace
-    if floating or not best or best <= 0 or elapsed <= 0 then
+    if not best or best <= 0 or elapsed <= 0 then
         if line and line:IsShown() then
             line:Hide()
             line.track:Hide()
+            if line.edge then line.edge:Hide() end
         end
         return
     end
@@ -740,6 +747,10 @@ function view.showPace(f, elapsed, best, paused, floating)
         line.track:SetPoint("TOPLEFT", line, "TOPLEFT")
         line.track:SetHeight(3)
         UI.SetColor(line.track, C.edge, 0.86)
+        line.edge = f.runBlock:CreateTexture(nil, "BACKGROUND")
+        line.edge:SetPoint("TOPLEFT", line.track, "TOPLEFT", -1, 1)
+        line.edge:SetPoint("BOTTOMRIGHT", line.track, "BOTTOMRIGHT", 1, -1)
+        line.edge:SetColorTexture(0, 0, 0, 0.85)
         f.pace = line
     end
     if line.start ~= f._paceX then
@@ -761,6 +772,7 @@ function view.showPace(f, elapsed, best, paused, floating)
         UI.SetColor(line, color, 0.76)
         line.tint = color
     end
+    if line.edge then line.edge:SetShown(floating and true or false) end
     if not line:IsShown() then
         line.track:Show()
         line:Show()
@@ -977,15 +989,6 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun, 
         end
     end
 
-    -- Reuse the quiet corner opposite the clock. Bag warnings and long
-    -- pause labels always win, without changing the height of the HUD.
-    local showCash = cfg.showSplit and not lowBags and cfg.showSessionTotal and isLiveOrData
-    if showCash then
-        f.received:SetText(L.GOLD_RECEIVED .. " " .. ns.FormatGold(stats.receivedCopper, true))
-        showCash = measureTextW(f.clock) + measureTextW(f.received) <= TILE_W - 46
-    end
-    f.received:SetShown(showCash)
-
     -- Only a run timer without a session needs a hint.
     local hint = run.active and not run.paused and not isLiveOrData and not stats.autoPauseReason
     local showSplit = cfg.showSplit and isLiveOrData
@@ -1201,10 +1204,12 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun, 
         y = y + 38
     end
 
-    -- Loot list: one row per item, scrollable, 3 rows or 8 once expanded
-    local showLoot = cfg.showLootTicker and true or false
+    -- Loot list: one row per item, scrollable, 3 rows or 8 once expanded.
+    -- Stay quiet before the session starts and never float an empty header in frameless mode.
+    local showLoot = (cfg.showLootTicker and true or false) and (isLiveOrData or stats.autoPauseReason ~= nil)
     local items = showLoot and lootItems() or NO_ITEMS
     local totalDrops = #items
+    if showLoot and fl and totalDrops == 0 then showLoot = false end
     local sortKey = cfg.lootSort == "latest" and "latest" or "value"
     if f._lootOrder ~= sortKey then
         -- A new order starts at its top, whether it was picked here or in the settings
@@ -1351,7 +1356,8 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun, 
         elseif f.lootExpandBtn and tip and tip.IsOwned and tip:IsOwned(f.lootExpandBtn) then
             hideTip()
         end
-        local displayRows = lootExpanded and math.min(LOOT_MAX_EXPANDED, math.max(baseRows, totalDrops)) or baseRows
+        local displayRows = totalDrops == 0 and 1
+            or (lootExpanded and math.min(LOOT_MAX_EXPANDED, math.max(baseRows, totalDrops)) or baseRows)
         local rowsAreaH = displayRows * 24
         local restLine = lootExpanded and totalDrops > shown
         if f.lootRestLbl then
@@ -1367,12 +1373,9 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun, 
             f.lootRestVal:SetTextColor(rc[1], rc[2], rc[3], 1)
         end
         f.lootEmpty:SetShown(totalDrops == 0)
-        local art = totalDrops == 0 and not fl and baseRows >= 3
-        if art and not f.lootChest then f.lootChest = UI.EmptyArt(f.lootBlock, f.lootEmpty, 35, 4) end
-        if f.lootChest then f.lootChest:SetShown(art) end
         if totalDrops == 0 then
-            f.lootEmpty:SetText(L.HUD_LOOT_EMPTY or "No drops yet")
-            local emptyY = -(26 + rowsAreaH * 0.5 - 1 + (art and 17 or 0))
+            f.lootEmpty:SetText(L.HUD_LOOT_EMPTY)
+            local emptyY = -(26 + rowsAreaH * 0.5 - 1)
             if f._lootEmptyY ~= emptyY then
                 f._lootEmptyY = emptyY
                 f.lootEmpty:ClearAllPoints()
@@ -1388,6 +1391,14 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun, 
         end
         -- Icons and sums without a name are no list: it goes until the client can write the names (FONTS_CHANGED)
         if readable then y = y + lootH else f.lootBlock:Hide() end
+    else
+        if f.lootFoot then f.lootFoot:Hide() end
+        for i = 1, #f.lootRows do
+            local r = f.lootRows[i]
+            r._item, r._cQty = nil, nil
+            ns.LootTip.Hide(r)
+            if r:IsShown() then r:Hide() end
+        end
     end
 
     view.finishLayout(f, TILE_W, y + 4, hudAct, fl, showAction)

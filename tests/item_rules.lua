@@ -180,9 +180,10 @@ return function(test, eq, boot)
             eq(clothRow.src:GetText(), L.SRC_CHIP_RULE)
             eq(#n.BagActions.ScanMerchant(), 2, locale .. ": enabling also-sell authorizes merchant queue")
 
-            -- 6. BoP Mask: Market option is disabled (Soulbound)
+            -- 6. BoP Mask: Market option is hidden & disabled (Soulbound)
             local bopRow = rowFor(9470)
             bopRow:Click("RightButton")
+            eq(pop.optMarket:IsShown(), false, locale .. ": market option hidden for BoP item")
             eq(pop.optMarket._disabled, true, locale .. ": market option disabled for BoP item")
             e.HIVEFarmItemPriceCatcher._scripts.OnMouseDown(e.HIVEFarmItemPriceCatcher)
             eq(pop:IsShown(), false, locale .. ": clicking outside catcher dismisses popover")
@@ -354,13 +355,12 @@ return function(test, eq, boot)
             e.FireEvent("GET_ITEM_INFO_RECEIVED", 4338, true)
             eq(drop.lbl:GetText(), "Cloth")
             eq(drop.preview:GetTexture(), 132892)
-            eq(drop.art:IsShown(), false)
+            eq(drop.art, nil)
             eq(lists, 0)
             eq(markets, 0)
             kind = nil
             e.FireEvent("CURSOR_CHANGED", true)
             eq(drop._events.CURSOR_CHANGED, nil)
-            eq(drop.art:IsShown(), true)
             eq(drop.preview.keyline:IsShown(), false)
             eq(drop.lbl:GetText(), n.L.RULES_DROP_HINT)
 
@@ -411,7 +411,7 @@ return function(test, eq, boot)
             drop._scripts.OnLeave(drop)
             p.rows[1].del:Click()
             eq(drop:GetHeight(), 387)
-            eq(drop.art:IsShown(), true)
+            eq(drop.note:IsShown(), true)
         end
     end)
 
@@ -990,7 +990,7 @@ return function(test, eq, boot)
         eq(errCold, "loading")
         eq(n.Prices.GetItemRule(88888, "item:88888:0"), nil)
 
-        -- 4. Unsellable 0c clam shows valuation hint before Shift-click and clear hint after
+        -- 4. Unsellable 0c clam opens price menu on click; setting vendor rule switches hint cleanly
         n.Window.Show("session")
         local p = find(e, "slotRows")
         local clamRow
@@ -999,11 +999,11 @@ return function(test, eq, boot)
         end
         assert(clamRow)
         clamRow._scripts.OnEnter(clamRow)
-        eq(select(2, p.LootHints(clamRow._entry)), n.L.TIP_ACT_VENDOR_RULE, "0c clam shows valuation hint instead of sale hint before Shift-click")
-        e.state.shiftDown = true
+        eq(select(2, p.LootHints(clamRow._entry)), n.L.TIP_ACT_VENDOR_RULE, "0c clam shows valuation hint instead of sale hint")
         clamRow:Click()
-        e.state.shiftDown = false
-        eq(select(2, p.LootHints(clamRow._entry)), n.L.TIP_ACT_VENDOR_RULE_CLEAR, "0c clam shows neutral vendor rule clear hint after Shift-click")
+        assert(e.HIVEFarmItemPriceMenu and e.HIVEFarmItemPriceMenu:IsShown())
+        e.HIVEFarmItemPriceMenu.optVendor:Click()
+        eq(select(2, p.LootHints(clamRow._entry)), n.L.TIP_ACT_VENDOR_RULE_CLEAR, "0c clam shows neutral vendor rule clear hint after setting vendor rule")
 
         -- 5. Opening Window.Show() closes a HUD-opened popover cleanly without duplicate UISpecialFrames
         e.HIVEFarmWindow:Hide()
@@ -1024,23 +1024,20 @@ return function(test, eq, boot)
         assert(#e.state.chat > chatBefore, "cold-cache popover click prints loading message")
         e.HIVEFarmItemPriceMenu:Hide()
 
-        -- 7. Shift-click on cold-cache row reports loading message in chat
-        e.state.items[88888] = nil
-        n.db.session.items["item:88888:0"] = {
-            key = "item:88888:0", id = 88888, name = "Cold Drop", quality = 2, count = 1,
-            unitValue = 0, totalValue = 0, source = "VND",
-        }
-        n.Emit("TRACKER_UPDATED")
-        local coldRow
-        for _, r in ipairs(p.lootRows) do
-            if r._entry and r._entry.id == 88888 then coldRow = r; break end
-        end
-        assert(coldRow)
-        local chatBeforeShift = #e.state.chat
-        e.state.shiftDown = true
-        coldRow:Click()
-        e.state.shiftDown = false
-        assert(#e.state.chat > chatBeforeShift, "Shift-click on cold-cache row prints loading message")
+        -- 7. Single-row delete in Rules Manager offers 5s Undo and restores the rule cleanly
+        n.Window.ShowItemRules()
+        local rules = find(e, "undoBtn")
+        assert(rules and rules.rows[1])
+        local deletedID = rules.rows[1]._rule.id
+        local countBefore = n.Prices.CountItemRules()
+        rules.rows[1].del:Click()
+        eq(n.Prices.CountItemRules(), countBefore - 1, "row delete removes rule")
+        eq(rules.undoBtn:IsShown(), true, "Undo button shown after single-row delete")
+        rules.undoBtn:Click()
+        eq(n.Prices.CountItemRules(), countBefore, "Undo restores deleted rule")
+        assert(n.Prices.GetItemRule(deletedID), "restored rule matches deleted item")
+        eq(rules.undoBtn:IsShown(), false, "Undo hides once restored")
+        n.Window.Show("session")
 
         -- 8. Ignored 0g custom drop dims value and name in compact HUD
         assert(n.Tracker.SetItemRule("item:7973:0", 7973, "custom", 0, false, clamLink))

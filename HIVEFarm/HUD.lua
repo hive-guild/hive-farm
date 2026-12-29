@@ -280,7 +280,7 @@ local function showRunTooltip(owner)
         return
     end
     if not run or not run.active then return end
-    local _, lockCount, _, nextFreeIn = ns.Lockouts.GetSlots()
+    local _, lockCount = ns.Lockouts.GetSlots()
     local ztex = ns.Media.ZoneIcon(run.name, run.key)
     local rightTag = run.paused and L.PAUSED or (run.delta and ns.FormatDelta(run.delta) or ns.FormatDuration(run.elapsed))
     local rightCol = run.paused and C.amber or (run.pb and (run.pace == "ahead" and C.okText or C.amber) or C.text2)
@@ -296,7 +296,7 @@ local function showRunTooltip(owner)
         end
         UI.TipRow(tip, L.PB_LABEL, pbRight, C.text2, C.text)
         if run.avg and (run.count or 0) > 0 then
-            UI.TipRow(tip, (L.TIP_RUN_AVG or "Avg (%d)"):format(run.count), ns.FormatDuration(run.avg), C.text2, C.text2)
+            UI.TipRow(tip, L.TIP_RUN_AVG:format(run.count), ns.FormatDuration(run.avg), C.text2, C.text2)
         end
     else
         tip:AddLine(L.TIP_RUN_FIRST, C.text3[1], C.text3[2], C.text3[3])
@@ -313,16 +313,9 @@ local function showRunTooltip(owner)
         ns.RunReview.AddValue(tip, run)
     end
     ns.RunReview.AddTypical(tip, run.key)
-    if lockCount >= 3 then
+    if lockCount >= 3 and run.elapsed < 720 then
         UI.TipSpacer(tip)
-        local hc = lockCount >= CAP - 1 and C.amber or C.gold
-        tip:AddLine(L.TIP_PACING_HEAD, hc[1], hc[2], hc[3])
-        UI.TipRow(tip, L.LOCKOUTS_LABEL, ns.Lockouts.CountText(lockCount, nextFreeIn), C.text2, C.text)
-        if run.elapsed < 720 then
-            tip:AddLine(L.TIP_PACING_UNDER:format(ns.FormatDuration(720 - run.elapsed)), C.amber[1], C.amber[2], C.amber[3], true)
-        else
-            tip:AddLine(L.TIP_PACING_OK, C.okText[1], C.okText[2], C.okText[3], true)
-        end
+        UI.TipRow(tip, L.TIP_PACING_HEAD, L.TIP_PACING_UNDER:format(ns.FormatDuration(720 - run.elapsed)), C.amber, C.amber)
     end
     if not view.lastMousePass then UI.TipHint(tip, L.TIP_KEY_LCLICK, L.ROUTE_COMPARE) end
     tip:Show()
@@ -367,7 +360,6 @@ local function showGphTooltip(owner)
     if stats.pendingCount > 0 then
         UI.TipRow(tip, L.PRICE_PENDING, tostring(stats.pendingCount), C.text2, C.amber)
     end
-    tip:AddLine(L.TIP_RECEIVED, C.text3[1], C.text3[2], C.text3[3], true)
 
     local goalGold = tonumber(cfg.goldGoal) or 0
     if goalGold > 0 then
@@ -386,18 +378,49 @@ local function showGphTooltip(owner)
         elseif shownGph > 0 then
             local rem = goalCopper - shownTotal
             local etaSec = math.ceil(rem * 3600 / shownGph)
-            UI.TipRow(tip, L.TIP_GOAL_REMAINING or "ETA", "~" .. ns.FormatDuration(etaSec, etaSec >= 3600), C.text2, C.text2)
+            UI.TipRow(tip, L.TIP_GOAL_REMAINING, "~" .. ns.FormatDuration(etaSec, etaSec >= 3600), C.text2, C.text2)
         elseif stats.elapsed < 60 then
             tip:AddLine(L.TIP_GOAL_ETA_WAIT, C.text3[1], C.text3[2], C.text3[3])
         end
     end
-    if not view.inCombat and ((microBox and owner == microBox.gphHit) or (compactBox and owner == compactBox.goalRow)) then
+    if not view.inCombat and microBox and owner == microBox.gphHit then
         UI.TipSpacer(tip)
-        UI.TipHint(tip, L.TIP_KEY_LCLICK or "Left-click", goalGold > 0 and L.TIP_GOAL_CLICK or L.TIP_GOAL_SET)
+        UI.TipHint(tip, L.TIP_KEY_LCLICK, goalGold > 0 and L.TIP_GOAL_CLICK or L.TIP_GOAL_SET)
     end
     if not view.lastMousePass then
         if compactBox and owner == compactBox.gphBlock then UI.TipHint(tip, L.TIP_KEY_LCLICK, L.NAV_SESSION) end
         if microBox and owner == microBox.gphHit then UI.TipHint(tip, L.TIP_KEY_RCLICK, L.NAV_SESSION) end
+    end
+    tip:Show()
+end
+
+local function showGoalTooltip(owner)
+    local tip, L = _G.GameTooltip, ns.L
+    if not tip or not owner or not L or not ns.db then return end
+    local goalGold = tonumber(ns.db.hud.goldGoal) or 0
+    if goalGold <= 0 then return end
+    local stats, pcfg = ns.Tracker.GetStats(), ns.db.prices
+    local useNet = pcfg.deductRepairs or pcfg.deductConsumables
+    local shownTotal = useNet and stats.net or stats.gross
+    local shownGph = useNet and stats.netGph or stats.gph
+    local goalCopper = goalGold * 10000
+    local pct = UI.GoalPercent(shownTotal, goalCopper)
+    local star = stats.ahEstCopper > 0 and "*" or ""
+    tip:SetOwner(owner, UI.TipAnchor(owner))
+    tip:ClearLines()
+    UI.TipHeader(tip, ("%s (%d%%)"):format(L.GOLD_GOAL_LABEL, pct), C.gold,
+        ("%s%s / %s"):format(ns.FormatGold(shownTotal, true), star, ns.FormatGoal(goalGold)),
+        shownTotal >= goalCopper and C.okText or UI.MoneyColor(shownTotal, true))
+    if shownTotal >= goalCopper then
+        tip:AddLine(L.TIP_GOAL_DONE, C.okText[1], C.okText[2], C.okText[3])
+    elseif shownGph > 0 then
+        local etaSec = math.ceil((goalCopper - shownTotal) * 3600 / shownGph)
+        UI.TipRow(tip, L.TIP_GOAL_REMAINING, "~" .. ns.FormatDuration(etaSec, etaSec >= 3600), C.text2, C.text2)
+    elseif stats.elapsed < 60 then
+        tip:AddLine(L.TIP_GOAL_ETA_WAIT, C.text3[1], C.text3[2], C.text3[3])
+    end
+    if not view.inCombat then
+        UI.TipHint(tip, L.TIP_KEY_LCLICK, L.TIP_GOAL_CLICK)
     end
     tip:Show()
 end
@@ -548,13 +571,10 @@ local function applyRunIcon(f, record, isPaused, vecSize, iconSize, best)
         f.runIco = f.runZoneIco
         return iconSize
     end
-    if best then
-        vecSize = iconSize + 2
-    end
     f.runVecIco:SetSize(vecSize, vecSize)
-    ns.Media.SetIcon(f.runVecIco, best and "record" or "dungeon")
-    UI.FloatingShade(host, f.runVecIco, view.lastFrameless and not best)
-    local col = best and C.white or (isPaused and C.amber or C.gold)
+    ns.Media.SetIcon(f.runVecIco, best and "trophy" or "dungeon")
+    UI.FloatingShade(host, f.runVecIco, view.lastFrameless)
+    local col = best and C.gold or (isPaused and C.amber or C.gold)
     f.runVecIco:SetVertexColor(col[1], col[2], col[3], 1)
     f.runVecIco:Show()
     f.runZoneIco:Hide()
@@ -732,7 +752,6 @@ local function applyFloatingLegibility(frameless)
         UI.SetFloatingShadow(cf.sub, frameless)
         UI.SetFloatingLegibility(cf.clock, frameless, 13, "num")
         UI.SetFloatingLegibility(cf.bagWarn, frameless, 13, "strong")
-        UI.SetFloatingLegibility(cf.received, frameless, 13, "num")
         cf._fitRate, cf._tightRate = nil, nil
         UI.SetFloatingLegibility(cf.gph, frameless, 28, "num")
         UI.SetFloatingLegibility(cf.gphUnit, frameless, 13, "body")
@@ -824,14 +843,13 @@ local function styleResetButton(btn, isMicro, frameless, lockCount, nextFreeIn, 
     local ok = ns.Lockouts.CanReset(false, lockCount, nextFreeIn, knownInside)
     btn:SetSoftDisabled(not ok)
     if isMicro then
-        btn:SetIcon(ok and "reset" or "lock")
+        btn:SetIcon("reset")
         if ok then
             btn:SetPalette(C.stone2, frameless and 0 or 0.88, C.edge2, C.text3, C.text, C.white, frameless and 0 or 0.90)
         end
         btn:SetFrameless(frameless)
     else
-        local icoName = ok and "reset" or "lock"
-        btn:SetAction(icoName, L.RESET_BTN)
+        btn:SetAction("reset", L.RESET_BTN)
         if ok then
             btn:SetPalette(C.stone2, C.stone3, C.edge2, C.text3, C.text, C.text2, 0.90)
         end
@@ -873,9 +891,9 @@ local function syncHudActionButton(f, hudAct, frameless)
             clearJunk(btn)
         end
         btn._junk = item
-        -- Armed, the next click deletes: as red as New when it asks.
+        -- Armed, the next click deletes: calm dark surface with a crisp red edge.
         if btn._confirmJunk then
-            btn:SetPalette(C.emberSol, C.emberHover, C.emberRim, C.emberRim, C.white, C.white, 0.90)
+            btn:SetPalette(C.emberBg, C.emberBgHover, C.ember, C.emberRim, C.text, C.emberRim, 0.95)
         else
             btn:SetPalette(C.stone2, C.stone3, C.edge, C.text3, C.text, C.text2, 0.80, 0.90)
         end
@@ -883,7 +901,7 @@ local function syncHudActionButton(f, hudAct, frameless)
         local label, value, color = L.HUD_DROP_JUNK_NAME, ns.FormatGold(val, true), UI.MoneyColorNum(val, false)
         if btn._confirmJunk then
             label = (item.stackCount or 1) .. "× " .. (item.name or item.link)
-            value, color = L.JUNK_CONFIRM, C.white
+            value, color = L.JUNK_CONFIRM, C.emberRim
         end
         local changedAction = btn:SetItemAction(junkIco, label, value, color)
         local bw = f.junkBtn.GetWidth and f.junkBtn:GetWidth() or 0
@@ -899,7 +917,7 @@ local function syncHudActionButton(f, hudAct, frameless)
             local countStr = ("%d×"):format(hudAct.count)
             local gainStr = "+" .. ns.FormatGold(hudAct.gain or 0, true)
             ns.Disenchant.SyncSecureOverlay(deBtn, f.deSlot, true, "MEDIUM",
-                L.DE_BTN_NAME or "Disenchant", gainStr, UI.MoneyColorNum(hudAct.gain or 0, true), frameless, countStr)
+                L.DE_BTN_NAME, gainStr, UI.MoneyColorNum(hudAct.gain or 0, true), frameless, countStr)
         end
     elseif hudAct and (hudAct.kind == "open" or hudAct.kind == "combine") then
         f.junkBtn:Hide()
@@ -922,7 +940,7 @@ end
 
 function HUD.ApplyCombatMouse()
     if not root or not ns.db then return end
-    local pass = view.inCombat and ns.db.hud.clickThroughCombat
+    local pass = view.inCombat
     if view.lastMousePass == pass then return end
     view.lastMousePass = pass
     local on = not pass
@@ -1047,7 +1065,7 @@ local function tickHUD(now, knownInside)
         hudCache.shownGph, hudCache.gphKey = nil, nil
     end
     if cfg.mode == "micro" then
-        if elapsed < 60 and elapsed ~= hudCache.elapsed then
+        if (running or hasData or autoPause) and elapsed < 60 and elapsed ~= hudCache.elapsed then
             hudCache.elapsed = elapsed
             microBox.gph:SetText(UI.TickDuration(elapsed, false))
         end
@@ -1430,6 +1448,7 @@ view.runDeltaSlotW = runDeltaSlotW
 view.runTimeClass = runTimeClass
 view.runTimeSlotW = runTimeSlotW
 view.shouldShowInstances = shouldShowInstances
+view.showGoalTooltip = showGoalTooltip
 view.showGphTooltip = showGphTooltip
 view.showLockoutTooltip = showLockoutTooltip
 view.showNewSessionTooltip = showNewSessionTooltip
