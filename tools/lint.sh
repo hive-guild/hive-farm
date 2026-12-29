@@ -19,7 +19,7 @@ fi
 command -v luac5.1 >/dev/null 2>&1 || { echo "no luac5.1 found (required for Lua 5.1 headroom check)" >&2; exit 2; }
 [ ! -f tools/preview/capture.lua ] || luac5.1 -p tools/preview/capture.lua || exit $?
 command -v python3 >/dev/null 2>&1 || { echo "no python3 found (required for Lua 5.1 headroom check)" >&2; exit 2; }
-python3 -I - <<'EOF'
+python3 -I - <<'EOF' || exit $?
 import glob, re, subprocess, sys
 MAX_SLOTS, MAX_UPVALS = 185, 52
 bad = []
@@ -32,11 +32,11 @@ for path in sorted(glob.glob("HIVEFarm/*.lua")):
 if bad:
     print("Lua 5.1 headroom exceeded:\n  " + "\n  ".join(bad), file=sys.stderr)
     sys.exit(1)
-print("lint ok: luacheck + Lua 5.1 headroom within limits")
 EOF
 WOWLUA_LS=${WOWLUA_LS:-$(command -v wowlua_ls 2>/dev/null || { [ -x "$HOME/.local/bin/wowlua_ls" ] && echo "$HOME/.local/bin/wowlua_ls"; } || true)}
-if [ -n "$WOWLUA_LS" ]; then
-    "$WOWLUA_LS" check . || exit $?
-else
-    echo "note: wowlua_ls not found (skipping Forever API/secret check)" >&2
+if [ -z "$WOWLUA_LS" ] || ! command -v "$WOWLUA_LS" >/dev/null 2>&1; then
+    echo "wowlua_ls is required for the Forever API and secret checks. Install it or set WOWLUA_LS." >&2
+    exit 2
 fi
+"$WOWLUA_LS" check . || exit $?
+echo "lint ok: luacheck, Lua 5.1 headroom and wowlua_ls"
