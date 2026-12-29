@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.14.1
+
+### English
+
+- If your second account resets the dungeon while your farmer is offline, HIVE Farm now notices on the first login. It used to give up when your group took a few seconds to load.
+- Farm no longer ignores the group leader's messages because of their surname, which kept the automatic count from working.
+- Logging back in without a reset no longer asks about one, as long as the group leader stays online and also runs 1.14.1 or later.
+
+### Deutsch
+
+- Setzt dein zweiter Account den Dungeon zurück, während dein Farmer offline ist, merkt HIVE Farm das jetzt gleich beim ersten Einloggen. Bisher gab es auf, wenn deine Gruppe ein paar Sekunden zum Laden brauchte.
+- Farm ignoriert die Nachrichten des Gruppenleiters nicht mehr wegen seines Nachnamens. Daran ist das automatische Zählen bisher gescheitert.
+- Loggst du ohne Reset wieder ein, fragt Farm nicht mehr danach, solange der Gruppenleiter online bleibt und auch 1.14.1 oder neuer nutzt.
+
+### 한국어
+
+- 앵벌 캐릭터가 접속을 끊은 사이 두 번째 계정으로 인던을 초기화하면, 이제 첫 접속에서 바로 알아차립니다. 전에는 파티 정보가 몇 초 늦게 불러와지면 확인을 포기했습니다.
+- 파티장 이름에 성이 있어도 파티장이 보낸 메시지를 더 이상 무시하지 않습니다. 이 문제로 자동 집계가 되지 않았습니다.
+- 파티장이 계속 접속해 있고 1.14.1 이상을 쓰면, 초기화 없이 다시 접속했을 때 더 이상 초기화 여부를 묻지 않습니다.
+
 ## 1.14.0
 
 ### English

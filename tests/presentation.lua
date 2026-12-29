@@ -1429,9 +1429,9 @@ return function(test, eq, boot)
             local failure = e.INSTANCE_RESET_FAILED:format("Maraudon")
             if when ~= "failedLast" then e.FireEvent("CHAT_MSG_SYSTEM", failure) end
             if when == "leader" then
-                e.state.inGroup = true
-                e.state.partyUnits.party1 = { name = "Lead", guid = "Player-1-A100", isLeader = true }
-                e.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", "RESET:209:Zul'Farrak", "PARTY", "Lead")
+                e.state.inGroup, e.state.isLeader = true, false
+                e.state.partyUnits.party1 = { name = "Lead", realm = "Rider", guid = "Player-1-A100", isLeader = true }
+                e.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", "RESET:209:Zul'Farrak", "PARTY", "Lead Rider-ForeverEU")
             else
                 e.FireEvent("CHAT_MSG_SYSTEM", e.INSTANCE_RESET_SUCCESS:format("Zul'Farrak"))
             end

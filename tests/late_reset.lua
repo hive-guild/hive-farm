@@ -12,16 +12,19 @@ return function(test, eq, boot)
         e.FireEvent("ZONE_CHANGED_NEW_AREA")
     end
     local function wait(e, sec)
-        local due, till = e.state.timers, e.state.now + sec
-        e.state.timers = {}
-        table.sort(due, function(a, b) return a.scheduledAt + a.delay < b.scheduledAt + b.delay end)
-        for _, t in ipairs(due) do
-            if t.scheduledAt + t.delay <= till then
-                e.state.now = math.max(e.state.now, math.floor(t.scheduledAt + t.delay))
-                t.cb()
-            else
-                e.state.timers[#e.state.timers + 1] = t
+        local till = e.state.now + sec
+        while true do
+            local timers, next = e.state.timers, nil
+            for i, t in ipairs(timers) do
+                local at = t.scheduledAt + t.delay
+                if at <= till and (not next or at < timers[next].scheduledAt + timers[next].delay) then next = i end
             end
+            if not next then break end
+            local t = table.remove(timers, next)
+            local at, count = t.scheduledAt + t.delay, #timers
+            e.state.now = math.max(e.state.now, math.floor(at))
+            t.cb()
+            for i = count + 1, #e.state.timers do e.state.timers[i].scheduledAt = at end
         end
         e.state.now = till
     end
@@ -32,7 +35,7 @@ return function(test, eq, boot)
     local function group(e, o)
         e.state.inGroup = not o.solo
         e.state.isLeader = o.leading == true
-        e.state.partyUnits.party1 = { name = "Second", guid = "Player-1-BEEF", isLeader = not o.leading }
+        e.state.partyUnits.party1 = { name = "Second", realm = "Rider", guid = "Player-1-BEEF", isLeader = not o.leading }
         e.UnitIsConnected = function() return o.offline ~= true end
         e.UnitPosition = function(unit)
             if o.hidden then return nil end
@@ -79,7 +82,7 @@ return function(test, eq, boot)
     local function visits(n) return select(2, n.Lockouts.GetSlots()) end
     local function asked(e) return e.HIVEFarmLateReset ~= nil and e.HIVEFarmLateReset:IsShown() end
     local function reply(e, id, at, sender)
-        e.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", ("DONE:%d:%d"):format(id, at), "PARTY", sender or "Second")
+        e.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", ("DONE:%d:%d"):format(id, at), "PARTY", sender or "Second Rider-ForeverEU")
     end
 
     test("The leader's Farm confirms a missed reset and the visit counts exactly once", function()
@@ -94,8 +97,8 @@ return function(test, eq, boot)
         lead.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", ask.msg, "PARTY", "Farmer")
         local answer = lead.state.addonMessages[#lead.state.addonMessages]
         eq(answer.msg, "DONE:209:" .. (left + 40))
-        e.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", answer.msg, answer.channel, "Second")
-        e.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", answer.msg, answer.channel, "Second")
+        e.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", answer.msg, answer.channel, "Second Rider-ForeverEU")
+        e.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", answer.msg, answer.channel, "Second Rider-ForeverEU")
         eq(visits(n), 2)
         eq(e.HIVEFarmDropToast:IsShown(), true)
         eq(e.HIVEFarmDropToast.name:GetText(), n.L.NOTICE_LATE_RESET)
@@ -121,30 +124,132 @@ return function(test, eq, boot)
         eq(n.Lockouts.TimeLeft(n.Lockouts.GetSlots()[1], e.state.now), 3600 - (e.state.now - left))
     end)
 
-    test("The leader stays silent about resets from before the logout, other dungeons and lost leadership", function()
-        for _, case in ipairs({ "older", "dungeon", "demoted", "failed", "solo" }) do
+    -- Reported from Zul'Farrak: the 3 seconds ran out before the roster arrived.
+    test("A group that loads after the map still asks the leader and the player", function()
+        for _, how in ipairs({ "roster", "leader", "online" }) do
+            for _, farm in ipairs({ true, false }) do
+                local label = how .. tostring(farm)
+                local e, n, left = relog({ back = { solo = how == "roster", offline = how == "online" }, arrive = function(e)
+                    if how == "leader" then e.state.partyUnits.party1.isLeader = false end
+                end })
+                local sent = #e.state.addonMessages
+                wait(e, 8)
+                eq(asked(e), false, label)
+                eq(#e.state.addonMessages, sent, label .. " nobody to ask yet")
+                group(e, {})
+                e.FireEvent("GROUP_ROSTER_UPDATE")
+                wait(e, 2)
+                eq(e.state.addonMessages[#e.state.addonMessages].msg, "LATE:209:" .. left, label)
+                if farm then reply(e, 209, left + 40) end
+                wait(e, 5)
+                eq(asked(e), not farm, label)
+                if not farm then n.Lockouts.AnswerLateReset(true) end
+                eq(visits(n), 2, label)
+            end
+        end
+    end)
+
+    test("The leader stays silent about resets it can't know about and after losing the lead", function()
+        for _, case in ipairs({ "unknown", "dungeon", "demoted", "failed", "solo" }) do
             local lead = boot({ locale = "enUS", now = 1700000000, playerGUID = "Player-1-BEEF" })
             lead.state.inGroup, lead.state.isLeader = case ~= "solo", true
             local line = case == "failed" and lead.INSTANCE_RESET_FAILED or lead.INSTANCE_RESET_SUCCESS
-            lead.FireEvent("CHAT_MSG_SYSTEM", line:format(case == "dungeon" and "Maraudon" or ZF))
+            lead.FireEvent("CHAT_MSG_SYSTEM", line:format(case == "dungeon" and "Maraudon" or case == "unknown" and "New Dungeon" or ZF))
             lead.state.inGroup = true
             lead.state.isLeader = case ~= "demoted"
             local before = #lead.state.addonMessages
-            lead.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", "LATE:209:" .. (1700000000 + (case == "older" and 1 or -50)), "PARTY", "Farmer")
+            lead.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", "LATE:209:" .. (1700000000 + (case == "unknown" and 0 or -50)), "PARTY", "Farmer")
             eq(#lead.state.addonMessages, before, case)
+        end
+    end)
+
+    -- Same report: one reset, then a second login at the entrance.
+    test("A login without another reset neither asks nor counts if the leader's Farm knows better", function()
+        for _, pull in ipairs({ true, false }) do
+            local e, n, left = relog({ back = { solo = true } })
+            local lead = boot({ locale = "enUS", now = left + 40, playerGUID = "Player-1-BEEF" })
+            lead.state.inGroup, lead.state.isLeader = true, true
+            lead.FireEvent("CHAT_MSG_SYSTEM", lead.INSTANCE_RESET_SUCCESS:format(ZF))
+            local function answer()
+                lead.state.now = e.state.now
+                lead.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", e.state.addonMessages[#e.state.addonMessages].msg, "PARTY", "Farmer")
+                local msg = lead.state.addonMessages[#lead.state.addonMessages].msg
+                e.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", msg, "PARTY", "Second Rider-ForeverEU")
+                return msg
+            end
+            wait(e, 2)
+            group(e, {})
+            wait(e, 2)
+            eq(answer(), "DONE:209:" .. (left + 40))
+            eq(visits(n), 2)
+            e.state.now = e.state.now + 10
+            e.FireEvent("PLAYER_LOGOUT")
+            local again = e.state.now
+            e, n = boot({ locale = "enUS", now = again + 20, playerGUID = OWNER, savedDB = n.db, skipWorld = true })
+            inside(e)
+            group(e, {})
+            e.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+            if pull then coins(e, 3) end
+            eq(answer(), "NONE:209:" .. again)
+            wait(e, 12)
+            eq(asked(e), false)
+            eq(visits(n), 2)
+            leave(e, 10)
+            eq(#n.Tracker.GetRunHistory(), pull and 2 or 1)
+        end
+    end)
+
+    test("The very first login without a reset is settled by a leader who was online all along", function()
+        for _, since in ipairs({ -500, 40 }) do
+            local e, _, left = relog()
+            local lead = boot({ locale = "enUS", now = left + since, playerGUID = "Player-1-BEEF" })
+            lead.state.inGroup, lead.state.isLeader, lead.state.now = true, true, e.state.now
+            lead.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", e.state.addonMessages[#e.state.addonMessages].msg, "PARTY", "Farmer")
+            local answer = lead.state.addonMessages[#lead.state.addonMessages]
+            eq(answer and answer.msg, since < 0 and "NONE:209:" .. left or nil)
+        end
+    end)
+
+    test("The leader is recognised in every shape Forever delivers names", function()
+        local units = { { "Second", "Rider" }, { "Second Rider" }, { "Second" } }
+        local senders = { "Second Rider-ForeverEU", "Second-Rider-ForeverEU-EU", "Second-Rider", "Second Rider" }
+        for _, unit in ipairs(units) do
+            for _, sender in ipairs(senders) do
+                local label = table.concat(unit, "+") .. " " .. sender
+                local e, n, left = relog()
+                e.state.partyUnits.party1.name, e.state.partyUnits.party1.realm = unit[1], unit[2]
+                e.state.partyUnits.party2 = { name = "Second", realm = "Stranger", isLeader = false }
+                if unit[2] then
+                    reply(e, 209, left + 40, "Second Riders-ForeverEU")
+                    eq(visits(n), 1, label)
+                end
+                reply(e, 209, left + 40, sender)
+                eq(visits(n), 2, label)
+            end
+        end
+    end)
+
+    test("Only the group leader's word on this very logout calls the question off", function()
+        for _, case in ipairs({ "sender", "dungeon", "logout" }) do
+            local e, n, left = relog()
+            e.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", ("NONE:%d:%d"):format(case == "dungeon" and 349 or 209,
+                case == "logout" and left - 1 or left), "PARTY", case == "sender" and "Second Stranger-ForeverEU" or "Second Rider-ForeverEU")
+            wait(e, 5)
+            eq(asked(e), true, case)
+            eq(visits(n), 1, case)
         end
     end)
 
     test("Only a matching answer from the group leader counts", function()
         for _, case in ipairs({ "sender", "dungeon", "before", "after", "channel", "text" }) do
             local e, n, left = relog()
-            if case == "sender" then reply(e, 209, left + 40, "Stranger")
+            if case == "sender" then reply(e, 209, left + 40, "Second Stranger-ForeverEU")
             elseif case == "dungeon" then reply(e, 349, left + 40)
             elseif case == "before" then reply(e, 209, left - 1)
             elseif case == "after" then reply(e, 209, e.state.now + 60)
             elseif case == "channel" then
                 e.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", "DONE:209:" .. (left + 40), "GUILD", "Second")
-            else e.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", "DONE:209:", "PARTY", "Second") end
+            else e.FireEvent("CHAT_MSG_ADDON", "HIVEFarm", "DONE:209:", "PARTY", "Second Rider-ForeverEU") end
             eq(visits(n), 1, case)
             wait(e, 5)
             eq(asked(e), true, case)
@@ -203,11 +308,11 @@ return function(test, eq, boot)
                 local label = name .. " " .. pull
                 local e, n = relog(o)
                 if pull == "early" then coins(e, 3) end
-                wait(e, 5)
+                wait(e, 12)
                 eq(asked(e), false, label)
                 if pull == "late" then coins(e, 3) end
                 eq(n.db.run.elapsed, 200, label)
-                leave(e, 95)
+                leave(e, 88)
                 eq(visits(n), 1, label)
                 eq(#n.Tracker.GetRunHistory(), 1, label)
                 eq(n.Tracker.GetRunHistory()[1].duration, 300, label)

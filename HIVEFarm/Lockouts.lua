@@ -9,6 +9,7 @@ local CAP = ns.FOREVER_CAP or 5
 local WINDOW = ns.LOCKOUT_WINDOW or 3600
 local ADDON_PREFIX = "HIVEFarm"
 local RESET_MSG = "RESET"
+local LATE_TRIES = 7 -- 10 seconds
 
 local max, floor, huge = math.max, math.floor, math.huge
 local type, tonumber, pairs, ipairs = type, tonumber, pairs, ipairs
@@ -23,7 +24,7 @@ local scheduledForTime = nil
 local reconcileGen = 0
 local latestTransfer, lootingItem, currentVisit, warnedAlt
 local awaitingZone, loadingVisit
-local arrived, lateGen = nil, 0
+local arrived, onlineSince, lateGen = nil, nil, 0
 local exitDoor, freshDoor, forecastOwner
 
 local function clearDoor()
@@ -351,7 +352,7 @@ local function leadsGroup(unit)
 end
 
 local function groupLeader()
-    if not isInAnyGroup() or leadsGroup("player") then return end
+    if not isInAnyGroup() then return end
     local raid = type(IsInRaid) == "function" and IsInRaid()
     for i = 1, raid and 40 or 4 do
         local unit = (raid and "raid" or "party") .. i
@@ -375,13 +376,16 @@ end
 -- a dungeon WoW hides the position and disguises the copy number in creature
 -- GUIDs, so nothing local proves a fresh copy. The leader has to stand
 -- elsewhere to reset it. A named area away from the door rules it out too.
+-- Returns nil while the group is still loading or its leader is offline.
 local function mayBeFresh(cur)
-    local leader = groupLeader()
-    if not leader then return false end
-    local ok, online = pcall(UnitIsConnected, leader)
-    if (ok and ns.Plain(online) and online == false) or isOnMap(leader, cur.instanceID) then return false end
     local here = subzone()
-    return not (here and here ~= "" and here == cur.leftSpot and cur.doorSpot and here ~= cur.doorSpot)
+    if here and here ~= "" and here == cur.leftSpot and cur.doorSpot and here ~= cur.doorSpot then return false end
+    if isInAnyGroup() and leadsGroup("player") then return false end
+    local leader = groupLeader()
+    if not leader then return end
+    local ok, online = pcall(UnitIsConnected, leader)
+    if ok and ns.Plain(online) and online == false then return end
+    return not isOnMap(leader, cur.instanceID)
 end
 
 -- Loot and time since the login get a run of their own. Until the player
@@ -448,28 +452,30 @@ local function sendToGroup(msg)
     pcall(C_ChatInfo.SendAddonMessage, ADDON_PREFIX, msg, IsInRaid and IsInRaid() and "RAID" or "PARTY")
 end
 
--- Ask the leader's Farm first. The roster can arrive after the map, and a
--- leader between two loading screens misses the first message.
+-- Ask the leader's Farm twice before asking the player. The roster can arrive
+-- seconds after the map, and a timer started during loading runs out early.
+-- So count the tries that found the leader, not the time since the login.
 local function watchLate()
     lateGen = lateGen + 1
-    local gen = lateGen
-    local function pending()
+    local gen, asked, tries = lateGen, 0, 0
+    local function check()
         local cur = Lockouts.GetCurrentInstance()
-        return gen == lateGen and cur and cur.late and cur or nil
+        if gen ~= lateGen or not cur or not cur.late then return end
+        tries = tries + 1
+        local fresh = mayBeFresh(cur)
+        if (fresh == nil and tries > LATE_TRIES) or (fresh ~= nil and asked == 2) then
+            if cur.late.shown then return end
+            if fresh then cur.late.shown = true else keepVisit(cur) end
+            ns.Emit("LOCKOUTS_CHANGED")
+            return
+        end
+        if fresh ~= nil then
+            asked = asked + 1
+            sendToGroup(("LATE:%d:%d"):format(cur.instanceID, cur.late.left))
+        end
+        if C_Timer and type(C_Timer.After) == "function" then C_Timer.After(1.5, check) end
     end
-    local function ask()
-        local cur = pending()
-        if cur then sendToGroup(("LATE:%d:%d"):format(cur.instanceID, cur.late.left)) end
-    end
-    ask()
-    if not (C_Timer and type(C_Timer.After) == "function") then return end
-    C_Timer.After(1.5, ask)
-    C_Timer.After(3, function()
-        local cur = pending()
-        if not cur or cur.late.shown then return end
-        if mayBeFresh(cur) then cur.late.shown = true else keepVisit(cur) end
-        ns.Emit("LOCKOUTS_CHANGED")
-    end)
+    check()
 end
 
 -- Zero-allocation drift check: reconciles live IsInInstance() if a portal transition or /reload
@@ -892,42 +898,20 @@ local function broadcastLeaderReset(instID, instName)
     end
 end
 
-local function unitMatchesSender(unit, sender)
-    if type(UnitName) ~= "function" or not ns.PlainStr(sender) or sender == "" then return false end
-    local okN, uName, uRealm = pcall(UnitName, unit)
-    if not okN or not ns.PlainStr(uName) then return false end
-    if uName == "" then return false end
-    local myRealm = (type(GetRealmName) == "function" and GetRealmName()) or ""
-    if not ns.PlainStr(myRealm) then myRealm = "" end
-    local realm = (ns.PlainStr(uRealm) and uRealm ~= "") and uRealm or myRealm
-    local full = (realm ~= "") and (uName .. "-" .. realm:gsub("%s+", "")) or uName
-    if sender == full or sender == uName then return true end
-    return sender:gsub("%s+", "") == full
-end
-
+-- Forever puts the surname where other clients have the realm. Senders arrive
+-- as "First Surname-Realm" or with hyphens throughout, so the unit's name only
+-- has to be the beginning of the sender's.
 local function isSenderGroupLeader(sender)
-    if type(IsInGroup) ~= "function" or not IsInGroup() then return false end
-    if type(UnitIsGroupLeader) ~= "function" then return false end
-    -- Ignore own echo (leader already handled INSTANCE_RESET_SUCCESS locally)
-    if unitMatchesSender("player", sender) then return false end
-    local inRaid = type(IsInRaid) == "function" and IsInRaid()
-    local prefix = inRaid and "raid" or "party"
-    local count = inRaid and 40 or 4
-    if type(GetNumGroupMembers) == "function" then
-        local okC, n = pcall(GetNumGroupMembers)
-        if okC and ns.PlainNum(n) and n > 0 then
-            count = inRaid and n or math.min(4, n)
-        end
-    end
-    for i = 1, count do
-        local unit = prefix .. i
-        if unitMatchesSender(unit, sender) then
-            local okL, isLead = pcall(UnitIsGroupLeader, unit)
-            if not okL or not ns.Plain(isLead) then return false end
-            return isLead == true
-        end
-    end
-    return false
+    if leadsGroup("player") then return false end
+    local leader = groupLeader()
+    if not leader then return false end
+    local ok, name, surname = pcall(UnitName, leader)
+    if not ok or not ns.PlainStr(name) then return false end
+    if name == "" then return false end
+    if sender == name then return true end
+    if ns.PlainStr(surname) and surname ~= "" then name = name .. "-" .. surname end
+    name = name:gsub("[%s%-]+", "-") .. "-"
+    return (sender:gsub("[%s%-]+", "-") .. "-"):sub(1, #name) == name
 end
 
 function Lockouts.OnAddonMessage(prefix, msg, channel, sender)
@@ -941,14 +925,27 @@ function Lockouts.OnAddonMessage(prefix, msg, channel, sender)
     local kind, askedID, at = msg:match("^(%u+):(%d+):(%d+)$")
     askedID, at = tonumber(askedID), tonumber(at)
     if kind == "LATE" then
-        local done = ownResets()[askedID]
-        if done and done >= at and leadsGroup("player") then sendToGroup(("DONE:%d:%d"):format(askedID, done)) end
+        if not leadsGroup("player") then return end
+        local own = ownResets()
+        local done, unknown = own[askedID], own[0]
+        if done and done >= at then
+            sendToGroup(("DONE:%d:%d"):format(askedID, done))
+        elseif onlineSince <= at and not (unknown and unknown >= at) then
+            sendToGroup(("NONE:%d:%d"):format(askedID, at))
+        end
         return
     elseif kind == "DONE" then
         local cur = Lockouts.GetCurrentInstance()
         local late = cur and cur.late
         if late and cur.instanceID == askedID and at >= late.left and at <= late.since and isSenderGroupLeader(sender) then
             countLate(cur)
+        end
+        return
+    elseif kind == "NONE" then
+        local cur = Lockouts.GetCurrentInstance()
+        if cur and cur.late and cur.instanceID == askedID and at == cur.late.left and isSenderGroupLeader(sender) then
+            keepVisit(cur)
+            ns.Emit("LOCKOUTS_CHANGED")
         end
         return
     end
@@ -1061,7 +1058,7 @@ function Lockouts.OnSystemMessage(msg)
             local resetID = resolveInstanceID(resetName, cur)
             markReset(resetID)
             markOfflineReset(resetID, now)
-            if resetID > 0 and isInAnyGroup() then ownResets()[resetID] = now end
+            if isInAnyGroup() then ownResets()[resetID] = now end
             local matchesCur = (not cur)
                 or (resetID > 0 and cur.instanceID == resetID)
                 or (resetName == "")
@@ -1303,7 +1300,7 @@ ns.On("DB_READY", function()
 end)
 
 ns.On("LOGIN", function()
-    arrived = true
+    arrived, onlineSince = true, ns.Now()
     if C_ChatInfo and type(C_ChatInfo.RegisterAddonMessagePrefix) == "function" then
         pcall(C_ChatInfo.RegisterAddonMessagePrefix, ADDON_PREFIX)
     end
