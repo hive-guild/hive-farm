@@ -940,7 +940,7 @@ function BA.SellBatch(pressedOffer, pressedCount)
         if not merchant.open or BA.inCombat() or ID.Blocked(true) or ID.CursorBusy() then break end
         local info = ID.Live(c)
         if not info or info.hasLoot or info.hasNoValue or ID.QuestProtected(c.bag, c.slot) then break end
-        if c.manualReview == "bound" and info.isBound ~= true then break end
+        if (c.manualReview == "bound" or c.bopRecipe) and info.isBound ~= true then break end
         if c.manualReview == "price" and info.isBound then break end
         if c.gear and (info.hyperlink ~= c.link or ID.GearProtected(c.bag, c.slot, info.hyperlink, c.manualReview)) then break end
         if c.fromSession or c.manualReview == "bound" then c.entry = ns.db.session.items[c.key] end

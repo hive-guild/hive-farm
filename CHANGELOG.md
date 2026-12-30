@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.14.4
+
+### English
+
+- When you click **Sell loot** at a vendor, Farm now includes bind-on-pickup recipes you looted during the session, even without an auction price.
+
+### Deutsch
+
+- **Beute verkaufen** nimmt jetzt auch seelengebundene Rezepte aus deiner Session mit, selbst ohne AH-Preis.
+
+### 한국어
+
+- 이번 세션에서 얻은 획득 시 귀속 제조법은 경매장 시세가 없어도 **전리품 판매** 목록에 포함됩니다.
+
 ## 1.14.3
 
 ### English

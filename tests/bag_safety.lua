@@ -5527,6 +5527,35 @@ return function(test, eq, boot)
         end
     end)
 
+    test("The vendor takes only the freshly looted soulbound plan from Zul'Farrak, even after New", function()
+        local plan = "|cnIQ3:|Hitem:251405::::::::60:1486::1::1:28:5255:::::|h[Plans: Warder's Gloves]|h|r"
+        for _, mode in ipairs({ "direct", "reset", "keep", "account", "unbound", "material", "changed" }) do
+            local e, n, b = setup(true)
+            e.state.items[251405] = { id = 251405, name = "Plans: Warder's Gloves", link = plan,
+                quality = 3, sellPrice = 4000, bindType = mode == "account" and 7 or 1,
+                classID = mode == "material" and 7 or 9 }
+            b[1] = { itemID = 251405, hyperlink = plan, stackCount = 1, isBound = true, guid = "OldPlan" }
+            n.Tracker.StartSession()
+            b[2] = { itemID = 251405, hyperlink = plan, stackCount = 1, isBound = mode ~= "unbound", guid = "NewPlan" }
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(plan))
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            if mode == "keep" then assert(n.Tracker.SetItemRule("item:251405:0", 251405, "vendor", nil, false, plan)) end
+            if mode == "reset" then n.Tracker.ResetSession(false) end
+            e.FireEvent("MERCHANT_SHOW")
+            local sell = mode == "direct" or mode == "reset"
+            eq(#n.BagActions.GetMerchantQueue(), (sell or mode == "changed") and 1 or 0, mode)
+            if mode == "changed" then
+                -- The live slot can change before the cached bag scan catches up.
+                b[2] = { itemID = 251405, hyperlink = plan, stackCount = 1, isBound = false, guid = "NewPlan" }
+            end
+            e.HIVEFarmMerchantSellBtn:Click()
+            eq(#e.state.soldItems, sell and 1 or 0, mode)
+            if sell then eq(e.state.soldItems[1].slot, 2, mode) end
+            eq(n.Tracker.GetStats().salesCopper, mode == "direct" and 4000 or 0, mode)
+            assert(b[1])
+        end
+    end)
+
     test("White consumables without quotes require one-time consent for the exact fresh stack", function()
         for _, mode in ipairs({ "fresh", "misc", "changed", "moved", "unknown", "before", "after",
             "recipe", "material", "quest", "mixed", "new", "close", "lostQuote" }) do

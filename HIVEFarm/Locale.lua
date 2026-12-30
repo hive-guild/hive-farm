@@ -1119,7 +1119,7 @@ if ns.isKorean then
         MERCHANT_UNSOLD_CURSOR = "판매 실패. 커서를 비우고 다시 누르세요.",
         MERCHANT_UNSOLD_WINDOW = "판매 실패. 우편·거래·은행·경매장을 닫고, 없으면 /reload.",
         MERCHANT_UNSOLD_CHANGED = "가방 변경으로 취소됨. 확인 후 다시 누르세요.",
-        MERCHANT_TIP_MARK = "세션 전리품을 클릭해 \"상점에서도 판매\"를 켜세요.",
+        MERCHANT_TIP_MARK = "세션 전리품을 클릭해 \"상점 판매 목록에도 추가\"를 켜세요.",
         START_DENIED = "입장 거부",
         DENIED_BRIEF = "입장 거부",
         TIP_LOCKOUT_RULE = "퇴장 후 1시간까지 집계 (초기화 무관).",

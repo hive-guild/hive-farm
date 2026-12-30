@@ -3133,7 +3133,6 @@ test("A fresh quote can clear farmed recipes, miscellaneous items and trade good
         [noAHRecipe]       = nil,                        -- NO AH listing -> MUST stay protected!
         [staleRecipe]      = { price = 2000, age = 5 },  -- old scan already below vendor -> vendor
         [rareCheapRecipe]  = { price = 4025, age = 0 },  -- blue recipe 40s 25c vs 40s vendor (+0.6%) -> confirmed vendor!
-        [bopRecipe]        = { price = 2000, age = 0 },  -- BoP recipe -> MUST stay protected!
         [miscJunk]         = { price = 1200, age = 0 },  -- fresh AH == vendor -> confirmed vendor
         [miscOther]        = { price = 1000, age = 0 },  -- Below vendor, a fresh quote for this drop
         [cheapTrade]       = { price = 1000, age = 0 },  -- Below vendor, a fresh quote for this drop
@@ -3171,8 +3170,8 @@ test("A fresh quote can clear farmed recipes, miscellaneous items and trade good
     env.FireEvent("MERCHANT_SHOW")
 
     local cands, totalVal = ns.BagActions.GetMerchantQueue()
-    eq(#cands, 7, "all new drops with confirmed low prices qualify across item classes")
-    eq(totalVal, 16600, "seven qualifying stacks pay 1g 66s")
+    eq(#cands, 8, "low-priced drops and the soulbound recipe qualify")
+    eq(totalVal, 19100, "eight qualifying stacks pay 1g 91s")
     local ids = {}
     for i = 1, #cands do ids[cands[i].id] = true end
     eq(ids[40001], true, "cheap green recipe with fresh AH <= vendor included")
@@ -3181,7 +3180,7 @@ test("A fresh quote can clear farmed recipes, miscellaneous items and trade good
     eq(ids[40010], true, "near-vendor margin recipe (+3.3% / +1s 33c net) included")
     eq(ids[40002], nil, "unlisted recipe protected")
     eq(ids[40003], true, "recipe with an old AH price below vendor included")
-    eq(ids[40005], nil, "BoP recipe protected")
+    eq(ids[40005], true, "BoP recipe needs no auction price")
     eq(ids[40007], true, "confirmed below-vendor misc item included")
     eq(ids[40008], true, "confirmed below-vendor trade goods included")
     eq(ids[40009], nil, "valuable blue recipe (5g) protected")

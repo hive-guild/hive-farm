@@ -136,7 +136,6 @@ end
 -- dropped. A fresh quote can move either way while the player is farming.
 local function holdForValue(link, id, meta, bound, record, entry, refreshedQuotes)
     local gear = meta.classID == 2 or meta.classID == 4
-    if bound and not gear then return "protected" end
     local qKey = link or id
     local doRefresh = not refreshedQuotes or not refreshedQuotes[qKey]
     if refreshedQuotes and doRefresh then refreshedQuotes[qKey] = true end
@@ -259,6 +258,7 @@ function candidates.checkSlot(bag, slot, info, session, saved, used, copies, ref
     end
     local bound = meta.bindType == 1 or info.isBound == true
     local gear = meta.classID == 2 or meta.classID == 4
+    local bopRecipe = meta.classID == 9 and meta.bindType == 1 and info.isBound == true
     if gear and ID.GearProtected(bag, slot, link, manualReview) then return nil, "protected" end
     if gray and candidates.isRuleProtected(id, key) then return nil, "protected" end
     if not gray then
@@ -269,6 +269,7 @@ function candidates.checkSlot(bag, slot, info, session, saved, used, copies, ref
         -- The previous session stored the canonical variant on this exact GUID.
         local manual = ns.Prices.IsVendorOverride(id, pending and pending.key or key)
         if not manual or manualReview then
+            if bound and not gear and not bopRecipe then return nil, "protected" end
             if pending and pending.manual then return nil, "protected" end
             if pairHold and pairHold[guid] then return nil, "protected" end
             if not pending and owned then
@@ -297,7 +298,7 @@ function candidates.checkSlot(bag, slot, info, session, saved, used, copies, ref
         name = meta.name or ("Item #" .. tostring(id)), quality = meta.quality, icon = meta.icon or 134400,
         stackCount = count, unitPrice = meta.sellPrice, totalValue = meta.sellPrice * count,
         isGray = gray, isBoP = bound, fromSession = owned and true or false, fromPending = pending ~= nil,
-        manualReview = manualReview, gear = gear,
+        manualReview = manualReview, gear = gear, bopRecipe = bopRecipe,
     }
 end
 
