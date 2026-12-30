@@ -219,6 +219,15 @@ function UI.SetColor(tex, c, alpha)
     tex:SetColorTexture(c[1], c[2], c[3], alpha ~= nil and alpha or (c[4] or 1))
 end
 
+-- For layout-owned regions only. Route every visibility change here so
+-- repeated drops can skip the client call without querying the frame.
+function UI.ShowWhen(region, show)
+    local shown = not not show
+    if region._farmShown == shown then return end
+    region._farmShown = shown
+    region:SetShown(shown)
+end
+
 function UI.Unsnap(tex)
     if not tex then return tex end
     if tex.SetSnapToPixelGrid then pcall(tex.SetSnapToPixelGrid, tex, false) end
@@ -1819,6 +1828,71 @@ function UI.PartText(copper, whole)
     end
     if whole and size < 1000000 then return ("%dg"):format(copper / 10000) end
     return ns.FormatGold(copper, whole or size < 10000)
+end
+
+-- A pull can be announced before lockdown starts. Close editors on the
+-- event itself, even when the HUD is hidden and no loot arrives.
+ns.On("LOGIN_UI", function()
+    UI.inCombat = InCombatLockdown()
+    ns.RegisterEvent("PLAYER_REGEN_DISABLED", function() UI.inCombat = true end)
+    ns.RegisterEvent("PLAYER_REGEN_ENABLED", function() UI.inCombat = false end)
+end)
+
+function UI.InputLocked()
+    return UI.inCombat or InCombatLockdown()
+end
+
+-- Only listen for outside clicks while typing. The game keeps its bindings
+-- when the menu opens and gets them back on the first click into the world.
+function UI.EditBox(parent, name)
+    local edit = CreateFrame("EditBox", name, parent)
+    edit:SetAutoFocus(false)
+    edit:ClearFocus()
+    edit:SetScript("OnEditFocusGained", function(self) self:RegisterEvent("GLOBAL_MOUSE_DOWN") end)
+    edit:SetScript("OnEditFocusLost", function(self) self:UnregisterEvent("GLOBAL_MOUSE_DOWN") end)
+    edit:SetScript("OnEvent", function(self, event, button)
+        if event == "GLOBAL_MOUSE_UP" then
+            if ns.PlainStr(button) and button == "LeftButton" then
+                self:UnregisterEvent(event)
+                -- OnClick can still follow this release. A drag may skip it entirely.
+                C_Timer.After(0, function() self._dismissing = nil end)
+            end
+            return
+        end
+        local over = self:IsMouseOver()
+        if not ns.Plain(over) or over then return end
+        if self._opener and ns.PlainStr(button) and button == "LeftButton" then
+            local onRow = self._opener:IsMouseOver()
+            if ns.Plain(onRow) and onRow then
+                self._dismissing = true
+                self:RegisterEvent("GLOBAL_MOUSE_UP")
+            end
+        end
+        self:ClearFocus()
+    end)
+    return edit
+end
+
+-- Enter and an outside click save the same way in the window and both HUDs.
+-- Escape, a pull and a goal changed elsewhere discard the draft.
+function UI.GoalEditBox(parent, name)
+    local edit = UI.EditBox(parent, name)
+    edit:SetNumeric(true)
+    edit:SetMaxLetters(6)
+    edit:HookScript("OnEditFocusGained", function(self) self._initialGoal = ns.db.hud.goldGoal end)
+    edit:HookScript("OnEditFocusLost", function(self)
+        local initial = self._initialGoal
+        self._initialGoal = nil
+        if initial == ns.db.hud.goldGoal and not UI.InputLocked() then
+            ns.SetGoldGoal(self:GetText())
+        end
+    end)
+    edit:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    edit:SetScript("OnEscapePressed", function(self)
+        self._initialGoal = nil
+        self:ClearFocus()
+    end)
+    return edit
 end
 
 function UI.MakeDraggable(frame, isLockedFn, onMoved, onDragStart)

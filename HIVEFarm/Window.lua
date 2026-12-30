@@ -624,7 +624,7 @@ function Window.SetRunsView(mode)
     pages.session.SetRunsView(mode)
 end
 
-function Window.Refresh(clockOnly, now, knownInside, changedItem)
+function Window.Refresh(clockOnly, now, knownInside, reason, changedItem)
     if not built or not frame or not frame:IsShown() then return end
     -- A manual refresh or the clock may get here before the queued paint.
     if activeTab == "stats" and statsDirty then
@@ -633,7 +633,7 @@ function Window.Refresh(clockOnly, now, knownInside, changedItem)
     local t = now or ns.Now()
     refreshStatusPill(clockOnly, t)
     if clockOnly and activeTab ~= "session" and activeTab ~= "stats" then return end
-    if pages[activeTab] then pages[activeTab]:Refresh(clockOnly, t, knownInside, changedItem) end
+    if pages[activeTab] then pages[activeTab]:Refresh(clockOnly, t, knownInside, reason, changedItem) end
 end
 
 local function refreshIfTabs(t1, t2, pillOnlyOther)
@@ -650,7 +650,7 @@ ns.On("LOGIN_UI", function()
     ns.RegisterEvent("PLAYER_REGEN_ENABLED", function() refreshIfTabs("session") end)
 end)
 
--- Loot and delayed item data often arrive in the same frame. Only
+-- Loot, coins and delayed item data often arrive in the same frame. Only
 -- statistics may wait. Session rows and secure buttons stay synchronous.
 local function paintStats()
     statsQueued = false
@@ -658,9 +658,9 @@ local function paintStats()
 end
 
 ns.On("TRACKER_UPDATED", function(reason, changedItem)
-    if (reason == "loot" or reason == "itemData") and frame and frame:IsShown() then
-        if activeTab == "session" and reason == "loot" then
-            Window.Refresh(false, nil, nil, changedItem)
+    if (reason == "loot" or reason == "money" or reason == "itemData") and frame and frame:IsShown() then
+        if activeTab == "session" then
+            Window.Refresh(false, nil, nil, reason, changedItem)
             return
         elseif activeTab == "stats" then
             statsDirty = true
@@ -684,7 +684,9 @@ ns.On("FONTS_CHANGED", function()
     end
     Window.Refresh()
 end)
-ns.On("DISENCHANT_UPDATED", function() refreshIfTabs("session") end)
+local function refreshSession() refreshIfTabs("session") end
+ns.On("DISENCHANT_UPDATED", refreshSession)
+ns.On("BAG_CONTEXT_CHANGED", refreshSession)
 -- Revaluation already emitted TRACKER_UPDATED for the session and stats.
 local function refreshPrices() refreshIfTabs("prices") end
 ns.On("PRICES_UPDATED", refreshPrices)

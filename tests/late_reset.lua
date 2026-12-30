@@ -709,6 +709,53 @@ return function(test, eq, boot)
             end
         end
     end
+    test("A late auction quote only reprices gear still held after disenchanting on login", function()
+        local quote
+        local function items(e)
+            goods(e)
+            e.Auctionator = { API = { v1 = { GetAuctionPriceByItemLink = function(_, link)
+                if link == GEAR then return quote end
+            end } } }
+        end
+        local e, n = relog({ before = function(e)
+            items(e)
+            loot(e, GEAR)
+            loot(e, GEAR)
+        end, arrive = items })
+        disenchant(n)
+        quote = 40000
+        n.Prices.InvalidateCache()
+        n.Emit("PRICES_UPDATED")
+        wait(e, 5)
+        n.Lockouts.AnswerLateReset(false)
+        leave(e, 40)
+        local run = n.db.runHistory[1]
+        eq(run.copper, 20000 + 38000 + 600, "coins, one pair of boots and two dust")
+        eq(run.confirmed, 20600)
+        eq(run.copper, n.Tracker.GetStats().gross)
+    end)
+
+    test("New on an alt preserves the materials of a parked run with an unanswered reset", function()
+        local e, n = relog({ before = function(e) goods(e); loot(e, GEAR) end, arrive = goods })
+        wait(e, 5)
+        eq(asked(e), true)
+        disenchant(n)
+        e.FireEvent("PLAYER_LOGOUT")
+        local alt, other = boot({ playerGUID = "Player-1-ABC", savedDB = n.db, now = e.state.now + 10 })
+        other.Tracker.NewSession()
+        eq(other.db.sessionLog[1].copper, 20600)
+        alt.FireEvent("PLAYER_LOGOUT")
+        e, n = boot({ playerGUID = OWNER, savedDB = other.db, now = alt.state.now + 10, skipWorld = true })
+        inside(e)
+        e.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+        wait(e, 15)
+        leave(e, 40)
+        eq(#n.db.runHistory, 1)
+        eq(n.db.runHistory[1].copper, 20600)
+        eq(n.db.runHistory[1].confirmed, 20600)
+        eq(n.Tracker.GetStats().gross, 0)
+    end)
+
     local STEPS = {
         coins = function(e) coins(e, 1) end,
         fang = function(e) loot(e, FANG) end,

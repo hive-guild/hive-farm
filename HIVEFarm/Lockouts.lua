@@ -351,6 +351,10 @@ local function leadsGroup(unit)
     return leads == true
 end
 
+local function groupAllowsReset()
+    return not isInAnyGroup() or leadsGroup("player")
+end
+
 local function groupLeader()
     if not isInAnyGroup() then return end
     local raid = type(IsInRaid) == "function" and IsInRaid()
@@ -640,14 +644,14 @@ local function altAtRisk(count)
     return count >= CAP and isInAnyGroup() and loggedOutFarmer(ns.Now()) ~= nil
 end
 
-local function warnBeforeReset(event)
+local function warnBeforeReset()
     if warnedAlt or isFarmInstance() ~= false or not isInAnyGroup() then return end
     local _, count, _, _, denied = Lockouts.GetSlots()
     if not altAtRisk(count) then return end
     warnedAlt = true
     local label = denied and ns.L.TIP_LOCKOUT_SERVER or ("%d/%d ·"):format(count, CAP)
     ns.Print(label .. " " .. ns.L.MSG_ALT_RESET_RISK)
-    if event == "GROUP_ROSTER_UPDATE" then ns.Emit("LOCKOUTS_CHANGED") end
+    return true
 end
 
 -- The first pull after a login must not end up in the wrong run, even if
@@ -889,13 +893,8 @@ local function applyResetSuccess(now, id)
 end
 
 local function broadcastLeaderReset(instID, instName)
-    if type(IsInGroup) ~= "function" or not IsInGroup() then return end
-    if type(UnitIsGroupLeader) == "function" and not UnitIsGroupLeader("player") then return end
-    if C_ChatInfo and type(C_ChatInfo.SendAddonMessage) == "function" then
-        local chan = (type(IsInRaid) == "function" and IsInRaid()) and "RAID" or "PARTY"
-        local payload = ("%s:%d:%s"):format(RESET_MSG, tonumber(instID) or 0, ns.PlainStr(instName) and instName or "")
-        pcall(C_ChatInfo.SendAddonMessage, ADDON_PREFIX, payload, chan)
-    end
+    if not leadsGroup("player") then return end
+    sendToGroup(("%s:%d:%s"):format(RESET_MSG, tonumber(instID) or 0, ns.PlainStr(instName) and instName or ""))
 end
 
 -- Forever puts the surname where other clients have the realm. Senders arrive
@@ -1087,11 +1086,7 @@ function Lockouts.CanReset(allowCapOverride, knownCount, knownNextIn, knownInsid
     if inside ~= false or (ns.Tracker.waitingForMap and Lockouts.GetCurrentInstance()) then
         return false, "inside", nil
     end
-    if type(IsInGroup) == "function" and IsInGroup() then
-        if type(UnitIsGroupLeader) ~= "function" or not UnitIsGroupLeader("player") then
-            return false, "leader", nil
-        end
-    end
+    if not groupAllowsReset() then return false, "leader", nil end
     local count, nextIn = knownCount, knownNextIn
     if count == nil then
         local _
@@ -1342,7 +1337,16 @@ ns.On("LOGIN", function()
     end)
     ns.RegisterEvent("LOOT_CLOSED", function() lootingItem = nil end)
     ns.RegisterEvent("ENCOUNTER_END", function() Lockouts.OnActivity() end)
-    ns.RegisterEvent("GROUP_ROSTER_UPDATE", warnBeforeReset)
+    -- With no timer or lockouts, a roster change may be the only event
+    -- that can update the reset buttons. A click always checks live rights.
+    local allowed = groupAllowsReset()
+    local function onRosterChange()
+        local current = groupAllowsReset()
+        if warnBeforeReset() or current ~= allowed then ns.Emit("LOCKOUTS_CHANGED") end
+        allowed = current
+    end
+    ns.RegisterEvent("GROUP_ROSTER_UPDATE", onRosterChange)
+    ns.RegisterEvent("PARTY_LEADER_CHANGED", onRosterChange)
     ns.RegisterEvent("CHAT_MSG_ADDON", function(_, prefix, msg, channel, sender)
         Lockouts.OnAddonMessage(prefix, msg, channel, sender)
     end)

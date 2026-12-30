@@ -149,10 +149,10 @@ function Review.SettleHeld(run, apart)
 end
 
 -- New takes the prices with it. Keep only the difference, for either answer.
-function Review.FreezeHeld(run, session)
+function Review.FreezeHeld(run, session, now)
     local apart = run.apart
     if not apart or apart.loggedAt then return end
-    apart.loggedAt = ns.Now()
+    apart.loggedAt = now
     local total, fixed = 0, 0
     local prev = Review.Previous(run)
     for _, piece in ipairs(apart.gear or {}) do

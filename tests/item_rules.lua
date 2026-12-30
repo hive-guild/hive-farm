@@ -5,6 +5,63 @@ return function(test, eq, boot)
         end
     end
 
+    test("Auto preview and session vendor choice respect the looter's profession on a bank alt", function()
+        local link = "|cff1eff00|Hitem:10002::::::-19:111:60:::::::|h[Boots]|h|r"
+        local function character(name, enchanter, db)
+            local e, n = boot({ charName = name, enchanter = enchanter, savedDB = db })
+            e.state.items[10002] = { name = "Boots", link = link, quality = 2, sellPrice = 8000, bindType = 1, classID = 4 }
+            e.Auctionator = { API = { v1 = { GetDisenchantPriceByItemLink = function() return 50000 end } } }
+            return e, n
+        end
+        for _, enchanter in ipairs({ true, false }) do
+            local e, n = character("Farm", enchanter)
+            n.Tracker.StartSession()
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(link))
+            e.FireEvent("PLAYER_LOGOUT")
+            local bank, alt = character("Bank", not enchanter, n.db)
+            alt.HUD.SetShown(true)
+            local row = alt.Tracker.GetSortedItems()[1]
+            eq(row.canDisenchant, enchanter)
+            assert(alt.ItemRules.ShowEntry(bank.HIVEFarmHUD, row, true))
+            local menu = bank.HIVEFarmItemPriceMenu
+            local expected = enchanter and 47500 or 8000
+            local source = enchanter and alt.L.SRC_CHIP_DE or alt.L.SRC_CHIP_VND
+            eq(menu.optAuto.val:GetText(), alt.FormatGold(expected, true) .. " · " .. source)
+            eq(menu.sessionBtn:IsShown(), enchanter)
+            menu.optAuto:Click()
+            eq(row.unitValue, expected)
+        end
+    end)
+
+    test("Delayed drop alerts keep separate prices for two suffixes while ready or paused", function()
+        local cheap = "|cnIQ2:|Hitem:15215::::::-19::60:::::::|h[Sword of the Monkey]|h|r"
+        local valuable = "|cnIQ2:|Hitem:15215::::::-20::60:::::::|h[Sword of the Whale]|h|r"
+        for _, paused in ipairs({ true, false }) do
+            local e, n = boot()
+            if paused then n.Tracker.StartSession(); n.Tracker.PauseSession() end
+            local function price(link, copper)
+                assert(n.Prices.SetItemRule(15215, n.Tracker.ItemKey(link, 15215), "custom", copper, false, { link = link }))
+            end
+            price(cheap, 50000)
+            price(valuable, 250000)
+            local alerts = {}
+            n.On("BIG_DROP", function(drop) alerts[#alerts + 1] = drop end)
+            local function loot(link) e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(link)) end
+            loot(paused and cheap or valuable)
+            loot(paused and valuable or cheap)
+            loot(cheap)
+            eq(#alerts, 0)
+            e.state.items[15215] = { name = "Sword", link = cheap, quality = 2, sellPrice = 2500, bindType = 2, classID = 2 }
+            e.FireEvent("ITEM_DATA_LOAD_RESULT", 15215, true)
+            e.FireEvent("GET_ITEM_INFO_RECEIVED", 15215, true)
+            eq(#alerts, 1)
+            eq(alerts[1].qty, 1)
+            eq(alerts[1].totalValue, 250000)
+            eq(alerts[1].name, "Sword of the Whale")
+            eq(n.Tracker.GetStats().gross, 0)
+        end
+    end)
+
     test("ParseMoney and FormatInputMoney handle g/s/c, decimals, commas, zero and reject junk", function()
         local _, n = boot({ locale = "deDE" })
         local P = n.Prices
@@ -50,7 +107,7 @@ return function(test, eq, boot)
     end)
 
     test("Right-click item popover sets custom 0g for clams, custom prices, market and vendor rules safely", function()
-        for _, locale in ipairs({ "deDE", "enUS" }) do
+        for _, locale in ipairs({ "deDE", "enUS", "koKR" }) do
             local e, n = boot({ locale = locale })
             local L = n.L
             local clamLink = "|cffffffff|Hitem:7973::::::::60:::::::|h[Big-mouth Clam]|h|r"
@@ -138,6 +195,7 @@ return function(test, eq, boot)
             local clothRow = rowFor(4338)
             clothRow:Click("RightButton")
             eq(pop.customDot:IsShown(), false)
+            eq(e.state.focus, nil, "opening the price menu keeps movement keys free")
             pop.customChoice:Click()
             eq(pop.customInput:HasFocus(), true)
             eq(pop.customDot:IsShown(), false, "focus alone does not set a price")
@@ -145,6 +203,12 @@ return function(test, eq, boot)
             pop.customInput._scripts.OnTextChanged(pop.customInput)
             eq(pop.applyBtn._disabled, false)
             eq(pop.customPreview:GetText(), "2 × 2g 50s = 5g")
+            e.FireEvent("GLOBAL_MOUSE_DOWN", "LeftButton")
+            eq(e.state.focus, nil, "clicking Apply releases the field without losing the draft")
+            eq(pop.customInput._events.GLOBAL_MOUSE_DOWN, nil)
+            e.FireEvent("ITEM_DATA_LOAD_RESULT", 4338, true)
+            eq(pop.customInput:GetText(), "2,5")
+            eq(pop.applyBtn._disabled, false)
             pop.applyBtn:Click()
             clothRow = rowFor(4338)
             eq(clothRow._entry.unitValue, 25000, locale .. ": custom price uses exact entered copper without 5% cut")
@@ -269,6 +333,34 @@ return function(test, eq, boot)
         menu.customInput._scripts.OnEnterPressed(menu.customInput)
         eq(n.Prices.GetItemRule(7973).copper, 1700)
         eq(n.Prices.GetItemRule(12811).copper, 400)
+        eq(next(n.Diagnostics), nil)
+    end)
+
+    test("A price draft survives updates after clicking away and stays with its item", function()
+        local e, n = boot()
+        local function open(id)
+            assert(n.ItemRules.ShowPopover(e.HIVEFarmHUD, { id = id }))
+            return e.HIVEFarmItemPriceMenu
+        end
+        local menu = open(7973)
+        local edit = menu.customInput
+        assert(n.Prices.SetItemRule(7973, nil, "custom", 0))
+        eq(edit:GetText(), "0", "an untouched field tracks the saved price")
+        menu.customChoice:Click()
+        edit:SetText("7g")
+        edit._scripts.OnTextChanged(edit)
+        e.FireEvent("GLOBAL_MOUSE_DOWN", "LeftButton")
+        e.FireEvent("GET_ITEM_INFO_RECEIVED", 7973, true)
+        n.Prices.Refresh()
+        eq(e.state.focus, nil)
+        eq(edit:GetText(), "7g")
+        eq(menu.applyBtn._disabled, false)
+        eq(n.Prices.GetItemRule(7973).copper, 0)
+        open(4338)
+        eq(edit:GetText(), "")
+        eq(menu.applyBtn._disabled, true)
+        open(7973)
+        eq(edit:GetText(), "0")
         eq(next(n.Diagnostics), nil)
     end)
 
@@ -441,6 +533,58 @@ return function(test, eq, boot)
         eq(n.Prices.CountItemRules(), 0)
     end)
 
+    test("Loading a page of rules reads each changed item once and keeps delete bound to its row", function()
+        local e, n = boot()
+        for id = 10001, 10030 do
+            n.db.prices.itemRules[id] = { mode = "vendor", name = "Old " .. id, link = "item:" .. id }
+        end
+        local lists, lookups, loads = 0, 0, 0
+        local list, get, request = n.Prices.ListItemRules, e.C_Item.GetItemInfo, e.C_Item.RequestLoadItemDataByID
+        n.Prices.ListItemRules = function(...) lists = lists + 1; return list(...) end
+        e.C_Item.GetItemInfo = function(...) lookups = lookups + 1; return get(...) end
+        e.C_Item.RequestLoadItemDataByID = function(...) loads = loads + 1; return request(...) end
+        local cursor = 1
+        local function paint()
+            while cursor <= #e.state.timers do
+                local timer = e.state.timers[cursor]
+                cursor = cursor + 1
+                if timer.delay == 0 then timer.cb() end
+            end
+        end
+        n.HandleSlash("price")
+        paint()
+        local p = assert(find(e, "dropZone"))
+        eq(p.count, 30)
+        eq(lists, 1)
+        eq(loads, 30)
+        local del = p.rows[1].del
+        del._scripts.OnMouseDown(del)
+        lists, lookups, loads = 0, 0, 0
+        for id = 10002, 10030 do
+            e.state.items[id] = { name = "New " .. id, link = "item:" .. id, quality = 1,
+                sellPrice = id, bindType = 0, classID = 7 }
+            e.FireEvent("ITEM_DATA_LOAD_RESULT", id, true)
+            e.FireEvent("GET_ITEM_INFO_RECEIVED", id, true)
+        end
+        paint()
+        eq(p.rows[1]._rule.name, "New 10002")
+        eq(p.rows[1]._rule.sellPrice, 10002)
+        eq(lookups, 29)
+        eq(loads, 0, "the still-cold first item is not requested again")
+        assert(lists <= 1)
+        del._scripts.OnClick(del, "LeftButton")
+        eq(p.count, 30, "the replacement row keeps its rule")
+        lists = 0
+        del:Click()
+        eq(p.count, 29)
+        eq(lists, 1)
+        p.undoBtn:Click()
+        eq(p.count, 30)
+        eq(lists, 2)
+        eq(p.rows[1]._rule.id, 10002)
+        eq(next(n.Diagnostics), nil)
+    end)
+
     test("Prices tab Item Rules Manager lists, edits, clears, accepts bag drops and /hf price commands", function()
         for _, locale in ipairs({ "deDE", "enUS" }) do
             local e, n = boot({ locale = locale })
@@ -569,6 +713,19 @@ return function(test, eq, boot)
         row._scripts.OnMouseDown(row, "RightButton")
         row._scripts.OnMouseUp(row, "RightButton")
         eq(pop:IsShown(), false, "HUD right-click blocked in combat")
+        e.state.combat = false
+        e.FireEvent("PLAYER_REGEN_ENABLED")
+        row._scripts.OnMouseDown(row, "RightButton")
+        row._scripts.OnMouseUp(row, "RightButton")
+        pop.customChoice:Click()
+        pop.customInput:SetText("7g")
+        eq(e.state.focus, pop.customInput)
+        e.FireEvent("PLAYER_REGEN_DISABLED")
+        eq(e.state.focus, nil, "combat can begin before lockdown")
+        eq(pop:IsShown(), false)
+        eq(n.Prices.GetItemRule(7973), nil)
+        eq(n.ItemRules.ShowEntry(row, row._item, true), false)
+        eq(next(n.Diagnostics), nil)
     end)
 
     test("vendor-only BoP/low-AH protection, grey protection, combat close, validation, batch clear and variant links", function()

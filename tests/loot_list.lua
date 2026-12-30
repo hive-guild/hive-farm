@@ -469,6 +469,108 @@ return function(test, eq, boot)
         eq(tile.lootBlock:GetHeight(), tall - 18)
     end)
 
+    test("Open loot tooltips follow disenchant gains, pauses and set protection without stealing another tooltip", function()
+        for _, hud in ipairs({ true, false }) do
+            local e, n, tile, loot = setup({ locale = "enUS", enchanter = true })
+            local tip, bag = e.GameTooltip, { slots = 16, bagType = 0, items = {} }
+            e.state.bags[0] = bag
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            if not hud then n.Window.Show("session") end
+            local link = "|cnIQ2:|Hitem:31555::::::::60:::::::|h[Set Ring]|h|r"
+            e.state.items[31555] = { id = 31555, name = "Set Ring", link = link, quality = 2,
+                itemLevel = 55, sellPrice = 4000, bindType = 2, classID = 4 }
+            local materials = 25000
+            e.Auctionator = { API = { v1 = {
+                GetDisenchantPriceByItemLink = function() return materials end,
+                GetAuctionPriceByItemLink = function() return 3000 end,
+            } } }
+            loot(31555)
+            local row = (hud and tile or find(e, "slotRows")).lootRows[1]
+            row._mouseOver = true
+            row._scripts.OnEnter(row)
+            local function expect(gain)
+                eq(tip:IsOwned(row), true)
+                local lines = table.concat(tip.lines, " ")
+                eq(lines:find(n.L.DE_BTN_NAME, 1, true) ~= nil, gain ~= nil, lines)
+                if gain then
+                    local amount = hud and n.FormatCoins(gain) or n.FormatGold(gain, true)
+                    assert(lines:find("+" .. amount, 1, true), lines)
+                end
+            end
+            expect()
+            bag.items[1] = { itemID = 31555, stackCount = 1, hyperlink = link, isBound = false }
+            e.FireEvent("BAG_UPDATE", 0)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            expect(19750)
+            materials = 14000
+            n.Prices.Refresh()
+            expect(9300)
+            n.Tracker.PauseSession()
+            expect()
+            n.Tracker.StartSession()
+            expect(9300)
+            e.C_Container.GetContainerItemEquipmentSetInfo = function() return true, "Tank" end
+            e.FireEvent("EQUIPMENT_SETS_CHANGED")
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            expect()
+            tip:SetOwner(e.UIParent)
+            tip:ClearLines()
+            tip:SetText("Another addon")
+            e.C_Container.GetContainerItemEquipmentSetInfo = function() return false end
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.FireEvent("MODIFIER_STATE_CHANGED", "LSHIFT", 1)
+            row._scripts.OnLeave(row)
+            eq(tip:IsOwned(e.UIParent), true)
+            eq(tip.lines[1], "Another addon")
+            eq(next(n.Diagnostics), nil)
+        end
+    end)
+
+    test("Switching set protection between equally valuable items refreshes the hovered offer", function()
+        local e, n, tile, loot = setup({ locale = "enUS", enchanter = true })
+        local bag, protected = { slots = 16, bagType = 0, items = {} }, 3
+        e.state.bags[0] = bag
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        e.C_Container.GetContainerItemEquipmentSetInfo = function(_, slot) return slot == protected, "Tank" end
+        e.Auctionator = { API = { v1 = {
+            GetDisenchantPriceByItemLink = function(_, link) return link:find("31555", 1, true) and 35000 or 25000 end,
+            GetAuctionPriceByItemLink = function() return 3000 end,
+        } } }
+        for slot = 1, 3 do
+            local id = 31554 + slot
+            local link = ("|cnIQ2:|Hitem:%d::::::::60:::::::|h[Ring %d]|h|r"):format(id, slot)
+            e.state.items[id] = { id = id, name = "Ring " .. slot, link = link, quality = 2,
+                itemLevel = 55, sellPrice = 4000, bindType = 2, classID = 4 }
+            loot(id)
+            bag.items[slot] = { itemID = id, stackCount = 1, hyperlink = link, isBound = false }
+        end
+        e.FireEvent("BAG_UPDATE", 0)
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        local row
+        for _, r in ipairs(tile.lootRows) do if r._item.id == 31556 then row = r end end
+        row._mouseOver = true
+        row._scripts.OnEnter(row)
+        local function check(second)
+            local queue, gain = n.Disenchant.GetQueue()
+            eq(#queue, 2)
+            eq(gain, 49000)
+            eq(queue[1].id, 31555)
+            eq(queue[2].id, second)
+            local text = table.concat(e.GameTooltip.lines, " ")
+            eq(text:find(n.L.DE_BTN_NAME, 1, true) ~= nil, second == 31556, text)
+        end
+        check(31556)
+        local updates = 0
+        n.On("DISENCHANT_UPDATED", function() updates = updates + 1 end)
+        protected = 2
+        e.FireEvent("EQUIPMENT_SETS_CHANGED")
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        check(31557)
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        eq(updates, 1, "identical offers stay quiet")
+        eq(next(n.Diagnostics), nil)
+    end)
+
     test("The loot tooltip is WoW's own with value, sum and source under it, and follows new drops", function()
         for _, locale in ipairs({ "enUS", "deDE" }) do
             local e, n, tile, loot = setup({ locale = locale })

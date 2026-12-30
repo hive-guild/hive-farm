@@ -236,7 +236,7 @@ function candidates.checkSlot(bag, slot, info, session, saved, used, copies, ref
     local pending = guid and saved and saved[guid]
     if pending and pending.pairOnly then return nil, "protected" end
     if not entry and not pending and nonGray then return end
-    local meta = ns.Prices.GetItemMeta(link, id)
+    local meta = ns.Prices.GetItemMeta(link, id, refreshedQuotes)
     if not meta or not meta.saleDataReady then
         if merchant.open then candidates.waitingItems[id] = true end
         if entry or pending or (ns.PlainNum(info.quality) and info.quality == 0) then return nil, "waiting" end

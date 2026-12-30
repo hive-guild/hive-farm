@@ -157,18 +157,27 @@ local function makeWidget(kind, name, parent, template, state)
         self._text = tostring(t or "")
     end
     function w:GetText() return self._text end
-    function w:SetAutoFocus() end
+    if kind == "EditBox" then
+        function w:SetAutoFocus(on) self._autoFocus = on end
+        function w:IsAutoFocus() return self._autoFocus ~= false end
+        function w:SetEnabled(on) self._enabled = on end
+        function w:IsEnabled() return self._enabled ~= false end
+    end
     function w:SetNumeric() end
     function w:SetMaxLetters() end
     function w:SetTextInsets() end
     function w:HighlightText() end
     function w:SetFocus()
+        if self._enabled == false or self._focused then return end
+        if state.focus then state.focus:ClearFocus() end
+        state.focus = self
         self._focused = true
         if self._scripts.OnEditFocusGained then self._scripts.OnEditFocusGained(self) end
     end
     function w:ClearFocus()
         local was = self._focused
         self._focused = false
+        if state.focus == self then state.focus = nil end
         if was and self._scripts.OnEditFocusLost then self._scripts.OnEditFocusLost(self) end
     end
     function w:HasFocus() return self._focused end

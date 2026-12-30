@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.14.2
+
+### English
+
+- You can move with the Farm menu open. Clicking outside the gold goal field saves it in both the menu and the HUD. Press Enter or click **Apply** to save a custom price.
+- Long lists of price rules load faster. Farm also does less work when you loot several items or coins at once.
+- Disabled price sources no longer overwrite saved prices when you log in on a bank alt.
+- Loot alerts now respect your quality filter and the price of each item variant while WoW loads item data.
+- The loot tooltip updates the disenchant profit while you hover, even when you change equipment sets.
+- After a buyback, Farm counts the next manual sale correctly even if the vendor list updates late.
+- **Reset** follows changes in group leadership immediately.
+- While a reset question is open, disenchanting an item or starting a new session on an alt now preserves the correct value of the previous run.
+
+### Deutsch
+
+- Du kannst mit offenem Farm-Menü laufen. Ein Klick neben das Goldziel speichert es im Menü und im HUD. Eigene Preise bestätigst du mit Enter oder **Setzen**.
+- Lange Listen mit Preisregeln laden schneller. Wenn du mehrere Gegenstände oder Münzen auf einmal lootest, muss Farm weniger rechnen.
+- Beim Einloggen auf dem Banktwink überschreiben abgeschaltete Preisquellen keine gespeicherten Preise mehr.
+- Lootmeldungen beachten deinen Qualitätsfilter und den Preis der jeweiligen Itemvariante auch dann, wenn WoW die Daten noch lädt.
+- Der Tooltip in der Lootliste zeigt Änderungen am Entzauberungsgewinn sofort an, auch beim Wechsel des Ausrüstungssets.
+- Nach einem Rückkauf zählt Farm den nächsten manuellen Verkauf auch dann richtig, wenn der Händler seine Liste verspätet aktualisiert.
+- **Reset** reagiert sofort, wenn der Gruppenleiter wechselt.
+- Solange die Rückfrage zum Reset offen ist, bleibt der Wert des letzten Runs beim Entzaubern und bei **Neu** auf dem Twink korrekt.
+
+### 한국어
+
+- Farm 메뉴를 열어 둔 채로 이동할 수 있습니다. 메뉴와 HUD에서 목표 골드 입력란 밖을 클릭하면 새 목표가 저장됩니다. 직접 입력한 가격은 Enter 키를 누르거나 **적용**을 클릭해 저장하세요.
+- 가격 규칙이 많아도 목록이 더 빨리 표시됩니다. 아이템이나 돈을 한꺼번에 여러 번 획득할 때도 계산량이 줄었습니다.
+- 은행용 부캐로 접속해도 꺼 둔 시세 출처가 저장된 가격을 덮어쓰지 않습니다.
+- WoW가 아이템 정보를 불러오는 동안에도 전리품 알림에 최소 등급과 아이템 옵션별 가격이 반영됩니다.
+- 장비 세트를 바꾸면 마우스를 옮기지 않아도 전리품 툴팁에 표시되는 마력 추출 예상 수익이 바로 바뀝니다.
+- 상인에게서 아이템을 되산 뒤 목록이 늦게 갱신돼도 다음에 직접 판매한 금액이 정확히 집계됩니다.
+- 파티장이 바뀌면 **초기화** 버튼에 바로 반영됩니다.
+- 인던 초기화 여부를 묻는 창이 떠 있을 때 마력 추출을 하거나 부캐로 **새 세션**을 시작해도 이전 회차의 수익이 정확히 유지됩니다.
+
 ## 1.14.1
 
 ### English

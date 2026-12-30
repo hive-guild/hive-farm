@@ -156,6 +156,12 @@ function ID.IsSnapshotFresh()
     return snapshotComplete and ID.HasCurrentBagScan()
 end
 
+-- A lock notification can precede both the bag event and the actual
+-- unlock. An inherited row from another bag is not confirmation.
+function ID.SawUnlock(bag)
+    return ID.IsSnapshotFresh() and cache.scanClean[bag] == false and not cache.bagLocked[bag]
+end
+
 function ID.IsRowFresh(row)
     return snapshotFresh and row ~= nil and row.seq == snapshotSeq
 end
@@ -623,7 +629,7 @@ local function snapshot(current, gaps, seq, useIncremental)
                         current[guid] = row
                         rowCount = rowCount + 1
                         rows[rowCount] = row
-                        if locked then hasLocked = true end
+                        if locked or not fullReadable then hasLocked = true end
                         if lootable or not fullReadable then hasLoot = true end
                         if bag <= maxRegBag and (qual == 0 or qual == nil) then hasGray = true end
                     end
@@ -1284,7 +1290,7 @@ local function context(open, active)
         contexts[open] = nil
     end
     markApprovedDirty(false)
-    ns.Emit("BAG_CONTEXT_CHANGED")
+    ns.Emit("BAG_CONTEXT_CHANGED", active)
 end
 
 ns.On("LOGIN_DATA", function()
@@ -1372,10 +1378,7 @@ ns.On("LOGIN_DATA", function()
         if not equipmentReady then ready = false end
         markApprovedDirty(false)
     end)
-    for open, close in pairs({
-        MERCHANT_SHOW = "MERCHANT_CLOSED", TRADE_SHOW = "TRADE_CLOSED", MAIL_SHOW = "MAIL_CLOSED",
-        BANKFRAME_OPENED = "BANKFRAME_CLOSED", AUCTION_HOUSE_SHOW = "AUCTION_HOUSE_CLOSED",
-    }) do
+    for open, close in pairs(ns.BagContexts) do
         ns.RegisterEvent(open, function() context(open, true) end)
         ns.RegisterEvent(close, function() context(open, false) end)
     end

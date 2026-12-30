@@ -41,6 +41,171 @@ return function(test, eq, boot)
         end
     end)
 
+    test("Opening Farm leaves movement keys alone and only the active editor can keep focus", function()
+        local e, n = boot()
+        n.Tour.Dismiss(true)
+        n.SetGoldGoal(100)
+        -- An edit box can already own the keyboard by the time SetAutoFocus runs.
+        local create = e.CreateFrame
+        e.CreateFrame = function(kind, ...)
+            local f = create(kind, ...)
+            if kind == "EditBox" and f:IsVisible() and f:IsAutoFocus() then f:SetFocus() end
+            return f
+        end
+        n.HandleSlash("")
+        local edit = e.HIVEFarmGoldGoalInput
+        eq(e.state.focus, nil, "first open")
+        eq(edit:IsAutoFocus(), false)
+        eq(edit:GetText(), "100")
+        edit:SetFocus()
+        edit:SetText("120")
+        edit._mouseOver = true
+        e.FireEvent("GLOBAL_MOUSE_DOWN", "LeftButton")
+        n.Window.Refresh()
+        eq(e.state.focus, edit)
+        eq(edit:GetText(), "120")
+        edit._mouseOver = false
+        e.FireEvent("GLOBAL_MOUSE_DOWN", "RightButton")
+        eq(e.state.focus, nil, "turn the camera")
+        eq(edit._events.GLOBAL_MOUSE_DOWN, nil)
+        eq(n.db.hud.goldGoal, 120)
+        edit:SetFocus()
+        edit:SetText("200")
+        edit._scripts.OnEscapePressed(edit)
+        eq(n.db.hud.goldGoal, 120)
+        eq(e.state.focus, nil)
+        for _, tab in ipairs({ "stats", "prices", "hud" }) do
+            edit:SetFocus()
+            n.Window.Show(tab)
+            eq(e.state.focus, nil, tab)
+            n.Window.Show("session")
+            eq(e.state.focus, nil, "back to session")
+        end
+        edit:SetFocus()
+        n.Window.Toggle()
+        eq(e.state.focus, nil)
+        n.Window.Toggle()
+        eq(e.state.focus, nil)
+        edit:SetFocus()
+        edit:SetText("20")
+        n.SetGoldGoal(150)
+        eq(e.state.focus, nil)
+        eq(edit:GetText(), "150", "new goal replaces an old draft")
+        edit:SetFocus()
+        edit:SetText("80")
+        e.state.combat = true
+        e.FireEvent("PLAYER_REGEN_DISABLED")
+        eq(e.state.focus, nil, "pull while typing")
+        eq(n.db.hud.goldGoal, 150)
+        eq(edit:GetText(), "150")
+        n.Window.Show("stats")
+        n.Window.Show("session")
+        edit:SetFocus()
+        eq(e.state.focus, nil, "no goal entry during combat")
+        e.state.combat = false
+        e.FireEvent("PLAYER_REGEN_ENABLED")
+        edit:SetFocus()
+        eq(e.state.focus, edit)
+        edit:SetText("350")
+        edit._scripts.OnEnterPressed(edit)
+        eq(e.state.focus, nil)
+        eq(n.db.hud.goldGoal, 350)
+        for _, mode in ipairs({ "compact", "micro" }) do
+            n.HUD.SetMode(mode)
+            local f = mode == "compact" and n.HUD.View.compact or find(e, "gphHit")
+            local hit = f.goalRow or f.gphHit
+            hit:Click()
+            eq(e.state.focus, f.goalEdit)
+            local target = n.db.hud.goldGoal + 50
+            f.goalEdit:SetText(tostring(target))
+            e.FireEvent("GLOBAL_MOUSE_DOWN", "LeftButton")
+            eq(e.state.focus, nil)
+            eq(f.goalEdit:IsShown(), false)
+            eq(n.db.hud.goldGoal, target, mode .. " saves on outside click like the session tab")
+            eq(edit:GetText(), tostring(target))
+            hit:Click()
+            f.goalEdit:SetText("999")
+            f.goalEdit._scripts.OnEscapePressed(f.goalEdit)
+            eq(n.db.hud.goldGoal, target)
+            eq(e.state.focus, nil)
+        end
+        eq(next(n.Diagnostics), nil)
+    end)
+
+    test("The HUD click that saves a goal cannot reopen the editor on release", function()
+        local e, n = boot()
+        n.Tour.Dismiss(true)
+        n.HUD.SetShown(true)
+        n.SetGoldGoal(100)
+        for _, mode in ipairs({ "compact", "micro" }) do
+            n.HUD.SetMode(mode)
+            local f = mode == "compact" and n.HUD.View.compact or find(e, "gphHit")
+            local hit = f.goalRow or f.gphHit
+            for _, release in ipairs({ "click", "up", "drag" }) do
+                hit._mouseOver = true
+                hit:Click()
+                eq(e.state.focus, f.goalEdit)
+                local goal = n.db.hud.goldGoal + 50
+                f.goalEdit:SetText(tostring(goal))
+                local start = #e.state.timers
+                e.FireEvent("GLOBAL_MOUSE_DOWN", "LeftButton")
+                eq(n.db.hud.goldGoal, goal)
+                eq(e.state.focus, nil)
+                if release == "click" then hit:Click() end
+                if release == "drag" then hit._mouseOver = false end
+                e.FireEvent("GLOBAL_MOUSE_UP", "LeftButton")
+                if release == "up" then hit:Click() end
+                eq(e.state.focus, nil, mode .. " reopened on release")
+                eq(f.goalEdit._events.GLOBAL_MOUSE_UP, nil)
+                for i = start + 1, #e.state.timers do
+                    local t = e.state.timers[i]
+                    if t.delay == 0 then t.cb() end
+                end
+            end
+            hit._mouseOver = true
+            hit:Click()
+            eq(e.state.focus, f.goalEdit, "the next click still opens the editor")
+            f.goalEdit._scripts.OnEscapePressed(f.goalEdit)
+        end
+        eq(next(n.Diagnostics), nil)
+    end)
+
+    test("A pull frees the keyboard before lockdown and never saves an unfinished goal", function()
+        for _, editor in ipairs({ "session", "compact", "micro" }) do
+            local e, n = boot()
+            n.Tour.Dismiss(true)
+            n.SetGoldGoal(100)
+            n.HUD.SetShown(editor ~= "session")
+            n.Window.Show("session")
+            local goal = e.HIVEFarmGoldGoalInput
+            if editor == "session" then
+                goal:SetFocus()
+            else
+                n.HUD.SetMode(editor)
+                local f = editor == "compact" and n.HUD.View.compact or find(e, "gphHit")
+                local hit = f.goalRow or f.gphHit
+                hit:Click()
+            end
+            local edit = assert(e.state.focus)
+            edit:SetText("250")
+            e.FireEvent("PLAYER_REGEN_DISABLED")
+            eq(e.state.focus, nil, editor)
+            eq(goal:IsEnabled(), false)
+            eq(edit._events.GLOBAL_MOUSE_DOWN, nil)
+            eq(goal:GetText(), "100")
+            eq(n.db.hud.goldGoal, 100)
+            e.state.combat = true
+            n.Window.Refresh(true)
+            goal:SetFocus()
+            eq(e.state.focus, nil)
+            e.state.combat = false
+            e.FireEvent("PLAYER_REGEN_ENABLED")
+            eq(goal:IsEnabled(), true)
+            eq(n.db.hud.goldGoal, 100)
+            eq(next(n.Diagnostics), nil)
+        end
+    end)
+
     test("Switching the tour preview leaves the choices and actions in place", function()
         local e, n = boot()
         local t = e.HIVEFarmTour
@@ -277,6 +442,33 @@ return function(test, eq, boot)
             end
         end
         eq(next(n.Diagnostics), nil)
+    end)
+
+    test("The idle reset buttons follow changes of party leader without repainting every roster update", function()
+        for _, mode in ipairs({ "micro", "compact" }) do
+            local e, n = boot()
+            n.db.hud.lockoutDisplay = "always"
+            n.HUD.SetShown(true)
+            n.HUD.SetMode(mode)
+            n.Window.Show("session")
+            local hud = mode == "compact" and n.HUD.View.compact or find(e, "gphHit")
+            local page = find(e, "slotRows")
+            local changes = 0
+            n.On("LOCKOUTS_CHANGED", function() changes = changes + 1 end)
+            local function check(group, lead, event, expected)
+                e.state.inGroup, e.state.isLeader = group, lead
+                e.FireEvent(event)
+                eq(page.resetBtn._disabled, group and not lead, "menu")
+                eq(hud.resetBtn._disabled, group and not lead, mode)
+                eq(changes, expected, event)
+            end
+            check(true, false, "GROUP_ROSTER_UPDATE", 1)
+            check(true, false, "GROUP_ROSTER_UPDATE", 1)
+            check(true, true, "PARTY_LEADER_CHANGED", 2)
+            check(true, true, "GROUP_ROSTER_UPDATE", 2)
+            check(true, false, "PARTY_LEADER_CHANGED", 3)
+            check(false, false, "GROUP_ROSTER_UPDATE", 4)
+        end
     end)
 
     local function run(e, gold, duration, id, name)

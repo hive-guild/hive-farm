@@ -13,7 +13,6 @@ local root, compactBox, microBox, deBtn
 local view = {}
 HUD.View = view
 local built = false
-view.inCombat = false
 local confirmSession
 view.confirmResetUntil = 0
 local lastEffScale = nil
@@ -242,7 +241,7 @@ function view.navigate(button, routes, editGoal)
         if self.dragged or view.lastMousePass then return end
         hideTip()
         if editGoal and key ~= "RightButton" then
-            if not view.inCombat then editGoal() end
+            if not UI.inCombat then editGoal() end
         elseif routes then
             local run = ns.RunReview.Latest() or ns.db.run
             if run then ns.Window.ShowRoutes(run) end
@@ -383,7 +382,7 @@ local function showGphTooltip(owner)
             tip:AddLine(L.TIP_GOAL_ETA_WAIT, C.text3[1], C.text3[2], C.text3[3])
         end
     end
-    if not view.inCombat and microBox and owner == microBox.gphHit then
+    if not UI.inCombat and microBox and owner == microBox.gphHit then
         UI.TipSpacer(tip)
         UI.TipHint(tip, L.TIP_KEY_LCLICK, goalGold > 0 and L.TIP_GOAL_CLICK or L.TIP_GOAL_SET)
     end
@@ -419,7 +418,7 @@ local function showGoalTooltip(owner)
     elseif stats.elapsed < 60 then
         tip:AddLine(L.TIP_GOAL_ETA_WAIT, C.text3[1], C.text3[2], C.text3[3])
     end
-    if not view.inCombat then
+    if not UI.inCombat then
         UI.TipHint(tip, L.TIP_KEY_LCLICK, L.TIP_GOAL_CLICK)
     end
     tip:Show()
@@ -432,21 +431,28 @@ local function setEditing(f, active)
         f.goalPct:SetShown(not active)
     else
         local show = not active and ns.db.hud.showSessionTotal
-        f.dotSep:SetShown(show)
-        f.total:SetShown(show)
+        UI.ShowWhen(f.dotSep, show)
+        UI.ShowWhen(f.total, show)
     end
+end
+
+local function closeGoalEditor(f)
+    local eb = f and f.goalEdit
+    if not eb or not eb:IsShown() then return end
+    eb._initialGoal = nil
+    eb:Hide()
+    eb:ClearFocus()
+    setEditing(f, false)
 end
 
 local function createGoalEditBox(f)
     local compact = f.goalRow ~= nil
     local parent, hit = f.goalRow or f.row1, f.goalRow or f.gphHit
-    local eb = CreateFrame("EditBox", nil, parent)
+    local eb = UI.GoalEditBox(parent)
+    eb._opener = hit
     eb:SetSize(compact and 86 or 66, compact and 17 or 18)
     eb:SetPoint("LEFT", f.goalIco or f.gphUnit, "RIGHT", compact and 4 or 6, 0)
     eb:SetFrameLevel(hit:GetFrameLevel() + 5)
-    eb:SetAutoFocus(false)
-    if eb.SetNumeric then eb:SetNumeric(true) end
-    if eb.SetMaxLetters then eb:SetMaxLetters(6) end
     if eb.SetTextInsets then eb:SetTextInsets(4, 14, 0, 0) end
     ns.Media.SetFont(eb, 12, "num")
     eb:SetTextColor(C.gold[1], C.gold[2], C.gold[3], 1)
@@ -460,42 +466,25 @@ local function createGoalEditBox(f)
     unit:SetText("g")
     eb:Hide()
 
-    local function finish(commit)
+    eb:HookScript("OnEditFocusLost", function()
         if not eb:IsShown() then return end
-        local txt = eb:GetText()
-        eb:Hide()
-        if eb.ClearFocus then eb:ClearFocus() end
-        if commit then
-            ns.SetGoldGoal(txt)
-        end
-        setEditing(f, false)
+        closeGoalEditor(f)
         if not compact then HUD.Refresh() end
-    end
-    eb:SetScript("OnEnterPressed", function() finish(true) end)
-    eb:SetScript("OnEscapePressed", function() finish(false) end)
-    eb:SetScript("OnEditFocusLost", function() finish(false) end)
+    end)
     return eb
 end
 
 function view.editGoal(f)
-    if view.inCombat or not ns.db then return end
+    if UI.InputLocked() or not ns.db then return end
+    if f.goalEdit and f.goalEdit._dismissing then return end
     if not f.goalEdit then f.goalEdit = createGoalEditBox(f) end
     local eb, cur = f.goalEdit, ns.db.hud.goldGoal or 0
-    eb._initial = cur
     eb:SetText(cur > 0 and tostring(cur) or "")
     setEditing(f, true)
     eb:Show()
     eb:SetFocus()
     eb:HighlightText()
     if not f.goalRow then HUD.Refresh() end
-end
-
-local function closeGoalEditor(f)
-    local eb = f and f.goalEdit
-    if not eb or not eb:IsShown() then return end
-    eb:Hide()
-    eb:ClearFocus()
-    setEditing(f, false)
 end
 
 local function handleNewSessionClick(btn)
@@ -613,7 +602,7 @@ local function clearJunk(btn)
 end
 
 local function clickJunk(btn)
-    local action = not view.inCombat and ns.BagActions.GetHudAction()
+    local action = not UI.inCombat and ns.BagActions.GetHudAction()
     if not action or action.kind ~= "junk" or not sameJunk(btn._junk, action.item) then
         clearJunk(btn)
         HUD.Refresh()
@@ -865,7 +854,7 @@ local function goalProgress(pct, minutes)
 end
 
 local function getHudAction(cfg)
-    if view.inCombat then return nil end
+    if UI.inCombat then return nil end
     if ns.BagActions and ns.BagActions.GetHudAction then
         return ns.BagActions.GetHudAction()
     elseif cfg.showDisenchant then
@@ -940,7 +929,7 @@ end
 
 function HUD.ApplyCombatMouse()
     if not root or not ns.db then return end
-    local pass = view.inCombat
+    local pass = UI.inCombat
     if view.lastMousePass == pass then return end
     view.lastMousePass = pass
     local on = not pass
@@ -968,7 +957,7 @@ end
 -- Both modes share one overlay. A resize may settle after the mode changed.
 local function syncAfterResize()
     root._overlayResyncPending = false
-    if not built or not root:IsShown() or view.inCombat then return end
+    if not built or not root:IsShown() or UI.inCombat then return end
     local cfg = ns.db.hud
     syncHudActionButton(cfg.mode == "micro" and microBox or compactBox, getHudAction(cfg), cfg.frameless == true)
 end
@@ -1013,14 +1002,14 @@ local function tickHUD(now, knownInside)
     if (now < view.confirmResetUntil) ~= hudCache.confirming then return false end
     local activeBox = (cfg.mode == "micro") and microBox or compactBox
     if activeBox and activeBox.junkBtn and activeBox.junkBtn._confirmJunk
-        and not view.inCombat and now >= (activeBox.junkBtn._junkUntil or 0) then
+        and not UI.inCombat and now >= (activeBox.junkBtn._junkUntil or 0) then
         return false
     end
     if hudCache.combineCooling
         or (ns.BagActions and ns.BagActions.HasCombineCooldown and ns.BagActions.HasCombineCooldown()) then
         local combineSig = ns.BagActions and ns.BagActions.GetCombineTickSig and ns.BagActions.GetCombineTickSig() or ""
         if combineSig ~= hudCache.combineSig then
-            if hudCache.combineCooling and combineSig:sub(1, 9) == "cooldown:" and not view.inCombat then
+            if hudCache.combineCooling and combineSig:sub(1, 9) == "cooldown:" and not UI.inCombat then
                 hudCache.combineSig = combineSig
                 syncHudActionButton(activeBox, getHudAction(cfg), fl)
             else
@@ -1060,7 +1049,7 @@ local function tickHUD(now, knownInside)
         else
             compactBox.gphUnit:SetText(unit)
             compactBox._unitStr = unit
-            compactBox.totalVal:SetShown(cfg.showSessionTotal)
+            UI.ShowWhen(compactBox.totalVal, cfg.showSessionTotal)
         end
         hudCache.shownGph, hudCache.gphKey = nil, nil
     end
@@ -1384,17 +1373,14 @@ local function build()
 end
 
 ns.On("LOGIN_UI", function()
-    view.inCombat = type(InCombatLockdown) == "function" and InCombatLockdown() or false
     build()
     ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
-        view.inCombat = true
         closeGoalEditor(compactBox)
         closeGoalEditor(microBox)
         HUD.ApplyCombatMouse()
         HUD.Refresh()
     end)
     ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
-        view.inCombat = false
         if not deBtn then deBtn = ns.Disenchant.CreateSecureButton("HIVEFarmHUDDisenchantBtn", TILE_W - 20, 26) end
         HUD.ApplyCombatMouse()
         HUD.Refresh()
@@ -1412,17 +1398,24 @@ ns.On("FONTS_CHANGED", function()
     clearRunSlotCache(microBox)
     HUD.Refresh()
 end)
-ns.On("TRACKER_UPDATED", function(reason) HUD.Refresh(false, nil, nil, reason == "loot") end)
+ns.On("TRACKER_UPDATED", function(reason)
+    if not ns.db.hud.shown then return view.checkGoldGoalAlert() end
+    HUD.Refresh(false, nil, nil, reason == "loot" or reason == "money")
+end)
 ns.On("LOCKOUTS_CHANGED", function() HUD.Refresh() end)
-ns.On("DISENCHANT_UPDATED", function() HUD.Refresh() end)
-ns.On("BAG_ACTIONS_UPDATED", function() HUD.Refresh() end)
+local function refreshBagActions()
+    if ns.db.hud.shown then HUD.Refresh() end
+end
+ns.On("DISENCHANT_UPDATED", refreshBagActions)
+ns.On("BAG_CONTEXT_CHANGED", refreshBagActions)
+ns.On("BAG_ACTIONS_UPDATED", refreshBagActions)
 ns.On("HUD_CHANGED", function()
     local cfg = ns.db.hud
     -- Never commit a hidden draft over a goal just set elsewhere.
     if compactBox and compactBox.goalEdit and (not cfg.shown or cfg.mode == "micro"
-        or compactBox.goalEdit._initial ~= cfg.goldGoal) then closeGoalEditor(compactBox) end
+        or compactBox.goalEdit._initialGoal ~= cfg.goldGoal) then closeGoalEditor(compactBox) end
     if microBox and microBox.goalEdit and (not cfg.shown or cfg.mode ~= "micro"
-        or microBox.goalEdit._initial ~= cfg.goldGoal) then closeGoalEditor(microBox) end
+        or microBox.goalEdit._initialGoal ~= cfg.goldGoal) then closeGoalEditor(microBox) end
     HUD.Refresh()
 end)
 

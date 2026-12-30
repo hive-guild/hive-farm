@@ -8,6 +8,82 @@ return function(test, eq, boot)
         end
     end
 
+    test("A disabled price provider cannot erase the farmer's last price on a bank alt", function()
+        local e, n = boot({ charName = "Farm" })
+        local link = "|cffffffff|Hitem:4338::::::::60:::::::|h[Mageweave Cloth]|h|r"
+        local cloth = { name = "Cloth", link = link, quality = 1, sellPrice = 250, bindType = 0, classID = 7 }
+        e.state.items[4338] = cloth
+        e.Auctionator = { API = { v1 = { GetAuctionPriceByItemLink = function() return 10000 end } } }
+        n.Prices.SetEnabled("goldwright", false)
+        n.Tracker.StartSession()
+        e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(link))
+        e.FireEvent("PLAYER_LOGOUT")
+        local bank, alt = boot({ charName = "Bank", savedDB = n.db })
+        bank.state.items[4338] = cloth
+        eq(alt.Tracker.GetStats().gross, 9500)
+        local changed, listed
+        alt.On("PRICE_SOURCES_CHANGED", function() listed = true end)
+        bank.GoldwrightAPI = {
+            GetPrice = function() return 15000 end,
+            RegisterCallback = function(event, fn) if event == "PRICES_CHANGED" then changed = fn end end,
+        }
+        bank.FireEvent("ADDON_LOADED", "Goldwright")
+        eq(alt.Tracker.GetStats().gross, 9500, "late load preserves the stored price")
+        eq(listed, true, "the provider still appears in settings")
+        local timers = #bank.state.timers
+        changed()
+        eq(#bank.state.timers, timers)
+        alt.Prices.SetEnabled("goldwright", true)
+        eq(alt.Tracker.GetStats().gross, 14250)
+        changed()
+        local pending = bank.state.timers[#bank.state.timers]
+        eq(pending.delay, 0.3)
+        alt.Prices.SetEnabled("goldwright", false)
+        local revision = alt.Prices.PriceRevision()
+        pending.cb()
+        eq(alt.Prices.PriceRevision(), revision, "switching off during the delay cancels the update")
+    end)
+
+    test("A single auction scan shared by three providers revalues the session once", function()
+        local e, n = boot()
+        local callbacks, reads, price = {}, 0, 1000
+        local function quote() reads = reads + 1; return price end
+        local function listen(event, fn) callbacks[event] = fn end
+        e.Auctionator = { API = { v1 = { GetAuctionPriceByItemLink = quote, RegisterForDBUpdate = listen } } }
+        e.GoldwrightAPI = { GetPrice = quote, RegisterCallback = listen }
+        e.AuctionDB = { Listen = function(_, ...) listen(...) end }
+        e.NaowhForever = { AuctionPricesChanged = function() end }
+        for _, name in ipairs({ "Auctionator", "Goldwright", "AuctionDB", "NaowhForever" }) do
+            e.FireEvent("ADDON_LOADED", name)
+        end
+        n.Tracker.StartSession()
+        for id = 30001, 30020 do
+            local link = ("|cffffffff|Hitem:%d::::::::60:::::::|h[Cloth]|h|r"):format(id)
+            e.state.items[id] = { name = "Cloth", link = link, quality = 1, sellPrice = 250, bindType = 0, classID = 7 }
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(link))
+        end
+        local updates = 0
+        n.On("PRICES_UPDATED", function() updates = updates + 1 end)
+        local first = #e.state.timers + 1
+        reads, price = 0, 2000
+        callbacks.PRICES_CHANGED()
+        callbacks.SCAN_DATA()
+        e.NaowhForever.AuctionPricesChanged()
+        for i = first, #e.state.timers do e.state.timers[i].cb() end
+        eq(updates, 1)
+        eq(reads, 20)
+        eq(n.Tracker.GetStats().gross, 1900 * 20)
+        callbacks.HIVEFarm()
+        eq(updates, 2, "Auctionator remains synchronous")
+        n.db.prices.priority = { "vendor", "auctionator", "naowh", "goldwright", "ahdb" }
+        callbacks.HIVEFarm()
+        callbacks.READY()
+        callbacks.SCAN_LINKS()
+        e.NaowhForever.AuctionPricesChanged()
+        eq(updates, 2)
+        eq(#e.state.timers, first)
+    end)
+
     test("Autostart reverts an empty session when WoW refuses instance entry after loading", function()
         -- Scenario A1: refusal while still reporting inside instance
         do
@@ -98,6 +174,62 @@ return function(test, eq, boot)
         end
     end)
 
+    test("Item classes retry failed and hidden reads, share variants and evict old IDs", function()
+        local e, n = boot()
+        local reads, class = 0, nil
+        local function instant(id)
+            reads = reads + 1
+            return id, nil, nil, nil, nil, class, 0
+        end
+        e.C_Item.GetItemInfoInstant = instant
+        local get = n.Prices.GetItemClassID
+        eq(get(nil, 15215), nil)
+        class = 4
+        e.state.secretValues[class] = true
+        eq(get(nil, 15215), nil)
+        e.state.secretValues[class] = nil
+        eq(get("item:15215::::::-19", 15215), 4)
+        eq(get("item:15215::::::-20", 15215), 4)
+        eq(reads, 3)
+        local _, err = n.Prices.SetItemRule(15215, nil, "custom", 200, false, { link = "item:15215" })
+        eq(err, "ambiguous")
+        _, err = n.Prices.ToggleVendorOverride(15215, nil, { link = "item:15215" })
+        eq(err, "ambiguous")
+        eq(reads, 3)
+        for id = 20001, 20513 do eq(get(nil, id), 4) end
+        local before = reads
+        eq(get(nil, 15215), 4)
+        eq(reads, before + 1)
+        e.C_Item.GetItemInfoInstant = function() error("unavailable") end
+        eq(get(nil, 15215), nil)
+        class, e.C_Item.GetItemInfoInstant = 0, instant
+        eq(get(nil, 15215), 0, "consumables have class zero")
+    end)
+
+    test("Loot chat recognises prefixes and positional placeholders in every locale", function()
+        local link = "|cnIQ2:|Hitem:15215::::::-19::60:::::::|h[Sword]|h|r"
+        for _, locale in ipairs({ "deDE", "enUS", "koKR" }) do
+            local e, n = boot({ locale = locale })
+            for _, kind in ipairs({ "", "_PUSHED", "_BONUS_ROLL", "_CREATED" }) do
+                for _, qty in ipairs({ 1, 23 }) do
+                    local fmt = e["LOOT_ITEM" .. kind .. "_SELF" .. (qty > 1 and "_MULTIPLE" or "")]
+                    local parsed, id, count, pushed, created = n.Tracker.ParseSelfLoot(fmt:format(link, qty))
+                    eq(parsed, link)
+                    eq(id, 15215)
+                    eq(count, qty)
+                    eq(pushed, kind == "_PUSHED")
+                    eq(created, kind == "_CREATED")
+                end
+            end
+            eq(n.Tracker.ParseSelfLoot("Someone else: " .. link), nil)
+            e.LOOT_ITEM_SELF_MULTIPLE = "%2$dx %1$s"
+            n.Tracker.ResetPatterns()
+            local parsed, _, qty = n.Tracker.ParseSelfLoot("23x " .. link)
+            eq(parsed, link)
+            eq(qty, 23)
+        end
+    end)
+
     test("A secret value is recognised before anything is compared with it", function()
         local e, n = boot()
         e.state.secretChecks = 0
@@ -174,6 +306,51 @@ return function(test, eq, boot)
         local winTip = table.concat(e.GameTooltip.lines, "\n")
         assert(winTip:find("6g 50s*", 1, true), "Window New tooltip shows net value with star: " .. winTip)
         assert(not winTip:find("9g 50s", 1, true), "Window New tooltip does not show gross value: " .. winTip)
+    end)
+
+    test("Free slots update the HUD warning and junk action without repainting statistics", function()
+        for _, mode in ipairs({ "compact", "micro" }) do
+            local e, n = boot({ skipWorld = true })
+            local bag = { slots = 16, bagType = 0, items = {} }
+            e.state.bags[0] = bag
+            e.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+            n.HUD.SetMode(mode)
+            n.HUD.SetShown(true)
+            n.Tracker.StartSession()
+            n.Window.Show("stats")
+            local warning = findWidget(e, mode == "compact" and "bagWarn" or "bagFs")
+            local text = warning.bagWarn or warning.bagFs
+            local reads, paints, stats = 0, 0, 0
+            local get, refresh = e.C_Container.GetContainerItemInfo, n.HUD.Refresh
+            e.C_Container.GetContainerItemInfo = function(...) reads = reads + 1; return get(...) end
+            n.HUD.Refresh = function(...) paints = paints + 1; return refresh(...) end
+            n.On("TRACKER_UPDATED", function() stats = stats + 1 end)
+            local function change(slots)
+                reads, bag.slots = 0, slots
+                e.FireEvent("BAG_UPDATE", 0)
+                e.FireEvent("BAG_UPDATE_DELAYED")
+                eq(reads, slots, "one scan, even on crossing the junk threshold")
+                local free = slots - #bag.items
+                eq(n.Tracker.GetFreeBagSlots(), free)
+                eq(text:IsVisible(), free <= 6, mode)
+                if free <= 6 then eq(text:GetText(), n.L.BAGS_LOW:format(free)) end
+            end
+            change(10)
+            change(7)
+            eq(paints, 0)
+            change(6)
+            change(3)
+            local gray = "|cff9d9d9d|Hitem:40002::::::::60:::::::|h[Cracked Fang]|h|r"
+            e.state.items[40002] = { id = 40002, name = "Cracked Fang", link = gray, quality = 0, sellPrice = 75, classID = 15 }
+            bag.items[1] = { itemID = 40002, stackCount = 1, hyperlink = gray, quality = 0, isBound = false }
+            change(3)
+            eq(n.BagActions.GetHudAction().item.id, 40002)
+            change(2)
+            change(8)
+            eq(n.BagActions.GetHudAction(), nil)
+            eq(stats, 0, "inventory space does not change farm results")
+            eq(next(n.Diagnostics), nil)
+        end
     end)
 
     test("Incremental BAG_UPDATE(bagID) skips clean bags and falls back safely on anomalies", function()

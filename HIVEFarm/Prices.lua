@@ -13,35 +13,50 @@ Prices.DEMONIC_RUNE_ID = 12662
 Prices.DARK_RUNE_ID = 20520
 local DEFAULT_PRIORITY = ns.PricePriority
 local Broker = ns.BootyBay
--- Each profession has a bounded FIFO of exact links. An auction scan may
--- see many variants of the same item, each with a different price.
-local QUOTE_LIMIT = 512
+-- Bounded FIFOs. Quotes depend on the exact link and profession, while
+-- the item's class is the same for every variant of one ID.
+local CACHE_LIMIT = 512
 local function newCache()
-    return { quotes = {}, keys = {}, cursor = 1 }
+    return { values = {}, keys = {}, cursor = 1 }
 end
 local cache, otherProfession = newCache(), newCache()
 
-local function storeQuote(bucket, key, quote)
-    local quotes = bucket.quotes
-    if quotes[key] == nil then
+local function remember(bucket, key, value)
+    local values = bucket.values
+    if values[key] == nil then
         local slot = bucket.cursor
         local old = bucket.keys[slot]
-        if old then quotes[old] = nil end
+        if old then values[old] = nil end
         bucket.keys[slot] = key
-        bucket.cursor = slot == QUOTE_LIMIT and 1 or slot + 1
+        bucket.cursor = slot == CACHE_LIMIT and 1 or slot + 1
     end
-    quotes[key] = quote
+    values[key] = value
 end
+
+local function instantClasses(fn, item)
+    if type(fn) ~= "function" then return end
+    local ok, _, _, _, _, _, class, subclass = pcall(fn, item)
+    if ok then
+        return ns.PlainNum(class) and class or nil, ns.PlainNum(subclass) and subclass or nil
+    end
+end
+
+local classes, classAPI
+function Prices.GetItemClassID(link, id)
+    if not ns.PlainNum(id) or id <= 0 then return end
+    local fn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+    if fn ~= classAPI or not classes then
+        classAPI, classes = fn, newCache()
+    end
+    local class = classes.values[id]
+    if class then return class end
+    class = instantClasses(fn, ns.PlainStr(link) and link or id)
+    if class then remember(classes, id, class) end
+    return class
+end
+
 local priceRevision = 0
 local evtState = { depth = 0, scope = nil }
-local atrRegistered = false
-local naowhHooked = false
-local naowhRefreshPending = false
-local goldwrightRegistered = false
-local goldwrightRefreshPending = false
-local ahdbRegistered = false
-local ahdbRefreshPending = false
-
 local function safeNum(v)
     if ns.PlainNum(v) and v > 0 then
         return floor(v + 0.5)
@@ -183,125 +198,109 @@ local function scopeNow(scope)
     return ns.Now()
 end
 
-local function registerAuctionatorCallback()
-    if atrRegistered then return end
-    if type(Auctionator) == "table" and type(Auctionator.API) == "table"
-        and type(Auctionator.API.v1) == "table"
-        and type(Auctionator.API.v1.RegisterForDBUpdate) == "function" then
-        local ok = pcall(Auctionator.API.v1.RegisterForDBUpdate, CALLER_ID, function()
-            Prices.InvalidateCache()
-            ns.Emit("PRICES_UPDATED")
-        end)
-        if ok then atrRegistered = true end
+function Prices.Refresh()
+    Prices.InvalidateCache()
+    ns.Emit("PRICES_UPDATED")
+end
+
+-- Providers below the vendor fallback cannot affect any quote.
+function Prices.UsesSource(db, source)
+    if db.enabled and db.enabled[source] == false then return false end
+    for _, key in ipairs(db.priority or DEFAULT_PRIORITY) do
+        if key == "vendor" then return false end
+        if key == source then return true end
+    end
+    return false
+end
+
+-- Several providers can announce the same scan. Check again when the
+-- timer fires in case the player switched one off in the meantime.
+local pendingSources
+local function flushSources()
+    local sources = pendingSources
+    pendingSources = nil
+    for key in pairs(sources) do
+        if Prices.UsesSource(ns.db.prices, key) then return Prices.Refresh() end
     end
 end
 
-local function registerNaowhCallback()
-    if naowhHooked then return end
+local function scanCallback(key)
+    return function()
+        if not ns.loggedIn or not Prices.UsesSource(ns.db.prices, key) then return end
+        if pendingSources then
+            pendingSources[key] = true
+        else
+            pendingSources = { [key] = true }
+            C_Timer.After(0.3, flushSources)
+        end
+    end
+end
+
+local function registerAuctionator()
+    local api = auctionatorAPI()
+    if api and type(api.RegisterForDBUpdate) == "function" then
+        return pcall(api.RegisterForDBUpdate, CALLER_ID, function()
+            if ns.loggedIn and Prices.UsesSource(ns.db.prices, "auctionator") then Prices.Refresh() end
+        end)
+    end
+end
+
+local function registerNaowh()
     if type(hooksecurefunc) == "function" and type(NaowhForever) == "table"
         and type(NaowhForever.AuctionPricesChanged) == "function" then
-        local ok = pcall(hooksecurefunc, NaowhForever, "AuctionPricesChanged", function()
-            if naowhRefreshPending then return end
-            naowhRefreshPending = true
-            local function run()
-                naowhRefreshPending = false
-                pcall(function()
-                    Prices.InvalidateCache()
-                    ns.Emit("PRICES_UPDATED")
-                end)
-            end
-            if C_Timer and type(C_Timer.After) == "function" then
-                C_Timer.After(0.3, run)
-            else
-                run()
-            end
-        end)
-        if ok then naowhHooked = true end
+        return pcall(hooksecurefunc, NaowhForever, "AuctionPricesChanged", scanCallback("naowh"))
     end
 end
 
-local function scheduleGoldwrightRefresh()
-    if goldwrightRefreshPending then return end
-    goldwrightRefreshPending = true
-    local function run()
-        goldwrightRefreshPending = false
-        pcall(function()
-            Prices.InvalidateCache()
-            ns.Emit("PRICES_UPDATED")
-        end)
-    end
-    if C_Timer and type(C_Timer.After) == "function" then
-        C_Timer.After(0.3, run)
-    else
-        run()
-    end
-end
-
-local function registerGoldwrightCallback()
-    if goldwrightRegistered then return end
+local function registerGoldwright()
     local gw = _G.GoldwrightAPI
     if type(gw) == "table" and type(gw.RegisterCallback) == "function" then
-        local ok1 = pcall(gw.RegisterCallback, "READY", scheduleGoldwrightRefresh)
-        local ok2 = pcall(gw.RegisterCallback, "PRICES_CHANGED", scheduleGoldwrightRefresh)
-        if ok1 or ok2 then goldwrightRegistered = true end
+        local changed = scanCallback("goldwright")
+        local ready = pcall(gw.RegisterCallback, "READY", changed)
+        local prices = pcall(gw.RegisterCallback, "PRICES_CHANGED", changed)
+        return ready or prices
     end
 end
 
-local function scheduleAHDBRefresh()
-    if ahdbRefreshPending then return end
-    ahdbRefreshPending = true
-    local function run()
-        ahdbRefreshPending = false
-        pcall(function()
-            Prices.InvalidateCache()
-            ns.Emit("PRICES_UPDATED")
-        end)
-    end
-    if C_Timer and type(C_Timer.After) == "function" then
-        C_Timer.After(0.3, run)
-    else
-        run()
-    end
-end
-
-local function registerAHDBCallback()
-    if ahdbRegistered then return end
+local function registerAHDB()
     local adb = _G.AuctionDB
     if type(adb) == "table" and type(adb.Listen) == "function" then
-        local events = { "LOGIN", "SCAN_DATA", "SCAN_LINKS", "SCAN_TOTALS", "HISTORY_MERGED" }
+        local changed = scanCallback("ahdb")
         local registered = false
-        for i = 1, #events do
-            local ok = pcall(adb.Listen, adb, events[i], scheduleAHDBRefresh)
-            if ok then registered = true end
+        for _, event in ipairs({ "LOGIN", "SCAN_DATA", "SCAN_LINKS", "SCAN_TOTALS", "HISTORY_MERGED" }) do
+            if pcall(adb.Listen, adb, event, changed) then registered = true end
         end
-        if registered then ahdbRegistered = true end
+        return registered
     end
 end
 
+local register = {
+    auctionator = registerAuctionator, naowh = registerNaowh,
+    goldwright = registerGoldwright, ahdb = registerAHDB,
+}
+local function connect(key)
+    if register[key] and register[key]() then register[key] = nil end
+end
+
+local PROVIDERS = {
+    TradeSkillMaster = "tsm", Auctionator = "auctionator", ["Auc-Advanced"] = "auctioneer",
+    NaowhForever = "naowh", NaowhForever_QoL = "naowh", NaowhForever_Market = "naowh",
+    NaowhForever_AuctionData = "naowh", Goldwright = "goldwright", AuctionDB = "ahdb",
+    auxForever = "aux", auxForever_AppData = "aux", ["aux-addon"] = "aux",
+}
 function Prices.OnAddonLoaded(addonName)
     if addonName == "BootyBayBroker" then
         if ns.loggedIn then Broker.Connect(true) end
         return
     end
-    if addonName == "Auctionator" then
-        registerAuctionatorCallback()
-    elseif addonName == "NaowhForever" or addonName == "NaowhForever_QoL"
-        or addonName == "NaowhForever_Market" or addonName == "NaowhForever_AuctionData" then
-        registerNaowhCallback()
-    elseif addonName == "Goldwright" then
-        registerGoldwrightCallback()
-    elseif addonName == "AuctionDB" then
-        registerAHDBCallback()
-    end
-    if addonName == "TradeSkillMaster" or addonName == "Auctionator"
-        or addonName == "NaowhForever" or addonName == "NaowhForever_QoL"
-        or addonName == "NaowhForever_Market" or addonName == "NaowhForever_AuctionData"
-        or addonName == "Goldwright" or addonName == "AuctionDB"
-        or addonName == "Auc-Advanced"
-        or addonName == "auxForever" or addonName == "auxForever_AppData"
-        or addonName == "aux-addon" then
-        Prices.InvalidateCache()
-        ns.Emit("PRICES_UPDATED")
+    local key = PROVIDERS[addonName]
+    if not key then return end
+    connect(key)
+    if not ns.loggedIn then return end
+    if Prices.UsesSource(ns.db.prices, key) then
+        Prices.Refresh()
+    else
+        ns.Emit("PRICE_SOURCES_CHANGED")
     end
 end
 
@@ -560,6 +559,21 @@ function Prices.RuleDisplayMeta(meta, id, key)
     if meta and ns.Tracker.ItemKey(meta.link, id) == key then return meta end
 end
 
+local function validateRuleItem(link, id, live, needsSaleData)
+    if link and not ns.Tracker.HasGearVariant(link) then
+        local class = live and live.classID or Prices.GetItemClassID(link, id)
+        if class == 2 or class == 4 then return "ambiguous" end
+    end
+    if needsSaleData and (not live or not live.saleDataReady) then
+        -- Missing metadata already requested a load. An incomplete result
+        -- also needs a retry before it can authorize a sale.
+        if live and C_Item and type(C_Item.RequestLoadItemDataByID) == "function" then
+            pcall(C_Item.RequestLoadItemDataByID, id)
+        end
+        return "loading"
+    end
+end
+
 function Prices.SetItemRule(itemID, key, mode, copper, sell, meta)
     if not ns.db then ns.InitDB() end
     local id = ns.PlainNum(itemID) and math.floor(itemID) or nil
@@ -576,8 +590,7 @@ function Prices.SetItemRule(itemID, key, mode, copper, sell, meta)
         ns.db.prices.itemRules[rk] = nil
         ns.db.prices.itemRuleMeta[rk] = nil
         if hadSell then revokePendingVendor(id, rk) end
-        Prices.InvalidateCache()
-        ns.Emit("PRICES_UPDATED")
+        Prices.Refresh()
         return true
     end
 
@@ -595,33 +608,12 @@ function Prices.SetItemRule(itemID, key, mode, copper, sell, meta)
     end
 
     local metaLink = meta and ns.PlainStr(meta.link) and meta.link or nil
-    local live = Prices.GetItemMeta and Prices.GetItemMeta(metaLink, id) or nil
-    local classID = live and live.classID or nil
-    if not classID then
-        local instFn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
-        if type(instFn) == "function" then
-            local okI, _, _, _, _, _, instClassID = pcall(instFn, metaLink or id)
-            if okI and ns.PlainNum(instClassID) then classID = instClassID end
-        end
-    end
-    if (classID == 2 or classID == 4) and metaLink
-        and ns.Tracker and ns.Tracker.HasGearVariant and not ns.Tracker.HasGearVariant(metaLink) then
-        return false, "ambiguous"
-    end
-    if mode == "market" or (mode == "vendor" and sell == true) then
-        if not live or not live.saleDataReady then
-            if C_Item and type(C_Item.RequestLoadItemDataByID) == "function" then
-                pcall(C_Item.RequestLoadItemDataByID, id)
-            end
-            return false, "loading"
-        end
-        if mode == "market" and not Prices.CanUseMarketRule(live) then
-            return false, "bound"
-        end
-        if mode == "vendor" and sell == true and not Prices.CanUseSellRule(live, id) then
-            return false, "unsellable"
-        end
-    end
+    local live = Prices.GetItemMeta(metaLink, id)
+    local sale = mode == "vendor" and sell == true
+    local err = validateRuleItem(metaLink, id, live, mode == "market" or sale)
+    if err then return false, err end
+    if mode == "market" and not Prices.CanUseMarketRule(live) then return false, "bound" end
+    if sale and not Prices.CanUseSellRule(live, id) then return false, "unsellable" end
 
     local display = Prices.RuleDisplayMeta(live, id, rk)
         or ns.db.prices.itemRules[rk] or ns.db.prices.itemRuleMeta[rk]
@@ -632,12 +624,11 @@ function Prices.SetItemRule(itemID, key, mode, copper, sell, meta)
         icon = (meta and ns.Plain(meta.icon) and meta.icon) or (display and display.icon) or nil,
     }
 
-    if mode == "vendor" and sell == true then
+    if sale then
         ns.db.prices.vendorOverrides[rk] = true
         ns.db.prices.itemRules[rk] = nil
         storeRuleMeta(rk, resolvedMeta)
-        Prices.InvalidateCache()
-        ns.Emit("PRICES_UPDATED")
+        Prices.Refresh()
         return true
     end
 
@@ -646,27 +637,10 @@ function Prices.SetItemRule(itemID, key, mode, copper, sell, meta)
     ns.db.prices.itemRuleMeta[rk] = nil
     if hadSell then revokePendingVendor(id, rk) end
 
-    if mode == "market" or mode == "vendor" then
-        ns.db.prices.itemRules[rk] = {
-            mode = mode,
-            name = resolvedMeta.name,
-            link = resolvedMeta.link,
-            quality = resolvedMeta.quality,
-            icon = resolvedMeta.icon,
-        }
-    else
-        ns.db.prices.itemRules[rk] = {
-            mode = "custom",
-            copper = cleanCopper,
-            name = resolvedMeta.name,
-            link = resolvedMeta.link,
-            quality = resolvedMeta.quality,
-            icon = resolvedMeta.icon,
-        }
-    end
+    resolvedMeta.mode, resolvedMeta.copper = mode, cleanCopper
+    ns.db.prices.itemRules[rk] = resolvedMeta
 
-    Prices.InvalidateCache()
-    ns.Emit("PRICES_UPDATED")
+    Prices.Refresh()
     return true
 end
 
@@ -695,8 +669,7 @@ function Prices.ClearAllItemRules()
         end
     end
     if removed > 0 then
-        Prices.InvalidateCache()
-        ns.Emit("PRICES_UPDATED")
+        Prices.Refresh()
     end
     return removed
 end
@@ -709,8 +682,7 @@ function Prices.ClearItemRuleByKey(rk)
     if ns.db.prices.itemRules then ns.db.prices.itemRules[rk] = nil end
     if ns.db.prices.itemRuleMeta then ns.db.prices.itemRuleMeta[rk] = nil end
     if hadSell and id then revokePendingVendor(id, rk) end
-    Prices.InvalidateCache()
-    ns.Emit("PRICES_UPDATED")
+    Prices.Refresh()
     return true
 end
 
@@ -727,20 +699,13 @@ function Prices.RestoreItemRule(rec)
         storeRuleMeta(rk, meta)
     elseif rec.mode == "market" or rec.mode == "vendor" or rec.mode == "custom" then
         ns.db.prices.vendorOverrides[rk] = nil
-        ns.db.prices.itemRules[rk] = {
-            mode = rec.mode,
-            copper = rec.mode == "custom" and (rec.copper or 0) or nil,
-            name = meta.name,
-            link = meta.link,
-            quality = meta.quality,
-            icon = meta.icon,
-        }
+        meta.mode, meta.copper = rec.mode, rec.mode == "custom" and (rec.copper or 0) or nil
+        ns.db.prices.itemRules[rk] = meta
         ns.db.prices.itemRuleMeta[rk] = nil
     else
         return false
     end
-    Prices.InvalidateCache()
-    ns.Emit("PRICES_UPDATED")
+    Prices.Refresh()
     return true
 end
 
@@ -774,35 +739,55 @@ function Prices.CountItemRules()
     return count
 end
 
-function Prices.ListItemRules()
+local function byRuleName(a, b)
+    local na, nb = a.name:lower(), b.name:lower()
+    if na ~= nb then return na < nb end
+    return tostring(a.ruleKey) < tostring(b.ruleKey)
+end
+
+local function loadRuleInfo(rec)
+    local live = Prices.RuleDisplayMeta(Prices.GetItemMeta(rec.link, rec.id), rec.id, rec.key)
+    if not live then return end
+    local renamed = rec.name ~= live.name
+    rec.name, rec.quality, rec.sellPrice = live.name, live.quality, live.sellPrice
+    rec.link, rec.icon = rec.link or live.link, live.icon or rec.icon
+    return renamed
+end
+
+-- Item data can arrive in batches after the list opens. Update only the
+-- affected variants and leave unrelated, outstanding requests alone.
+function Prices.ListItemRules(rows, loaded)
+    if rows then
+        local renamed = false
+        for _, rec in ipairs(rows) do
+            if loaded[rec.id] and loadRuleInfo(rec) then renamed = true end
+        end
+        if renamed then table.sort(rows, byRuleName) end
+        return rows
+    end
+
     local prices = ns.db and ns.db.prices
-    if type(prices) ~= "table" then return {} end
-    local seen, out = {}, {}
+    if type(prices) ~= "table" then return {}, {} end
+    local seen, out, ids = {}, {}, {}
     local function push(rk, mode, sell, copper, savedMeta)
         if seen[rk] then return end
         local id = ruleItemID(rk)
         if not id then return end
-        seen[rk] = true
-        local key = type(rk) == "string" and rk or ("item:" .. id .. ":0")
-        local link = savedMeta and savedMeta.link or nil
-        local live = Prices.RuleDisplayMeta(Prices.GetItemMeta(link, id), id, key)
-        local name = (live and live.name) or (savedMeta and savedMeta.name) or ("Item #" .. tostring(id))
-        local quality = (live and live.quality) or (savedMeta and savedMeta.quality) or 1
-        local icon = (live and live.icon) or (savedMeta and savedMeta.icon) or 134400
-        local fullLink = link or (live and live.link)
-        out[#out + 1] = {
+        seen[rk], ids[id] = true, true
+        local rec = {
             ruleKey = rk,
             id = id,
-            key = key,
+            key = type(rk) == "string" and rk or ("item:" .. id .. ":0"),
             mode = mode,
-            sell = sell and true or false,
+            sell = sell,
             copper = copper,
-            name = name,
-            link = fullLink,
-            quality = quality,
-            icon = icon,
-            sellPrice = live and live.sellPrice or nil,
+            name = (savedMeta and savedMeta.name) or ("Item #" .. tostring(id)),
+            link = savedMeta and savedMeta.link,
+            quality = (savedMeta and savedMeta.quality) or 1,
+            icon = (savedMeta and savedMeta.icon) or 134400,
         }
+        loadRuleInfo(rec)
+        out[#out + 1] = rec
     end
     if type(prices.vendorOverrides) == "table" then
         for rk, v in pairs(prices.vendorOverrides) do
@@ -819,12 +804,8 @@ function Prices.ListItemRules()
             end
         end
     end
-    table.sort(out, function(a, b)
-        local na, nb = (a.name or ""):lower(), (b.name or ""):lower()
-        if na ~= nb then return na < nb end
-        return tostring(a.ruleKey) < tostring(b.ruleKey)
-    end)
-    return out
+    table.sort(out, byRuleName)
+    return out, ids
 end
 
 function Prices.ToggleVendorOverride(itemID, key, meta)
@@ -841,26 +822,10 @@ function Prices.ToggleVendorOverride(itemID, key, meta)
     if not rule then return false end
     local hadSell = ns.db.prices.vendorOverrides[rule] == true
     local metaLink = meta and ns.PlainStr(meta.link) and meta.link or nil
-    local live = Prices.GetItemMeta and Prices.GetItemMeta(metaLink, id) or nil
+    local live = not hadSell and Prices.GetItemMeta(metaLink, id)
     if not hadSell then
-        local classID = live and live.classID or nil
-        if not classID then
-            local instFn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
-            if type(instFn) == "function" then
-                local okI, _, _, _, _, _, instClassID = pcall(instFn, metaLink or id)
-                if okI and ns.PlainNum(instClassID) then classID = instClassID end
-            end
-        end
-        if (classID == 2 or classID == 4) and metaLink
-            and ns.Tracker and ns.Tracker.HasGearVariant and not ns.Tracker.HasGearVariant(metaLink) then
-            return false, "ambiguous"
-        end
-        if not live or not live.saleDataReady then
-            if C_Item and type(C_Item.RequestLoadItemDataByID) == "function" then
-                pcall(C_Item.RequestLoadItemDataByID, id)
-            end
-            return false, "loading"
-        end
+        local err = validateRuleItem(metaLink, id, live, true)
+        if err then return false, err end
     end
     if not hadSell and live and not Prices.CanUseSellRule(live, id) then
         -- Unsellable items (Epics, 0c clams, quest items) clamp cleanly to a
@@ -868,8 +833,7 @@ function Prices.ToggleVendorOverride(itemID, key, meta)
         local cur = ns.db.prices.itemRules[rule]
         if cur and cur.mode == "vendor" then
             ns.db.prices.itemRules[rule] = nil
-            Prices.InvalidateCache()
-            ns.Emit("PRICES_UPDATED")
+            Prices.Refresh()
             return false
         end
         return Prices.SetItemRule(id, key, "vendor", nil, false, meta)
@@ -891,8 +855,7 @@ function Prices.ToggleVendorOverride(itemID, key, meta)
         -- A revoked instruction must also stop queued sales from previous sessions.
         revokePendingVendor(id, rule)
     end
-    Prices.InvalidateCache()
-    ns.Emit("PRICES_UPDATED")
+    Prices.Refresh()
     return on
 end
 
@@ -934,14 +897,9 @@ local function getItemInfoSafe(itemLink, itemID, scope)
     local cid = ns.PlainNum(classID) and classID or nil
     local scid = ns.PlainNum(subClassID) and subClassID or nil
     if not cid or scid == nil then
-        local instFn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
-        if type(instFn) == "function" then
-            local okI, _, _, _, _, _, instClassID, instSubClassID = pcall(instFn, itemLink or itemID)
-            if okI then
-                if not cid and ns.PlainNum(instClassID) then cid = instClassID end
-                if scid == nil and ns.PlainNum(instSubClassID) then scid = instSubClassID end
-            end
-        end
+        local fnInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+        local instClass, instSubClass = instantClasses(fnInstant, itemLink or itemID)
+        cid, scid = cid or instClass, scid or instSubClass
     end
     local qNum = ns.PlainNum(quality)
     local res = {
@@ -1713,11 +1671,11 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreR
     -- PricesReady can turn false without an event. Older versions do not
     -- offer updates at all. Read through on demand while the broker is active.
     local db = ns.db and ns.db.prices or {}
-    local liveBroker = Broker.Present() and Broker.UsesPrices(db)
-    local cached = not liveBroker and bucket.quotes[key]
+    local liveBroker = Broker.Present() and Prices.UsesSource(db, "bbb")
+    local cached = not liveBroker and bucket.values[key]
     if not refresh and cached and (not cached.retryAt or ns.Now() < cached.retryAt) then return cached end
     -- A cached or saved estimate is never sufficient for a hardware action.
-    if bucket.quotes[key] then bucket.quotes[key] = false end
+    if bucket.values[key] then bucket.values[key] = false end
     local scope = scan or evtState.scope
     local matScan = scan or (not refresh and evtState.scope) or nil
     local id = resolveItemID(itemLink, itemID)
@@ -1756,17 +1714,17 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreR
             local de, _, status = Prices.GetDisenchantValue(itemLink, id, meta, matScan)
             q.deValue, q.deStatus = de, status
         end
-        if not liveBroker then storeQuote(bucket, key, q) end
+        if not liveBroker then remember(bucket, key, q) end
         return q
     end
     if ruleMode == "vendor" and ruleSell then
         q.priceRule = "vendor_sell"
-        if not liveBroker then storeQuote(bucket, key, q) end
+        if not liveBroker then remember(bucket, key, q) end
         return q
     end
     if meta.bindType == 4 or (meta.quality == 0 and ruleMode ~= "market") then
         if ruleMode == "vendor" then q.priceRule = "vendor" end
-        if not liveBroker then storeQuote(bucket, key, q) end
+        if not liveBroker then remember(bucket, key, q) end
         return q
     end
     local vendorRule = ruleMode == "vendor" and not ruleSell
@@ -1786,7 +1744,7 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreR
         elseif not gross then
             q.retryAt = ns.Now() + 60
         end
-        if not liveBroker then storeQuote(bucket, key, q) end
+        if not liveBroker then remember(bucket, key, q) end
         return q
     end
     local lowDemand = false
@@ -1859,7 +1817,7 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreR
             q.value, q.source, q.isAH = de, src, false
         end
     end
-    if not liveBroker then storeQuote(bucket, key, q) end
+    if not liveBroker then remember(bucket, key, q) end
     return q
 end
 
@@ -1947,8 +1905,7 @@ function Prices.MovePriority(index, delta)
     local target = index + delta
     if index < 1 or index > #p or target < 1 or target > #p then return end
     p[index], p[target] = p[target], p[index]
-    Prices.InvalidateCache()
-    ns.Emit("PRICES_UPDATED")
+    Prices.Refresh()
 end
 
 function Prices.MovePriorityTo(fromIndex, toIndex)
@@ -1960,25 +1917,17 @@ function Prices.MovePriorityTo(fromIndex, toIndex)
     end
     local item = table.remove(p, fromIndex)
     table.insert(p, toIndex, item)
-    Prices.InvalidateCache()
-    ns.Emit("PRICES_UPDATED")
+    Prices.Refresh()
 end
 
 function Prices.SetEnabled(key, on)
     if not ns.db or key == "vendor" then return end
     ns.db.prices.enabled[key] = on and true or false
-    Prices.InvalidateCache()
-    ns.Emit("PRICES_UPDATED")
+    Prices.Refresh()
 end
 
 ns.On("LOGIN", Broker.Connect)
 ns.On("LOGIN", function()
-    registerAuctionatorCallback()
-    registerNaowhCallback()
-    registerGoldwrightCallback()
-    registerAHDBCallback()
-    ns.RegisterEvent("AUCTION_HOUSE_CLOSED", function()
-        Prices.InvalidateCache()
-        ns.Emit("PRICES_UPDATED")
-    end)
+    for key in pairs(register) do connect(key) end
+    ns.RegisterEvent("AUCTION_HOUSE_CLOSED", Prices.Refresh)
 end)

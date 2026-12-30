@@ -43,11 +43,11 @@ local function buildGlobalPattern(fmt, captureLink, captureQty)
         if not posD then posD, endD = fmt:find("%%d") end
         if posS and posD and posD < posS then
             qtyFirst = true
-        elseif endD and not fmt:find("%%", endD + 1, true) then
+        elseif endD and not fmt:find("%", endD + 1, true) then
             tailLen = #fmt - endD
         end
     end
-    local firstPct = fmt:find("%%", 1, true)
+    local firstPct = fmt:find("%", 1, true)
     local b1 = (firstPct and firstPct > 1) and strbyte(fmt, 1) or nil
     local s = fmt:gsub("([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1")
     if captureLink then

@@ -98,7 +98,7 @@ function Window.BuildSessionLoot(p)
             if (it.soldCount or 0) > 0 then
                 UI.TipRow(tip, L.MERCHANT_SOLD:format(it.soldCount), ns.FormatGold(it.soldCopper, true), C.text2, C.okText)
             end
-            local cand = ns.Disenchant.GetCandidate(it.key)
+            local cand = ns.LootTip.Offer(self, it.key, showLootTip)
             if cand then
                 UI.TipRow(tip, L.DE_BTN_NAME,
                     ("+%s (%s / %s)"):format(
@@ -126,7 +126,7 @@ function Window.BuildSessionLoot(p)
 
     local function leaveRow(self)
         UI.SetColor(self.hl, C.stone2, 0)
-        hideTip()
+        if _G.GameTooltip and _G.GameTooltip:IsOwned(self) then hideTip() end
     end
 
     local function clickRow(self, btn)
@@ -182,6 +182,7 @@ function Window.BuildSessionLoot(p)
         r.ShowLootTip = showLootTip
         r:SetScript("OnEnter", showLootTip)
         r:SetScript("OnLeave", leaveRow)
+        r:SetScript("OnHide", leaveRow)
         UI.RowClick(r, r, clickRow)
         p.lootRows[i] = r
     end
@@ -215,7 +216,7 @@ function Window.BuildSessionLoot(p)
             row.val:SetWidth(column)
         end
         local hasQty, qtyWidth = count > 1, 0
-        row.qty:SetShown(hasQty)
+        UI.ShowWhen(row.qty, hasQty)
         if hasQty then
             ns.Media.SetText(row.qty, "×" .. count)
             qtyWidth = count >= 1000 and math.max(36, UI.TextWidth(row.qty) + 1) or 36
@@ -315,13 +316,13 @@ function Window.BuildSessionLoot(p)
         p.lootSortBtn.latest = nil
     end
 
-    function lootBox:Refresh(running, isPaused, clockOnly, changed)
-        if clockOnly and sortedCount ~= nil then return end
+    function lootBox:Refresh(running, isPaused, unchanged, changed)
+        if unchanged and sortedCount ~= nil then return end
         local items = sessionItems()
-        p.lootSortBtn:SetShown(#items > 1)
+        UI.ShowWhen(p.lootSortBtn, #items > 1)
         if #items > 1 then p.lootSortBtn:Sync(newestFirst) end
         local empty = (#items == 0)
-        p.lootEmpty:SetShown(empty)
+        UI.ShowWhen(p.lootEmpty, empty)
         if empty then
             ns.Media.SetText(p.lootEmpty, running and L.LOOT_WAIT or (isPaused and L.LOOT_PAUSED or L.NO_LOOT_YET))
         end

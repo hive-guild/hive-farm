@@ -79,11 +79,13 @@ function Receipts.Paid(prev, now, due, sameVisit)
     return now.repairs > prev.priorRepairs and priorDelta == due
 end
 
-local function account()
-    local history = Receipts.Balance()
-    if not history then return end
+local function buybackCount()
     local got, count = pcall(GetNumBuybackItems)
-    if not got or not ns.PlainNum(count) or count < 0 or count > CAP then return end
+    if got and ns.PlainNum(count) and count >= 0 and count <= CAP then return count end
+end
+
+local function readBuyback(history, count)
+    if not history or not count then return end
     for i = 1, count do
         local read, link = pcall(GetBuybackItemLink, i)
         if not read or not ns.PlainStr(link) or not link:find("item:%d+") then return end
@@ -92,6 +94,10 @@ local function account()
         history[i] = { key = Tracker.LootKey(link), price = price, qty = qty }
     end
     return history
+end
+
+local function account()
+    return readBuyback(Receipts.Balance(), buybackCount())
 end
 
 -- Reuse the existing bag scan. A mixed or divided stack has no proof for
@@ -247,8 +253,8 @@ local function accountChanged(event)
                 settle(Receipts.Balance(), true)
                 return
             end
-            local got, count = pcall(GetNumBuybackItems)
-            if got and count < CAP and count == #pending.matchedHistory then
+            local count = buybackCount()
+            if count and count < CAP and count == #pending.matchedHistory then
                 local bal = Receipts.Balance()
                 if bal then
                     local hist = pending.matchedHistory
@@ -269,6 +275,14 @@ local function accountChanged(event)
         local balance = Receipts.Balance()
         local history = before.history
         if not balance or balance.session ~= history.session then return end
+        -- A bought-back stack can reach the bags before it leaves the list.
+        -- Only rebase a shorter list. A new row may belong to a sale in flight.
+        if event == "MERCHANT_UPDATE" and #history > 0 then
+            local count = buybackCount()
+            if count and count < #history and readBuyback(balance, count) then
+                for i = 1, #history do history[i] = balance[i] end
+            end
+        end
         restoreRepair(history, balance)
         if balance.money < history.money then
             history.priorAt, history.priorRepairs = GetTime(), balance.repairs

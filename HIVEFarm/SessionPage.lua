@@ -19,6 +19,8 @@ local statsBuf = {}
 function Window.Pages.session(parent)
     local L = ns.L
     local p = CreateFrame("Frame", nil, parent)
+    -- Set up the gold field before the page can take keyboard focus.
+    p:Hide()
     p:SetAllPoints(parent)
     local confirmNewUntil = 0
     local confirmBest, confirmBestUntil
@@ -165,6 +167,7 @@ function Window.Pages.session(parent)
     p:SetScript("OnHide", function()
         confirmSession, confirmNewUntil = nil, 0
         confirmBest = nil
+        p.goalInput:ClearFocus()
     end)
     p.newBtn = UI.ActionButton(p, 86, 26, "plus", L.BTN_NEW_SHORT, "stone", function(self)
         if confirmSession ~= ns.db.session or ns.Now() >= confirmNewUntil then
@@ -194,7 +197,7 @@ function Window.Pages.session(parent)
     p.deSlot = CreateFrame("Frame", nil, p)
     p.deSlot:SetSize(Window.Layout.DE_WIDTH, 26)
     p.deSlot:SetPoint("RIGHT", p.playBtn, "LEFT", -8, 0)
-    p.deSlot:Hide()
+    UI.ShowWhen(p.deSlot, false)
 
     ns.On("SESSION_RELEASED", function()
         statsBuf, sc = {}, {}
@@ -505,12 +508,9 @@ function Window.Pages.session(parent)
     goalUnit:SetPoint("RIGHT", -10, 0)
     goalUnit:SetText("g")
 
-    local eb = CreateFrame("EditBox", "HIVEFarmGoldGoalInput", goalBox)
+    local eb = UI.GoalEditBox(goalBox, "HIVEFarmGoldGoalInput")
     eb:SetSize(84, 20)
     eb:SetPoint("RIGHT", goalUnit, "LEFT", -5, 0)
-    if eb.SetAutoFocus then eb:SetAutoFocus(false) end
-    if eb.SetNumeric then eb:SetNumeric(true) end
-    if eb.SetMaxLetters then eb:SetMaxLetters(6) end
     if eb.SetTextInsets then eb:SetTextInsets(6, 7, 0, 0) end
     eb:SetJustifyH("RIGHT")
     ns.Media.SetFont(eb, 13, "num")
@@ -523,34 +523,20 @@ function Window.Pages.session(parent)
     local ebHint = UI.Hint(eb, 12)
     ebHint:SetPoint("RIGHT", eb, "RIGHT", -7, 0)
     ebHint:SetText(L.GOAL_OFF)
-    local function syncHint()
-        local txt = eb.GetText and eb:GetText() or ""
-        local focused = eb.HasFocus and eb:HasFocus()
-        ebHint:SetShown((txt == nil or txt == "") and not focused)
+    local function syncGoal()
+        local goal = ns.db.hud.goldGoal
+        local value = goal > 0 and tostring(goal) or ""
+        if eb:GetText() ~= value then eb:SetText(value) end
+        UI.ShowWhen(ebHint, value == "")
     end
 
-    local function commitGoal(self)
-        local v = ns.SetGoldGoal(self:GetText())
-        self:SetText(v > 0 and tostring(v) or "")
-    end
-
-    eb:SetScript("OnEditFocusGained", function()
+    eb:HookScript("OnEditFocusGained", function()
         ebBorder:SetColor(C.gold, 0.95)
-        ebHint:Hide()
+        UI.ShowWhen(ebHint, false)
     end)
-    eb:SetScript("OnEditFocusLost", function(self)
+    eb:HookScript("OnEditFocusLost", function()
         ebBorder:SetColor(C.edge2, 0.95)
-        commitGoal(self)
-        syncHint()
-    end)
-    eb:SetScript("OnEnterPressed", function(self)
-        commitGoal(self)
-        if self.ClearFocus then self:ClearFocus() end
-    end)
-    eb:SetScript("OnEscapePressed", function(self)
-        local cur = (ns.db and ns.db.hud and ns.db.hud.goldGoal) or 0
-        self:SetText(cur > 0 and tostring(cur) or "")
-        if self.ClearFocus then self:ClearFocus() end
+        syncGoal()
     end)
     eb:SetScript("OnEnter", function(self)
         if not (self.HasFocus and self:HasFocus()) then
@@ -859,7 +845,7 @@ function Window.Pages.session(parent)
         return false
     end
 
-    function p:Refresh(clockOnly, nowArg, knownInside, changedItem)
+    function p:Refresh(clockOnly, nowArg, knownInside, reason, changedItem)
         local now = nowArg or ns.Now()
         if clockOnly and tickSession(now, knownInside) then return end
         syncRouteLink(ns.db.run)
@@ -919,35 +905,29 @@ function Window.Pages.session(parent)
         p.kpis[3].sub:SetTextColor(subCol[1], subCol[2], subCol[3], 1)
 
         -- KPI 4: Active time + status dot
-        p.kpis[4].val:SetText(UI.TickDuration(stats.elapsed, true))
+        if stats.elapsed ~= sc.elapsed then p.kpis[4].val:SetText(UI.TickDuration(stats.elapsed, true)) end
         local isPaused = (not stats.running) and (stats.hasData or stats.autoPauseReason ~= nil)
-        if stats.running then
-            UI.Tint(p.kpis[4].dot, C.ok, 1)
-            p.kpis[4].sub:SetText(L.STATUS_ACTIVE)
-            p.kpis[4].sub:SetTextColor(C.okText[1], C.okText[2], C.okText[3], 1)
-        elseif isPaused then
-            UI.Tint(p.kpis[4].dot, C.amber, 1)
-            local pTxt = UI.PauseLabel(stats.autoPauseReason)
-            p.kpis[4].sub:SetText(pTxt)
-            p.kpis[4].sub:SetTextColor(C.amber[1], C.amber[2], C.amber[3], 1)
-        else
-            UI.Tint(p.kpis[4].dot, C.textDim, 1)
-            p.kpis[4].sub:SetText(L.READY)
-            p.kpis[4].sub:SetTextColor(C.text2[1], C.text2[2], C.text2[3], 1)
+        local status = stats.running and L.STATUS_ACTIVE or isPaused and UI.PauseLabel(stats.autoPauseReason) or L.READY
+        if sc.status ~= status then
+            sc.status = status
+            local color = stats.running and C.okText or isPaused and C.amber or C.text2
+            UI.Tint(p.kpis[4].dot, stats.running and C.ok or isPaused and C.amber or C.textDim, 1)
+            p.kpis[4].sub:SetText(status)
+            p.kpis[4].sub:SetTextColor(color[1], color[2], color[3], 1)
         end
 
-        syncVisits(now, knownInside, changedItem)
+        local coins = reason == "money"
+        syncVisits(now, knownInside, changedItem or coins)
 
         sc.valid = true
         sc.running, sc.hasData, sc.autoPause = stats.running, stats.hasData, stats.autoPauseReason
         sc.elapsed, sc.gross, sc.net, sc.ahEst = stats.elapsed, stats.gross, stats.net, stats.ahEstCopper
         sc.shownGph, sc.gphKey, sc.gphStr, sc.gphCol = shownGph, gphKey, gphStr, gphCol
 
-        if not (eb.HasFocus and eb:HasFocus()) then
-            local value = gg > 0 and tostring(gg) or ""
-            if eb:GetText() ~= value then eb:SetText(value) end
-        end
-        syncHint()
+        local inC = UI.InputLocked()
+        if eb:HasFocus() and (inC or eb._initialGoal ~= gg) then eb:ClearFocus() end
+        if eb:IsEnabled() ~= (not inC) then eb:SetEnabled(not inC) end
+        if not eb:HasFocus() then syncGoal() end
 
         if confirmSession ~= ns.db.session or now >= confirmNewUntil then confirmSession, confirmNewUntil = nil, 0 end
         UI.StylePlayback(p.playBtn, stats.running, isPaused, false)
@@ -962,9 +942,8 @@ function Window.Pages.session(parent)
         end
 
         local deQ = ns.Disenchant.GetQueue()
-        local inC = type(InCombatLockdown) == "function" and InCombatLockdown()
         local showDE = Window.SessionVisible() and (#deQ > 0) and not inC
-        p.deSlot:SetShown(showDE)
+        UI.ShowWhen(p.deSlot, showDE)
         local wBtn = Window.SessionOverlay(showDE)
         if wBtn then
             if showDE then
@@ -974,7 +953,7 @@ function Window.Pages.session(parent)
             end
         end
 
-        p.lootBox:Refresh(stats.running, isPaused, clockOnly, changedItem)
+        p.lootBox:Refresh(stats.running, isPaused, clockOnly or coins, changedItem)
         p:RefreshRuns(now)
     end
     return p

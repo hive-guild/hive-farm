@@ -19,6 +19,29 @@ local events, owner, entry
 local sourceNames
 local added = false
 
+-- Both loot lists show an offer that can change without changing the
+-- item's value. Rebuild only the tooltip still owned by that row.
+local offerRow, offerKey, offerGain, offerValue, redraw
+function LootTip.Offer(row, key, refresh)
+    local cand = ns.Disenchant.GetCandidate(key)
+    offerRow, offerKey, redraw = row, key, refresh
+    offerGain, offerValue = cand and cand.gain, cand and cand.deValue
+    return cand
+end
+
+local function refreshOffer()
+    if not offerRow then return end
+    if not offerRow:IsVisible() or not _G.GameTooltip:IsOwned(offerRow) then
+        offerRow = nil
+        return
+    end
+    local cand = ns.Disenchant.GetCandidate(offerKey)
+    if offerGain ~= (cand and cand.gain) or offerValue ~= (cand and cand.deValue) then redraw(offerRow) end
+end
+ns.On("DISENCHANT_UPDATED", refreshOffer)
+ns.On("PRICES_UPDATED", refreshOffer)
+ns.On("TRACKER_UPDATED", refreshOffer)
+
 -- Price source code -> the name players know it by.
 function LootTip.SourceNames()
     if not sourceNames then
@@ -94,7 +117,7 @@ local function addLines(tip, it)
     if sold > 0 and unsold > 0 then
         UI.TipRow(tip, L.MERCHANT_SOLD:format(sold), ns.FormatCoins(it.soldCopper or 0), C.text3, C.okText)
     end
-    local cand = ns.Disenchant and ns.Disenchant.GetCandidate and ns.Disenchant.GetCandidate(it.key)
+    local cand = LootTip.Offer(owner, it.key, LootTip.Refresh)
     if cand then UI.TipRow(tip, L.DE_BTN_NAME, "+" .. ns.FormatCoins(cand.gain), C.arcane, C.arcane) end
     local character = looter(it)
     if character then UI.TipRow(tip, L.LOOTED_BY, character, C.text3, C.text) end
@@ -111,7 +134,9 @@ end
 
 local function build()
     events = CreateFrame("Frame")
-    events:SetScript("OnEvent", function() LootTip.Refresh() end)
+    events:SetScript("OnEvent", function()
+        if LootTip.IsOwned(owner) then LootTip.Refresh() else LootTip.Hide() end
+    end)
     local processor = _G.TooltipDataProcessor
     local kind = _G.Enum and _G.Enum.TooltipDataType and _G.Enum.TooltipDataType.Item
     if processor and processor.AddTooltipPostCall and kind then processor.AddTooltipPostCall(kind, onItem) end
@@ -174,7 +199,7 @@ function LootTip.Show(row, it)
 end
 
 function LootTip.IsOwned(row)
-    return owner ~= nil and owner == row
+    return owner ~= nil and owner == row and _G.GameTooltip:IsOwned(row)
 end
 
 -- Without a row it closes whichever is open.

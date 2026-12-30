@@ -24,8 +24,6 @@ local SWORD_CLASSES = {
     WARLOCK = true,
 }
 
-local unlockQueued = false
-
 actions.cheapestJunk = nil
 local junkRuleSkipped = false
 actions.scannedLowBags = false
@@ -49,7 +47,6 @@ local opt = {
     cdSig = {},
     cdVal = {},
     sigInit = false,
-    lowBags = false,
     jBag = -1, jSlot = -1, jVal = -1, jGuid = "",
     cRes = -1, cStage = "", cRem = -1, cGuid = "", cBag = -1, cSlot = -1, cGain = 0,
     oCount = 0, oGuid = "", oBag = -1, oSlot = -1, oIcon = "",
@@ -1456,6 +1453,7 @@ end)
 
 ns.On("LOGIN_DATA", function()
     ns.RegisterEvent("PLAYER_ENTERING_WORLD", function()
+        ns.Tracker.RefreshBagSpace()
         invalidateCombineCache()
         merchant.lastSeq = nil
         snapshotEquippedWeapons()
@@ -1473,7 +1471,18 @@ ns.On("LOGIN_DATA", function()
             opened[receipt.item.guid] = finishConsumption(receipt, 1)
         end
     end)
+    local pendingRefresh
+    local function coveredUnlocks()
+        if not pendingRefresh or pendingRefresh.retry or merchant.awaitingSale then return false end
+        for bag in pairs(pendingRefresh) do
+            if not ID.SawUnlock(bag) then return false end
+        end
+        return true
+    end
+
     ns.RegisterEvent("BAG_UPDATE_DELAYED", function()
+        if coveredUnlocks() then pendingRefresh = nil end
+        ns.Tracker.RefreshBagSpace()
         local settled = false
         if merchant.awaitingSale then
             local s = merchant.settleSales(false)
@@ -1526,14 +1535,23 @@ ns.On("LOGIN_DATA", function()
         end
         reconcileCombineRestore()
     end
-    local function queueRefresh()
-        if unlockQueued or (not merchant.open and not merchant.awaitingSale and not hasSessionContext()) then return end
-        unlockQueued = true
-        C_Timer.After(0, function()
-            unlockQueued = false
-            if merchant.awaitingSale then merchant.settleSales(false) end
-            onBagReady(false)
-        end)
+    local function retryActions()
+        if not pendingRefresh then return end
+        pendingRefresh = nil
+        if merchant.awaitingSale then merchant.settleSales(false) end
+        onBagReady(false)
+    end
+    local function queueRefresh(event, bag, slot)
+        if not pendingRefresh then
+            if not merchant.open and not merchant.awaitingSale and not hasSessionContext() then return end
+            pendingRefresh = {}
+            C_Timer.After(0, retryActions)
+        end
+        if event == "ITEM_UNLOCKED" and ns.PlainNum(slot) and ns.PlainNum(bag) then
+            pendingRefresh[bag] = true
+        else
+            pendingRefresh.retry = true
+        end
     end
     ns.On("SESSION_ITEMS_CHANGED", function(reason)
         if reason ~= "materials" then return onDataChanged(reason) end
@@ -1603,6 +1621,7 @@ ns.On("LOGIN_DATA", function()
     ns.RegisterEvent("MERCHANT_CLOSED", function()
         invalidateCombineCache()
         merchant.lastSeq = nil
+        if merchant.awaitingSale then merchant.settleSales(false) end
         merchant.closeMerchant()
         reconcileCombineRestore()
     end)

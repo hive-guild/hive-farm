@@ -278,10 +278,12 @@ function HUD.View.checkGoldGoalAlert(stats)
     if s.goalAlerted and ns.PlainNum(s.goalAlertedGold) and goalGold > s.goalAlertedGold then
         s.goalAlerted = false
     end
-    local useNet = db.prices and (db.prices.deductRepairs or db.prices.deductConsumables)
-    local current = useNet and stats.net or stats.gross
+    if s.goalAlerted then return end
+    -- A hidden HUD still announces goals. Net already includes only the
+    -- deductions that the player enabled.
+    local current = stats and stats.net or select(6, ns.Tracker.GetLiveRates())
     local goalCopper = goalGold * 10000
-    if current >= goalCopper and not s.goalAlerted then
+    if current >= goalCopper then
         s.goalAlerted = true
         s.goalAlertedGold = goalGold
         HUD.ShowNoticeToast({

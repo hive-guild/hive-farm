@@ -291,7 +291,7 @@ function view.buildCompact(parent)
     f.goalRow:RegisterForDrag("LeftButton")
     f.goalRow:SetScript("OnDragStart", startRootDrag)
     f.goalRow:SetScript("OnDragStop", stopRootDrag)
-    f.goalRow:Hide()
+    UI.ShowWhen(f.goalRow, false)
 
     -- Calm action row: [Start / Pause] + [Neu / Reset]
     f.ctrlBlock = CreateFrame("Frame", nil, f)
@@ -313,7 +313,7 @@ function view.buildCompact(parent)
     -- Shared 26px context bag-action slot (Drop Junk > Disenchant > Open Container; never 2 buttons at once)
     f.deSlot = CreateFrame("Frame", nil, f)
     f.deSlot:SetSize(TILE_W - 20, 26)
-    f.deSlot:Hide()
+    UI.ShowWhen(f.deSlot, false)
 
     f.junkBtn = UI.ActionButton(f.deSlot, TILE_W - 20, 26, "clear", "", "stone", clickJunk)
     f.junkBtn:HookScript("OnHide", clearJunk)
@@ -374,7 +374,7 @@ function view.buildCompact(parent)
     f.lootEmpty = UI.Hint(f.lootBlock)
     f.lootEmpty:SetJustifyH("CENTER")
     f.lootEmpty:SetText(L.HUD_LOOT_EMPTY or "No drops yet")
-    f.lootEmpty:Hide()
+    UI.ShowWhen(f.lootEmpty, false)
 
     -- Rows grow with the visible part of the list.
     f.lootRows = {}
@@ -537,7 +537,7 @@ local function ensureLootRows(f, count, total)
         r.glow = r:CreateTexture(nil, "BACKGROUND", nil, -1)
         r.glow:SetAllPoints(r)
         UI.SetColor(r.glow, C.gold, 0.08)
-        r.glow:Hide()
+        UI.ShowWhen(r.glow, false)
         if r.glow.CreateAnimationGroup then
             r.fade = r.glow:CreateAnimationGroup()
             r.fade:SetToFinalAlpha(true)
@@ -588,9 +588,9 @@ local function ensureLootRows(f, count, total)
         r.qty = UI.Text(r, 12, C.text3, "num")
         -- The count belongs to the item, as in WoW's own loot messages. The value on the right is for all of them.
         r.qty:SetPoint("LEFT", r.name, "RIGHT", 5, 0)
-        r.qty:Hide()
+        UI.ShowWhen(r.qty, false)
         r.add = UI.Text(r, 12, C.gold, "num")
-        r.add:Hide()
+        UI.ShowWhen(r.add, false)
         if view.lastFrameless then
             UI.SetFloatingLegibility(r.add, true, 12, "num")
             UI.SetFloatingLegibility(r.name, true, 12, "body")
@@ -607,7 +607,7 @@ local function ensureLootRows(f, count, total)
     f.lootFoot = CreateFrame("Frame", nil, f.lootBlock)
     f.lootFoot:SetSize(84, 18)
     f.lootFoot:SetPoint("TOPRIGHT", f.lootBlock, "TOPRIGHT", 0, -6)
-    f.lootFoot:Hide()
+    UI.ShowWhen(f.lootFoot, false)
 
     -- Even the long list can leave items out. Then a last line adds them up.
     f.lootRestLbl = UI.Text(f.lootBlock, 12, C.text3, "body")
@@ -667,7 +667,7 @@ local function styleCompactButtons(f, stats, confirming, frameless)
     UI.StylePlayback(f.playBtn, stats.running, stats.hasData or stats.autoPauseReason, frameless)
 
     local showNew = confirming or stats.hasData or false
-    f.newBtn:SetShown(showNew)
+    UI.ShowWhen(f.newBtn, showNew)
     local playW = showNew and 170 or (TILE_W - 20)
     if f._playW ~= playW then
         f._playW = playW
@@ -951,9 +951,9 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun, 
     end
     hudCache.shownGph, hudCache.gphKey, hudCache.gphStr, hudCache.gphCol = shownGph, gphKey, gphStr, gphCol
 
-    f.totalVal:SetShown(cfg.showSessionTotal and not early)
+    UI.ShowWhen(f.totalVal, cfg.showSessionTotal and not early)
     local pendingNote = cfg.showSessionTotal and stats.pendingCount > 0
-    f.totalLbl:SetShown(pendingNote)
+    UI.ShowWhen(f.totalLbl, pendingNote)
     if cfg.showSessionTotal then
         local totStr = totalText(shownTotal, stats)
         if f._totStr ~= totStr then
@@ -975,9 +975,9 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun, 
     end
 
     view.fitRate(f, fl)
-    local lowBags = type(stats.freeBagSlots) == "number" and stats.freeBagSlots <= 6
-    f.bagWarn:SetShown(lowBags)
-    f.bagIco:SetShown(lowBags)
+    local lowBags = type(stats.freeBagSlots) == "number" and stats.freeBagSlots <= ns.Tracker.BAG_WARNING
+    UI.ShowWhen(f.bagWarn, lowBags)
+    UI.ShowWhen(f.bagIco, lowBags)
     UI.FloatingShade(f.gphBlock, f.bagIco, fl and lowBags)
     if lowBags then
         if f._bagSlots ~= stats.freeBagSlots then
@@ -992,12 +992,12 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun, 
     -- Only a run timer without a session needs a hint.
     local hint = run.active and not run.paused and not isLiveOrData and not stats.autoPauseReason
     local showSplit = cfg.showSplit and isLiveOrData
-    f.readyHint:SetShown(hint)
-    f.splitLbl1:SetShown(showSplit)
-    f.splitVal1:SetShown(showSplit)
-    f.splitDot:SetShown(showSplit)
-    f.splitLbl2:SetShown(showSplit)
-    f.splitVal2:SetShown(showSplit)
+    UI.ShowWhen(f.readyHint, hint)
+    UI.ShowWhen(f.splitLbl1, showSplit)
+    UI.ShowWhen(f.splitVal1, showSplit)
+    UI.ShowWhen(f.splitDot, showSplit)
+    UI.ShowWhen(f.splitLbl2, showSplit)
+    UI.ShowWhen(f.splitVal2, showSplit)
     local wellH = pendingNote and 70 or 60
     if hint then
         f.readyHint:SetText(L.HUD_RUN_READY_HINT)
@@ -1021,7 +1021,7 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun, 
 
     local goalGold = tonumber(cfg.goldGoal) or 0
     local showGoal = (goalGold > 0)
-    f.goalRow:SetShown(showGoal)
+    UI.ShowWhen(f.goalRow, showGoal)
     if showGoal then
         if not f.goalIco then buildGoal(f) end
         if f._goalFl ~= fl then
@@ -1053,7 +1053,7 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun, 
         f.goalPct:SetText(goalProgress(pct, hudCache.goalMinutes))
         local pc = reached and C.okText or metaCol
         f.goalPct:SetTextColor(pc[1], pc[2], pc[3], 1)
-        f.goalTrack:SetShown(not fl)
+        UI.ShowWhen(f.goalTrack, not fl)
         UI.PaintGoal(f.goalFill, TILE_W - 24, shownTotal, goalCopper)
         wellH = wellH + 30
     end
@@ -1076,7 +1076,7 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun, 
     -- Shared 26px context bag action (Prio 1: Drop Junk > Prio 2: Disenchant > Prio 3: Open Container)
     local hudAct = getHudAction(cfg)
     local showAction = (hudAct ~= nil)
-    f.deSlot:SetShown(showAction)
+    UI.ShowWhen(f.deSlot, showAction)
     if showAction then
         if f._yDe ~= y then
             f._yDe = y
@@ -1094,7 +1094,7 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun, 
         hudCache.runElapsed, hudCache.runTimeSlotW, hudCache.runTimeClass = nil, nil, nil
         hudCache.runDeltaStr, hudCache.runDeltaSlotW, hudCache.runDeltaClass, hudCache.runDeltaCol = nil, nil, nil, nil
     end
-    f.runBlock:SetShown(showRun)
+    UI.ShowWhen(f.runBlock, showRun)
     if showRun then
         if not f.runTime then buildRun(f) end
         if f._runFl ~= fl then
@@ -1111,7 +1111,7 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun, 
             f.runBlock:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -y)
         end
         local height = 30
-        f.runLine:SetShown(not fl)
+        UI.ShowWhen(f.runLine, not fl)
         if not run.active or not run.pb then view.showPace(f) end
         if sameRun then
             height = f._runHeight
@@ -1171,7 +1171,7 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun, 
     -- Smart Instance Lockouts + calm icon Reset button
     local showInst = shouldShowInstances(lockCount, run)
     hudCache.showInst, hudCache.canReset = showInst, nil
-    f.lockBlock:SetShown(showInst)
+    UI.ShowWhen(f.lockBlock, showInst)
     if showInst then
         if not f.lockMeta then buildLockouts(f) end
         if f._lockFl ~= fl then
@@ -1197,7 +1197,7 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun, 
         if not sameCount or (lockCount >= CAP and hudCache.lockNextSec ~= nextFreeIn) then
             f.lockMeta:SetText(ns.Lockouts.StartText(lockCount, nextFreeIn))
         end
-        f.resetBtn:SetShown(cfg.showResetBtn)
+        UI.ShowWhen(f.resetBtn, cfg.showResetBtn)
         if cfg.showResetBtn then
             hudCache.canReset = styleResetButton(f.resetBtn, false, fl, lockCount, nextFreeIn)
         end
@@ -1226,7 +1226,7 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun, 
     local baseRows = math.max(1, math.min(cfg.lootLines or 3, 5))
     if totalDrops <= baseRows then lootExpanded = false end
     local maxRows = lootExpanded and LOOT_MAX_EXPANDED or baseRows
-    f.lootBlock:SetShown(showLoot)
+    UI.ShowWhen(f.lootBlock, showLoot)
     if showLoot then
         ensureLootRows(f, math.min(totalDrops, maxRows), totalDrops)
         local maxOff = math.max(0, totalDrops - maxRows)
@@ -1238,7 +1238,7 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun, 
             f.lootBlock:ClearAllPoints()
             f.lootBlock:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -y)
         end
-        f.lootLine:SetShown(not fl)
+        UI.ShowWhen(f.lootLine, not fl)
         local ltCol = fl and metaCol or C.text2
         if f._ltCol ~= ltCol then
             f._ltCol = ltCol
@@ -1247,7 +1247,7 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun, 
         end
         local shown = (totalDrops > 0) and math.min(maxRows, totalDrops - lootOffset) or 0
         if f.lootSortBtn then
-            f.lootSortBtn:SetShown(totalDrops > 1)
+            UI.ShowWhen(f.lootSortBtn, totalDrops > 1)
             f.lootSortBtn:Sync(sortKey == "latest")
         end
         local tip, lootTip = _G.GameTooltip, ns.LootTip
@@ -1294,17 +1294,17 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun, 
                     local vc = (ignored or pend) and C.textDim or UI.MoneyColorNum(val, false)
                     r.val:SetTextColor(vc[1], vc[2], vc[3], 1)
                     r.qty:SetText(hasQty and ("×" .. qty) or "")
-                    r.qty:SetShown(hasQty)
+                    UI.ShowWhen(r.qty, hasQty)
                     local qc = add and add == qty and C.gold or (fl and metaCol or C.text3)
                     r.qty:SetTextColor(qc[1], qc[2], qc[3], 1)
                     local vw = measureTextW(r.val, 36)
                     local qw = hasQty and (measureTextW(r.qty, 18) + 5) or 0
-                    r.glow:SetShown(add ~= nil and not fl)
+                    UI.ShowWhen(r.glow, add ~= nil and not fl)
                     if add and not fl then shimmer(r, it, now) else r._glowItem = nil end
                     -- The count already includes this drop. Show the difference only
                     -- when the player already had some of the stack.
                     local delta = add and add < qty
-                    r.add:SetShown(delta == true)
+                    UI.ShowWhen(r.add, delta == true)
                     local aw = 0
                     if delta then
                         r.add:SetText("(+" .. add .. ")")
@@ -1330,7 +1330,7 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun, 
             end
         end
         local showFoot = (totalDrops > baseRows)
-        if f.lootFoot then f.lootFoot:SetShown(showFoot) end
+        if f.lootFoot then UI.ShowWhen(f.lootFoot, showFoot) end
         if showFoot then
             local rest = totalDrops - shown
             -- The tracker already excludes pending drops and counts actual sales.
@@ -1361,8 +1361,8 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun, 
         local rowsAreaH = displayRows * 24
         local restLine = lootExpanded and totalDrops > shown
         if f.lootRestLbl then
-            f.lootRestLbl:SetShown(restLine)
-            f.lootRestVal:SetShown(restLine and f._lootRestValue > 0)
+            UI.ShowWhen(f.lootRestLbl, restLine)
+            UI.ShowWhen(f.lootRestVal, restLine and f._lootRestValue > 0)
         end
         if restLine then
             -- Scrolled, the rest is above and below. Under the last row "more" would point the wrong way.
@@ -1372,7 +1372,7 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun, 
             local rc = UI.MoneyColorNum(f._lootRestValue, false)
             f.lootRestVal:SetTextColor(rc[1], rc[2], rc[3], 1)
         end
-        f.lootEmpty:SetShown(totalDrops == 0)
+        UI.ShowWhen(f.lootEmpty, totalDrops == 0)
         if totalDrops == 0 then
             f.lootEmpty:SetText(L.HUD_LOOT_EMPTY)
             local emptyY = -(26 + rowsAreaH * 0.5 - 1)
@@ -1390,9 +1390,9 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun, 
             f.lootBlock:SetHeight(lootH)
         end
         -- Icons and sums without a name are no list: it goes until the client can write the names (FONTS_CHANGED)
-        if readable then y = y + lootH else f.lootBlock:Hide() end
+        if readable then y = y + lootH else UI.ShowWhen(f.lootBlock, false) end
     else
-        if f.lootFoot then f.lootFoot:Hide() end
+        if f.lootFoot then UI.ShowWhen(f.lootFoot, false) end
         for i = 1, #f.lootRows do
             local r = f.lootRows[i]
             r._item, r._cQty = nil, nil

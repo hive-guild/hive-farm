@@ -409,6 +409,11 @@ return function(test, eq, boot, stub, addonDir)
         observe(page.slotRows[1].name, "SetText")
         observe(page.slotRows[1].timer, "SetText")
         observe(page.goalInput, "SetText")
+        observe(tile.goalRow, "SetShown")
+        observe(tile.runBlock, "SetShown")
+        observe(tile.bagWarn, "SetShown")
+        observe(tile.resetBtn, "SetShown")
+        observe(page.lootSortBtn, "SetShown")
         for _ = 1, 9 do drop() end
         eq(n.Tracker.GetStats().itemCopper, 1000)
         eq(tile.goalPct:GetText():sub(1, 3), "10%")
@@ -453,6 +458,9 @@ return function(test, eq, boot, stub, addonDir)
         observe(bar.runFs, "SetText")
         observe(bar.lockTxt, "SetText")
         observe(bar.pipBox, "SetPoint")
+        observe(bar.pipBox, "SetShown")
+        observe(bar.runHit, "SetShown")
+        observe(bar.bagHit, "SetShown")
         writes = 0
         local base = bar.runHit:GetWidth()
         for _ = 1, 5 do drop() end
@@ -1207,6 +1215,35 @@ return function(test, eq, boot, stub, addonDir)
         eq(next(n.Diagnostics), nil)
     end)
 
+    test("A cold item cache after login still filters new copies at their known quality", function()
+        local cloth = "|cffffffff|Hitem:4338::::::::60:::::::|h[Mageweave Cloth]|h|r"
+        local data = { name = "Cloth", link = cloth, quality = 1, sellPrice = 250, bindType = 0, classID = 7 }
+        for _, before in ipairs({ 2, 0 }) do
+            for _, after in ipairs({ 2, 0 }) do
+                local e, n = boot()
+                n.db.prices.minQuality = before
+                e.state.items[4338] = data
+                n.Tracker.StartSession()
+                e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF_MULTIPLE:format(cloth, 3))
+                e.FireEvent("PLAYER_LOGOUT")
+                local client, farm = boot({ savedDB = n.db })
+                farm.db.prices.minQuality = after
+                client.FireEvent("CHAT_MSG_LOOT", client.LOOT_ITEM_SELF_MULTIPLE:format(cloth, 2))
+                local count = (before == 0 and 3 or 0) + (after == 0 and 2 or 0)
+                eq(farm.Tracker.GetStats().gross, 250 * count)
+                client.state.items[4338] = data
+                client.FireEvent("ITEM_DATA_LOAD_RESULT", 4338, true)
+                client.FireEvent("GET_ITEM_INFO_RECEIVED", 4338, true)
+                local row = farm.db.session.items["item:4338:0"]
+                eq(row.count, count)
+                eq(row.filteredCount or 0, 5 - count)
+                eq(#farm.Tracker.GetSortedItems(), count == 0 and 0 or 1)
+                eq(farm.Tracker.GetStats().gross, 250 * count)
+                eq(farm.Tracker.GetStats().pendingCount, 0)
+            end
+        end
+    end)
+
     test("Delayed quality filters retire only pending counts and publish once", function()
         local e, n = boot()
         local t = n.Tracker
@@ -1428,6 +1465,71 @@ return function(test, eq, boot, stub, addonDir)
         tile._mouseOver = true
         tile._scripts.OnMouseUp(tile, "RightButton")
         eq(e.HIVEFarmItemPriceMenu:IsShown(), false)
+    end)
+
+    test("Coin bursts keep loot totals, update stats once and alert on net goals with the HUD hidden", function()
+        local e, n = boot({ locale = "enUS" })
+        local t, state = n.Tracker, n.TrackerState
+        n.HUD.SetShown(false)
+        n.SetGoldGoal(1)
+        t.StartSession()
+        for id = 10001, 10020 do
+            metadata(e, id)
+            t.AddLootedItem(link(id), id, 1)
+        end
+        n.db.session.repairCopper = 1000
+        n.db.prices.deductRepairs = true
+        n.Window.Show("stats")
+        local splits, snapshots, fills = 0, 0, 0
+        local split, summary, fill = state.splitValue, t.GetLifetimeStats, t.FillStats
+        local last
+        state.splitValue = function(...) splits = splits + 1; return split(...) end
+        t.GetLifetimeStats = function(...) snapshots = snapshots + 1; last = summary(...); return last end
+        t.FillStats = function(...) fills = fills + 1; return fill(...) end
+        local first = #e.state.timers + 1
+        for i = 1, 10 do
+            e.FireEvent("CHAT_MSG_MONEY", "You loot 10 Silver")
+            eq(n.db.session.rawCopper, i * 1000)
+            eq(n.db.session.goalAlerted, i >= 9, "a repair keeps the goal below 1g for one more drop")
+        end
+        for i = first, #e.state.timers do
+            local job = e.state.timers[i]
+            if job.delay == 0 then job.cb() end
+        end
+        eq(snapshots, 1)
+        eq(last.rawCopper, 10000)
+        eq(last.total, 11000)
+        eq(splits, 0, "coins leave the spot's 20 item subtotals untouched")
+        eq(fills, 0, "no hidden HUD snapshot")
+        n.Prices.SetItemRule(10001, nil, "custom", 200)
+        eq(last.total, 11100, "price edits still refresh items immediately")
+        eq(next(n.Diagnostics), nil)
+    end)
+
+    test("Coins update the visible session without revisiting items or repainting the same status", function()
+        local e, n = boot({ locale = "enUS" })
+        n.HUD.SetShown(false)
+        n.Tracker.StartSession()
+        metadata(e, 10002)
+        n.Tracker.AddLootedItem(link(10002), 10002, 1)
+        n.Window.Show("session")
+        local page = frames(e)("slotRows")
+        local reads, writes = 0, 0
+        local sorted, set = n.Tracker.GetSortedItems, page.kpis[4].sub.SetText
+        n.Tracker.GetSortedItems = function(...) reads = reads + 1; return sorted(...) end
+        page.kpis[4].sub.SetText = function(...) writes = writes + 1; return set(...) end
+        for i = 1, 10 do
+            e.FireEvent("CHAT_MSG_MONEY", "You loot 1 Silver")
+            eq(page.kpis[3]:GetText(), i .. "s")
+        end
+        eq(reads, 0)
+        eq(writes, 0)
+        n.Tracker.AddLootedItem(link(10002), 10002, 1)
+        eq(page.lootRows[1]._cCnt, 2)
+        n.Tracker.TogglePause()
+        eq(page.kpis[4].sub:GetText(), n.L.PAUSED)
+        assert(reads > 0 and writes > 0)
+        eq(next(n.Diagnostics), nil)
     end)
 
     test("Stats repaint once after a loot burst while the books change with each drop", function()

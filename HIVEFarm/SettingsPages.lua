@@ -322,8 +322,7 @@ function Window.Pages.prices(parent)
     }
     p.tsmSeg = UI.Segmented(sView, LW, 28, tsmOptions, function() return ns.db.prices.tsmSource end, function(v)
         ns.db.prices.tsmSource = v
-        ns.Prices.InvalidateCache()
-        ns.Emit("PRICES_UPDATED")
+        ns.Prices.Refresh()
     end)
     p.tsmSeg:SetPoint("TOPLEFT", tsmLbl, "BOTTOMLEFT", 0, -6)
     for i, button in ipairs(p.tsmSeg.buttons) do
@@ -391,22 +390,19 @@ function Window.Pages.prices(parent)
         function() return ns.db.prices.deductAHCut end,
         function(v)
             ns.db.prices.deductAHCut = v
-            ns.Prices.InvalidateCache()
-            ns.Emit("PRICES_UPDATED")
+            ns.Prices.Refresh()
         end, 32))
     p.tTrashBoE = advBox:Add(UI.Toggle(advBox, advBox.inner, L.OPT_TRASH_BOE, nil,
         function() return ns.db.prices.protectTrashBoE ~= false end,
         function(v)
             ns.db.prices.protectTrashBoE = v
-            ns.Prices.InvalidateCache()
-            ns.Emit("PRICES_UPDATED")
+            ns.Prices.Refresh()
         end, 32))
     p.tBoP = advBox:Add(UI.Toggle(advBox, advBox.inner, L.OPT_BOP_DE, L.OPT_BOP_DE_SUB,
         function() return ns.db.prices.bopUseDisenchant end,
         function(v)
             ns.db.prices.bopUseDisenchant = v
-            ns.Prices.InvalidateCache()
-            ns.Emit("PRICES_UPDATED")
+            ns.Prices.Refresh()
         end, 44))
 
     local profitWrap = CreateFrame("Frame", nil, advBox)
@@ -422,8 +418,7 @@ function Window.Pages.prices(parent)
     }
     p.profitSeg = UI.Segmented(profitWrap, advBox.inner, 28, margins, ns.Prices.GetMinProfitPct, function(v)
         ns.db.prices.deMinMarginPct = v
-        ns.Prices.InvalidateCache()
-        ns.Emit("PRICES_UPDATED")
+        ns.Prices.Refresh()
     end)
     p.profitSeg:SetPoint("TOPLEFT", 0, -20)
     for i, button in ipairs(p.profitSeg.buttons) do

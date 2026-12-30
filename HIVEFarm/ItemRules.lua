@@ -48,9 +48,7 @@ local function hideTip()
     if _G.GameTooltip then _G.GameTooltip:Hide() end
 end
 
-local function inCombat()
-    return type(InCombatLockdown) == "function" and InCombatLockdown() == true
-end
+local inCombat = ns.UI.InputLocked
 
 function ItemRules.FormatChip(rule)
     if rule then return ns.UI.RuleLabel(rule.mode, rule.sell, rule.copper) end
@@ -390,10 +388,9 @@ local function ensurePopover()
     p.customActiveVal = UI.Text(p.customBox, 12, C.sky, "num")
     p.customActiveVal:SetPoint("TOPRIGHT", -10, -7)
 
-    local eb = CreateFrame("EditBox", "HIVEFarmCustomPriceInput", p.customBox)
+    local eb = UI.EditBox(p.customBox, "HIVEFarmCustomPriceInput")
     eb:SetSize(ROW_W - 192, 28)
     eb:SetPoint("TOPLEFT", 29, -28)
-    if eb.SetAutoFocus then eb:SetAutoFocus(false) end
     if eb.SetMaxLetters then eb:SetMaxLetters(20) end
     if eb.SetTextInsets then eb:SetTextInsets(7, 7, 0, 0) end
     eb:SetJustifyH("LEFT")
@@ -475,8 +472,8 @@ local function ensurePopover()
     p.applyBtn = UI.Button(p.customBox, 72, 28, L.RULE_APPLY, "gold", commitCustom)
     p.applyBtn:SetPoint("LEFT", p.zeroBtn, "RIGHT", 6, 0)
 
-    eb:SetScript("OnEditFocusGained", function() syncCustomInput() end)
-    eb:SetScript("OnEditFocusLost", function() syncCustomInput() end)
+    eb:HookScript("OnEditFocusGained", syncCustomInput)
+    eb:HookScript("OnEditFocusLost", syncCustomInput)
     eb:SetScript("OnTextChanged", function() syncCustomInput() end)
     eb:SetScript("OnEnterPressed", function(self)
         -- Only a typo keeps the keyboard. Otherwise movement keys would land in the field.
@@ -516,8 +513,8 @@ local function ensurePopover()
         ItemRules.HidePopover()
     end)
 
-    function p:Refresh(resolved, forceQuote)
-        self._target = resolved or resolveRuleTarget(self._rawTarget)
+    function p:Refresh(openingTarget, forceQuote)
+        self._target = openingTarget or resolveRuleTarget(self._rawTarget)
         local t = self._target
         if not t then return end
         if not current(t) or inCombat() then
@@ -548,7 +545,8 @@ local function ensurePopover()
         end
 
         -- Auto preview (ignoreRule = true)
-        local autoQ = ns.Prices.GetQuote(t.link, t.id, forceQuote == true, nil, nil, true)
+        local entry = t.entry
+        local autoQ = ns.Prices.GetQuote(t.link, t.id, forceQuote == true, nil, entry and entry.canDisenchant, true)
         local autoVal = autoQ and autoQ.value or t.sellPrice or 0
         local autoSrc = autoQ and autoQ.source or "VND"
         local autoTag = autoSrc == "VND" and L.SRC_CHIP_VND
@@ -605,27 +603,29 @@ local function ensurePopover()
         self.customBox:ClearAllPoints()
         self.customBox:SetPoint("TOPLEFT", 8, y - 2)
         local isCustom = activeMode == "custom"
-        self._savedPrice = isCustom and (rule.copper or 0) or nil
+        local previous = self._savedPrice
+        local saved = isCustom and (rule.copper or 0) or nil
+        local input = saved and ns.Prices.FormatInputMoney(saved) or ""
+        self._savedPrice = saved
         self.customDot:SetShown(isCustom)
         UI.Tint(self.customRing, isCustom and C.sky or (t.ambiguous and C.edge2 or C.textDim))
         self.customLbl:SetTextColor(isCustom and C.white[1] or C.text[1], isCustom and C.white[2] or C.text[2], isCustom and C.white[3] or C.text[3], 1)
         if isCustom then
-            local cVal = rule.copper or 0
-            local was = cVal == 0 and "0g" or ns.Prices.FormatInputMoney(cVal)
-            self.customActiveVal:SetText(L.RULE_SAVED:format(was))
-            local cc = cVal == 0 and C.text3 or C.sky
+            self.customActiveVal:SetText(L.RULE_SAVED:format(saved == 0 and "0g" or input))
+            local cc = saved == 0 and C.text3 or C.sky
             self.customActiveVal:SetTextColor(cc[1], cc[2], cc[3], 1)
         end
         self.zeroBtn:SetSoftDisabled(t.ambiguous)
-        self.customInput:EnableMouse(not t.ambiguous)
-        if not (self.customInput.HasFocus and self.customInput:HasFocus()) then
-            self.customInput:SetText(isCustom and ns.Prices.FormatInputMoney(rule.copper or 0) or "")
+        eb:EnableMouse(not t.ambiguous)
+        -- Clicking Apply releases focus before the click lands. Keep a draft across price and item updates.
+        if openingTarget or (previous ~= saved and not eb:HasFocus()
+            and eb:GetText() == (previous and ns.Prices.FormatInputMoney(previous) or "")) then
+            eb:SetText(input)
         end
         self.syncCustomInput()
         y = y - 84
 
         -- Optional session footer (only when opened from a session loot row)
-        local entry = t.entry
         self._count = entry and entry.count
         self._sold = entry and entry.soldCount
         if entry then
@@ -701,7 +701,6 @@ function ItemRules.ShowPopover(anchor, target, fromHUD)
     p._target = resolved
     p._fromHUD = fromHUD and true or false
     if p.customInput and p.customInput.ClearFocus then p.customInput:ClearFocus() end
-    p.customInput:SetText("")
     p:Refresh(resolved)
     p:ClearAllPoints()
     if anchor and anchor.GetCenter and UIParent and UIParent.GetWidth then
@@ -871,37 +870,33 @@ function ItemRules.BuildManager(parent, width)
     local offset = 0
     local confirmClearUntil = 0
     local lastDeleted = nil
-    local listCache = {}
+    local listCache, ruleIDs = {}, {}
+    local loaded
 
     p.clearAllBtn = UI.ActionButton(p, 92, 26, "clear", L.STATS_RESET, "stone", function()
         local now = ns.Now()
         if #listCache == 0 and now >= confirmClearUntil then return end
         if now >= confirmClearUntil then
             confirmClearUntil = now + 4
-            p:Refresh()
-            if C_Timer and type(C_Timer.After) == "function" then
-                C_Timer.After(4.1, function() if p:IsShown() then p:Refresh() end end)
-            end
+            p:Refresh(true)
+            C_Timer.After(4.1, function() if p:IsVisible() then p:Refresh(true) end end)
             return
         end
         confirmClearUntil = 0
         lastDeleted = nil
         ItemRules.HidePopover()
-        ns.Prices.ClearAllItemRules()
-        p:Refresh()
+        if ns.Prices.ClearAllItemRules() == 0 then p:Refresh(true) end
     end)
     p.clearAllBtn:SetPoint("TOPRIGHT", -PAD, -15)
 
     p.undoBtn = UI.ActionButton(p, 114, 26, "reset", L.RULES_UNDO, "gold", function()
         local rec = lastDeleted
         lastDeleted = nil
-        if rec then
-            local ok, err = ns.Tracker.SetItemRule(rec.key, rec.id, rec.mode, rec.copper, rec.sell, rec.link)
-            if not ok and err == "loading" and ns.Prices.RestoreItemRule then
-                ns.Prices.RestoreItemRule(rec)
-            end
-        end
-        p:Refresh()
+        if not rec then return end
+        local ok, err = ns.Tracker.SetItemRule(rec.key, rec.id, rec.mode, rec.copper, rec.sell, rec.link)
+        if not ok and err == "loading" then ok = ns.Prices.RestoreItemRule(rec) end
+        -- Successful edits already refresh the open page via PRICES_UPDATED.
+        if not ok then p:Refresh(true) end
     end)
     p.undoBtn:Hide()
 
@@ -973,10 +968,7 @@ function ItemRules.BuildManager(parent, width)
             }
             ItemRules.HidePopover()
             ns.Prices.ClearItemRuleByKey(rec.ruleKey)
-            if C_Timer and type(C_Timer.After) == "function" then
-                C_Timer.After(5.1, function() if p:IsShown() then p:Refresh() end end)
-            end
-            p:Refresh()
+            C_Timer.After(5.1, function() if p:IsVisible() then p:Refresh(true) end end)
         end, true, r)
         r.del:SetPoint("RIGHT", -6, 0)
 
@@ -1034,8 +1026,7 @@ function ItemRules.BuildManager(parent, width)
         function() return ns.db.prices.demonicRuneAsDarkRune == true end,
         function(v)
             ns.db.prices.demonicRuneAsDarkRune = v
-            ns.Prices.InvalidateCache()
-            ns.Emit("PRICES_UPDATED")
+            ns.Prices.Refresh()
         end, 46))
 
     local function showDemonicRune()
@@ -1063,21 +1054,35 @@ function ItemRules.BuildManager(parent, width)
         ItemRules.HidePopover()
     end)
 
-    function p:ItemLoaded(id)
-        if drop.itemID == id then drop:Preview() end
-        for i = 1, #listCache do
-            if listCache[i].id == id then
-                self:Refresh()
-                return
-            end
+    local function updateLoaded()
+        if loaded and p:IsVisible() then
+            ns.Prices.ListItemRules(listCache, loaded)
+            p:Refresh(true)
         end
+        loaded = nil
     end
 
-    function p:Refresh(scrollOnly)
+    function p:ItemLoaded(id)
+        if drop.itemID == id then drop:Preview() end
+        if not ruleIDs[id] then return end
+        if loaded then
+            loaded[id] = true
+            return
+        end
+        loaded = { [id] = true }
+        -- Rebind a single page immediately, even during a click. A long
+        -- list can receive dozens of results at once, so sort it once.
+        if #listCache <= ROWS then updateLoaded() else C_Timer.After(0, updateLoaded) end
+    end
+
+    function p:Refresh(reuseList)
         local now = ns.Now()
         if confirmClearUntil > 0 and now >= confirmClearUntil then confirmClearUntil = 0 end
         if lastDeleted and now >= lastDeleted.untilAt then lastDeleted = nil end
-        if not scrollOnly then listCache = ns.Prices.ListItemRules() end
+        if not reuseList then
+            loaded = nil
+            listCache, ruleIDs = ns.Prices.ListItemRules()
+        end
         local showRune = showDemonicRune()
         special:SetShown(showRune)
         if showRune then p.tDemonicRune:Sync() end

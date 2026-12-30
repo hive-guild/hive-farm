@@ -34,6 +34,41 @@ return function(test, eq, boot)
         return { itemID = 7973, stackCount = 1, hyperlink = clam, hasLoot = true, iconFileID = 134433 }
     end
 
+    test("Opening and closing a vendor reuse one bag scan for costs, with fresh checks on click", function()
+        local e, n, items = setup(false)
+        n.db.prices.deductConsumables = true
+        n.Tracker.StartSession()
+        items[1] = gear()
+        receipt(e)
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        local reads, scans, lookups = 0, 0, 0
+        local get, quote, scan = e.C_Container.GetContainerItemInfo, e.C_Item.GetItemInfo, n.BagActions.ScanMerchant
+        e.C_Container.GetContainerItemInfo = function(...) reads = reads + 1; return get(...) end
+        e.C_Item.GetItemInfo = function(...) lookups = lookups + 1; return quote(...) end
+        n.BagActions.ScanMerchant = function(...) scans = scans + 1; return scan(...) end
+        e.FireEvent("MERCHANT_SHOW")
+        eq(#n.BagActions.GetMerchantQueue(), 1)
+        eq(reads, 16, "opening")
+        eq(lookups, 1, "the current offer reads its metadata once")
+        eq(scans, 1)
+        e.state.items[10002].sellPrice = 4000
+        eq(n.BagActions.SellBatch(), 0, "a changed price cancels the offer")
+        eq(#e.state.soldItems, 0)
+        reads, scans = 0, 0
+        e.FireEvent("MERCHANT_CLOSED")
+        eq(#n.BagActions.GetMerchantQueue(), 0)
+        eq(reads, 16, "closing")
+        eq(scans, 0, "closing does not build another offer")
+        for _, context in ipairs({ "BANKFRAME", "MAIL", "TRADE", "AUCTION_HOUSE" }) do
+            e.FireEvent(context .. (context == "BANKFRAME" and "_OPENED" or "_SHOW"))
+            reads = 0
+            e.FireEvent(context .. "_CLOSED")
+            eq(reads, 16, context)
+        end
+        eq(n.Tracker.GetStats().consumableCopper, 0)
+        eq(next(n.Diagnostics), nil)
+    end)
+
     test("Broker locks veto sale, deletion, opening and disenchanting even after a preview", function()
         for _, mode in ipairs({ "sell", "delete", "open", "disenchant" }) do
             local e, n, b, btn = setup(mode == "disenchant")
@@ -168,6 +203,46 @@ return function(test, eq, boot)
             receipt(e)
             eq(#n.Disenchant.GetQueue(), 1, kind)
             eq(n.Disenchant.GetQueue()[1].slot, 2, kind)
+        end
+    end)
+
+    test("Unlock retries skip only a completed bag read that actually saw the item unlocked", function()
+        for _, mode in ipairs({ "ready", "stillLocked", "late", "missingGUID", "set", "itemData" }) do
+            local e, n = setup(true)
+            local item = gear()
+            e.state.bags[1] = { slots = 8, bagType = 0, items = {} }
+            e.state.bags[2] = { slots = 8, bagType = 0, items = {} }
+            n.Tracker.StartSession()
+            item.isLocked = true
+            e.state.bags[1].items[1] = item
+            receipt(e)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(#n.Disenchant.GetQueue(), 0)
+            local reads, get = 0, e.C_Container.GetContainerItemInfo
+            e.C_Container.GetContainerItemInfo = function(...) reads = reads + 1; return get(...) end
+            local first = #e.state.timers + 1
+            item.isLocked = mode == "stillLocked"
+            local guid = item.guid
+            if mode == "missingGUID" then item.guid = false end
+            e.FireEvent("ITEM_UNLOCKED", 1, 1)
+            if mode == "set" then e.FireEvent("EQUIPMENT_SETS_CHANGED") end
+            if mode == "itemData" then e.FireEvent("ITEM_DATA_LOAD_RESULT", 10002, true) end
+            e.FireEvent("BAG_UPDATE", 0)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            if mode == "ready" then
+                eq(reads, 24, "bag 1 was dirty despite the update naming only bag 0")
+                eq(#n.Disenchant.GetQueue(), 1)
+            end
+            if mode == "late" then e.FireEvent("ITEM_UNLOCKED", 1, 1) end
+            item.isLocked, item.guid = false, guid
+            reads = 0
+            for i = first, #e.state.timers do
+                if e.state.timers[i].delay == 0 then e.state.timers[i].cb() end
+            end
+            if mode == "ready" then eq(reads, 0, "no full scan in the next frame")
+            else assert(reads >= 32, mode) end
+            eq(#n.Disenchant.GetQueue(), 1, mode)
+            eq(next(n.Diagnostics), nil)
         end
     end)
 

@@ -35,11 +35,11 @@ local COMBINE_THEMES = {
 
 local OPEN_THEME = plainTheme({ icon = "open", blizzIcon = actions.OPEN_ICON_FALLBACK })
 
-local function hudSigChanged(lowBags)
+local function hudSigChanged(lowBags, free)
     local j = lowBags and actions.cheapestJunk or nil
     local c = actions.combineCand
     local o = actions.openQueue[1]
-    local lb = lowBags and true or false
+    local warning = free and free <= ns.Tracker.BAG_WARNING and free or nil
     local jBag = j and j.bag or -1
     local jSlot = j and j.slot or -1
     local jVal = j and j.totalValue or -1
@@ -56,13 +56,13 @@ local function hudSigChanged(lowBags)
     local oBag = o and o.bag or -1
     local oSlot = o and o.slot or -1
     local oIcon = o and o.icon or ""
-    local empty = not j and not c and not o
+    local empty = not j and not c and not o and not warning
     if empty then
         if not opt.sigInit then return false end
         opt.sigInit = false
         return true
     end
-    if opt.sigInit and opt.lowBags == lb
+    if opt.sigInit and opt.warning == warning
         and opt.jBag == jBag and opt.jSlot == jSlot and opt.jVal == jVal and opt.jGuid == jGuid
         and opt.cRes == cRes and opt.cStage == cStage and opt.cRem == cRem and opt.cGuid == cGuid
         and opt.cBag == cBag and opt.cSlot == cSlot and opt.cGain == cGain
@@ -71,7 +71,7 @@ local function hudSigChanged(lowBags)
         return false
     end
     opt.sigInit = true
-    opt.lowBags = lb
+    opt.warning = warning
     opt.jBag, opt.jSlot, opt.jVal, opt.jGuid = jBag, jSlot, jVal, jGuid
     opt.cRes, opt.cStage, opt.cRem, opt.cGuid = cRes, cStage, cRem, cGuid
     opt.cBag, opt.cSlot, opt.cGain = cBag, cSlot, cGain
@@ -97,7 +97,7 @@ function BA.ScanHudActions(openablesOnly, forceRefresh)
     BA.ScanCombine()
     BA.ScanOpenables()
 
-    if hudSigChanged(lowBags) or forceRefresh then
+    if hudSigChanged(lowBags, free) or forceRefresh then
         ns.Emit("BAG_ACTIONS_UPDATED")
     end
 end

@@ -4,7 +4,7 @@ local ADDON_NAME, ns = ...
 
 ns.NAME = ADDON_NAME or "HIVEFarm"
 ns.TITLE = "HIVE Farm"
-ns.VERSION = "1.14.1"
+ns.VERSION = "1.14.2"
 ns.FOREVER_CAP = 5
 ns.LOCKOUT_WINDOW = 3600
 ns.DEFAULT_MIN_PROFIT_PCT = 5
@@ -681,11 +681,20 @@ function ns.RegisterEvent(event, fn)
     eventHandlers[event][#eventHandlers[event] + 1] = fn
 end
 
+-- Closing a transfer window takes a final inventory while receipts are
+-- still blocked. Consumables use that same read for their next baseline.
+ns.BagContexts = {
+    MERCHANT_SHOW = "MERCHANT_CLOSED", TRADE_SHOW = "TRADE_CLOSED", MAIL_SHOW = "MAIL_CLOSED",
+    BANKFRAME_OPENED = "BANKFRAME_CLOSED", AUCTION_HOUSE_SHOW = "AUCTION_HOUSE_CLOSED",
+}
+
 local SNAPSHOT_SCOPED_EVENTS = {
     BAG_UPDATE_DELAYED = true,
     PLAYER_ENTERING_WORLD = true,
     MERCHANT_SHOW = true,
 }
+
+for _, close in pairs(ns.BagContexts) do SNAPSHOT_SCOPED_EVENTS[close] = true end
 
 local PRICE_SCOPED_EVENTS = {
     BAG_UPDATE_DELAYED = true,

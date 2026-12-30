@@ -27,8 +27,6 @@ local suppressScan = false
 local FRAMELESS_SKIP_COL = { 0.86, 0.90, 0.96 }
 local FRAMELESS_COUNT_COL = { 0.82, 0.86, 0.92 }
 local opt = {
-    equipCache = {},
-    equipCacheFn = nil,
     cands = {},
     used = {},
     quotes = {},
@@ -39,11 +37,6 @@ local opt = {
     lastSkipVer = -1,
     lastSession = nil,
     lastEnch = nil,
-    qCount = 0,
-    qGain = 0,
-    qGuid = nil,
-    qBag = nil,
-    qSlot = nil,
 }
 local function wipeTable(t)
     for k in pairs(t) do t[k] = nil end
@@ -57,6 +50,18 @@ end
 
 local function byGain(a, b)
     return a.gain > b.gain
+end
+
+-- A set edit can replace one offer without changing the best item or
+-- total profit. The tooltip can be open on any item in the queue.
+local function offersChanged(previous)
+    if #previous ~= #queue then return true end
+    for i = 1, #queue do
+        local a, b = previous[i], queue[i]
+        if a.guid ~= b.guid or a.gain ~= b.gain or a.deValue ~= b.deValue then return true end
+        if i == 1 and (a.bag ~= b.bag or a.slot ~= b.slot) then return true end
+    end
+    return false
 end
 
 function DE.RefreshSpellCache()
@@ -73,10 +78,7 @@ function DE.RefreshSpellCache()
     cachedEnchanter = known
     if prev ~= nil and prev ~= known then
         opt.pricesVer = opt.pricesVer + 1
-        if ns.Prices and ns.Prices.InvalidateCache then
-            ns.Prices.InvalidateCache()
-            ns.Emit("PRICES_UPDATED")
-        end
+        ns.Prices.Refresh()
     end
 
     local name
@@ -119,22 +121,8 @@ function DE.GetSpellIcon()
 end
 
 local function isEquippableGear(itemLink, itemID)
-    local fn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
-    if type(fn) ~= "function" then return false end
-    if fn ~= opt.equipCacheFn then
-        wipeTable(opt.equipCache)
-        opt.equipCacheFn = fn
-    end
-    local validID = ns.PlainNum(itemID)
-    if validID then
-        local cached = opt.equipCache[itemID]
-        if cached ~= nil then return cached end
-    end
-    local ok, _, _, _, _, _, classID = pcall(fn, itemLink or itemID)
-    if not ok or not ns.PlainNum(classID) then return false end
-    local res = (classID == 2 or classID == 4) -- Weapon (2) or Armor (4)
-    if validID then opt.equipCache[itemID] = res end
-    return res
+    local class = ns.Prices.GetItemClassID(itemLink, itemID)
+    return class == 2 or class == 4
 end
 
 local function getSkipMap()
@@ -199,11 +187,8 @@ function DE.Scan(refresh)
         or type(C_Container.GetContainerNumSlots) ~= "function" then
         opt.lastSession = nil
         opt.lastAppVer = -1
-        if #queue > 0 or next(byKey) or totalGain ~= 0 then
+        if #queue > 0 then
             queue, byKey, totalGain = {}, {}, 0
-        end
-        if opt.qCount ~= 0 then
-            opt.qCount, opt.qGain, opt.qGuid, opt.qBag, opt.qSlot = 0, 0, nil, nil, nil
             ns.Emit("DISENCHANT_UPDATED")
         end
         return queue, 0
@@ -218,9 +203,8 @@ function DE.Scan(refresh)
         return DE.GetQueue()
     end
 
-    queue = {}
-    byKey = {}
-    totalGain = 0
+    local previous = queue
+    queue, byKey, totalGain = {}, {}, 0
 
     local skips = getSkipMap() or {}
     local maxBag = tonumber(NUM_BAG_SLOTS) or 4
@@ -347,16 +331,7 @@ function DE.Scan(refresh)
     opt.lastPricesVer = opt.pricesVer
     opt.lastSkipVer = opt.skipVer
 
-    local qCount = #queue
-    local head = queue[1]
-    local hGuid = head and head.guid or nil
-    local hBag = head and head.bag or nil
-    local hSlot = head and head.slot or nil
-    if qCount ~= opt.qCount or totalGain ~= opt.qGain or hGuid ~= opt.qGuid
-        or hBag ~= opt.qBag or hSlot ~= opt.qSlot then
-        opt.qCount, opt.qGain, opt.qGuid, opt.qBag, opt.qSlot = qCount, totalGain, hGuid, hBag, hSlot
-        ns.Emit("DISENCHANT_UPDATED")
-    end
+    if offersChanged(previous) then ns.Emit("DISENCHANT_UPDATED") end
     return DE.GetQueue()
 end
 
@@ -1274,7 +1249,6 @@ ns.On("BAG_CONTEXT_CHANGED", function()
         pendingCast = nil
     end
     opt.skipVer = opt.skipVer + 1
-    ns.Emit("DISENCHANT_UPDATED")
 end)
 ns.On("PRICES_UPDATED", function()
     opt.pricesVer = opt.pricesVer + 1

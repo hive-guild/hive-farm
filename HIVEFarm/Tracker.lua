@@ -16,7 +16,6 @@ local perf = {
     itemKeys = {}, itemKeyN = 0,
     gearVariants = {}, gearVariantN = 0,
     bonusScratch = {},
-    classCache = {}, classN = 0, classFn = nil,
     bestRuns = {}, bestDirty = true,
     runHist = {}, histDirty = true,
     statsScratch = {},
@@ -25,7 +24,8 @@ local perf = {
 state.perf = perf
 
 function state.emitTrackerUpdated(reason, changedItem)
-    perf.spotLoot = nil
+    -- Stats reads coins directly, independently of the loot subtotal.
+    if reason ~= "money" then perf.spotLoot = nil end
     perf.internalEmit = true
     ns.Emit("TRACKER_UPDATED", reason, changedItem)
     perf.internalEmit = false
@@ -36,6 +36,7 @@ local function clearAutoStart()
     perf.doorResume, perf.quietExit = nil, nil
 end
 
+Tracker.BAG_WARNING = 6
 local freeBagSlots = nil
 local lastMoney = nil
 local lastRepairEstimate = 0
@@ -46,10 +47,6 @@ local repairAllQuote, receiptRepairs = 0, 0
 local earlyRepair
 local inMerchant = false
 local repairGraceUntil
-local inTrade = false
-local inMail = false
-local inBank = false
-local inAuction = false
 local blockPushedUntil = 0
 state.pendingSnapshotLoads = {}
 local pendingStandaloneAlerts = {}
@@ -298,28 +295,7 @@ end
 -- Session state (starts calmly Ready/Idle until user clicks Start; once running,
 -- persists silently across logout, group reset, /reload and char switches)
 -- ---------------------------------------------------------------------------
-local function getItemClassID(link, itemID)
-    local fn = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
-    if type(fn) ~= "function" then return nil end
-    if fn ~= perf.classFn then
-        perf.classFn, perf.classCache, perf.classN = fn, {}, 0
-    end
-    local id = ns.PlainNum(itemID) and itemID or nil
-    if id then
-        local cached = perf.classCache[id]
-        if cached ~= nil then return cached end
-    end
-    local ok, _, _, _, _, _, classID = pcall(fn, link or itemID)
-    if ok and ns.PlainNum(classID) then
-        if id then
-            if perf.classN >= 512 then perf.classCache, perf.classN = {}, 0 end
-            perf.classCache[id] = classID
-            perf.classN = perf.classN + 1
-        end
-        return classID
-    end
-    return nil
-end
+local getItemClassID = ns.Prices.GetItemClassID
 
 -- A name or truncated hyperlink identifies the base item only. Equipment
 -- needs both the suffix field and a complete bonus list before a rule or
@@ -1160,14 +1136,15 @@ local function lootDestination(s, followup, isPushed)
     return zone, run
 end
 
-local function freezeSessionRun(run, session)
+local function freezeSessionRun(run, session, now)
+    ns.RunReview.FreezeHeld(run, session, now)
     if run.hadActivity then run.previousSession = run.previousSession or session.startedAt end
     for key in pairs(run.items or {}) do
         local entry = session.items[key]
         if entry and entry.missingPrice and not entry.forcedVendor and ns.Prices.HasMarketSource() then run.routeMeasured = nil end
     end
     for _, roll in pairs(state.rolls) do
-        if roll.session and roll.run == run.lootSerial and roll.expires >= ns.Now() then run.routeMeasured = nil end
+        if roll.session and roll.run == run.lootSerial and roll.expires >= now then run.routeMeasured = nil end
     end
     state.runTotals(run, session, true)
 end
@@ -1181,11 +1158,8 @@ function Tracker.ResetSession(startImmediately)
         ns.RunReview.LogSession(ns.db.session, Tracker.FillStats(perf.statsScratch, now), now)
         state.flushActiveZoneTime(ns.db.session, now)
         state.commitSessionToLifetime(ns.db.session, now)
-        if type(ns.db.run) == "table" then
-            ns.RunReview.FreezeHeld(ns.db.run, ns.db.session)
-            freezeSessionRun(ns.db.run, ns.db.session)
-        end
-        for _, parked in pairs(ns.db.parkedRuns or {}) do freezeSessionRun(parked, ns.db.session) end
+        if ns.db.run then freezeSessionRun(ns.db.run, ns.db.session, now) end
+        for _, parked in pairs(ns.db.parkedRuns or {}) do freezeSessionRun(parked, ns.db.session, now) end
         if ns.BagActions and ns.BagActions.PersistSessionVendorLoot then
             ns.BagActions.PersistSessionVendorLoot()
         end
@@ -1570,11 +1544,12 @@ function Tracker.DecrementItem(key, qty, origin)
     if not entry then return end
     local drop = math.min(math.max(1, tonumber(qty) or 1), ns.LootIdentity.LootedCount(entry))
     if drop <= 0 then return end
-    if entry.missingVisit and origin then ns.RunReview.CloseMissing(origin.run, key, drop) end
     if entry.looter and not COMBINE_INPUT_ITEMS[entry.id] then
         ns.Lockouts.PartLate()
         ns.RunReview.ConsumeGear(ns.db.run, origin, key)
     end
+    -- Splitting the visit can be what first records the missing quote.
+    if entry.missingVisit and origin then ns.RunReview.CloseMissing(origin.run, key, drop) end
     if (entry.count or 0) + (entry.filteredCount or 0) <= drop then
         Tracker.RemoveItem(key)
         return
@@ -1832,10 +1807,12 @@ function Tracker.AddLootedItem(itemLink, itemID, qty, followup, isPushed, valueO
     -- A quest reward can arrive via PUSHED anywhere. Keep the session
     -- value, but it proves neither a dungeon visit nor permission to sell.
     local serial = followup and followup.run or (activeRun and runSerial(s, activeRun))
-    if meta and not state.meetsQualityFilter(itemID, meta.quality, minQ) then
+    -- A relog can leave the price pending even though the quality is known.
+    local quality = meta and meta.quality or (not entry.pendingQualityCheck and entry.quality)
+    if quality and not state.meetsQualityFilter(itemID, quality, minQ) then
         entry.filteredCount = (entry.filteredCount or 0) + qty
         if entry.count == 0 then
-            entry.quality, entry.unitValue, entry.source, entry.stale = meta.quality, unitVal, src, stale
+            entry.quality, entry.unitValue, entry.source, entry.stale = quality, unitVal, src, stale
         end
         if quote then ns.Prices.RememberQuotes(entry, quote) end
         if not isPushed and not valueOnly and ns.LootIdentity.OnLoot(s, key, qty, zk, serial, true, followup) then
@@ -1975,7 +1952,7 @@ local function monoNow()
 end
 
 local function isNonFarmUIActive()
-    return inMerchant or inTrade or inMail or inBank or inAuction or (monoNow() < blockPushedUntil)
+    return ns.LootIdentity.Blocked() or monoNow() < blockPushedUntil
 end
 
 -- Count only differences already confirmed outside trade, mail, bank and
@@ -2075,27 +2052,27 @@ local function settleAfk(s)
     end
 end
 
-local function evaluateStandaloneDropAlert(itemLink, itemID, qty)
-    if not (ns.db and ns.db.hud and ns.db.hud.dropAlert == true) then return end
-    if itemID and ns.Prices.IsVendorValued(itemID, Tracker.ItemKey(itemLink, itemID)) then return end
-    local unitVal, src, _, _, _, meta = ns.Prices.Evaluate(itemLink, itemID)
-    if not meta then
-        if itemID then
-            local now = monoNow()
-            local prev = pendingStandaloneAlerts[itemID]
-            if prev and (now - prev.at) <= 60 then
-                prev.qty = (prev.qty or 0) + qty
-                prev.link = itemLink or prev.link
-                prev.at = now
-            else
-                pendingStandaloneAlerts[itemID] = { link = itemLink, qty = qty, at = now }
-            end
-        end
-        return
+-- The client reports a loaded item by ID, but variants of a sword can
+-- have different prices. Only group copies with the same pricing key.
+local function standaloneReady(link, id, key, qty)
+    if not ns.db.hud.dropAlert or ns.Prices.IsVendorValued(id, key) then return true end
+    local unit, src, _, _, _, meta = ns.Prices.Evaluate(link, id)
+    if not meta then return false end
+    if state.meetsQualityFilter(id, meta.quality, ns.db.prices.minQuality) then
+        state.maybeEmitBigDrop(linkName(link) or meta.name, meta.quality, meta.icon, qty, unit * qty, src)
     end
-    local minQ = (ns.db and ns.db.prices and ns.db.prices.minQuality) or 0
-    if not state.meetsQualityFilter(itemID, meta.quality, minQ) then return end
-    state.maybeEmitBigDrop(meta.name, meta.quality, meta.icon, qty, unitVal * qty, src)
+    return true
+end
+
+local function evaluateStandaloneDropAlert(link, id, qty)
+    local key = Tracker.ItemKey(link, id)
+    if standaloneReady(link, id, key, qty) or not id then return end
+    local now = monoNow()
+    local variants = pendingStandaloneAlerts[id] or {}
+    local prev = variants[key]
+    if prev and now - prev.at <= 60 then qty = qty + prev.qty end
+    variants[key] = { link = link, qty = qty, at = now }
+    pendingStandaloneAlerts[id] = variants
 end
 
 -- The clock stays paused in town. Only a container opened from this
@@ -2732,7 +2709,7 @@ function Tracker.OnChatMoney(msg)
     s.rawCopper = s.rawCopper + copper
     if zk then s.zoneRaw[zk] = (s.zoneRaw[zk] or 0) + copper end
     if run then run.rawCopper = (run.rawCopper or 0) + copper end
-    state.emitTrackerUpdated()
+    state.emitTrackerUpdated("money")
 end
 
 local function readRepairCost()
@@ -2919,19 +2896,13 @@ function Tracker.OnItemDataLoaded(itemID, success)
         Tracker.RevalueAllItems(true, itemID)
     end
     if standalone then
-        if (monoNow() - (standalone.at or 0)) > 60 then
-            pendingStandaloneAlerts[itemID] = nil
-            return
-        end
-        local unitVal, src, _, _, _, meta = ns.Prices.Evaluate(standalone.link, itemID, true)
-        if meta then
-            pendingStandaloneAlerts[itemID] = nil
-            local isVndRule = ns.Prices.IsVendorValued(itemID, Tracker.ItemKey(standalone.link, itemID))
-            local minQ = (ns.db and ns.db.prices and ns.db.prices.minQuality) or 0
-            if not isVndRule and state.meetsQualityFilter(itemID, meta.quality, minQ) then
-                state.maybeEmitBigDrop(meta.name, meta.quality, meta.icon, standalone.qty, unitVal * standalone.qty, src)
+        local now = monoNow()
+        for key, drop in pairs(standalone) do
+            if now - drop.at > 60 or standaloneReady(drop.link, itemID, key, drop.qty) then
+                standalone[key] = nil
             end
         end
+        if not next(standalone) then pendingStandaloneAlerts[itemID] = nil end
     end
 end
 
@@ -3559,6 +3530,12 @@ ns.On("TRACKER_UPDATED", function()
     end
 end)
 
+ns.On("BAG_CONTEXT_CHANGED", function(active)
+    if active == nil then return end
+    if not active then blockPushedUntil = monoNow() + 1.5 end
+    Tracker.SnapshotConsumables()
+end)
+
 ns.On("LOGIN_DATA", function()
     ns.RegisterEvent("PLAYER_ENTERING_WORLD", function()
         if type(GetMoney) == "function" then
@@ -3573,8 +3550,6 @@ ns.On("LOGIN_DATA", function()
         end
         switchActiveZone(state.ensureSession(), now)
         finishStaleRunOutside(now, true)
-        Tracker.RefreshBagSpace()
-        Tracker.SnapshotConsumables()
         Tracker.CheckIdleAutoPause()
         -- After teleports (e.g. Hearthstone/Portal to Orgrimmar), IsResting() can flip slightly
         -- after PLAYER_ENTERING_WORLD; schedule a single follow-up check only when auto-pause is on.
@@ -3607,7 +3582,7 @@ ns.On("LOGIN_DATA", function()
         closeContainer()
         state.pendingMap = nil
         pendingCombine = nil
-        inMerchant, inTrade, inMail, inBank, inAuction = false, false, false, false, false
+        inMerchant = false
         pendingRepairAmount, repairGraceUntil, lastMerchantSpend, repairAllQuote = 0, nil, nil, 0
         earlyRepair = nil
     end)
@@ -3627,12 +3602,7 @@ ns.On("LOGIN_DATA", function()
         for id in pairs(state.rolls) do discardRoll(id) end
     end)
     ns.RegisterEvent("CHAT_MSG_MONEY", function(_, msg) Tracker.OnChatMoney(msg) end)
-    ns.RegisterEvent("BAG_UPDATE_DELAYED", function()
-        tryFinishPendingCombine()
-        if Tracker.RefreshBagSpace() then
-            state.emitTrackerUpdated()
-        end
-    end)
+    ns.RegisterEvent("BAG_UPDATE_DELAYED", tryFinishPendingCombine)
     ns.RegisterEvent("PLAYER_FLAGS_CHANGED", function(_, unit)
         if unit ~= nil and (not ns.PlainStr(unit) or unit ~= "player") then return end
         Tracker.CheckIdleAutoPause()
@@ -3652,7 +3622,6 @@ ns.On("LOGIN_DATA", function()
             noteRepairAll(earlyRepair.guild, earlyRepair.cost)
         end
         earlyRepair = nil
-        Tracker.SnapshotConsumables()
     end)
     ns.RegisterEvent("MERCHANT_CLOSED", function()
         local now = monoNow()
@@ -3660,8 +3629,6 @@ ns.On("LOGIN_DATA", function()
             repairGraceUntil = now + ns.VendorReceipts.WINDOW
         end
         inMerchant, lastRepairEstimate, lastMerchantSpend, earlyRepair = false, 0, nil, nil
-        blockPushedUntil = now + 1.5
-        Tracker.SnapshotConsumables()
     end)
     ns.RegisterEvent("UPDATE_INVENTORY_DURABILITY", function()
         if not inMerchant then return end
@@ -3685,15 +3652,6 @@ ns.On("LOGIN_DATA", function()
             lastRepairEstimate = newRep
         end
     end)
-    ns.RegisterEvent("TRADE_SHOW", function() inTrade = true; Tracker.SnapshotConsumables() end)
-    ns.RegisterEvent("TRADE_CLOSED", function() inTrade = false; blockPushedUntil = monoNow() + 1.5; Tracker.SnapshotConsumables() end)
-    ns.RegisterEvent("MAIL_SHOW", function() inMail = true; Tracker.SnapshotConsumables() end)
-    ns.RegisterEvent("MAIL_CLOSED", function() inMail = false; blockPushedUntil = monoNow() + 1.5; Tracker.SnapshotConsumables() end)
-    ns.RegisterEvent("BANKFRAME_OPENED", function() inBank = true; Tracker.SnapshotConsumables() end)
-    ns.RegisterEvent("BANKFRAME_CLOSED", function() inBank = false; blockPushedUntil = monoNow() + 1.5; Tracker.SnapshotConsumables() end)
-    ns.RegisterEvent("AUCTION_HOUSE_SHOW", function() inAuction = true; Tracker.SnapshotConsumables() end)
-    ns.RegisterEvent("AUCTION_HOUSE_CLOSED", function() inAuction = false; blockPushedUntil = monoNow() + 1.5; Tracker.SnapshotConsumables() end)
-
     if type(hooksecurefunc) == "function" then
         pcall(hooksecurefunc, "RepairAllItems", onRepairAll)
     end
@@ -3702,6 +3660,8 @@ ns.On("LOGIN_DATA", function()
 end)
 
 ns.On("LOGIN", function()
+    -- LootIdentity has taken the inventory for this event by now.
+    ns.RegisterEvent("PLAYER_ENTERING_WORLD", Tracker.SnapshotConsumables)
     ns.RegisterEvent("BAG_UPDATE_DELAYED", function()
         if checkConsumablesDiff() then
             state.emitTrackerUpdated()

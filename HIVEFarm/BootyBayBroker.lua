@@ -63,21 +63,9 @@ function Broker.Price(link, id, staleDays)
     return copper, source == "scan" and "BBB" or "BBBData", age == nil or age >= (staleDays or 2) * 86400
 end
 
--- A price update is irrelevant after the vendor fallback. Bag locks
--- remain independent of this preference, even with broker prices off.
-function Broker.UsesPrices(db)
-    if db.enabled and db.enabled.bbb == false then return false end
-    for _, key in ipairs(db.priority or ns.PricePriority) do
-        if key == "vendor" then return false end
-        if key == "bbb" then return true end
-    end
-    return false
-end
-
 local function changed()
-    if not ns.loggedIn or not Broker.UsesPrices(ns.db.prices) or not Broker.Available() then return false end
-    ns.Prices.InvalidateCache()
-    ns.Emit("PRICES_UPDATED")
+    if not ns.loggedIn or not ns.Prices.UsesSource(ns.db.prices, "bbb") or not Broker.Available() then return false end
+    ns.Prices.Refresh()
     return true
 end
 

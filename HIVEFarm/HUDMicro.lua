@@ -198,12 +198,12 @@ function view.buildMicro(parent)
     f.goalFill:SetPoint("BOTTOMLEFT", 0, 0)
     f.goalFill:SetWidth(1)
     UI.SetColor(f.goalFill, C.gold, 0.95)
-    f.goalTrack:Hide()
+    UI.ShowWhen(f.goalTrack, false)
 
     -- Shared 24px context bag-action slot (Drop Junk > Disenchant > Open Container)
     f.deSlot = CreateFrame("Frame", nil, f)
     f.deSlot:SetSize(MICRO_BASE_W - 12, 24)
-    f.deSlot:Hide()
+    UI.ShowWhen(f.deSlot, false)
 
     f.junkBtn = UI.ActionButton(f.deSlot, MICRO_BASE_W - 12, 24, "clear", "", "stone", clickJunk)
     f.junkBtn:HookScript("OnHide", clearJunk)
@@ -249,8 +249,8 @@ local function placeRecord(f, best, fl, left, room)
         end
     end
     if f.runPb then
-        f.runPb:SetShown(used > 0)
-        f.runPbIco:SetShown(used > 0)
+        UI.ShowWhen(f.runPb, used > 0)
+        UI.ShowWhen(f.runPbIco, used > 0)
         UI.FloatingShade(f.row2, f.runPbIco, fl and used > 0)
     end
     return used
@@ -306,10 +306,10 @@ function view.layoutMicro(f, stats, run, lockCount, nextFreeIn, now, sameRun, sa
 
     local editingTotal = f.goalEdit and f.goalEdit:IsShown()
     local showTot = cfg.showSessionTotal and not editingTotal
-    f.dotSep:SetShown(showTot)
+    UI.ShowWhen(f.dotSep, showTot)
     local microDotCol = fl and C.text2 or MICRO_DOT_COL
     f.dotSep:SetTextColor(microDotCol[1], microDotCol[2], microDotCol[3], 1)
-    f.total:SetShown(showTot)
+    UI.ShowWhen(f.total, showTot)
     local totW = 0
     local goalGold = tonumber(cfg.goldGoal) or 0
     if showTot then
@@ -332,7 +332,7 @@ function view.layoutMicro(f, stats, run, lockCount, nextFreeIn, now, sameRun, sa
 
     local last = (cfg.showRunTimer and ns.RunReview.Latest(now)) or nil
     local showRun = cfg.showRunTimer and (run.active or last ~= nil)
-    local lowBags = type(stats.freeBagSlots) == "number" and stats.freeBagSlots <= 6
+    local lowBags = type(stats.freeBagSlots) == "number" and stats.freeBagSlots <= ns.Tracker.BAG_WARNING
     local showInst = shouldShowInstances(lockCount, run)
     local showReset = showInst and cfg.showResetBtn
     local showRow2 = showRun or lowBags or showInst
@@ -340,12 +340,12 @@ function view.layoutMicro(f, stats, run, lockCount, nextFreeIn, now, sameRun, sa
     if not sameRun then hudCache.runElapsed, hudCache.runTimeSlotW, hudCache.runTimeClass = nil, nil, nil end
 
     f.row1:SetHeight(showRow2 and 28 or 30)
-    f.row2:SetShown(showRow2)
+    UI.ShowWhen(f.row2, showRow2)
 
     local row2MinW = 0
     local row2LeftW, runEnd = 0, 0
     if showRow2 then
-        f.rowRule:SetShown(not fl)
+        UI.ShowWhen(f.rowRule, not fl)
 
         if not showRun then
             f.runZoneIco:Hide()
@@ -354,8 +354,8 @@ function view.layoutMicro(f, stats, run, lockCount, nextFreeIn, now, sameRun, sa
             if f.runVecIco._farmShade then f.runVecIco._farmShade:Hide() end
             if f.runIcoKey then f.runIcoKey:Hide() end
         end
-        f.runFs:SetShown(showRun)
-        f.runHit:SetShown(showRun)
+        UI.ShowWhen(f.runFs, showRun)
+        UI.ShowWhen(f.runHit, showRun)
         local leftW = 8
         local runSlotW = 0
         if sameRun then
@@ -386,10 +386,10 @@ function view.layoutMicro(f, stats, run, lockCount, nextFreeIn, now, sameRun, sa
             runEnd = leftW
         end
 
-        f.bagIco:SetShown(lowBags)
+        UI.ShowWhen(f.bagIco, lowBags)
         UI.FloatingShade(f.row2, f.bagIco, fl and lowBags)
-        f.bagFs:SetShown(lowBags)
-        f.bagHit:SetShown(lowBags)
+        UI.ShowWhen(f.bagFs, lowBags)
+        UI.ShowWhen(f.bagHit, lowBags)
         if lowBags then
             f.bagFs:SetWidth(0)
             local bc = stats.freeBagSlots <= 2 and C.emberRim or C.amber
@@ -411,12 +411,12 @@ function view.layoutMicro(f, stats, run, lockCount, nextFreeIn, now, sameRun, sa
         end
         row2LeftW = leftW
 
-        f.resetBtn:SetShown(showReset)
+        UI.ShowWhen(f.resetBtn, showReset)
         if showReset then
             hudCache.canReset = styleResetButton(f.resetBtn, true, fl, lockCount, nextFreeIn)
         end
 
-        f.pipBox:SetShown(showInst)
+        UI.ShowWhen(f.pipBox, showInst)
         local rightW = 8
         local soloLock = showInst and not showRun and not lowBags
         if showInst and sameCount and f._resetShown == showReset and f._soloLock == soloLock
@@ -497,7 +497,7 @@ function view.layoutMicro(f, stats, run, lockCount, nextFreeIn, now, sameRun, sa
         f._runWidth = runEnd + extra - 2
         f.runHit:SetWidth(f._runWidth)
     end
-    f.goalTrack:SetShown(showGoalBar)
+    UI.ShowWhen(f.goalTrack, showGoalBar)
     if showGoalBar then
         local inlineGoal = showRow2 and not showInst and ((w - row2LeftW - 22) >= 56)
         local trackW, trackH
@@ -517,7 +517,7 @@ function view.layoutMicro(f, stats, run, lockCount, nextFreeIn, now, sameRun, sa
     end
     local h = baseH
 
-    f.deSlot:SetShown(showAction)
+    UI.ShowWhen(f.deSlot, showAction)
     if showAction then
         local slotW = w - 12
         if f._deW ~= slotW or f._deY ~= baseH then

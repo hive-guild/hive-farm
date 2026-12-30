@@ -735,6 +735,33 @@ return function(test, eq, boot)
         check(n, 0, 5 * unit, 0)
     end)
 
+    test("A buyback cannot swallow the next manual sale in any event order", function()
+        for _, order in ipairs({ "bmp", "bpm", "mbp", "mpb", "pmb", "pbm" }) do
+            local e, n, bags = setup({ history = { { link = other, price = unit, qty = 1 } } })
+            local item = loot(e, 1, 2)
+            loot(e, 3, 3)
+            e.FireEvent("MERCHANT_SHOW")
+            manual(e, 1)
+            check(n, 0, 2 * unit, 3 * unit)
+            for step in order:gmatch(".") do
+                if step == "b" then
+                    bags[2] = item
+                    e.FireEvent("BAG_UPDATE_DELAYED")
+                elseif step == "m" then
+                    table.remove(e.state.buyback)
+                    e.FireEvent("MERCHANT_UPDATE")
+                else
+                    e.state.money = e.state.money - 2 * unit
+                    e.FireEvent("PLAYER_MONEY")
+                end
+            end
+            check(n, 0, 2 * unit, 3 * unit)
+            manual(e, 3)
+            check(n, 0, 5 * unit, 0)
+            eq(next(n.Diagnostics), nil, order)
+        end
+    end)
+
     test("A full buyback list needs a visible change, and can roll over several entries", function()
         for _, change in ipairs({ true, false }) do
             local history = {}

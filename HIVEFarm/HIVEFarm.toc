@@ -4,7 +4,7 @@
 ## Notes-deDE: Gold pro Stunde, Run-Timer und 5/h-Instanzlimit. Menü mit /hf.
 ## Notes-koKR: 시간당 골드, 회차 타이머, 시간당 5회 인던 제한. /hf로 열기.
 ## Category: Gold
-## Version: 1.14.1
+## Version: 1.14.2
 ## Author: HIVE Guild
 ## X-License: MIT
 ## X-Curse-Project-ID: 1863739
