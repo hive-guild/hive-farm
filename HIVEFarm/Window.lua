@@ -646,8 +646,8 @@ local function refreshIfTabs(t1, t2, pillOnlyOther)
 end
 
 ns.On("LOGIN_UI", function()
-    ns.RegisterEvent("PLAYER_REGEN_DISABLED", function() refreshIfTabs("session") end)
-    ns.RegisterEvent("PLAYER_REGEN_ENABLED", function() refreshIfTabs("session") end)
+    ns.RegisterEvent("PLAYER_REGEN_DISABLED", function() refreshIfTabs("session", "hud") end)
+    ns.RegisterEvent("PLAYER_REGEN_ENABLED", function() refreshIfTabs("session", "hud") end)
 end)
 
 -- Loot, coins and delayed item data often arrive in the same frame. Only

@@ -4,7 +4,7 @@ local ADDON_NAME, ns = ...
 
 ns.NAME = ADDON_NAME or "HIVEFarm"
 ns.TITLE = "HIVE Farm"
-ns.VERSION = "1.14.4"
+ns.VERSION = "1.15.0"
 ns.FOREVER_CAP = 5
 ns.LOCKOUT_WINDOW = 3600
 ns.DEFAULT_MIN_PROFIT_PCT = 5
@@ -385,6 +385,7 @@ local DEFAULTS = {
         showBagActions = true,
         dropAlert = true,
         dropAlertGold = 20,
+        font = "",
         showLootTicker = true,
         lootSort = "value",      -- "value" | "latest"
         lootLines = 3,
@@ -571,6 +572,9 @@ function ns.InitDB()
     HIVEFarmDB.hud.bgAlpha = max(0.0, math.min(1.0, tonumber(HIVEFarmDB.hud.bgAlpha) or 0.90))
     local dg = tonumber(HIVEFarmDB.hud.dropAlertGold) or 20
     HIVEFarmDB.hud.dropAlertGold = max(1, math.min(10000, floor(dg + 0.5)))
+    if type(HIVEFarmDB.hud.font) ~= "string" or #HIVEFarmDB.hud.font > 128 then
+        HIVEFarmDB.hud.font = ""
+    end
     local gg = tonumber(HIVEFarmDB.hud.goldGoal) or 0
     HIVEFarmDB.hud.goldGoal = max(0, math.min(100000, floor(gg + 0.5)))
     if type(HIVEFarmDB.lockouts) ~= "table" then HIVEFarmDB.lockouts = {} end
@@ -714,6 +718,9 @@ local function onEvent(_, event, ...)
         elseif ns.Prices and ns.Prices.OnAddonLoaded then
             ns.Prices.OnAddonLoaded(loaded)
         end
+        if loaded ~= ns.NAME and ns.Media and ns.Media.OnAddonLoaded then
+            ns.Media.OnAddonLoaded()
+        end
     elseif event == "PLAYER_LOGIN" then
         if not ns.db then ns.InitDB() end
         bindCharacter()
@@ -757,6 +764,29 @@ function ns.SetGoldGoal(value)
     if v ~= prev then
         ns.db.hud.goldGoal = v
         if ns.db.session and (v == 0 or v > prev) then ns.db.session.goalAlerted = false end
+        ns.Emit("HUD_CHANGED")
+    end
+    return v
+end
+
+function ns.SetDropAlertGold(value)
+    if not ns.db or not ns.db.hud then return end
+    local n = tonumber(value)
+    if not ns.PlainNum(n) or n < 1 then return ns.db.hud.dropAlertGold end
+    local v = max(1, math.min(10000, floor(n + 0.5)))
+    if v ~= ns.db.hud.dropAlertGold then
+        ns.db.hud.dropAlertGold = v
+        ns.Emit("HUD_CHANGED")
+    end
+    return v
+end
+
+function ns.SetHudFont(name)
+    if not ns.db or not ns.db.hud then return end
+    local v = (ns.PlainStr(name) and #name <= 128) and name or ""
+    if v ~= ns.db.hud.font then
+        ns.db.hud.font = v
+        if ns.Media and ns.Media.RefreshHudFonts then ns.Media.RefreshHudFonts(true) end
         ns.Emit("HUD_CHANGED")
     end
     return v

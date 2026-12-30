@@ -1352,6 +1352,7 @@ local function build()
     if built or type(CreateFrame) ~= "function" then return end
     local cfg = ns.db.hud
     root = CreateFrame("Frame", "HIVEFarmHUD", UIParent)
+    root._farmHudFont = true
     view.root = root
     root:SetFrameStrata("MEDIUM")
     root:SetPoint(cfg.point or "TOPRIGHT", UIParent, cfg.relPoint or "TOPRIGHT", cfg.x or -36, cfg.y or -220)
@@ -1366,7 +1367,7 @@ local function build()
         if deBtn then ns.Disenchant.HideSecureOverlay(deBtn) end
     end)
 
-    deBtn = ns.Disenchant.CreateSecureButton("HIVEFarmHUDDisenchantBtn", TILE_W - 20, 26)
+    deBtn = ns.Disenchant.CreateSecureButton("HIVEFarmHUDDisenchantBtn", TILE_W - 20, 26, true)
     built = true
 
     HUD.Refresh()
@@ -1381,7 +1382,7 @@ ns.On("LOGIN_UI", function()
         HUD.Refresh()
     end)
     ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
-        if not deBtn then deBtn = ns.Disenchant.CreateSecureButton("HIVEFarmHUDDisenchantBtn", TILE_W - 20, 26) end
+        if not deBtn then deBtn = ns.Disenchant.CreateSecureButton("HIVEFarmHUDDisenchantBtn", TILE_W - 20, 26, true) end
         HUD.ApplyCombatMouse()
         HUD.Refresh()
     end)
@@ -1393,7 +1394,21 @@ ns.On("FONTS_CHANGED", function()
         for i = 1, #compactBox.lootRows do compactBox.lootRows[i]._cQty = nil end
         compactBox._lootRest = nil
         compactBox._fitRate = nil
+        compactBox._zoneWidth = nil
+        if compactBox.playBtn and compactBox.playBtn.RefreshLayout then compactBox.playBtn:RefreshLayout() end
+        if compactBox.newBtn and compactBox.newBtn.RefreshLayout then compactBox.newBtn:RefreshLayout() end
+        if compactBox.resetBtn and compactBox.resetBtn.RefreshLayout then compactBox.resetBtn:RefreshLayout() end
+        if compactBox.junkBtn and compactBox.junkBtn.RefreshLayout then compactBox.junkBtn:RefreshLayout() end
     end
+    if microBox then
+        microBox._gphSize = nil
+        microBox._recordStart = nil
+        microBox._recordTime = nil
+        if microBox.playBtn and microBox.playBtn.RefreshLayout then microBox.playBtn:RefreshLayout() end
+        if microBox.resetBtn and microBox.resetBtn.RefreshLayout then microBox.resetBtn:RefreshLayout() end
+        if microBox.junkBtn and microBox.junkBtn.RefreshLayout then microBox.junkBtn:RefreshLayout() end
+    end
+    if deBtn then deBtn._specReady = nil end
     clearRunSlotCache(compactBox)
     clearRunSlotCache(microBox)
     HUD.Refresh()

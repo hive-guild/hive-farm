@@ -22,6 +22,7 @@ end
 
 local function buildDropToast()
     local t = CreateFrame("Frame", "HIVEFarmDropToast", UIParent)
+    t._farmHudFont = true
     t.queue, t.quality = {}, {}
     t:SetSize(TOAST_W, 66)
     t:SetPoint("TOP", UIParent, "TOP", 0, -148)

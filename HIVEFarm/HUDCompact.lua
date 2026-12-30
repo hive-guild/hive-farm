@@ -708,7 +708,7 @@ end
 -- unusually wide pairs. Ordinary ticks need no font changes or width reads.
 function view.fitRate(f, floating)
     local rate, total = f._gphStr, f.totalVal:IsShown() and f._totStr or ""
-    local wide = #rate + #total > 13
+    local wide = #rate + #total > 13 or ns.Media.HudFontPath() ~= nil
     if not wide and not f._tightRate then return end
     if f._fitRate == rate and f._fitTotal == total and f._fitUnit == f._unitStr then return end
     f._fitRate, f._fitTotal, f._fitUnit = rate, total, f._unitStr

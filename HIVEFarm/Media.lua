@@ -503,9 +503,141 @@ local function WaitFor(fs, face, sz, flags)
     AskAgain(face)
 end
 
+-- Built-in client fonts (never bundled) plus optional LibSharedMedia-3.0 fonts when present.
+local locale = type(GetLocale) == "function" and GetLocale() or "enUS"
+local BUILTIN_FONTS
+if korean then
+    BUILTIN_FONTS = {
+        { name = "굵은 글꼴", path = "Fonts\\2002B.TTF" },
+        { name = "데미지 글꼴", path = "Fonts\\K_Damage.ttf" },
+        { name = "퀘스트 글꼴", path = "Fonts\\K_Pagetext.ttf" },
+    }
+elseif locale == "ruRU" then
+    BUILTIN_FONTS = {
+        { name = "Arial Narrow", path = "Fonts\\ARIALN.TTF" },
+        { name = "Friz Quadrata TT", path = "Fonts\\FRIZQT___CYR.TTF" },
+        { name = "Morpheus", path = "Fonts\\MORPHEUS_CYR.TTF" },
+        { name = "Skurri", path = "Fonts\\SKURRI_CYR.TTF" },
+    }
+else
+    BUILTIN_FONTS = {
+        { name = "Arial Narrow", path = "Fonts\\ARIALN.TTF" },
+        { name = "Friz Quadrata TT", path = "Fonts\\FRIZQT__.TTF" },
+        { name = "Morpheus", path = "Fonts\\MORPHEUS.TTF" },
+        { name = "Skurri", path = "Fonts\\skurri.ttf" },
+    }
+end
+
+local builtinByName = {}
+for _, entry in ipairs(BUILTIN_FONTS) do
+    builtinByName[entry.name] = entry.path
+end
+
+local lsm, lsmHooked
+local lastHudFontPath
+
+local function onLSMChange(_, mediaType)
+    if mediaType ~= "font" then return end
+    Media.RefreshHudFonts()
+end
+
+local function getLSM()
+    if lsm then return lsm end
+    local stub = _G.LibStub
+    if not stub then return nil end
+    local ok, lib = pcall(stub, "LibSharedMedia-3.0", true)
+    if not ok or type(lib) ~= "table" or type(lib.Fetch) ~= "function" then return nil end
+    lsm = lib
+    if not lsmHooked and type(lib.RegisterCallback) == "function" then
+        lsmHooked = true
+        pcall(lib.RegisterCallback, Media, "LibSharedMedia_Registered", onLSMChange)
+        pcall(lib.RegisterCallback, Media, "LibSharedMedia_SetGlobal", onLSMChange)
+    end
+    return lsm
+end
+
+local function lsmFontPath(lib, name)
+    if type(lib.HashTable) == "function" then
+        local hok, tbl = pcall(lib.HashTable, lib, "font")
+        if hok and type(tbl) == "table" then
+            local direct = tbl[name]
+            return (ns.PlainStr(direct) and direct ~= "") and direct or nil
+        end
+    end
+    local ok, path = pcall(lib.Fetch, lib, "font", name, true)
+    if ok and ns.PlainStr(path) and path ~= "" then return path end
+    return nil
+end
+
+function Media.HudFontPath(key)
+    local name = key
+    if name == nil then
+        name = ns.db and ns.db.hud and ns.db.hud.font or ""
+    end
+    if not ns.PlainStr(name) or name == "" then return nil, true end
+    local lib = getLSM()
+    if lib then
+        local path = lsmFontPath(lib, name)
+        if path then return path, true end
+    end
+    local builtin = builtinByName[name]
+    if builtin then return builtin, true end
+    return nil, false
+end
+
+function Media.ListHudFonts()
+    local seen, items = {}, {}
+    local function add(name, path)
+        if not ns.PlainStr(name) or name == "" or not ns.PlainStr(path) or path == "" then return end
+        if seen[name] then return end
+        seen[name] = true
+        items[#items + 1] = { key = name, label = name, path = path }
+    end
+    local lib = getLSM()
+    if lib and type(lib.List) == "function" then
+        local ok, names = pcall(lib.List, lib, "font")
+        if ok and type(names) == "table" then
+            for i = 1, #names do
+                local name = names[i]
+                add(name, lsmFontPath(lib, name))
+            end
+        end
+    end
+    for _, entry in ipairs(BUILTIN_FONTS) do
+        add(entry.name, entry.path)
+    end
+    table.sort(items, function(a, b)
+        local la, lb = a.label:lower(), b.label:lower()
+        if la ~= lb then return la < lb end
+        return a.label < b.label
+    end)
+    local defaultLabel = (ns.L and ns.L.FONT_DEFAULT) or "HIVE (Default)"
+    table.insert(items, 1, { key = "", label = defaultLabel, path = Media.FONT_STRONG })
+    return items
+end
+
+local function isHudFont(fs)
+    if fs._farmHud ~= nil then return fs._farmHud end
+    local p = fs.GetParent and fs:GetParent()
+    for _ = 1, 8 do
+        if not p or p == UIParent then break end
+        if p._farmHudFont then
+            fs._farmHud = true
+            return true
+        end
+        p = p.GetParent and p:GetParent()
+    end
+    fs._farmHud = false
+    return false
+end
+
 -- style: "body" (default) | "strong" | "num" | "caps" | "title" | "section"
 -- unit: how many UI units a pixel measures where the text stands (UI.Pixel). Without it no cut for one size.
-function Media.Face(sz, style, unit)
+function Media.Face(sz, style, unit, isHud)
+    if isHud and style ~= "title" then
+        local custom = Media.HudFontPath()
+        if custom then return custom end
+    end
     local px = unit and math.floor(sz / unit + 0.5) or 0
     if unit and math.abs(px * unit - sz) > 0.01 * unit then px = 0 end
     if style == true or style == "num" or style == "strong" or style == "caps" then
@@ -520,28 +652,49 @@ end
 
 local texts = setmetatable({}, { __mode = "k" })
 
-function Media.SetFont(fs, size, style, flags)
+function Media.SetFont(fs, size, style, flags, customFace)
     if not fs or not fs.SetFont then return end
     local sz = math.max(12, size or 13)
-    local face = Media.Face(sz, style, ns.UI.Pixel(fs:GetParent()))
+    local override = ns.PlainStr(customFace) and customFace ~= "" and customFace or nil
+    local face = override or Media.Face(sz, style, ns.UI.Pixel(fs:GetParent()), isHudFont(fs))
     local fl = flags or ""
     fs._farmStyle = style
+    fs._farmCustomFace = override
     texts[fs] = true
     if fs._farmFace == face and fs._farmSz == sz and fs._farmFlags == fl then return end
     fs._farmFace, fs._farmSz, fs._farmFlags = face, sz, fl
     for _, wait in pairs(faces) do wait.texts[fs] = nil end
     local ready = FaceReady(face)
     fs._farmNoHangul = nil
-    local laid = Lay(fs, face, sz, fl)
-    if not laid or (korean and not ready) then StandIn(fs, face, sz, fl) end
+    local laid = ready and Lay(fs, face, sz, fl)
+    if not laid then StandIn(fs, face, sz, fl) end
     if not laid or not ready then WaitFor(fs, face, sz, fl) end
+end
+
+function Media.RefreshHudFonts(force)
+    local path = Media.HudFontPath()
+    if not force and path == lastHudFontPath then return end
+    lastHudFontPath = path
+    if path then FaceReady(path) end
+    for fs in pairs(texts) do
+        if fs._farmSz and isHudFont(fs) and not fs._farmCustomFace then
+            Media.SetFont(fs, fs._farmSz, fs._farmStyle, fs._farmFlags)
+        end
+    end
+    ns.Emit("FONTS_CHANGED")
+end
+
+function Media.OnAddonLoaded()
+    if not lsm and getLSM() then
+        Media.RefreshHudFonts()
+    end
 end
 
 -- After a change of the UI or HUD scale: symbols and texts cover other pixels.
 function Media.Refit()
     Media.RefitIcons()
     for fs in pairs(texts) do
-        if fs._farmSz then Media.SetFont(fs, fs._farmSz, fs._farmStyle, fs._farmFlags) end
+        if fs._farmSz then Media.SetFont(fs, fs._farmSz, fs._farmStyle, fs._farmFlags, fs._farmCustomFace) end
     end
 end
 
@@ -557,6 +710,9 @@ end
 
 -- As early as the client allows, so that the files are there when the HUD is built
 ns.On("DB_READY", function()
+    local hudPath = Media.HudFontPath()
+    lastHudFontPath = hudPath
+    if hudPath then FaceReady(hudPath) end
     if korean then FaceReady(Media.FONT_BODY); return end
     for _, face in ipairs({ Media.FONT_BODY, Media.FONT_STRONG, Media.FONT_LARGE, Media.FONT_TITLE, Media.FONT_SECTION }) do
         FaceReady(face)
@@ -568,6 +724,8 @@ end)
 
 -- A long loading screen may use up all the asking. Behind each one it starts over for the texts still waiting.
 ns.On("LOGIN_UI", function()
+    getLSM()
+    Media.RefreshHudFonts()
     ns.RegisterEvent("UI_SCALE_CHANGED", Media.Refit)
     ns.RegisterEvent("DISPLAY_SIZE_CHANGED", Media.Refit)
     ns.RegisterEvent("PLAYER_ENTERING_WORLD", function()

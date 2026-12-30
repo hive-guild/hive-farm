@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.15.0
+
+### English
+
+- Choose a custom HUD font under **Options → Look**, including WoW's built-in fonts and any font registered in LibSharedMedia. The main window stays on HIVE's default font so menus remain easy to read.
+- Set any custom gold threshold (1–10,000g) for valuable drop alerts under **Options → Drop alerts**.
+
+### Deutsch
+
+- Unter **Optionen → Aussehen** lässt sich jetzt eine eigene HUD-Schriftart wählen – inklusive der Spielschriften und aller Schriften aus LibSharedMedia. Das Hauptfenster bleibt auf der HIVE-Standardschrift, damit Menüs immer lesbar bleiben.
+- Unter **Optionen → Drop-Meldung** kannst du jetzt jeden beliebigen Goldbetrag (1–10.000g) als Schwelle für wertvolle Drops eintragen.
+
+### 한국어
+
+- **옵션 → 외형**에서 HUD 글꼴을 직접 고를 수 있습니다. 기본 게임 글꼴은 물론 LibSharedMedia에 등록된 글꼴도 함께 표시되며, 설정 창은 항상 기본 글꼴을 유지합니다.
+- **옵션 → 전리품 알림**에서 고가치 전리품 알림 기준을 원하는 골드 금액(1~10,000g)으로 직접 입력할 수 있습니다.
+
 ## 1.14.4
 
 ### English

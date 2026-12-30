@@ -68,6 +68,233 @@ local function expanderButton(parent, width, onClick)
     return b
 end
 
+local FONT_VISIBLE, FONT_ROW_H, FONT_MENU_W, FONT_MENU_PAD = 8, 26, 196, 4
+local fontMenu
+local fontEscSwapped, fontEscInserted = false, false
+
+-- Share the UISpecialFrames slot with HIVEFarmWindow while the font menu is open
+-- so pressing ESC dismisses only the dropdown without closing the Options window.
+local function syncFontEscapeSlot(open)
+    if type(UISpecialFrames) ~= "table" then return end
+    if open then
+        if fontEscSwapped or fontEscInserted then return end
+        for i = 1, #UISpecialFrames do
+            if UISpecialFrames[i] == "HIVEFarmWindow" then
+                rawset(UISpecialFrames, i, "HIVEFarmFontMenu")
+                fontEscSwapped = true
+                return
+            end
+        end
+        table.insert(UISpecialFrames, "HIVEFarmFontMenu")
+        fontEscInserted = true
+    else
+        if fontEscSwapped then
+            for i = 1, #UISpecialFrames do
+                if UISpecialFrames[i] == "HIVEFarmFontMenu" then
+                    rawset(UISpecialFrames, i, "HIVEFarmWindow")
+                    break
+                end
+            end
+            fontEscSwapped = false
+        elseif fontEscInserted then
+            for i = #UISpecialFrames, 1, -1 do
+                if UISpecialFrames[i] == "HIVEFarmFontMenu" then
+                    table.remove(UISpecialFrames, i)
+                    break
+                end
+            end
+            fontEscInserted = false
+        end
+    end
+end
+
+local function ensureFontMenu()
+    if fontMenu then return fontMenu end
+    local m = CreateFrame("Frame", "HIVEFarmFontMenu", UIParent)
+    m:SetSize(FONT_MENU_W, FONT_VISIBLE * FONT_ROW_H + FONT_MENU_PAD * 2)
+    m:SetFrameStrata("DIALOG")
+    if m.SetFrameLevel then m:SetFrameLevel(120) end
+    m:EnableMouse(true)
+    if m.EnableMouseWheel then m:EnableMouseWheel(true) end
+    if m.SetClampedToScreen then m:SetClampedToScreen(true) end
+    m:Hide()
+
+    m.keyline = UI.OuterKeyline(m, 0.90)
+    m.bg = m:CreateTexture(nil, "BACKGROUND")
+    m.bg:SetAllPoints(m)
+    UI.SetColor(m.bg, C.void, 0.98)
+    m.border = UI.Border(m, C.edge2, 0.92)
+
+    local track = m:CreateTexture(nil, "BORDER")
+    track:SetWidth(4)
+    track:SetPoint("TOPRIGHT", -4, -FONT_MENU_PAD)
+    track:SetPoint("BOTTOMRIGHT", -4, FONT_MENU_PAD)
+    UI.SetColor(track, C.stone2, 0.9)
+    track:Hide()
+    m.track = track
+
+    local thumb = m:CreateTexture(nil, "ARTWORK")
+    thumb:SetWidth(4)
+    UI.SetColor(thumb, C.edge2, 0.95)
+    thumb:Hide()
+    m.thumb = thumb
+
+    m.rows = {}
+    m._entries, m._offset = {}, 0
+
+    local function paintRow(row)
+        local active = row._key ~= nil and row._key == (ns.db and ns.db.hud and ns.db.hud.font or "")
+        UI.SetColor(row.bg, row._hovered and C.stone2 or C.stone, row._hovered and 0.85 or (active and 0.70 or 0))
+        local tc = active and C.gold or (row._hovered and C.white or C.text)
+        row.fs:SetTextColor(tc[1], tc[2], tc[3], 1)
+        row.check:SetShown(active)
+    end
+
+    local function renderRows()
+        local entries = m._entries
+        local total = #entries
+        local shown = math.min(FONT_VISIBLE, total)
+        local scrollable = total > FONT_VISIBLE
+        local maxOff = math.max(0, total - FONT_VISIBLE)
+        m._offset = math.max(0, math.min(maxOff, m._offset or 0))
+        local rowW = FONT_MENU_W - FONT_MENU_PAD * 2 - (scrollable and 8 or 0)
+        for i = 1, FONT_VISIBLE do
+            local row = m.rows[i]
+            local entry = entries[m._offset + i]
+            if entry and i <= shown then
+                row._key = entry.key
+                row:SetWidth(rowW)
+                ns.Media.SetFont(row.fs, 13, "strong", "", entry.path)
+                ns.Media.SetText(row.fs, entry.label)
+                paintRow(row)
+                row:Show()
+            else
+                row._key = nil
+                row:Hide()
+            end
+        end
+        track:SetShown(scrollable)
+        thumb:SetShown(scrollable)
+        if scrollable then
+            local trackH = shown * FONT_ROW_H
+            local thumbH = math.max(20, math.floor(trackH * FONT_VISIBLE / total + 0.5))
+            local travel = math.max(0, trackH - thumbH)
+            local top = FONT_MENU_PAD + (maxOff > 0 and math.floor(travel * m._offset / maxOff + 0.5) or 0)
+            thumb:SetHeight(thumbH)
+            thumb:ClearAllPoints()
+            thumb:SetPoint("TOPRIGHT", m, "TOPRIGHT", -4, -top)
+        end
+    end
+
+    for i = 1, FONT_VISIBLE do
+        local row = CreateFrame("Button", nil, m)
+        row:SetSize(FONT_MENU_W - FONT_MENU_PAD * 2, FONT_ROW_H)
+        row:SetPoint("TOPLEFT", FONT_MENU_PAD, -FONT_MENU_PAD - (i - 1) * FONT_ROW_H)
+        if row.RegisterForClicks then row:RegisterForClicks("LeftButtonUp") end
+        row.bg = row:CreateTexture(nil, "BACKGROUND")
+        row.bg:SetAllPoints(row)
+        UI.SetColor(row.bg, C.stone, 0)
+
+        row.check = UI.Unsnap(row:CreateTexture(nil, "ARTWORK"))
+        row.check:SetSize(12, 12)
+        row.check:SetPoint("LEFT", 6, 0)
+        ns.Media.SetIcon(row.check, "check")
+        UI.Tint(row.check, C.gold)
+        row.check:Hide()
+
+        row.fs = UI.Text(row, 13, C.text, "strong")
+        row.fs:SetPoint("LEFT", 22, 0)
+        row.fs:SetPoint("RIGHT", -8, 0)
+        row.fs:SetJustifyH("LEFT")
+        row.fs:SetWordWrap(false)
+
+        row:SetScript("OnEnter", function(self) self._hovered = true; paintRow(self) end)
+        row:SetScript("OnLeave", function(self) self._hovered = false; paintRow(self) end)
+        row:SetScript("OnClick", function(self)
+            if self._key ~= nil then
+                ns.SetHudFont(self._key)
+            end
+            m:Hide()
+        end)
+        m.rows[i] = row
+    end
+
+    m:SetScript("OnMouseWheel", function(_, delta)
+        if not ns.PlainNum(delta) or #m._entries <= FONT_VISIBLE then return end
+        m._offset = m._offset + (delta > 0 and -2 or 2)
+        renderRows()
+    end)
+
+    m:SetScript("OnEvent", function(self, event, button)
+        if event == "GLOBAL_MOUSE_UP" then
+            if ns.PlainStr(button) and button == "LeftButton" then
+                self:UnregisterEvent(event)
+                local owner = self._dismissOwner
+                self._dismissOwner = nil
+                if C_Timer and C_Timer.After then
+                    C_Timer.After(0, function()
+                        if owner then owner._dismissing = nil end
+                    end)
+                elseif owner then
+                    owner._dismissing = nil
+                end
+            end
+            return
+        end
+        local over = self.IsMouseOver and self:IsMouseOver()
+        if not ns.Plain(over) or over then return end
+        local owner = self._owner
+        if owner and ns.PlainStr(button) and button == "LeftButton" then
+            local onOwner = owner.IsMouseOver and owner:IsMouseOver()
+            if ns.Plain(onOwner) and onOwner then
+                owner._dismissing = true
+                self._dismissOwner = owner
+                self:RegisterEvent("GLOBAL_MOUSE_UP")
+            end
+        end
+        self:Hide()
+    end)
+
+    m:SetScript("OnShow", function(self)
+        syncFontEscapeSlot(true)
+        self:RegisterEvent("GLOBAL_MOUSE_DOWN")
+    end)
+    m:SetScript("OnHide", function(self)
+        syncFontEscapeSlot(false)
+        self:UnregisterEvent("GLOBAL_MOUSE_DOWN")
+        local cb = self._onClose
+        self._owner, self._onClose = nil, nil
+        if cb then cb() end
+    end)
+
+    function m:Open(owner, onClose)
+        self._owner = owner
+        self._onClose = onClose
+        self._entries = ns.Media.ListHudFonts()
+        local cur = ns.db and ns.db.hud and ns.db.hud.font or ""
+        local activeIdx = 1
+        for i, entry in ipairs(self._entries) do
+            if entry.key == cur then activeIdx = i; break end
+        end
+        local shown = math.min(FONT_VISIBLE, #self._entries)
+        local menuH = shown * FONT_ROW_H + FONT_MENU_PAD * 2
+        self:SetSize(FONT_MENU_W, menuH)
+        self._offset = math.max(0, math.min(math.max(0, #self._entries - FONT_VISIBLE), activeIdx - math.floor(FONT_VISIBLE / 2)))
+        self:ClearAllPoints()
+        local bottom = owner and owner.GetBottom and owner:GetBottom()
+        if ns.PlainNum(bottom) and bottom > 0 and bottom < menuH + 16 then
+            self:SetPoint("BOTTOMRIGHT", owner, "TOPRIGHT", 0, 4)
+        else
+            self:SetPoint("TOPRIGHT", owner, "BOTTOMRIGHT", 0, -4)
+        end
+        renderRows()
+        self:Show()
+    end
+
+    fontMenu = m
+    return m
+end
+
 function Window.Pages.prices(parent)
     local L = ns.L
     local p = CreateFrame("Frame", nil, parent)
@@ -564,7 +791,7 @@ function Window.Pages.hud(parent)
     local function groupBelow(previous, caption)
         local group = UI.Box(p, 0, 0, previous:GetWidth(), caption)
         group:ClearAllPoints()
-        group:SetPoint("TOPLEFT", previous, "BOTTOMLEFT", 0, -34)
+        group:SetPoint("TOPLEFT", previous, "BOTTOMLEFT", 0, -30)
         return group
     end
 
@@ -575,22 +802,93 @@ function Window.Pages.hud(parent)
     }, function() return ns.db.hud.mode end, function(v)
         ns.HUD.SetMode(v)
     end)
-    look:Add(p.modeSeg, 44)
+    look:Add(p.modeSeg, 42)
 
     p.scaleSl = UI.PercentSlider(look, look.inner, L.OPT_SCALE, 70, 150, 100,
         function() return ns.db.hud.scale end,
         function(v) ns.db.hud.scale = v; changed() end,
         function(v) return (v < 90 and L.SCALE_SMALL or "%d%%"):format(v) end)
-    look:Add(p.scaleSl, 50)
+    look:Add(p.scaleSl, 48)
 
     p.alphaSl = UI.PercentSlider(look, look.inner, L.OPT_OPACITY, 0, 100, 90,
         function() return ns.db.hud.bgAlpha end,
         function(v) ns.db.hud.bgAlpha = v; changed() end)
-    look:Add(p.alphaSl, 50)
+    look:Add(p.alphaSl, 48)
 
     p.tFrame = look:Add(UI.Toggle(look, look.inner, L.OPT_FRAMELESS, nil,
         function() return ns.db.hud.frameless end,
         function(v) ns.db.hud.frameless = v; changed() end))
+
+    local fontRow = look:Add(UI.Row(look, look.inner, L.OPT_HUD_FONT, 38))
+    p.fontRow = fontRow
+    local fontBtn = CreateFrame("Button", "HIVEFarmHudFontBtn", fontRow)
+    fontBtn:SetSize(FONT_MENU_W, 26)
+    fontBtn:SetPoint("RIGHT", 0, 0)
+    if fontBtn.RegisterForClicks then fontBtn:RegisterForClicks("LeftButtonUp") end
+    fontBtn.bg = fontBtn:CreateTexture(nil, "BACKGROUND")
+    fontBtn.bg:SetAllPoints(fontBtn)
+    UI.SetColor(fontBtn.bg, C.stone2, 1)
+    fontBtn.border = UI.Border(fontBtn, C.edge2, 0.90)
+    fontBtn.ico = UI.Unsnap(fontBtn:CreateTexture(nil, "ARTWORK"))
+    fontBtn.ico:SetSize(12, 12)
+    fontBtn.ico:SetPoint("RIGHT", -7, 0)
+    ns.Media.SetIcon(fontBtn.ico, "chevron-down")
+    UI.Tint(fontBtn.ico, C.text2)
+    fontBtn.fs = UI.Text(fontBtn, 13, C.text, "body")
+    fontBtn.fs:SetPoint("LEFT", 9, 0)
+    fontBtn.fs:SetPoint("RIGHT", -24, 0)
+    fontBtn.fs:SetJustifyH("LEFT")
+    fontBtn.fs:SetWordWrap(false)
+    p.fontBtn = fontBtn
+
+    local function isFontMenuOpen()
+        return fontMenu ~= nil and fontMenu:IsShown() and fontMenu._owner == fontBtn
+    end
+    local function syncFontButton()
+        local key = ns.db and ns.db.hud and ns.db.hud.font or ""
+        local _, available = ns.Media.HudFontPath(key)
+        local open = isFontMenuOpen()
+        local label = key ~= "" and key or L.FONT_DEFAULT
+        ns.Media.SetText(fontBtn.fs, label)
+        local tc = (key ~= "" and not available) and C.amber or (fontBtn._hovered and C.white or C.text)
+        fontBtn.fs:SetTextColor(tc[1], tc[2], tc[3], 1)
+        ns.Media.SetIcon(fontBtn.ico, open and "chevron-up" or "chevron-down")
+        UI.Tint(fontBtn.ico, (open or fontBtn._hovered) and C.white or C.text2)
+        UI.SetColor(fontBtn.bg, (open or fontBtn._hovered) and C.stone3 or C.stone2, 1)
+        fontBtn.border:SetColor(open and C.gold or (fontBtn._hovered and C.text3 or C.edge2), 0.95)
+    end
+    fontBtn:SetScript("OnEnter", function(self)
+        self._hovered = true
+        syncFontButton()
+        local tip = _G.GameTooltip
+        if not tip then return end
+        local key = ns.db and ns.db.hud and ns.db.hud.font or ""
+        local _, available = ns.Media.HudFontPath(key)
+        tip:SetOwner(self, UI.TipAnchor(self))
+        tip:ClearLines()
+        UI.TipHeader(tip, L.OPT_HUD_FONT, C.gold, key ~= "" and key or L.FONT_DEFAULT, C.text)
+        if key ~= "" and not available then
+            tip:AddLine(L.FONT_MISSING_TIP, C.amber[1], C.amber[2], C.amber[3], true)
+        else
+            tip:AddLine(L.TIP_HUD_FONT, C.text2[1], C.text2[2], C.text2[3], true)
+        end
+        tip:Show()
+    end)
+    fontBtn:SetScript("OnLeave", function(self)
+        self._hovered = false
+        syncFontButton()
+        hideTip()
+    end)
+    fontBtn:SetScript("OnClick", function(self)
+        if self._dismissing then return end
+        hideTip()
+        if isFontMenuOpen() then
+            fontMenu:Hide()
+            return
+        end
+        ensureFontMenu():Open(self, syncFontButton)
+        syncFontButton()
+    end)
 
     local session = groupBelow(look, L.TAB_SESSION)
     p.tAutoStart = session:Add(UI.Toggle(session, session.inner, L.OPT_AUTO_START, nil,
@@ -641,16 +939,75 @@ function Window.Pages.hud(parent)
         function(v) ns.db.hud.dropAlert = v; changed() end))
     local dropRow = drops:Add(UI.Row(drops, drops.inner, L.PART_DROP_FROM, 40))
     p.dropRow = dropRow
-    p.dropSeg = UI.Segmented(dropRow, 184, 26, {
-        { value = 10,  label = "10g" },
-        { value = 20,  label = "20g" },
-        { value = 50,  label = "50g" },
-        { value = 100, label = "100g" },
-    }, function() return ns.db.hud.dropAlertGold end, function(v)
-        ns.db.hud.dropAlertGold = v
-        changed()
+    local dropUnit = UI.Text(dropRow, 13, C.gold, "strong")
+    dropUnit:SetPoint("RIGHT", 0, 0)
+    dropUnit:SetText("g")
+
+    local dropEb = UI.EditBox(dropRow, "HIVEFarmDropAlertInput")
+    dropEb:SetNumeric(true)
+    dropEb:SetMaxLetters(5)
+    dropEb:SetSize(80, 22)
+    dropEb:SetPoint("RIGHT", dropUnit, "LEFT", -5, 0)
+    if dropEb.SetTextInsets then dropEb:SetTextInsets(6, 7, 0, 0) end
+    dropEb:SetJustifyH("RIGHT")
+    ns.Media.SetFont(dropEb, 13, "num")
+    dropEb:SetTextColor(C.gold[1], C.gold[2], C.gold[3], 1)
+    local dropBg = dropEb:CreateTexture(nil, "BACKGROUND")
+    dropBg:SetAllPoints(dropEb)
+    UI.SetColor(dropBg, C.void, 0.95)
+    local dropBorder = UI.Border(dropEb, C.edge2, 0.95)
+
+    local function syncDrop()
+        local val = tostring(ns.db.hud.dropAlertGold or 20)
+        if dropEb:GetText() ~= val then dropEb:SetText(val) end
+    end
+    dropEb:HookScript("OnEditFocusGained", function(self)
+        if UI.InputLocked() then
+            self:ClearFocus()
+            return
+        end
+        self._initialDrop = ns.db.hud.dropAlertGold
+        dropBorder:SetColor(C.gold, 0.95)
+        if self.HighlightText then self:HighlightText() end
     end)
-    p.dropSeg:SetPoint("RIGHT", 0, 0)
+    dropEb:HookScript("OnEditFocusLost", function(self)
+        local initial = self._initialDrop
+        self._initialDrop = nil
+        dropBorder:SetColor(C.edge2, 0.95)
+        if initial == ns.db.hud.dropAlertGold and not UI.InputLocked() then
+            ns.SetDropAlertGold(self:GetText())
+        end
+        syncDrop()
+    end)
+    dropEb:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    dropEb:SetScript("OnEscapePressed", function(self)
+        self._initialDrop = nil
+        self:ClearFocus()
+    end)
+    dropEb:SetScript("OnEnter", function(self)
+        if not (self.HasFocus and self:HasFocus()) then
+            dropBorder:SetColor(C.text3, 0.95)
+        end
+        local tip = _G.GameTooltip
+        if not tip then return end
+        tip:SetOwner(self, UI.TipAnchor(self))
+        tip:ClearLines()
+        UI.TipHeader(tip, L.PART_DROP_ALERT, C.gold)
+        tip:AddLine(L.TIP_DROP_INPUT, C.text2[1], C.text2[2], C.text2[3], true)
+        tip:Show()
+    end)
+    dropEb:SetScript("OnLeave", function(self)
+        if not (self.HasFocus and self:HasFocus()) then
+            dropBorder:SetColor(C.edge2, 0.95)
+        end
+        hideTip()
+    end)
+    p.dropInput = dropEb
+
+    p:SetScript("OnHide", function()
+        dropEb:ClearFocus()
+        if isFontMenuOpen() then fontMenu:Hide() end
+    end)
 
     local moreOpen = false
     p.moreBtn = expanderButton(p, RW, function()
@@ -711,6 +1068,7 @@ function Window.Pages.hud(parent)
         p.scaleSl:Sync()
         p.alphaSl:SetSoftDisabled(isFrameless)
         p.tFrame:Sync()
+        syncFontButton()
         p.tLock:Sync()
         p.tMini:Sync()
         p.tAutoPause:Sync()
@@ -718,7 +1076,12 @@ function Window.Pages.hud(parent)
         p.tLoot:Sync()
         p.lockSeg:Sync()
         p.tDrop:Sync()
-        p.dropSeg:Sync()
+        local inC = UI.InputLocked()
+        if dropEb:HasFocus() and (inC or dropEb._initialDrop ~= ns.db.hud.dropAlertGold or not drop) then
+            dropEb:ClearFocus()
+        end
+        if dropEb:IsEnabled() ~= (not inC) then dropEb:SetEnabled(not inC) end
+        if not dropEb:HasFocus() then syncDrop() end
         for i = 1, #p.partToggles do
             p.partToggles[i]:Sync()
         end

@@ -717,11 +717,12 @@ function DE.SyncSecureOverlay(btn, slot, visible, strata, label, valText, valCol
     return DE.SyncSecureMacro(btn, slot, true, strata, overlaySpec)
 end
 
-function DE.CreateSecureButton(name, width, height)
+function DE.CreateSecureButton(name, width, height, hudFont)
     if inCombat() then return nil end
     local UI = ns.UI
     local C = UI.COLOR
     local btn = CreateFrame("Button", name, UIParent, "SecureActionButtonTemplate")
+    if hudFont then btn._farmHudFont = true end
     btn:SetSize(width, height)
     btn._defaultW = width
     btn._defaultH = height

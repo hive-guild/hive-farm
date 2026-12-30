@@ -2856,4 +2856,241 @@ return function(test, eq, boot)
         eq(review.total:GetText(), "0g")
         review:Hide()
     end)
+
+    test("Custom drop alert threshold edits, validates, triggers alerts and respects combat", function()
+        local e, n = boot({ locale = "enUS" })
+        local cfg = n.db.hud
+        eq(cfg.dropAlertGold, 20)
+        n.Window.Show("hud")
+        local p = find(e, "dropInput")
+        local eb = p.dropInput
+        eq(eb:GetText(), "20")
+        eq(eb:HasFocus(), false, "opening Options never steals movement keys")
+
+        -- Enter 4g and confirm with Enter
+        eb:SetFocus()
+        eq(eb:HasFocus(), true)
+        eb:SetText("4")
+        eb._scripts.OnEnterPressed(eb)
+        eq(eb:HasFocus(), false)
+        eq(cfg.dropAlertGold, 4, "custom 4g threshold saved on Enter")
+        eq(eb:GetText(), "4")
+
+        -- Verify actual big-drop trigger boundary at 4g (3g 99s 99c silent, 4g triggers)
+        local alerts = {}
+        n.On("BIG_DROP", function(d) alerts[#alerts + 1] = d end)
+        n.TrackerState.maybeEmitBigDrop("Below", 2, 134400, 1, 39999, "ATR")
+        eq(#alerts, 0, "below 4g stays silent")
+        n.TrackerState.maybeEmitBigDrop("Exact 4g", 3, 134400, 1, 40000, "ATR")
+        eq(#alerts, 1, "4g exactly triggers alert")
+        eq(alerts[1].totalValue, 40000)
+
+        -- Outside click saves; Escape discards
+        eb:SetFocus()
+        eb:SetText("35")
+        e.FireEvent("GLOBAL_MOUSE_DOWN", "LeftButton")
+        eq(eb:HasFocus(), false)
+        eq(cfg.dropAlertGold, 35, "outside click commits custom threshold")
+
+        eb:SetFocus()
+        eb:SetText("999")
+        eb._scripts.OnEscapePressed(eb)
+        eq(cfg.dropAlertGold, 35, "Escape discards draft")
+        eq(eb:GetText(), "35")
+
+        -- Empty or 0 restores previous value; >10000 clamps to 10000
+        eb:SetFocus()
+        eb:SetText("")
+        eb._scripts.OnEnterPressed(eb)
+        eq(cfg.dropAlertGold, 35, "empty input keeps previous threshold")
+        eq(eb:GetText(), "35")
+
+        eb:SetFocus()
+        eb:SetText("0")
+        eb._scripts.OnEnterPressed(eb)
+        eq(cfg.dropAlertGold, 35, "zero keeps previous threshold")
+
+        eb:SetFocus()
+        eb:SetText("99999")
+        eb._scripts.OnEnterPressed(eb)
+        eq(cfg.dropAlertGold, 10000, "clamps at 10,000g upper bound")
+        eq(eb:GetText(), "10000")
+
+        -- Combat discards unsaved draft and disables the field until combat ends
+        eb:SetFocus()
+        eb:SetText("12")
+        e.state.combat = true
+        e.FireEvent("PLAYER_REGEN_DISABLED")
+        eq(eb:HasFocus(), false, "combat clears focus")
+        eq(eb:IsEnabled(), false, "combat disables threshold input")
+        eq(cfg.dropAlertGold, 10000, "combat discards unsaved draft")
+        e.state.combat = false
+        e.FireEvent("PLAYER_REGEN_ENABLED")
+        eq(eb:IsEnabled(), true, "input re-enables after combat")
+    end)
+
+    test("HUD font picker switches HUD and toast fonts, supports LibSharedMedia and keeps window readable", function()
+        local lsmFonts = {
+            ["Arial Narrow"] = "Fonts\\ARIALN.TTF",
+            ["Expressway"] = "Interface\\AddOns\\SharedMedia\\fonts\\Expressway.ttf",
+            ["Roboto"] = "Interface\\AddOns\\SharedMedia\\fonts\\Roboto.ttf",
+        }
+        for i = 1, 8 do
+            lsmFonts[("Custom Font %02d"):format(i)] = ("Interface\\AddOns\\SharedMedia\\fonts\\Custom%02d.ttf"):format(i)
+        end
+        local lsmCallbacks = {}
+        local fakeLSM = {
+            List = function(_, kind)
+                if kind ~= "font" then return {} end
+                local out = {}
+                for k in pairs(lsmFonts) do out[#out + 1] = k end
+                table.sort(out)
+                return out
+            end,
+            HashTable = function(_, kind)
+                return kind == "font" and lsmFonts or {}
+            end,
+            Fetch = function(_, kind, name)
+                if kind ~= "font" then return nil end
+                -- Simulate an active global LSM override to prove HashTable keeps explicit choices intact
+                return lsmFonts.Roboto or lsmFonts[name]
+            end,
+            RegisterCallback = function(target, eventName, fn)
+                lsmCallbacks[#lsmCallbacks + 1] = { target = target, event = eventName, fn = fn }
+            end,
+        }
+
+        local e, n = boot({
+            locale = "enUS",
+            enchanter = true,
+            globals = {
+                LibStub = function(name, silent)
+                    assert(silent, "silent LibStub lookup")
+                    if name == "LibSharedMedia-3.0" then return fakeLSM end
+                end,
+            },
+        })
+
+        n.HUD.SetShown(true)
+        n.HUD.SetMode("compact")
+        n.HUD.ShowDropAlert({ name = "Destiny", quality = 4, icon = 134400, qty = 1, totalValue = 400000, source = "ATR" })
+        n.Window.Show("hud")
+        local p = find(e, "fontBtn")
+        local hudCompact = n.HUD.View.compact
+        local deHudBtn = e.HIVEFarmHUDDisenchantBtn
+        local toast = e.HIVEFarmDropToast
+
+        -- Default uses HIVE Inter
+        eq(n.db.hud.font, "")
+        eq(p.fontBtn.fs:GetText(), n.L.FONT_DEFAULT)
+        assert(hudCompact.gph:GetFont():find("Inter", 1, true), "default HUD uses Inter")
+        assert(hudCompact.sub:GetFont():find("BigShoulders", 1, true), "brand FARM wordmark uses BigShoulders")
+
+        -- Open font dropdown, verify Escape closes only the dropdown, scroll through >8 fonts, and select Expressway (from LSM)
+        p.fontBtn:Click()
+        local menu = e.HIVEFarmFontMenu
+        assert(menu and menu:IsShown(), "font menu opens")
+        local hasMenuEsc, hasWinEsc = false, false
+        for _, name in ipairs(e.UISpecialFrames) do
+            if name == "HIVEFarmFontMenu" then hasMenuEsc = true end
+            if name == "HIVEFarmWindow" then hasWinEsc = true end
+        end
+        eq(hasMenuEsc, true, "open font menu takes the Escape slot")
+        eq(hasWinEsc, false, "main window yields Escape while font menu is open")
+        eq(menu.track:IsShown(), true, "scrollbar appears when >8 fonts")
+        local firstOffset = menu._offset
+        menu._scripts.OnMouseWheel(menu, -1)
+        assert(menu._offset > firstOffset, "wheel scrolls down through LSM fonts")
+
+        -- Find and click Expressway
+        local clicked
+        for step = 0, 10 do
+            menu._offset = step
+            menu._scripts.OnMouseWheel(menu, 0)
+            for _, row in ipairs(menu.rows) do
+                if row:IsShown() and row._key == "Expressway" then
+                    eq(row.fs:GetFont(), lsmFonts.Expressway, "picker row previews its own font")
+                    row:Click()
+                    clicked = true
+                    break
+                end
+            end
+            if clicked then break end
+        end
+        assert(clicked, "Expressway font found and selected")
+        eq(menu:IsShown(), false, "selecting a font closes the menu")
+        local restoredWinEsc = false
+        for _, name in ipairs(e.UISpecialFrames) do
+            if name == "HIVEFarmWindow" then restoredWinEsc = true end
+            assert(name ~= "HIVEFarmFontMenu", "closed font menu releases Escape slot")
+        end
+        eq(restoredWinEsc, true, "main window regains Escape slot after font menu closes")
+        eq(n.db.hud.font, "Expressway")
+        eq(p.fontBtn.fs:GetText(), "Expressway")
+
+        -- HUD, secure HUD overlay, micro bar, and drop toast all switched; brand sub & Options window stay on HIVE fonts
+        eq(hudCompact.gph:GetFont(), lsmFonts.Expressway, "compact GPH uses custom font")
+        eq(hudCompact.playBtn.label:GetFont(), lsmFonts.Expressway, "HUD button uses custom font")
+        eq(hudCompact.sub:GetFont(), n.Media.FONT_TITLE, "brand FARM keeps title font")
+        eq(deHudBtn.label:GetFont(), lsmFonts.Expressway, "HUD secure action overlay uses custom font")
+        eq(toast.name:GetFont(), lsmFonts.Expressway, "drop toast uses custom font")
+        assert(p.fontBtn.fs:GetFont():find("Inter", 1, true), "Options window stays on HIVE Inter")
+
+        n.HUD.SetMode("micro")
+        local micro = find(e, "runFs")
+        eq(micro.gph:GetFont(), lsmFonts.Expressway, "micro bar uses custom font")
+
+        -- Missing font keeps saved preference, falls back cleanly to HIVE Inter, and shows warning color
+        n.SetHudFont("UninstalledFont")
+        eq(n.db.hud.font, "UninstalledFont")
+        assert(hudCompact.gph:GetFont():find("Inter", 1, true), "missing font falls back to Inter")
+        local _, avail = n.Media.HudFontPath()
+        eq(avail, false)
+
+        -- Late LibSharedMedia registration wakes the saved font automatically
+        lsmFonts["UninstalledFont"] = "Interface\\AddOns\\LatePack\\Late.ttf"
+        for _, cb in ipairs(lsmCallbacks) do
+            if cb.event == "LibSharedMedia_Registered" then
+                cb.fn("LibSharedMedia_Registered", "font", "UninstalledFont")
+            end
+        end
+        eq(hudCompact.gph:GetFont(), "Interface\\AddOns\\LatePack\\Late.ttf", "late LSM registration applies saved font")
+
+        -- Cold-start custom font (not yet readable by the client) immediately stands in with Inter, never blank
+        local coldReady = false
+        local coldPath = "Interface\\AddOns\\ColdPack\\Cold.ttf"
+        lsmFonts["ColdFont"] = coldPath
+        local origCreateFS = e.UIParent.CreateFontString
+        e.UIParent.CreateFontString = function(...)
+            local probe = origCreateFS(...)
+            local origWidth = probe.GetStringWidth
+            probe.GetStringWidth = function(self)
+                if self._font and self._font[1] == coldPath and not coldReady then return 0 end
+                return origWidth(self)
+            end
+            return probe
+        end
+        local timerBase = #e.state.timers
+        n.SetHudFont("ColdFont")
+        assert(hudCompact.gph:GetFont():find("Inter", 1, true), "unready cold-start font falls back to Inter immediately")
+        coldReady = true
+        e.state.timers[timerBase + 1].cb()
+        eq(hudCompact.gph:GetFont(), coldPath, "switches to cold-start custom font once client loads it")
+        e.UIParent.CreateFontString = origCreateFS
+
+        -- Switching back to default restores Inter
+        n.SetHudFont("")
+        assert(hudCompact.gph:GetFont():find("Inter", 1, true), "resetting to default restores Inter")
+
+        -- Korean locale lists Korean game fonts without LibSharedMedia
+        local _, nk = boot({ locale = "koKR" })
+        local koFonts = nk.Media.ListHudFonts()
+        eq(koFonts[1].key, "")
+        eq(koFonts[1].label, nk.L.FONT_DEFAULT)
+        assert(#koFonts >= 4, "Korean client lists built-in Hangul fonts")
+        nk.SetHudFont("굵은 글꼴")
+        local koPath, koAvail = nk.Media.HudFontPath()
+        eq(koPath, "Fonts\\2002B.TTF")
+        eq(koAvail, true)
+    end)
 end
