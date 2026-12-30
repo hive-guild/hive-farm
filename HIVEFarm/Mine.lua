@@ -6,7 +6,7 @@ ns.Mine = Mine
 local ZF, MAX_PENDING = 209, 256
 local floor, min, max = math.floor, math.min, math.max
 local character, book, listener, binding, consent
-local candidate, delayed
+local candidate, delayed, parked, settleTimer, settleAt
 local function snapshot()
     return {
         v = 1, zone = ZF, rev = book.rev, copper = book.copper,
@@ -20,13 +20,90 @@ local function changed()
     if listener then pcall(listener, snapshot()) end
 end
 
+local function cancelSettle()
+    settleTimer, settleAt = nil, nil
+end
+
 local function interrupt()
+    cancelSettle()
     book.window, book.open, book.last = nil, nil, nil
-    candidate, delayed, book.heldExit = nil, nil, nil
+    candidate, delayed, parked, book.heldExit = nil, nil, nil, nil
 end
 
 local function validTime(t)
     return ns.PlainNum(t) and t > 0 and t == floor(t)
+end
+
+local function isIdleOpen(open)
+    return open == nil
+        or open.partial == true
+        or (not open.active and not open.left and not next(open.coins) and #open.waiting == 0 and not open.rolls)
+end
+
+local function canSettle()
+    return book ~= nil and listener ~= nil and parked == nil and delayed == nil
+        and isIdleOpen(book.open) and ns.Tracker.PendingVisit() == nil
+end
+
+local function settleWindow(now, notify)
+    if not validTime(now) then return false end
+    local keepFirst = book.open ~= nil and book.open.partial == true
+    local updated = Hour.Settle(book, now, keepFirst)
+    if not keepFirst then Hour.Prune(book, now) end
+    if book.open and not book.open.partial and book.open.started < now then
+        book.open.started = now
+    end
+    if updated then
+        if notify then changed() else book.rev = book.rev + 1 end
+    end
+    return updated
+end
+
+local function settleNow(notify)
+    if not canSettle() then return false end
+    return settleWindow(ns.Now(), notify)
+end
+
+local function scheduleSettle()
+    if book == nil or listener == nil or parked ~= nil or delayed ~= nil
+        or not isIdleOpen(book.open) then
+        settleTimer, settleAt = nil, nil
+        return
+    end
+    local due = Hour.NextDue(book.window)
+    if not due then settleTimer, settleAt = nil, nil; return end
+    local now = ns.Now()
+    if not validTime(now) then settleTimer, settleAt = nil, nil; return end
+    if ns.Tracker.PendingVisit() == nil and now >= due then
+        settleTimer, settleAt = nil, nil
+        settleNow(true)
+        scheduleSettle()
+        return
+    end
+    local target = ns.Tracker.PendingVisit() ~= nil and max(due, now + 2) or due
+    if settleTimer and settleAt == target then return end
+    local token = {}
+    settleTimer, settleAt = token, target
+    local delay = max(1, target - now)
+    if C_Timer and type(C_Timer.After) == "function" then
+        C_Timer.After(delay, function()
+            if settleTimer ~= token then return end
+            settleTimer, settleAt = nil, nil
+            if book == nil or listener == nil or parked ~= nil or delayed ~= nil
+                or not isIdleOpen(book.open) then return end
+            if ns.Tracker.PendingVisit() ~= nil then
+                scheduleSettle()
+                return
+            end
+            local t = ns.Now()
+            if validTime(t) and t < due then
+                scheduleSettle()
+                return
+            end
+            settleNow(true)
+            scheduleSettle()
+        end)
+    end
 end
 
 local function amount(link, qty)
@@ -80,7 +157,9 @@ local function pricesReady(id)
         end
     end
     if from then Hour.Check(book, from, to) end
+    if canSettle() and settleWindow(ns.Now(), false) then resolved = true end
     if resolved then changed() end
+    scheduleSettle()
 end
 
 function Mine.ItemData(id)
@@ -106,16 +185,25 @@ local function begin(visit, started)
 end
 
 local function start(run, at)
+    cancelSettle()
     local open, last = book.open, book.last
     if open and open.visit == run.visit and run.continuation then
-        Hour.Resume(open, open.left, at)
-        open.left = nil
+        open.resumedLeft = { left = open.left, at = at }
+        open.left, open.partial = nil, nil
         return
     end
-    if open and open.active then interrupt() end
+    if open and (open.partial or isIdleOpen(open)) then
+        book.open = nil
+    elseif open and open.active then
+        interrupt()
+    end
     if run.continuation and (not last or last.visit ~= run.visit) then interrupt(); return end
     if not validTime(at) then interrupt(); return end
+    if not book.open and parked == nil and Hour.Settle(book, at) then
+        if listener then changed() else book.rev = book.rev + 1 end
+    end
     book.open = begin(run.visit, at)
+    scheduleSettle()
 end
 
 function Mine.Start(run, at)
@@ -138,6 +226,8 @@ function Mine.Activity(run)
         if book.heldExit then
             book.heldExit.breakAfter, candidate = true, nil
         else
+            local now = ns.Now()
+            if validTime(now) and Hour.Settle(book, now) then book.rev = book.rev + 1 end
             interrupt()
         end
         return
@@ -145,6 +235,7 @@ function Mine.Activity(run)
     local open = book.open
     if open and open.visit == run.visit then
         open.active = true
+        cancelSettle()
         if run.sessionPaused or not ns.db.session.running then open.missed = true end
     end
 end
@@ -156,10 +247,40 @@ function Mine.Leave(run, now)
     if open and run.visit == open.visit then open.left = open.left or now end
 end
 
+function Mine.Discard(run, allowActive)
+    if candidate and candidate.run == run then candidate = nil end
+    local open = book and book.open
+    if not open or run.visit ~= open.visit then return end
+    if allowActive or not open.active then
+        book.open = nil
+        scheduleSettle()
+    end
+end
+
+function Mine.Partial(run)
+    local open = book and book.open
+    if open and run.visit == open.visit then
+        open.partial = true
+        scheduleSettle()
+    end
+end
+
+function Mine.Reset()
+    local open = book and book.open
+    if open and (open.partial or (isIdleOpen(open) and (not ns.db.run or ns.db.run.visit ~= open.visit))) then
+        book.open = nil
+        scheduleSettle()
+    end
+end
+
+function Mine.MapResolved()
+    scheduleSettle()
+end
+
 function Mine.Resume(run, now)
     local open = book and book.open
     if open and run.visit == open.visit then
-        Hour.Resume(open, open.left or run.loggedOutAt, now)
+        open.resumedLeft = { left = open.left or run.loggedOutAt, at = now }
         open.left = nil
     end
 end
@@ -170,6 +291,7 @@ function Mine.Part(run)
     local open = book and book.open
     if not open or run.visit ~= open.visit then return end
     book.open = nil
+    parked = open
     return open
 end
 
@@ -181,6 +303,7 @@ local function secondHalf(run)
 end
 
 function Mine.Join(run, before)
+    if parked == before then parked = nil end
     local open = secondHalf(run)
     if not open then
         if before and candidate and candidate.run == run then book.open, candidate = before, nil end
@@ -193,9 +316,7 @@ function Mine.Join(run, before)
         open.rolls = open.rolls or {}
         add(open.rolls, at, count)
     end
-    local breaks = before.breaks or {}
-    for _, split in ipairs(open.breaks or {}) do breaks[#breaks + 1] = split end
-    open.breaks = #breaks > 0 and breaks or nil
+    open.resumedLeft = open.resumedLeft or before.resumedLeft
     open.started = before.started
     open.active, open.missed = open.active or before.active, open.missed or before.missed
 end
@@ -211,7 +332,12 @@ end
 -- discarded portal, different destination or changed binding drops them.
 function Mine.ResolveMap(pending, run)
     if not book or run.instanceID ~= ZF then return end
-    if pending.skipMine then interrupt(); return end
+    if pending.skipMine then
+        local now = ns.Now()
+        if validTime(now) and Hour.Settle(book, now) then book.rev = book.rev + 1 end
+        interrupt()
+        return
+    end
     if not pending.doorOnly then Mine.Activity(run) end
     if book.open and run.visit == book.open.visit and not pending.doorOnly and not pending.measured and not pending.started then
         book.open.missed = true
@@ -241,6 +367,7 @@ end
 
 local function capture(open, at, copper, link, id, qty)
     if not validTime(at) or at < open.started then interrupt(); return end
+    if open == book.open then cancelSettle() end
     if copper then
         add(open.coins, at, copper)
     else
@@ -289,7 +416,9 @@ local function settleRoll(source, link, id, qty)
         return
     end
     if overlap then Hour.Check(book, at + 1, at + 3600) end
+    if canSettle() then settleWindow(ns.Now(), false) end
     changed()
+    scheduleSettle()
 end
 
 function Mine.CancelRoll(roll)
@@ -343,8 +472,11 @@ local function commit(hist)
     if incomplete or hist.partial or not validTime(stop)
         or stop < open.started or duration <= previous then interrupt(); return end
     if previous == 0 then
+        if book.window and not book.window.closed and open.started >= Hour.Horizon(book.window) then
+            Hour.Settle(book, open.started)
+        end
         last = { visit = open.visit, copper = 0, pending = 0, bestCopper = book.bestCopper, bestEnd = book.bestEnd,
-            cutoff = book.window and book.window.stop or 0 }
+            cutoff = book.window and min(Hour.Horizon(book.window), open.started) or 0 }
         book.last = last
     end
     local before = book.copper
@@ -390,27 +522,35 @@ local function commit(hist)
         open.rolls = nil
     end
     book.open = nil
-    Hour.Finish(book, from, stop, open.breaks)
-    open.breaks = nil
+    open.resumedLeft, open.partial = nil, nil
+    Hour.Finish(book, from, stop)
     changed()
+    scheduleSettle()
 end
 
 -- The second half is a visit of its own. Count the first as of the logout.
 function Mine.Renew(run, visit, hist, apart)
     local open, before = secondHalf(run), apart and apart.mine
+    if parked == before then parked = nil end
     if before and hist and (open or (candidate and candidate.run == run)) then
         -- The login had already resumed it. That pause is not part of it.
-        local breaks = before.breaks
-        local last = breaks and breaks[#breaks]
         before.left = before.left or apart.left
-        if last and last.resume >= apart.since then
-            breaks[#breaks] = nil
-            before.left = last.left or last.logout
+        if before.resumedLeft and before.resumedLeft.at >= apart.since then
+            before.left = before.resumedLeft.left or before.left
         end
+        before.resumedLeft, before.partial = nil, nil
         book.open = before
+        if open then parked = open end
         if listener then commit(hist) else book.heldExit = heldExit(hist) end
+        if open then
+            parked = nil
+            if validTime(open.started) and Hour.Settle(book, open.started) then
+                if listener then changed() else book.rev = book.rev + 1 end
+            end
+        end
     end
     if open then open.visit, book.open = visit, open end
+    scheduleSettle()
 end
 
 ns.On("RUN_FINISHED", function(hist)
@@ -433,7 +573,8 @@ ns.On("RUN_FINISHED", function(hist)
             delayed = nil
             if not book or book.open ~= open then return end
             if hist.duration > quiet.prior.duration and not hist.partial then commit(hist)
-            elseif not quiet.prior.partial then book.open = nil end
+            elseif quiet.prior.partial then open.partial = true; scheduleSettle()
+            else book.open = nil; scheduleSettle() end
         end
         delayed = confirm
         C_Timer.After(11, confirm)
@@ -491,17 +632,41 @@ local function subscribe(scope, callback, restart, baseline)
     book.heldExit = nil
     if held and book.open and book.open.visit == held.visit then
         commit(held)
-        if held.breakAfter then book.window, book.last = nil, nil end
+        if held.breakAfter then
+            local t = ns.Now()
+            if validTime(t) and Hour.Settle(book, t) then book.rev = book.rev + 1 end
+            book.window, book.last = nil, nil
+        end
+    end
+    -- Reconcile any orphaned open visit (e.g. legacy 1.14.2 bounce/partial or a
+    -- reload during a quiet exit) when Tracker no longer holds that active run.
+    if parked == nil and delayed == nil and book.open ~= nil then
+        local active = db.run
+        if not (active and active.visit == book.open.visit) then
+            local hasPartial = false
+            for _, slot in ipairs(db.lockouts or {}) do
+                if slot.partial and slot.partial.visit == book.open.visit then
+                    hasPartial = true
+                    break
+                end
+            end
+            if hasPartial then book.open.partial = true else book.open = nil end
+        end
     end
     if candidate and candidate.run == db.run and not db.run.hadActivity then start(db.run, candidate.at) end
     candidate = nil
     local pending = ns.Tracker.PendingVisit()
     if pending and not pending.doorOnly and (not pending.mine or pending.mine.consent ~= consent) then pending.skipMine = true end
     pricesReady()
+    if parked == nil and delayed == nil and isIdleOpen(book.open) and ns.Tracker.PendingVisit() == nil then
+        settleWindow(ns.Now(), false)
+    end
     local token = {}
     binding, listener = token, callback
+    scheduleSettle()
     local function stop(revoke)
         if binding ~= token then return end
+        cancelSettle()
         listener = nil
         if revoke == true then
             interrupt()

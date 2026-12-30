@@ -1654,6 +1654,7 @@ end
 
 function Tracker.ClearPendingMap()
     state.pendingMap = nil
+    ns.Mine.MapResolved()
 end
 
 -- Assign the unresolved interval once. A quiet pause must not charge
@@ -1690,8 +1691,12 @@ function Tracker.ResolveMap(id, name)
     local zone, run
     if id then
         run = ns.db.run
-        if not run or run.instanceID ~= id or run.corpsePaused then return end
+        if not run or run.instanceID ~= id or run.corpsePaused then
+            ns.Mine.MapResolved()
+            return
+        end
         ns.Mine.ResolveMap(pending, run)
+        if id ~= 209 then ns.Mine.MapResolved() end
         zone = "inst:" .. id
         if pending.started and s.running then
             s.startedAt = min(s.startedAt, pending.since)
@@ -1715,10 +1720,12 @@ function Tracker.ResolveMap(id, name)
         zone, name = currentFarmZone()
         if not zone or pending.previousZone ~= zone or pending.dungeon then
             switchActiveZone(s, ns.Now())
+            ns.Mine.MapResolved()
             return
         end
     end
     resolveMapTime(s, pending, zone, name, run)
+    if not id then ns.Mine.MapResolved() end
     if pending.rawCopper > 0 then
         s.zoneRaw[zone] = (s.zoneRaw[zone] or 0) + pending.rawCopper
         if run then run.rawCopper = (run.rawCopper or 0) + pending.rawCopper end
@@ -3467,6 +3474,7 @@ function Tracker.OnEntryDenied(instID, enteredAt, now)
     local r = ns.db and ns.db.run
     if not again and type(r) == "table" and not r.hadActivity and r.instanceID == instID then
         ns.db.run = nil
+        ns.Mine.Discard(r)
         changed = true
     end
     if changed then
@@ -3516,6 +3524,7 @@ ns.On("INSTANCES_RESET", function(now)
     if ns.db and type(ns.db.run) == "table" then
         Tracker.FinishRun(now)
     end
+    ns.Mine.Reset()
 end)
 
 ns.On("PRICES_UPDATED", function()

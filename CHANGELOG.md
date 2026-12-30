@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.14.3
+
+### English
+
+- Zul'Farrak best-hour tracking for Guild Tools ("Die Mine") now survives the 5/hour instance lockout wait and breaks longer than 15 minutes, and records the completed hour once 60 real minutes have passed even if you stop after your runs or log back in later.
+
+### Deutsch
+
+- Die beste Stunde in Zul’Farrak für Guild Tools („Die Mine“) übersteht jetzt die Wartezeit am 5/h-Instanzlimit und Pausen über 15 Minuten. Sobald 60 echte Minuten vergangen sind, wird sie auch dann gewertet, wenn du nach deinen Runs aufhörst und erst später wieder einloggst.
+
+### 한국어
+
+- HIVE Guild Tools("Die Mine")의 줄파락 최고 1시간 기록이 시간당 5회 인던 제한 대기나 15분이 넘는 휴식에도 초기화되지 않습니다. 60분이 지나면 회차를 마치고 멈추거나 나중에 다시 접속해도 기록이 반영됩니다.
+
 ## 1.14.2
 
 ### English

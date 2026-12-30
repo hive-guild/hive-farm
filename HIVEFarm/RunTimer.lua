@@ -203,6 +203,8 @@ function Tracker.FinishRun(now, forceIfActivity)
     local partial = duration < MIN_PB_SECONDS and not forceIfActivity
     local extended = run.continuation and prev and not run.refused and duration > prev.duration
     if (not run.hadActivity and not extended) or (run.continuation and not prev) or (partial and not slot) then
+        if not run.hadActivity and not extended then ns.Mine.Discard(run)
+        elseif partial and not slot then ns.Mine.Discard(run, true) end
         state.emitTrackerUpdated()
         return false
     end
@@ -341,6 +343,7 @@ function Tracker.FinishRun(now, forceIfActivity)
     end
     if partial then
         slot.partial = hist
+        ns.Mine.Partial(run)
         state.emitTrackerUpdated()
         return false
     end

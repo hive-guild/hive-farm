@@ -242,7 +242,7 @@ return function(test, eq, boot)
         eq(updates[3].bestCopper, 54000)
     end)
 
-    test("Mine uses a real hour across resets, a short break, and a quiet pause", function()
+    test("Mine uses a real hour across resets, breaks, and a quiet pause", function()
         local e, n, updates = ready()
         local start = e.state.now
         zone(e, 209)
@@ -259,11 +259,12 @@ return function(test, eq, boot)
         eq(updates[2].bestCopper, 70000)
         eq(updates[2].seconds, 2400)
         eq(updates[2].bestEnd, start + 3600)
+        -- A break longer than 15 minutes still slides across the real 60-minute window.
         reset(e, 901)
         zone(e, 209)
         money(e, 10)
         leave(e, 3599)
-        eq(updates[3].bestCopper, 70000)
+        eq(updates[3].bestCopper, 140000)
     end)
 
     test("Mine partitions by character and guild and cuts the hour on revocation or a fresh opt-in", function()
@@ -374,7 +375,7 @@ return function(test, eq, boot)
         eq(updates[1].copper, 1500)
         eq(updates[1].pending, 1)
         eq(updates[1].bestCopper, nil)
-        reset(e, 901)
+        reset(e, 3601)
         zone(e, 209)
         money(e, 5)
         leave(e, 120)
@@ -485,9 +486,10 @@ return function(test, eq, boot)
         end
     end)
 
-    test("Mine keeps active seconds across an overnight logout without manufacturing an hour", function()
+    test("Mine keeps active seconds across an overnight logout without combining separate days into one hour", function()
         for _, before in ipairs({ 150, 3600 }) do
             local e, n = ready()
+            local start = e.state.now
             zone(e, 209)
             money(e, 20)
             e.state.now = e.state.now + before
@@ -501,8 +503,8 @@ return function(test, eq, boot)
             eq(updates[1].seconds, before + 150)
             eq(updates[1].runs, 1)
             eq(updates[1].copper, 300000)
-            eq(updates[1].bestCopper, before == 3600 and 200000 or nil)
-            eq(updates[1].bestEnd, before == 3600 and e.state.now or nil)
+            eq(updates[1].bestCopper, 200000)
+            eq(updates[1].bestEnd, start + 3600)
         end
     end)
 
@@ -539,7 +541,7 @@ return function(test, eq, boot)
         end
     end)
 
-    test("Mine splits long trips outside even when the previous door did not finish a run", function()
+    test("Mine keeps real-time drops across corpse runs and partial visits without counting idle doors early", function()
         for _, mode in ipairs({ "ghost", "partial", "empty", "short" }) do
             local e, _, updates = ready()
             local ghost = mode == "ghost" or mode == "short"
@@ -554,7 +556,7 @@ return function(test, eq, boot)
             money(e, 3)
             leave(e, ghost and 1550 or 100)
             eq(#updates, 1, mode)
-            eq(updates[1].bestCopper, mode == "short" and 80000 or nil, mode)
+            eq(updates[1].bestCopper, mode ~= "empty" and 80000 or nil, mode)
             eq(updates[1].seconds, ghost and 3250 or mode == "partial" and 110 or 100, mode)
             eq(updates[1].copper, mode == "empty" and 30000 or 80000, mode)
         end
@@ -817,5 +819,494 @@ return function(test, eq, boot)
             eq(book.bestCopper, best, i)
             eq(book.bestEnd, finish, i)
         end
+    end)
+
+    test("Mine tracks best hour across a 5-run lockout wait and settles when 60 minutes pass", function()
+        local e, _, updates = ready()
+        local start = e.state.now
+        for i = 1, 5 do
+            if i > 1 then reset(e, 30) end
+            zone(e, 209)
+            e.state.now = e.state.now + 60
+            money(e, 12)
+            leave(e, 400)
+        end
+        -- Five fast runs finish in ~40 minutes: not a full hour yet.
+        eq(#updates, 5)
+        eq(updates[5].runs, 5)
+        eq(updates[5].copper, 600000)
+        eq(updates[5].bestCopper, nil)
+        -- Waiting out the 20-minute 5/h lockout settles the hour at start + 3600.
+        local settleCb
+        for _, timer in ipairs(e.state.timers) do
+            if timer.delay == start + 3600 - e.state.now then settleCb = timer.cb end
+        end
+        assert(settleCb ~= nil, "expected settle timer for start + 3600")
+        -- Waking 1 second early reschedules rather than settling early.
+        e.state.now = start + 3599
+        settleCb()
+        eq(#updates, 5)
+        local retryCb = e.state.timers[#e.state.timers].cb
+        e.state.now = start + 3600
+        retryCb()
+        eq(#updates, 6)
+        eq(updates[6].bestCopper, 600000)
+        eq(updates[6].bestEnd, start + 3600)
+        -- Run 6 right after the 20-minute lockout slides over Runs 2-6 instead of resetting.
+        reset(e, 5)
+        zone(e, 209)
+        e.state.now = e.state.now + 60
+        money(e, 20)
+        leave(e, 400)
+        eq(#updates, 7)
+        eq(updates[7].runs, 6)
+        eq(updates[7].bestCopper, 680000)
+    end)
+
+    test("Mine settles a completed 5-run lockout silently on next-day login and starts the next session fresh", function()
+        local e, n, updates = ready()
+        local start = e.state.now
+        for i = 1, 5 do
+            if i > 1 then reset(e, 30) end
+            zone(e, 209)
+            money(e, 15)
+            leave(e, 450)
+        end
+        eq(updates[5].bestCopper, nil)
+        e.FireEvent("PLAYER_LOGOUT")
+        local nextDay, nextNS = boot({ playerGUID = "Player-1-A", savedDB = n.db, locale = "deDE", now = start + 86400 })
+        nextNS.Tracker.StartSession()
+        local later, _, initial = bind(nextDay)
+        eq(#later, 0)
+        eq(initial.bestCopper, 750000)
+        eq(initial.bestEnd, start + 3600)
+        -- Next day starts a fresh 60-minute window rather than settling 10 minutes into Run 1.
+        reset(nextDay)
+        zone(nextDay, 209)
+        money(nextDay, 90)
+        leave(nextDay, 600)
+        eq(later[1].bestCopper, 750000)
+        nextDay.state.now = nextDay.state.now + 3000
+        nextDay.state.timers[#nextDay.state.timers].cb()
+        eq(later[2].bestCopper, 900000)
+    end)
+
+    test("Mine preserves a real 60-minute window across a 23-minute break between runs", function()
+        local e, _, updates = ready()
+        zone(e, 209)
+        money(e, 14)
+        leave(e, 840)
+        reset(e, 40)
+        zone(e, 209)
+        money(e, 15)
+        leave(e, 780)
+        reset(e, 1380)
+        zone(e, 209)
+        money(e, 28)
+        leave(e, 1520)
+        -- All three drops (0s, 880s, 3040s) fall inside the first 60 real minutes.
+        eq(updates[3].bestCopper, 570000)
+    end)
+
+    test("Mine does not settle while a ZF visit is open and settles legacy saved windows on login", function()
+        local e, _, updates = ready()
+        local start = e.state.now
+        zone(e, 209)
+        money(e, 15)
+        leave(e, 600)
+        local settleCb = e.state.timers[#e.state.timers].cb
+        reset(e, 2400)
+        zone(e, 209)
+        e.state.now = start + 3300
+        money(e, 20)
+        e.state.now = start + 3600
+        settleCb()
+        -- Still inside Run 2: timer must wait for commit so Run 2's loot counts in the same hour.
+        eq(#updates, 1)
+        leave(e, 100)
+        eq(updates[2].bestCopper, 350000)
+        eq(updates[2].bestEnd, start + 3600)
+
+        -- Legacy 1.14.2 saved window (no origin/checked fields) settles cleanly on login.
+        local legacy = {
+            mine = {
+                ["Player-1-A"] = {
+                    scope = "guild",
+                    guilds = {
+                        guild = {
+                            rev = 5, copper = 580000, seconds = 2400, runs = 5, pending = 0, waiting = {},
+                            window = { first = start + 3600, stop = start + 2400, coins = { [start + 100] = 580000 }, missing = {} },
+                        },
+                    },
+                },
+            },
+        }
+        local upgraded = boot({ playerGUID = "Player-1-A", savedDB = legacy, locale = "deDE", now = start + 7200 })
+        local _, _, initial = bind(upgraded)
+        eq(initial.bestCopper, 580000)
+        eq(initial.bestEnd, start + 3600)
+    end)
+
+    test("Mine ignores zero-copper hours, resolves idle missing items and rolls back settled withdrawals", function()
+        local e, n, updates = ready()
+        local start = e.state.now
+        zone(e, 209)
+        e.FireEvent("PLAYER_REGEN_DISABLED")
+        leave(e, 120)
+        eq(#updates, 1)
+        eq(updates[1].copper, 0)
+        e.FireEvent("PLAYER_LOGOUT")
+        local later = boot({ playerGUID = "Player-1-A", savedDB = n.db, locale = "deDE", now = start + 7200 })
+        local _, _, initial = bind(later)
+        eq(initial.bestCopper, nil)
+
+        -- Unresolved price falls out while idle, then resolves later for the earlier window.
+        local e2, _, u2 = ready()
+        local s2 = e2.state.now
+        zone(e2, 209)
+        price(e2, nil)
+        e2.state.now = s2 + 100
+        drop(e2)
+        e2.state.now = s2 + 300
+        money(e2, 15)
+        leave(e2, 300)
+        local cb1 = e2.state.timers[#e2.state.timers].cb
+        e2.state.now = s2 + 3600
+        cb1()
+        eq(#u2, 1)
+        eq(u2[1].bestCopper, nil)
+        local cb2 = e2.state.timers[#e2.state.timers].cb
+        e2.state.now = s2 + 3701
+        cb2()
+        eq(#u2, 2)
+        eq(u2[2].bestCopper, 150000)
+        eq(u2[2].bestEnd, s2 + 3701)
+        price(e2, 50000)
+        e2.FireEvent("ITEM_DATA_LOAD_RESULT", 9001, true)
+        eq(#u2, 3)
+        eq(u2[3].bestCopper, 200000)
+        eq(u2[3].bestEnd, s2 + 3600)
+
+        -- Retracting the last visit after an idle settle still rolls back bestCopper.
+        local e3, n3, u3 = ready()
+        local s3 = e3.state.now
+        zone(e3, 209)
+        money(e3, 15)
+        leave(e3, 600)
+        local cb3 = e3.state.timers[#e3.state.timers].cb
+        e3.state.now = s3 + 3600
+        cb3()
+        eq(u3[2].bestCopper, 150000)
+        zone(e3, 209)
+        n3.Tracker.PauseSession()
+        money(e3, 1)
+        n3.Tracker.StartSession()
+        leave(e3, 60)
+        eq(u3[3].runs, 0)
+        eq(u3[3].bestCopper, nil)
+    end)
+
+    test("Mine settles cleanly after a 5/5 lockout bounce, empty door, or abandoned partial pull", function()
+        -- 5/5 lockout bounce: both orders of error and zone-back settle cleanly at minute 60.
+        for _, errorFirst in ipairs({ true, false }) do
+            local e, n, updates = ready()
+            local start = e.state.now
+            for i = 1, 5 do
+                if i > 1 then reset(e, 30) end
+                zone(e, 209)
+                money(e, 10)
+                leave(e, 400)
+            end
+            reset(e, 30)
+            zone(e, 209)
+            if errorFirst then
+                e.FireEvent("UI_ERROR_MESSAGE", 1, "Ihr habt in letzter Zeit zu viele Instanzen betreten.")
+                zone(e)
+            else
+                zone(e)
+                e.FireEvent("UI_ERROR_MESSAGE", 1, "Ihr habt in letzter Zeit zu viele Instanzen betreten.")
+            end
+            eq(#updates, 5, tostring(errorFirst))
+            local settleCb
+            local expectedDelay = start + 3600 - e.state.now
+            for _, timer in ipairs(e.state.timers) do
+                if timer.delay == expectedDelay then settleCb = timer.cb end
+            end
+            assert(settleCb ~= nil, "expected settle timer after bounce")
+            e.state.now = start + 3600
+            settleCb()
+            eq(#updates, 6, tostring(errorFirst))
+            eq(updates[6].bestCopper, 500000, tostring(errorFirst))
+            eq(updates[6].bestEnd, start + 3600, tostring(errorFirst))
+            eq(next(n.Diagnostics), nil, tostring(errorFirst))
+        end
+
+        -- Walking in without pulling and leaving, or logging out inside without pulling.
+        for _, stayInside in ipairs({ false, true }) do
+            local e2, n2 = ready()
+            local s2 = e2.state.now
+            for i = 1, 3 do
+                if i > 1 then reset(e2, 30) end
+                zone(e2, 209)
+                money(e2, 12)
+                leave(e2, 400)
+            end
+            reset(e2, 30)
+            zone(e2, 209)
+            if not stayInside then leave(e2, 20) end
+            e2.FireEvent("PLAYER_LOGOUT")
+            local later = boot({ playerGUID = "Player-1-A", savedDB = n2.db, skipWorld = true, now = s2 + 9000 })
+            if stayInside then zone(later, 209) end
+            later.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+            local _, _, initial = bind(later)
+            eq(initial.bestCopper, 360000, tostring(stayInside))
+            eq(initial.bestEnd, s2 + 3600, tostring(stayInside))
+        end
+
+        -- Aborted <30s pull after 4 runs does not block or erase the completed hour.
+        local e3, _, u3 = ready()
+        local s3 = e3.state.now
+        for i = 1, 4 do
+            if i > 1 then reset(e3, 30) end
+            zone(e3, 209)
+            money(e3, 15)
+            leave(e3, 400)
+        end
+        reset(e3, 30)
+        zone(e3, 209)
+        money(e3, 2)
+        leave(e3, 20)
+        eq(#u3, 4)
+        e3.state.now = s3 + 3700
+        reset(e3, 5)
+        zone(e3, 209)
+        money(e3, 5)
+        leave(e3, 400)
+        eq(u3[5].bestCopper, 600000)
+        eq(u3[5].bestEnd, s3 + 3600)
+    end)
+
+    test("Mine keeps Run 5 and the sliding hour intact through a 2-account offline reset past minute 60", function()
+        local function setupGroup(env)
+            env.state.inGroup = true
+            env.state.isLeader = false
+            env.state.partyUnits.party1 = { name = "Leader", realm = "Two", guid = "Player-1-BEEF", isLeader = true }
+            env.UnitIsConnected = function() return true end
+            env.UnitPosition = function(unit)
+                if unit == "party1" then return 1, 1, 0, 1 end
+                return nil, nil, nil, 209
+            end
+        end
+        local e, n = ready()
+        local start = e.state.now
+        setupGroup(e)
+        for i = 1, 4 do
+            if i > 1 then reset(e, 30) end
+            zone(e, 209)
+            e.state.now = e.state.now + 60
+            money(e, 15)
+            leave(e, 400)
+        end
+        reset(e, 30)
+        zone(e, 209)
+        e.state.now = e.state.now + 60
+        money(e, 25)
+        e.state.now = e.state.now + 360
+        e.FireEvent("PLAYER_LOGOUT")
+        local main, mns = boot({ playerGUID = "Player-1-A", savedDB = n.db, skipWorld = true, locale = "deDE", now = start + 3610 })
+        setupGroup(main)
+        zone(main, 209)
+        main.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+        local updates = bind(main)
+        -- Advance watchLate ticks so the reset question opens, then confirm a fresh copy.
+        for _ = 1, 6 do
+            main.state.now = main.state.now + 1
+            local pending = main.state.timers
+            main.state.timers = {}
+            for _, timer in ipairs(pending) do
+                if timer.delay <= 2 then timer.cb() else main.state.timers[#main.state.timers + 1] = timer end
+            end
+        end
+        assert(mns.Lockouts.LateReset() ~= nil, "expected late reset question")
+        mns.Lockouts.AnswerLateReset(true)
+        eq(updates[#updates].runs, 5)
+        eq(updates[#updates].bestCopper, 850000)
+        eq(updates[#updates].bestEnd, start + 3600)
+        -- Run 6 slides across Runs 2-6 (45g + 25g + 20g = 90g).
+        main.state.now = main.state.now + 60
+        money(main, 20)
+        leave(main, 400)
+        eq(updates[#updates].runs, 6)
+        eq(updates[#updates].bestCopper, 900000)
+    end)
+
+    test("Mine settles a legacy 1.14.2 window once without a 1-second loop and holds login settlement for cold prices", function()
+        -- Legacy 1.14.2 window settled while coins still remain must not reschedule every second.
+        local base = 1798500000
+        local legacy = {
+            mine = {
+                ["Player-1-A"] = {
+                    scope = "guild",
+                    guilds = {
+                        guild = {
+                            rev = 5, copper = 580000, seconds = 2400, runs = 5, pending = 0, waiting = {},
+                            window = { first = base + 3600, stop = base + 2400, coins = { [base + 1000] = 580000 }, missing = {} },
+                        },
+                    },
+                },
+            },
+        }
+        local e, n = boot({ playerGUID = "Player-1-A", savedDB = legacy, locale = "deDE", now = base + 3600 })
+        local beforeTimers = #e.state.timers
+        local _, _, initial = bind(e)
+        eq(initial.bestCopper, 580000)
+        eq(initial.bestEnd, base + 3600)
+        eq(#e.state.timers, beforeTimers)
+        eq(n.MineHour.NextDue(n.db.mine["Player-1-A"].guilds.guild.window), nil)
+
+        -- Cold vendor price arriving even 20 seconds after next-day login still counts.
+        local e2, n2 = ready()
+        local s2 = e2.state.now
+        zone(e2, 209)
+        price(e2, nil)
+        money(e2, 10)
+        e2.state.now = s2 + 100
+        drop(e2)
+        leave(e2, 500)
+        e2.FireEvent("PLAYER_LOGOUT")
+        local nextDay, nextNS = boot({ playerGUID = "Player-1-A", savedDB = n2.db, locale = "deDE", now = s2 + 86400 })
+        local updates, _, init2 = bind(nextDay)
+        eq(init2.bestCopper, nil)
+        nextDay.state.now = s2 + 86420
+        price(nextDay, 20000)
+        nextDay.FireEvent("ITEM_DATA_LOAD_RESULT", 9001, true)
+        eq(#updates, 1)
+        eq(updates[1].copper, 120000)
+        eq(updates[1].bestCopper, 120000)
+        eq(updates[1].bestEnd, s2 + 3600)
+        eq(nextNS.db.mine["Player-1-A"].guilds.guild.window, nil)
+
+        -- Timer firing during a non-ZF loading screen retries and settles once the map resolves.
+        local e3, n3, u3 = ready()
+        local s3 = e3.state.now
+        zone(e3, 209)
+        money(e3, 15)
+        leave(e3, 600)
+        local settleCb = e3.state.timers[#e3.state.timers].cb
+        e3.state.now = s3 + 3600
+        n3.Tracker.HoldMapActivity(true)
+        settleCb()
+        eq(#u3, 1)
+        n3.Tracker.ResolveMap()
+        eq(#u3, 2)
+        eq(u3[2].bestCopper, 150000)
+        eq(u3[2].bestEnd, s3 + 3600)
+    end)
+
+    test("Mine keeps continued partial pulls, legacy orphans, early post-login pulls and exit-second drops", function()
+        -- Continued <30s partial pull spanning minute 60 keeps the sliding hour intact.
+        local e, n, updates = ready()
+        local start = e.state.now
+        zone(e, 209)
+        e.state.now = start + 120
+        money(e, 5)
+        leave(e, 480)
+        reset(e, 2910)
+        zone(e, 209)
+        money(e, 2)
+        leave(e, 10)
+        local settleCb
+        for _, timer in ipairs(e.state.timers) do
+            if timer.delay == start + 3600 - e.state.now then settleCb = timer.cb end
+        end
+        assert(settleCb ~= nil, "expected settle timer during partial exit")
+        e.state.now = start + 3600
+        settleCb()
+        eq(updates[#updates].bestCopper, 50000)
+        e.state.now = start + 3610
+        zone(e, 209)
+        e.state.now = start + 3620
+        money(e, 6)
+        leave(e, 40)
+        eq(updates[#updates].bestCopper, 130000)
+        -- Withdrawing that continued visit must never leave bestCopper above total copper.
+        zone(e, 209)
+        n.Tracker.PauseSession()
+        money(e, 1)
+        n.Tracker.StartSession()
+        leave(e, 60)
+        eq(updates[#updates].copper, 50000)
+        eq(updates[#updates].bestCopper, 50000)
+
+        -- Waiting idle inside a fresh ZF copy before minute 60 still settles at minute 60.
+        local eIdle, _, uIdle = ready()
+        local sIdle = eIdle.state.now
+        zone(eIdle, 209)
+        money(eIdle, 10)
+        leave(eIdle, 600)
+        reset(eIdle, 2400)
+        zone(eIdle, 209)
+        local idleCb
+        for _, timer in ipairs(eIdle.state.timers) do
+            if timer.delay == sIdle + 3600 - eIdle.state.now then idleCb = timer.cb end
+        end
+        assert(idleCb ~= nil, "expected settle timer while waiting idle inside ZF")
+        eIdle.state.now = sIdle + 3600
+        idleCb()
+        eq(#uIdle, 2)
+        eq(uIdle[2].bestCopper, 100000)
+        eq(uIdle[2].bestEnd, sIdle + 3600)
+
+        -- Legacy 1.14.2 orphaned open visit (bounced 6th entry with open.left and no active run).
+        local base = 1798500000
+        local legacyOrphan = {
+            mine = {
+                ["Player-1-A"] = {
+                    scope = "guild",
+                    guilds = {
+                        guild = {
+                            rev = 5, copper = 500000, seconds = 2000, runs = 5, pending = 0, waiting = {},
+                            open = { visit = 6, started = base + 2050, left = base + 2052, coins = {}, waiting = {} },
+                            window = { first = base + 3600, stop = base + 2000, coins = { [base + 100] = 500000 }, missing = {} },
+                        },
+                    },
+                },
+            },
+        }
+        local e2 = boot({ playerGUID = "Player-1-A", savedDB = legacyOrphan, locale = "deDE", now = base + 86400 })
+        local _, _, init2 = bind(e2)
+        eq(init2.bestCopper, 500000)
+        eq(init2.bestEnd, base + 3600)
+
+        -- Pull right after login in ZF before Guild Tools binds still preserves an already-due hour.
+        local e3, n3 = ready()
+        local s3 = e3.state.now
+        zone(e3, 209)
+        money(e3, 50)
+        leave(e3, 1800)
+        reset(e3, 10)
+        e3.FireEvent("PLAYER_LOGOUT")
+        local relog = boot({ playerGUID = "Player-1-A", savedDB = n3.db, skipWorld = true, locale = "deDE", now = s3 + 3700 })
+        zone(relog, 209)
+        relog.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+        relog.FireEvent("PLAYER_REGEN_DISABLED")
+        local _, _, init3 = bind(relog)
+        eq(init3.bestCopper, 500000)
+        eq(init3.bestEnd, s3 + 3600)
+
+        -- A drop in the exact same server second as exit still counts one second later.
+        local e4, _, u4 = ready()
+        local s4 = e4.state.now
+        zone(e4, 209)
+        money(e4, 5)
+        e4.state.now = s4 + 3600
+        money(e4, 8)
+        leave(e4, 0)
+        eq(u4[1].bestCopper, 50000)
+        local nextCb = e4.state.timers[#e4.state.timers].cb
+        e4.state.now = s4 + 3601
+        nextCb()
+        eq(u4[2].bestCopper, 80000)
+        eq(u4[2].bestEnd, s4 + 3601)
     end)
 end
