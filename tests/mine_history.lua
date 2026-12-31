@@ -101,4 +101,30 @@ return function(test, eq, boot)
             eq(first.runs, 0, mode)
         end
     end)
+
+    test("Archive is scoped to the verified owner, rolls back a bounce and respects history removal", function()
+        local e, n = boot({ playerGUID = "Player-1-A" })
+        local other = run(n, 1)
+        other.owner = "Player-1-B"
+        n.MineHistory.Archive(other)
+        local rejected = run(n, 2)
+        rejected.missedActivity = true
+        n.MineHistory.Archive(rejected)
+        local row = run(n, 3)
+        local held = n.MineHistory.Archive(row)
+        n.MineHistory.Restore(row, held)
+        n.db.runHistory = { row }
+        local stop, first = e.HIVEFarmAPI.v1.SubscribeZF("one", function() end, true)
+        eq(first.runs, 1)
+        eq(first.copper, 1000000)
+        eq(n.db.zfArchive[other.owner].runs, 1)
+        stop(true)
+        n.MineHistory.Archive(run(n, 4))
+        eq(n.db.zfArchive[n.CharKey()], nil)
+        n.Tracker.ClearRunHistory()
+        eq(n.db.zfArchive, nil)
+        n.MineHistory.Archive(other)
+        n.Tracker.ResetLifetime()
+        eq(n.db.zfArchive, nil)
+    end)
 end

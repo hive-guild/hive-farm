@@ -350,7 +350,8 @@ function Tracker.FinishRun(now, forceIfActivity)
     table.insert(ns.db.runHistory, 1, hist)
     while #ns.db.runHistory > MAX_RUN_HISTORY do
         local evicted = table.remove(ns.db.runHistory)
-        if quiet then quiet.evicted = evicted end
+        local archived = ns.MineHistory.Archive(evicted)
+        if quiet then quiet.evicted, quiet.archived = evicted, archived end
     end
 
     state.perf.bestDirty = true
@@ -513,6 +514,7 @@ end
 function Tracker.ClearRunHistory()
     if not ns.db then ns.InitDB() end
     ns.db.runHistory = {}
+    ns.db.zfArchive = nil
     for _, slot in ipairs(ns.db.lockouts) do slot.partial = nil end
     state.perf.histDirty = true
     state.emitTrackerUpdated()

@@ -247,7 +247,10 @@ function Review.RestoreTime(exit, session)
         ns.Routes.RestoreTime(hist, prior, exit)
         if prior.partial then
             Review.Withdraw(hist, index)
-            if exit.evicted then tinsert(ns.db.runHistory, exit.evicted) end
+            if exit.evicted then
+                ns.MineHistory.Restore(exit.evicted, exit.archived)
+                tinsert(ns.db.runHistory, exit.evicted)
+            end
             local zone = ns.db.lifetime.zones["inst:" .. hist.key]
             if exit.tail and zone and zone.samples and #zone.samples == SAMPLE - 1 then
                 zone.samples[SAMPLE] = exit.tail

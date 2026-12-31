@@ -38,6 +38,78 @@ return function(test, eq, boot)
         return e, n, updates, stop, initial
     end
 
+    test("Mine first sync keeps 27 verified visits after the shared history rolls over", function()
+        local e, n = boot({ playerGUID = "Player-1-A", locale = "deDE" })
+        n.Tracker.StartSession()
+        for i = 1, 27 do
+            if i > 1 then reset(e, 60) end
+            zone(e, 209)
+            money(e, i <= 9 and 19 or 18)
+            leave(e, 900)
+        end
+        eq(#n.db.runHistory, 20)
+        local _, stop, first = bind(e, "guild", true)
+        eq(first.runs, 27)
+        eq(first.copper, 4950000)
+        eq(first.seconds, 24300)
+        eq(first.bestCopper, nil)
+        stop(true)
+        reset(e)
+        zone(e, 209)
+        money(e, 32)
+        leave(e, 300)
+        local _, _, again = bind(e, "guild", true)
+        eq(again.runs, 27)
+        eq(again.copper, first.copper)
+        local _, _, other = bind(e, "other", true)
+        eq(other.runs, 0)
+    end)
+
+    test("Mine can bind inside the first door before the pull and read back a missed update", function()
+        local e, n = boot({ playerGUID = "Player-1-A", locale = "deDE" })
+        n.Tracker.StartSession()
+        zone(e, 209)
+        e.state.now = e.state.now + 5
+        local stop, initial, read = e.HIVEFarmAPI.v1.SubscribeZF("guild", function() error("offline") end, true)
+        eq(initial.runs, 0)
+        money(e, 15)
+        leave(e, 715)
+        local latest = read()
+        eq(latest.runs, 1)
+        eq(latest.copper, 150000)
+        eq(latest.seconds, 720)
+        latest.copper = 0
+        eq(read().copper, 150000)
+        local _, _, replaced = e.HIVEFarmAPI.v1.SubscribeZF("guild", function() end)
+        eq(read(), nil)
+        stop(true)
+        eq(replaced().runs, 1)
+        local cancel, _, current = e.HIVEFarmAPI.v1.SubscribeZF("guild", function() end)
+        cancel(true)
+        eq(current(), nil)
+    end)
+
+    test("the ZF spot tooltip separates the character's shared runs from account totals", function()
+        for _, locale in ipairs({ "enUS", "deDE", "koKR" }) do
+            local e, n = boot({ playerGUID = "Player-1-A", locale = locale })
+            n.Tracker.StartSession()
+            local stop = e.HIVEFarmAPI.v1.SubscribeZF("guild", function() end, false,
+                { runs = 12, copper = 1829828, seconds = 11094, bestCopper = 130454, bestEnd = n.Now() })
+            n.db.lifetime.zones = { ["inst:209"] = { isInstance = true, name = "Zul'Farrak", runs = 27,
+                elapsed = 25826, rawCopper = 4950000 } }
+            n.Window.Show("stats")
+            local row
+            for _, f in ipairs(e.state.frames) do if f.sortSeg and f.rows then row = f.rows[1] end end
+            row:ShowDetails()
+            local tip = table.concat(e.GameTooltip.lines, " ")
+            assert(tip:find("Die Mine", 1, true) and tip:find(n.L.STATS_RUNS_FMT:format(12), 1, true), tip)
+            assert(tip:find("182g 98s", 1, true) and tip:find("59g 37s" .. n.L.GPH_UNIT_SHORT, 1, true), tip)
+            stop(true)
+            row:ShowDetails()
+            assert(not table.concat(e.GameTooltip.lines, " "):find("Die Mine", 1, true))
+        end
+    end)
+
     test("Mine is optional, waits for the next visit, and isolates the subscription and snapshot", function()
         local e, n = boot({ playerGUID = "Player-1-A", locale = "deDE" })
         n.Tracker.StartSession()

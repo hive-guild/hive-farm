@@ -71,7 +71,11 @@ HIVE Farm follows your WoW client language (English, German or Korean) and falls
 
 ## Optional Zul'Farrak standings
 
-With HIVE Guild Tools installed, you can share your Zul'Farrak gold, time, runs and best full hour with your guild, or toggle sharing per character under **Guild → Rankings → Die Mine** (your item list stays local). The first sync checks the last 20 saved runs for complete Zul'Farrak runs from this character, and new runs count coins and vendor prices regardless of auction settings. Unresolved drops with missing vendor prices or open group rolls stay out of hour records until confirmed.
+With HIVE Guild Tools, use **Guild → Rankings → Die Mine** to turn sharing on or off for this character and guild. Hover over Zul'Farrak in Farm's spot list to see your shared runs, gold and average rate. The spot list itself covers the whole account.
+
+**Gold/h** divides the coins and vendor value from shared runs by the total time spent in those runs. You’ll see the rate after one minute of measured time. Waiting between runs, auction prices and expenses do not affect it. Pending rolls and missing vendor prices can change the total when they resolve. Your item list stays local.
+
+The first sync imports complete runs that Farm can attribute to this character. As of 1.15.1, Farm also keeps their totals when they leave the 20 most recent runs. Older runs already lost from that history cannot be recovered. Runs made while sharing is off stay private.
 
 ## Commands
 

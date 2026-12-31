@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.15.1
+
+### English
+
+- Hover over Zul'Farrak in **Stats** to see the runs, gold and average gold per hour you share with your guild in **Die Mine**.
+- Starting with this update, complete Zul'Farrak runs still count on first sync even after they leave your 20 most recent runs.
+- Guild Tools can pick up a run if your guild roster loads after you enter but before your first pull.
+
+### Deutsch
+
+- Im Tooltip von Zul’Farrak unter **Statistik** siehst du, wie viele Runs, Gold und Gold pro Stunde für dich in **Die Mine** zählen.
+- Ab diesem Update zählen beim ersten Teilen auch vollständige ZF-Runs, die aus den letzten 20 Runs herausfallen.
+- Lädt die Gildenliste erst nach dem Betreten von Zul’Farrak, zählt der erste Run mit, solange sie vor dem ersten Pull da ist.
+
+### 한국어
+
+- **통계**에서 줄파락에 마우스를 올리면 **Die Mine**을 통해 길드에 공유하는 회차 수, 골드, 시간당 평균 골드를 확인할 수 있습니다.
+- 이번 업데이트부터는 처음 공유할 때 최근 20회 기록에서 밀려난 줄파락 완료 기록도 합산됩니다.
+- 줄파락에 입장한 뒤에 길드 명단이 불러와져도 첫 전투 전에 로딩이 끝나면 첫 회차부터 집계됩니다.
+
 ## 1.15.0
 
 ### English

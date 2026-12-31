@@ -15,6 +15,10 @@ local function snapshot()
     }
 end
 
+function Mine.Shared()
+    if listener and book.runs > 0 then return snapshot() end
+end
+
 local function changed()
     book.rev = book.rev + 1
     if listener then pcall(listener, snapshot()) end
@@ -624,7 +628,15 @@ local function subscribe(scope, callback, restart, baseline)
             restore(baseline)
         elseif restart == true and not next(character.guilds) then
             ns.MineHistory.Seed(book, owner)
+            -- The roster can arrive just after the very first entrance.
+            -- A clean, unused door is still a fully observable visit.
+            local run = db.run
+            if run and run.instanceID == ZF and run.owner == owner and run.visit and not run.hadActivity
+                and not run.continuation and not run.corpsePaused and not run.apart and not ns.Tracker.PendingVisit() then
+                candidate = { run = run, at = run.resumedAt or ns.Now() }
+            end
         end
+        if db.zfArchive then db.zfArchive[owner] = nil end
         character.guilds[scope] = book
     end
     listener = nil
@@ -673,7 +685,10 @@ local function subscribe(scope, callback, restart, baseline)
             binding, consent, book, character.scope = nil, nil, nil, nil
         end
     end
-    return stop, snapshot()
+    local function read()
+        if binding == token and listener then return snapshot() end
+    end
+    return stop, snapshot(), read
 end
 
 ns.On("LOGIN_DATA", function()

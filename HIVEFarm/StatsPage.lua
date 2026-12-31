@@ -462,6 +462,16 @@ function Window.Pages.stats(parent)
                             z.runs == 1 and L.STATS_RUN_ONE or L.STATS_RUNS_FMT:format(z.runs), C.text2, C.text)
                     end
                 end
+                local shared = z.key == "inst:209" and ns.Mine.Shared()
+                if shared then
+                    local runs = shared.runs == 1 and L.STATS_RUN_ONE or L.STATS_RUNS_FMT:format(shared.runs)
+                    local value = ns.FormatGold(shared.copper)
+                    if shared.seconds >= 60 then
+                        value = value .. " · " .. ns.FormatGold(shared.copper * 3600 / shared.seconds) .. L.GPH_UNIT_SHORT
+                    end
+                    UI.TipSpacer(tip)
+                    UI.TipRow(tip, "Die Mine · " .. runs, value, C.text2, C.gold)
+                end
                 UI.TipSpacer(tip)
                 if z.isInstance then UI.TipHint(tip, L.TIP_KEY_LCLICK, L.ROUTE_COMPARE) end
                 UI.TipHint(tip, L.TIP_KEY_RCLICK, L.TIP_ACT_REMOVE_SPOT)

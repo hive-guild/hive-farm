@@ -334,6 +334,7 @@ local function flushRunningSessionForTrim(s, now)
 end
 
 local function detachRunStats(zoneKey)
+    if not zoneKey or zoneKey == "inst:209" then ns.db.zfArchive = nil end
     local function detach(r)
         if type(r) == "table" and (not zoneKey or (r.key and "inst:" .. r.key == zoneKey)) then r.excludedFromStats = true end
     end
