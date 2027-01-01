@@ -1,7 +1,6 @@
 local _, ns = ...
 local BA, ID = ns.BagActions, ns.LootIdentity
 local merchant, candidates = BA.Merchant, BA.Candidates
-local opt = {}
 local MAX_SELL_BATCH = 12
 local MERCHANT_ICON_FALLBACK = "Interface\\Icons\\INV_Misc_Coin_01"
 merchant.open = false
@@ -772,8 +771,8 @@ local function movedFromOffer(item)
     return ns.PlainNum(bag) and ns.PlainNum(slot) and (bag ~= item.bag or slot ~= item.slot)
 end
 
--- An unrelated bag event can precede the server's first response. A
--- confirmed move or a lock and release of this stack retires that click.
+-- A move invalidates the offer. An unlock can arrive before the bag
+-- change, so keep watching the original stack through the receipt window.
 local function saleRejected(item)
     local guid = ID.GUID(item.bag, item.slot)
     if not guid then
@@ -785,7 +784,7 @@ local function saleRejected(item)
     if not ok or not ID.Readable(info) then return false end
     if info.itemID ~= item.id or info.stackCount ~= item.stackCount then return true end
     if info.isLocked then item.sawLock = true
-    elseif item.sawLock then return true end
+    elseif item.sawLock and not saleTimer then return true end
 end
 
 -- The cost comparison needs the identities of outstanding stacks.
@@ -793,7 +792,7 @@ function BA.GetPendingSales()
     return merchant.awaitingSale
 end
 
--- A click that sells nothing says why, instead of leaving the offer standing there as if nothing had happened.
+-- Explain a blocked click. A missing receipt is not a confirmed failure.
 local function sayUnsold(reason)
     ns.Print(ns.L["MERCHANT_UNSOLD_" .. reason])
     return 0, 0
@@ -806,7 +805,6 @@ function merchant.settleSales(recovery, newBatch)
         item.departed = ID.Consumed(item, item.stackCount)
         if item.departed then
             due = due + item.totalValue
-            opt.clickSold = true
         elseif saleRejected(item) or (recovery and not item.sawLock) then
             merchant.awaitingSale[guid] = nil
         end
@@ -832,8 +830,6 @@ function merchant.settleSales(recovery, newBatch)
     end
     if not next(merchant.awaitingSale) then
         merchant.awaitingSale, saleBalance, saleTimer = nil, nil, nil
-        -- Only when the whole click is through: one stack can go long before the next one is refused.
-        if not opt.clickSold and merchant.open then sayUnsold("SERVER") end
     elseif not saleTimer and not recovery and (newBatch or (due > 0 and not paid)) then
         -- A locked stack can outlive the merchant. Only time out an
         -- unanswered click or a departure that never got paid.
@@ -958,7 +954,6 @@ function BA.SellBatch(pressedOffer, pressedCount)
     local sold, soldValue = 0, 0
     if submitted then
         merchant.awaitingSale, saleClosed, saleBalance = submitted, not merchant.open, balance
-        opt.clickSold = nil
         sold, soldValue = merchant.settleSales(false, true)
     elseif limit > 0 then
         sayUnsold("CHANGED")

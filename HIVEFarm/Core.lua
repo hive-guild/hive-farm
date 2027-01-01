@@ -4,7 +4,7 @@ local ADDON_NAME, ns = ...
 
 ns.NAME = ADDON_NAME or "HIVEFarm"
 ns.TITLE = "HIVE Farm"
-ns.VERSION = "1.15.1"
+ns.VERSION = "1.16.0"
 ns.FOREVER_CAP = 5
 ns.LOCKOUT_WINDOW = 3600
 ns.DEFAULT_MIN_PROFIT_PCT = 5
@@ -385,6 +385,9 @@ local DEFAULTS = {
         showBagActions = true,
         dropAlert = true,
         dropAlertGold = 20,
+        rareAlert = true,
+        rareTone = "chime",
+        rareVolume = "normal",
         font = "",
         showLootTicker = true,
         lootSort = "value",      -- "value" | "latest"
@@ -572,6 +575,9 @@ function ns.InitDB()
     HIVEFarmDB.hud.bgAlpha = max(0.0, math.min(1.0, tonumber(HIVEFarmDB.hud.bgAlpha) or 0.90))
     local dg = tonumber(HIVEFarmDB.hud.dropAlertGold) or 20
     HIVEFarmDB.hud.dropAlertGold = max(1, math.min(10000, floor(dg + 0.5)))
+    local hud = HIVEFarmDB.hud
+    if not ns.Media.RARE_SOUNDS[hud.rareTone] then hud.rareTone = "chime" end
+    if hud.rareVolume ~= "soft" and hud.rareVolume ~= "off" then hud.rareVolume = "normal" end
     if type(HIVEFarmDB.hud.font) ~= "string" or #HIVEFarmDB.hud.font > 128 then
         HIVEFarmDB.hud.font = ""
     end

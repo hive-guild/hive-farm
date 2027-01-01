@@ -50,6 +50,13 @@ Media.GLYPHS = BASE .. "Shapes\\glyphs"
 Media.SHEEN = BASE .. "Shapes\\sheen"
 Media.CIRCLE = BASE .. "Shapes\\circle"
 Media.RING = BASE .. "Shapes\\ring"
+Media.SLOT_SOUND = BASE .. "Sounds\\SlotReady.ogg"
+
+Media.RARE_SOUNDS = {
+    chime = { soft = BASE .. "Sounds\\Chime1Soft.ogg", normal = BASE .. "Sounds\\Chime1Normal.ogg" },
+    double = { soft = BASE .. "Sounds\\NudgeSoft.ogg", normal = BASE .. "Sounds\\NudgeNormal.ogg" },
+    tick = { soft = BASE .. "Sounds\\TickSoft.ogg", normal = BASE .. "Sounds\\TickNormal.ogg" },
+}
 
 -- Full-color WoW Classic/Forever fallback icons for inventory action buttons (never TRILINEAR)
 Media.ICON_MERCHANT = "Interface\\Icons\\INV_Misc_Coin_01"
@@ -133,6 +140,8 @@ end
 -- filtered away. Same order and same walk as locate() in tools/pixel_icons.py.
 local SHEET, FIRST, LAST = 512, 6, 23
 local glyphIndex, shelf = {}, {}
+-- Additional symbols use the spare strip below the original shelves.
+local strip = { bell = 0, volume = SHEET / 2 }
 do
     local names = { "bag", "chart", "check", "chevron-down", "chevron-right", "chevron-up", "clear", "close", "coins",
         "collapse", "disenchant", "dungeon", "expand", "gear", "grip", "layout", "lock", "micro", "open",
@@ -160,12 +169,18 @@ function Media.FitIcon(tex)
     local px = math.floor(width / unit + 0.5)
     if tex._farmFit == px and tex._farmFitName == name and tex._farmUnit == unit and (kept or not tex._farmSet) then return end
     tex._farmFit, tex._farmFitName, tex._farmUnit = px, name, unit
-    local index = glyphIndex[name]
-    if index and px >= (name == "disc" and FIRST or 10) and px <= LAST then
+    local index, offset = glyphIndex[name], strip[name]
+    if (index or offset) and px >= (name == "disc" and FIRST or 10) and px <= LAST then
         local ok, applied = pcall(tex.SetTexture, tex, Media.GLYPHS, nil, nil, "LINEAR")
         if ok and applied ~= false then
-            local cols = math.floor(SHEET / (px + 1))
-            local x, y = index % cols * (px + 1), shelf[px] + math.floor(index / cols) * (px + 1)
+            local x, y
+            if offset then
+                -- The 10px through 23px drawings each have a one-pixel gutter.
+                x, y = offset + (px - 10) * (px + 11) / 2, SHEET - LAST - 1
+            else
+                local cols = math.floor(SHEET / (px + 1))
+                x, y = index % cols * (px + 1), shelf[px] + math.floor(index / cols) * (px + 1)
+            end
             local left, right = x / SHEET, (x + px) / SHEET
             if tex._farmMirror then left, right = right, left end
             tex:SetTexCoord(left, right, y / SHEET, (y + px) / SHEET)

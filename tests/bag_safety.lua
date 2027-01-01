@@ -1563,7 +1563,57 @@ return function(test, eq, boot)
         eq(next(n.db.pendingVendor[n.CharKey()]), nil)
     end)
 
-    test("A click at the merchant that sells nothing says why, and one that sells stays quiet", function()
+    test("A delayed Zul'Farrak sale survives early unlocks and repeated unconfirmed clicks", function()
+        local e, n, b = setup(false)
+        n.Tracker.StartSession()
+        -- Seven soulbound weapons, including two copies of The Chief's Enforcer.
+        -- The offer shows 21g 18s. Copper is hidden, so use sample remainders.
+        local ids = { 274654, 11086, 9639, 9478, 18082, 9477, 9477 }
+        local prices = { 26950, 28050, 28050, 28050, 30650, 35040, 35040 }
+        for i, id in ipairs(ids) do
+            local l = ("|cnIQ3:|Hitem:%d::::::::60:::::::|h[Weapon]|h|r"):format(id)
+            e.state.items[id] = { id = id, name = "Weapon", link = l, quality = 3,
+                icon = 132535, sellPrice = prices[i], bindType = 1, classID = 2 }
+            b[i] = { itemID = id, stackCount = 1, hyperlink = l, isBound = true }
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(l))
+        end
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        e.FireEvent("MERCHANT_SHOW")
+        local btn, sell, from = e.HIVEFarmMerchantSellBtn, e.C_Container.UseContainerItem, #e.state.chat
+        local calls = 0
+        e.C_Container.UseContainerItem = function() calls = calls + 1 end
+        for attempt = 1, 3 do
+            eq(btn.count:GetText(), "7×")
+            eq(btn.value:GetText(), "+21g 18s")
+            local first = #e.state.timers + 1
+            btn:Click()
+            eq(calls, attempt * 7)
+            for slot = 1, 7 do
+                e.FireEvent("ITEM_LOCKED", 0, slot)
+                e.FireEvent("ITEM_UNLOCKED", 0, slot)
+            end
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            if attempt < 3 then
+                for i = first, #e.state.timers do
+                    local t = e.state.timers[i]
+                    if t.delay == n.VendorReceipts.WINDOW then t.cb() end
+                end
+            end
+        end
+        eq(#e.state.chat, from, "an unlock or timeout cannot prove that nothing sold")
+        eq(n.Tracker.GetStats().salesCopper, 0)
+        btn:Click()
+        eq(calls, 21, "still waiting for the bag change")
+        for slot = 1, 7 do sell(0, slot) end
+        e.FireEvent("PLAYER_MONEY")
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        e.FireEvent("MERCHANT_UPDATE")
+        eq(btn.value:GetText(), "7 sold")
+        eq(n.Tracker.GetStats().salesCopper, 211830, "one payment across both sale observers")
+        eq(#e.state.chat, from)
+    end)
+
+    test("Blocked merchant clicks explain the cause, unanswered clicks quietly restore the offer", function()
         local e, n, b = setup(true)
         n.Tracker.StartSession()
         b[1] = gear()
@@ -1591,7 +1641,7 @@ return function(test, eq, boot)
         e.FireEvent("MAIL_SHOW")
         click("WINDOW")
         e.FireEvent("MAIL_CLOSED")
-        -- The server drops sales past its limit: no lock, no payment, the stack just stays
+        -- No lock, no payment, the stack just stays.
         local use = e.C_Container.UseContainerItem
         e.C_Container.UseContainerItem = function() end
         local timers = #e.state.timers
@@ -1601,18 +1651,8 @@ return function(test, eq, boot)
         for i = timers + 1, #e.state.timers do
             if e.state.timers[i].delay == n.VendorReceipts.WINDOW then e.state.timers[i].cb() end
         end
-        eq(#e.state.chat, said + 1)
-        assert(e.state.chat[said + 1]:find(L.MERCHANT_UNSOLD_SERVER, 1, true))
+        eq(#e.state.chat, said)
         eq(#n.BagActions.GetMerchantQueue(), 1, "and the offer is back")
-        -- Locked and let go again without a sale, before the time is up
-        click()
-        e.FireEvent("ITEM_LOCKED", 0, 1)
-        e.FireEvent("ITEM_UNLOCKED", 0, 1)
-        said = #e.state.chat
-        for _ = 1, 3 do e.FireEvent("BAG_UPDATE_DELAYED") end
-        eq(n.BagActions.GetPendingSales(), nil)
-        eq(#e.state.chat, said + 1, "once for the click, not for every event")
-        assert(e.state.chat[said + 1]:find(L.MERCHANT_UNSOLD_SERVER, 1, true))
         e.C_Container.UseContainerItem = use
         click()
         eq(#e.state.soldItems, 1)
@@ -1644,9 +1684,7 @@ return function(test, eq, boot)
             for i = timers + 1, #e.state.timers do e.state.timers[i].cb() end
             eq(#e.state.soldItems, 1, how)
             eq(n.BagActions.GetPendingSales(), nil, how)
-            for i = from + 1, #e.state.chat do
-                assert(not e.state.chat[i]:find(n.L.MERCHANT_UNSOLD_SERVER, 1, true), how)
-            end
+            eq(#e.state.chat, from, how)
         end
     end)
 
@@ -2486,8 +2524,10 @@ return function(test, eq, boot)
                 b[1].isLocked = false
                 e.FireEvent("ITEM_UNLOCKED", 0, 1)
                 for _, t in ipairs(e.state.timers) do if t.delay == 0 then t.cb() end end
-            elseif when == "timeout" then
-                for _, t in ipairs(e.state.timers) do if t.delay == 1.5 then t.cb() end end
+                eq(btn._disabled, true, "an unlock alone cannot release the offer")
+            end
+            if when == "timeout" or when == "rejected" then
+                for _, t in ipairs(e.state.timers) do if t.delay == n.VendorReceipts.WINDOW then t.cb() end end
             else
                 if when == "other" then e.FireEvent("ITEM_UNLOCKED", 0, 1) end
                 b[1] = nil
@@ -2629,6 +2669,8 @@ return function(test, eq, boot)
         e.FireEvent("ITEM_UNLOCKED", 0, 11)
         e.FireEvent("ITEM_UNLOCKED", 0, 12)
         for _, timer in ipairs(e.state.timers) do if timer.delay == 0 then timer.cb() end end
+        eq(button._disabled, true)
+        for _, timer in ipairs(e.state.timers) do if timer.delay == n.VendorReceipts.WINDOW then timer.cb() end end
         eq(button.label:GetText(), n.L.MERCHANT_NEXT)
         eq(button.count:GetText(), "6×", "the two rejected slots return to the offer")
         eq(calls, 12)

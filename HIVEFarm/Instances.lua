@@ -136,3 +136,117 @@ function Instances.ID(name)
 end
 
 Instances.NormalizedName = normalize
+
+-- Exact-name commands for a live rare elite when the client can only draw
+-- its name. These spellings never trigger alerts or locate spawns.
+local locale = GetLocale()
+local function localized(en, de, ko)
+    if locale == "deDE" then return de end
+    if locale == "koKR" then return ko end
+    return en
+end
+
+local rareTargets = {
+    [33] = {
+        [21] = {
+            localized("Gefell", "Gefell", "게펠"),
+            localized("Gemela", "Gemela", "게멜라"),
+        },
+        [22] = {
+            localized("Gefell", "Gefell", "게펠"),
+            localized("Gemela", "Gemela", "게멜라"),
+        },
+        [25] = { localized("Deathsworn Captain", "Todeshöriger Captain", "죽음의 경비대장") },
+    },
+    [34] = {
+        localized("Bruegal Ironknuckle", "Bruegal Eisenfaust", "브루갈 아이언너클"),
+    },
+    [36] = {
+        localized("Miner Johnson", "Minenarbeiter Johnson", "광부 존슨"),
+    },
+    [43] = {
+        localized("Deviate Faerie Dragon", "Deviatfeendrache", "돌연변이 요정용"),
+    },
+    [47] = {
+        localized("Blind Hunter", "Blinder Jäger", "눈먼사냥꾼"),
+        localized("Earthcaller Halmgar", "Erdenrufer Halmgar", "대지의주술사 함가르"),
+    },
+    [90] = {
+        localized("Dark Iron Ambassador", "Botschafter der Dunkeleisenzwerge", "검은무쇠 사절"),
+    },
+    [189] = {
+        localized("Fallen Champion", "Gestürzter Held", "타락한 용사"),
+        localized("Ironspine", "Eisenrücken", "무쇠해골"),
+        localized("Azshir the Sleepless", "Azshir der Schlaflose", "잠들지 않는 아즈쉬르"),
+    },
+    [209] = {
+        localized("Sandarr Dunereaver", "Sandarr der Wüstenräuber", "산다르 듄리버"),
+        localized("Dustwraith", "Karaburan", "더스트레이스"),
+        localized("Zerillis", "Zerillis", "제릴리스"),
+    },
+    [229] = {
+        [56] = { localized("Burning Felguard", "Brennende Teufelswache", "불타는 지옥수호병") },
+        [57] = {
+            localized("Burning Felguard", "Brennende Teufelswache", "불타는 지옥수호병"),
+            localized("Spirestone Butcher", "Metzger der Felsspitzoger", "뾰족바위일족 학살자"),
+        },
+        [58] = {
+            localized("Spirestone Lord Magus", "Maguslord der Felsspitzoger", "뾰족바위일족 마법사장"),
+            localized("Spirestone Battle Lord", "Kampflord der Felsspitzoger", "뾰족바위일족 전투대장"),
+        },
+        [59] = {
+            localized("Bannok Grimaxe", "Bannok Grimmaxt", "반노크 그림액스"),
+            localized("Ghok Bashguud", "Ghok Haudrauf", "고크 배시구드"),
+            localized("Jed Runewatcher", "Jed Runenblick", "제드 룬와처"),
+        },
+        [60] = {
+            localized("Crystal Fang", "Kristallfangzahn", "수정 맹독거미"),
+            localized("Urok Doomhowl", "Urok Schreckensbote", "우로크 둠하울"),
+        },
+    },
+    [230] = {
+        localized("Panzor the Invincible", "Panzor der Unbesiegbare", "무적의 판저"),
+    },
+    [329] = {
+        [57] = { localized("Hearthsinger Forresten", "Herdsinger Forresten", "하스싱어 포레스턴") },
+        [58] = {
+            localized("Skul", "Skul", "스컬"),
+            localized("Timmy the Cruel", "Timmy der Grausame", "잔혹한 티미"),
+        },
+        [60] = { localized("Stonespine", "Steinbuckel", "뾰족바위") },
+    },
+    [349] = {
+        localized("Meshlok the Harvester", "Meshlok der Ernter", "정원사 메슬로크"),
+    },
+    [2959] = {
+        localized("Lyn the Ignored", "Lyn der Ignorierte", "외면받는 린"),
+    },
+    [2970] = {
+        localized("Gill", "Gill", "길"),
+        localized("Umbra", "Umbra", "움브라"),
+        localized("\"Pyromancer\" Braxton", "\"Pyromant\" Braxton", "\"화염술사\" 브랙스턴"),
+    },
+    [2974] = {
+        localized("Mopes", "Miesepeter", "모페스"),
+        localized("Tunnelweb Matriarch", "Tunnelnetzmatriarchin", "땅굴그물 어미"),
+        localized("Moontouched Wanderer", "Mondbestrahlter Wanderer", "달빛에 물든 방랑자"),
+        localized("Gortek the Apprentice", "Gortek der Lehrling", "수습생 고르텍"),
+        localized("Sabella No-Eyes", "Sabella Ohne-Augen", "눈 없는 사벨라"),
+    },
+    [2999] = {
+        localized("Lordaeron Captain", "Hauptmann von Lordaeron", "로데론 부대장"),
+    },
+    [3001] = {
+        localized("King Op", "König Op", "왕 오프"),
+    },
+    [3039] = {
+        localized("Kroog", "Kroog", "크루그"),
+    },
+}
+
+function Instances.RareTargets(id, level)
+    if locale ~= "enUS" and locale ~= "enGB" and locale ~= "deDE" and locale ~= "koKR" then return end
+    local names = rareTargets[id]
+    if not names or names[1] then return names end
+    if ns.PlainNum(level) then return names[level] end
+end

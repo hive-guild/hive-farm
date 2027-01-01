@@ -1,7 +1,6 @@
 local _, ns = ...
 local HUD, UI, C = ns.HUD, ns.UI, ns.UI.COLOR
 local view = HUD.View
-local CAP = view.CAP
 local FRAMELESS_META_COL = view.FRAMELESS_META_COL
 local MICRO_BASE_W = view.MICRO_BASE_W
 local MICRO_MAX_W = view.MICRO_MAX_W
@@ -11,7 +10,6 @@ local clickJunk = view.clickJunk
 local getHudAction = view.getHudAction
 local hideTip = view.hideTip
 local hudCache = view.hudCache
-local makePips = view.makePips
 local measureTextW = UI.TextWidth
 local resetTooltip = view.resetTooltip
 local runTimeClass = view.runTimeClass
@@ -24,7 +22,6 @@ local startRootDrag = view.startRootDrag
 local stopRootDrag = view.stopRootDrag
 local styleResetButton = view.styleResetButton
 local totalText = view.totalText
-local updatePips = view.updatePips
 local wireTip = view.wireTip
 
 local MICRO_DOT_COL = { 0.361, 0.408, 0.478 }
@@ -100,7 +97,7 @@ function view.buildMicro(parent)
     f.swapBtn:SetPoint("RIGHT", f.winBtn, "LEFT", -2, 0)
     wireTip(f.swapBtn, L.MODE_COMPACT, L.TIP_SWAP_TO_MICRO)
 
-    -- Row 2 (only shown in instances / with lockouts or low bags): Run Timer + Low Bags | Pips + x/5 + Reset
+    -- Row 2: Run timer and low bags | marks, count and Reset
     f.row2 = CreateFrame("Frame", nil, f)
     f.row2:SetPoint("TOPLEFT", f.row1, "BOTTOMLEFT", 0, 0)
     f.row2:SetPoint("TOPRIGHT", f.row1, "BOTTOMRIGHT", 0, 0)
@@ -183,9 +180,6 @@ function view.buildMicro(parent)
     f.pipBox:SetScript("OnDragStop", stopRootDrag)
     f.pipBox:SetScript("OnEnter", showLockoutTooltip)
     f.pipBox:SetScript("OnLeave", hideTip)
-    f.pips = makePips(f.pipBox, true, "LEFT", 0, 0)
-    f.lockTxt = UI.Text(f.pipBox, 12, C.text2, "num")
-    f.lockTxt:SetPoint("RIGHT", 0, 0)
 
     -- Dedicated borderless 3px Gold Goal progress bar
     f.goalTrack = CreateFrame("Frame", nil, f)
@@ -256,7 +250,7 @@ local function placeRecord(f, best, fl, left, room)
     return used
 end
 
-function view.layoutMicro(f, stats, run, lockCount, nextFreeIn, now, sameRun, sameCount)
+function view.layoutMicro(f, stats, run, lockCount, nextFreeIn, now, sameRun)
     local cfg = ns.db.hud
     local L = ns.L
     local fl = cfg.frameless and true or false
@@ -418,38 +412,22 @@ function view.layoutMicro(f, stats, run, lockCount, nextFreeIn, now, sameRun, sa
 
         UI.ShowWhen(f.pipBox, showInst)
         local rightW = 8
-        local soloLock = showInst and not showRun and not lowBags
-        if showInst and sameCount and f._resetShown == showReset and f._soloLock == soloLock
-            and (lockCount < CAP or hudCache.lockNextSec == nextFreeIn) then
-            rightW = f._lockWidth
-        elseif showInst then
-            updatePips(f.pips, lockCount, fl)
-            local full = lockCount >= CAP
-            local txt = ns.Lockouts.StartText(lockCount, nextFreeIn, true)
-            if full and not nextFreeIn then
-                txt = ("%d/%d · %s"):format(lockCount, CAP, txt)
+        if showInst then
+            if not f.lockMeta then view.buildLockStatus(f, f.pipBox, true) end
+            view.updateLockStatus(f, lockCount, nextFreeIn, fl)
+            rightW = (showReset and 32 or 8) + f._lockWidth
+            local solo = lockCount >= view.CAP and not showRun and not lowBags
+            if f._resetShown ~= showReset or f._soloLock ~= solo then
+                f._resetShown, f._soloLock = showReset, solo
+                f.pipBox:ClearAllPoints()
+                if solo then
+                    f.pipBox:SetPoint("LEFT", f.row2, "LEFT", 8, 0)
+                elseif showReset then
+                    f.pipBox:SetPoint("RIGHT", f.resetBtn, "LEFT", -6, 0)
+                else
+                    f.pipBox:SetPoint("RIGHT", f.row2, "RIGHT", -8, 0)
+                end
             end
-            f.lockTxt:SetText(txt)
-            local lc = lockCount >= CAP and C.emberRim or (lockCount == CAP - 1 and C.amber or C.text2)
-            f.lockTxt:SetTextColor(lc[1], lc[2], lc[3], 1)
-            local pipW = math.max(80, (full and 0 or CAP * 11 + 4) + measureTextW(f.lockTxt, 22))
-            f.pipBox:SetWidth(pipW)
-            f.pipBox:ClearAllPoints()
-            f.lockTxt:ClearAllPoints()
-            if soloLock and full then
-                f.lockTxt:SetPoint("LEFT", f.pipBox, "LEFT", 0, 0)
-                f.pipBox:SetPoint("LEFT", f.row2, "LEFT", 8, 0)
-                rightW = (showReset and 32 or 8) + pipW
-            elseif showReset then
-                f.lockTxt:SetPoint("RIGHT", f.pipBox, "RIGHT", 0, 0)
-                f.pipBox:SetPoint("RIGHT", f.resetBtn, "LEFT", -6, 0)
-                rightW = 6 + 20 + 6 + pipW
-            else
-                f.lockTxt:SetPoint("RIGHT", f.pipBox, "RIGHT", 0, 0)
-                f.pipBox:SetPoint("RIGHT", f.row2, "RIGHT", -8, 0)
-                rightW = 8 + pipW
-            end
-            f._lockWidth, f._resetShown, f._soloLock = rightW, showReset, soloLock
         end
         row2MinW = leftW + 12 + rightW
     end
@@ -492,6 +470,18 @@ function view.layoutMicro(f, stats, run, lockCount, nextFreeIn, now, sameRun, sa
     local room = w - row2MinW
     if showGoalBar and not showInst then room = math.min(room, w - row2LeftW - 22 - 56) end
     local extra = placeRecord(f, best, fl, row2LeftW, room)
+    if showInst then
+        -- Only spend spare room on the icon. Keep the timer and the record
+        -- visible at the same bar width even during a low-bag warning.
+        local icon = f._lockIconWidth ~= nil and f._lockIconWidth <= f._lockWidth + room - extra
+        local width = icon and math.max(f._lockWidth, f._lockIconWidth) or f._lockWidth
+        if f._pipWidth ~= width then
+            f._pipWidth = width
+            f.pipBox:SetWidth(width)
+        end
+        UI.ShowWhen(f.lockGlyph, icon)
+        UI.FloatingShade(f.pipBox, f.lockGlyph, fl and icon)
+    end
     row2LeftW = row2LeftW + extra
     if showRun and f._runWidth ~= runEnd + extra - 2 then
         f._runWidth = runEnd + extra - 2

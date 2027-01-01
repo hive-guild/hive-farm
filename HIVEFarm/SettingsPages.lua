@@ -70,60 +70,122 @@ end
 
 local FONT_VISIBLE, FONT_ROW_H, FONT_MENU_W, FONT_MENU_PAD = 8, 26, 196, 4
 local fontMenu
-local fontEscSwapped, fontEscInserted = false, false
+local menuEscSwapped, menuEscInserted = false, false
 
--- Share the UISpecialFrames slot with HIVEFarmWindow while the font menu is open
+-- Share the UISpecialFrames slot with HIVEFarmWindow while a settings menu is open
 -- so pressing ESC dismisses only the dropdown without closing the Options window.
-local function syncFontEscapeSlot(open)
+local function syncMenuEscapeSlot(name, open)
     if type(UISpecialFrames) ~= "table" then return end
     if open then
-        if fontEscSwapped or fontEscInserted then return end
+        if menuEscSwapped or menuEscInserted then return end
         for i = 1, #UISpecialFrames do
             if UISpecialFrames[i] == "HIVEFarmWindow" then
-                rawset(UISpecialFrames, i, "HIVEFarmFontMenu")
-                fontEscSwapped = true
+                rawset(UISpecialFrames, i, name)
+                menuEscSwapped = true
                 return
             end
         end
-        table.insert(UISpecialFrames, "HIVEFarmFontMenu")
-        fontEscInserted = true
+        table.insert(UISpecialFrames, name)
+        menuEscInserted = true
     else
-        if fontEscSwapped then
+        if menuEscSwapped then
             for i = 1, #UISpecialFrames do
-                if UISpecialFrames[i] == "HIVEFarmFontMenu" then
+                if UISpecialFrames[i] == name then
                     rawset(UISpecialFrames, i, "HIVEFarmWindow")
                     break
                 end
             end
-            fontEscSwapped = false
-        elseif fontEscInserted then
+            menuEscSwapped = false
+        elseif menuEscInserted then
             for i = #UISpecialFrames, 1, -1 do
-                if UISpecialFrames[i] == "HIVEFarmFontMenu" then
+                if UISpecialFrames[i] == name then
                     table.remove(UISpecialFrames, i)
                     break
                 end
             end
-            fontEscInserted = false
+            menuEscInserted = false
         end
     end
 end
 
-local function ensureFontMenu()
-    if fontMenu then return fontMenu end
-    local m = CreateFrame("Frame", "HIVEFarmFontMenu", UIParent)
-    m:SetSize(FONT_MENU_W, FONT_VISIBLE * FONT_ROW_H + FONT_MENU_PAD * 2)
+local openMenu
+local function settingsMenu(name)
+    local m = CreateFrame("Frame", name, UIParent)
     m:SetFrameStrata("DIALOG")
     if m.SetFrameLevel then m:SetFrameLevel(120) end
     m:EnableMouse(true)
-    if m.EnableMouseWheel then m:EnableMouseWheel(true) end
     if m.SetClampedToScreen then m:SetClampedToScreen(true) end
     m:Hide()
 
     m.keyline = UI.OuterKeyline(m, 0.90)
     m.bg = m:CreateTexture(nil, "BACKGROUND")
     m.bg:SetAllPoints(m)
-    UI.SetColor(m.bg, C.void, 0.98)
+    UI.SetColor(m.bg, C.void, 1)
     m.border = UI.Border(m, C.edge2, 0.92)
+
+    m:SetScript("OnEvent", function(self, event, button)
+        if event == "GLOBAL_MOUSE_UP" then
+            if ns.PlainStr(button) and button == "LeftButton" then
+                self:UnregisterEvent(event)
+                local owner = self._dismissOwner
+                self._dismissOwner = nil
+                if C_Timer and C_Timer.After then
+                    C_Timer.After(0, function()
+                        if owner then owner._dismissing = nil end
+                    end)
+                elseif owner then
+                    owner._dismissing = nil
+                end
+            end
+            return
+        end
+        local over = self.IsMouseOver and self:IsMouseOver()
+        if not ns.Plain(over) or over then return end
+        local owner = self._owner
+        if owner and ns.PlainStr(button) and button == "LeftButton" then
+            local onOwner = owner.IsMouseOver and owner:IsMouseOver()
+            if ns.Plain(onOwner) and onOwner then
+                owner._dismissing = true
+                self._dismissOwner = owner
+                self:RegisterEvent("GLOBAL_MOUSE_UP")
+            end
+        end
+        self:Hide()
+    end)
+
+    m:SetScript("OnShow", function(self)
+        openMenu = self
+        syncMenuEscapeSlot(name, true)
+        self:RegisterEvent("GLOBAL_MOUSE_DOWN")
+    end)
+    m:SetScript("OnHide", function(self)
+        openMenu = nil
+        syncMenuEscapeSlot(name, false)
+        self:UnregisterEvent("GLOBAL_MOUSE_DOWN")
+        local cb = self._onClose
+        self._owner, self._onClose = nil, nil
+        if cb then cb() end
+    end)
+
+    function m:Present(owner, onClose, x)
+        if openMenu and openMenu ~= self then openMenu:Hide() end
+        self._owner, self._onClose = owner, onClose
+        self:ClearAllPoints()
+        local bottom = owner and owner.GetBottom and owner:GetBottom()
+        if ns.PlainNum(bottom) and bottom > 0 and bottom < self:GetHeight() + 16 then
+            self:SetPoint("BOTTOMRIGHT", owner, "TOPRIGHT", x or 0, 4)
+        else
+            self:SetPoint("TOPRIGHT", owner, "BOTTOMRIGHT", x or 0, -4)
+        end
+        self:Show()
+    end
+    return m
+end
+
+local function ensureFontMenu()
+    if fontMenu then return fontMenu end
+    local m = settingsMenu("HIVEFarmFontMenu")
+    m:EnableMouseWheel(true)
 
     local track = m:CreateTexture(nil, "BORDER")
     track:SetWidth(4)
@@ -225,51 +287,7 @@ local function ensureFontMenu()
         renderRows()
     end)
 
-    m:SetScript("OnEvent", function(self, event, button)
-        if event == "GLOBAL_MOUSE_UP" then
-            if ns.PlainStr(button) and button == "LeftButton" then
-                self:UnregisterEvent(event)
-                local owner = self._dismissOwner
-                self._dismissOwner = nil
-                if C_Timer and C_Timer.After then
-                    C_Timer.After(0, function()
-                        if owner then owner._dismissing = nil end
-                    end)
-                elseif owner then
-                    owner._dismissing = nil
-                end
-            end
-            return
-        end
-        local over = self.IsMouseOver and self:IsMouseOver()
-        if not ns.Plain(over) or over then return end
-        local owner = self._owner
-        if owner and ns.PlainStr(button) and button == "LeftButton" then
-            local onOwner = owner.IsMouseOver and owner:IsMouseOver()
-            if ns.Plain(onOwner) and onOwner then
-                owner._dismissing = true
-                self._dismissOwner = owner
-                self:RegisterEvent("GLOBAL_MOUSE_UP")
-            end
-        end
-        self:Hide()
-    end)
-
-    m:SetScript("OnShow", function(self)
-        syncFontEscapeSlot(true)
-        self:RegisterEvent("GLOBAL_MOUSE_DOWN")
-    end)
-    m:SetScript("OnHide", function(self)
-        syncFontEscapeSlot(false)
-        self:UnregisterEvent("GLOBAL_MOUSE_DOWN")
-        local cb = self._onClose
-        self._owner, self._onClose = nil, nil
-        if cb then cb() end
-    end)
-
     function m:Open(owner, onClose)
-        self._owner = owner
-        self._onClose = onClose
         self._entries = ns.Media.ListHudFonts()
         local cur = ns.db and ns.db.hud and ns.db.hud.font or ""
         local activeIdx = 1
@@ -280,15 +298,8 @@ local function ensureFontMenu()
         local menuH = shown * FONT_ROW_H + FONT_MENU_PAD * 2
         self:SetSize(FONT_MENU_W, menuH)
         self._offset = math.max(0, math.min(math.max(0, #self._entries - FONT_VISIBLE), activeIdx - math.floor(FONT_VISIBLE / 2)))
-        self:ClearAllPoints()
-        local bottom = owner and owner.GetBottom and owner:GetBottom()
-        if ns.PlainNum(bottom) and bottom > 0 and bottom < menuH + 16 then
-            self:SetPoint("BOTTOMRIGHT", owner, "TOPRIGHT", 0, 4)
-        else
-            self:SetPoint("TOPRIGHT", owner, "BOTTOMRIGHT", 0, -4)
-        end
         renderRows()
-        self:Show()
+        self:Present(owner, onClose)
     end
 
     fontMenu = m
@@ -922,7 +933,7 @@ function Window.Pages.hud(parent)
     p.tLoot = shown:Add(UI.Toggle(shown, shown.inner, L.PART_LOOT, nil,
         function() return ns.db.hud.showLootTicker end,
         function(v) ns.db.hud.showLootTicker = v; changed() end))
-    local lockRow = shown:Add(UI.Row(shown, shown.inner, L.PART_LOCKOUTS, 40))
+    local lockRow = shown:Add(UI.Row(shown, shown.inner, L.PART_LOCKOUTS, 36))
     p.lockSeg = UI.Segmented(lockRow, 162, 26, {
         { value = "auto",   label = L.LOCK_AUTO },
         { value = "always", label = L.LOCK_ALWAYS },
@@ -934,10 +945,69 @@ function Window.Pages.hud(parent)
     p.lockSeg:SetPoint("RIGHT", 0, 0)
 
     local drops = groupBelow(shown, L.SEC_HUD_INSTANCES_ALERTS)
+    p.tRare = drops:Add(UI.Toggle(drops, drops.inner, L.RARE_ALERT, nil,
+        function() return ns.db.hud.rareAlert end,
+        function(v) ns.Rares.SetEnabled(v); p:Refresh() end, 36))
+    p.tRare.label:SetWidth(drops.inner - 228)
+    p.tRare.tip = L.RARE_TIP
+    local tones = { chime = L.RARE_CHIME, double = L.RARE_DOUBLE, tick = L.RARE_TICK }
+    local volumes = { soft = L.RARE_SOFT, normal = L.RARE_NORMAL, off = L.LOCK_OFF }
+    local rareMenu
+    local function syncRareButton()
+        local hud = ns.db.hud
+        local open = rareMenu and rareMenu:IsShown()
+        p.rareSettings:SetAction(open and "chevron-up" or "chevron-down", tones[hud.rareTone] .. " · " .. volumes[hud.rareVolume])
+    end
+    local function buildRareMenu()
+        local m = settingsMenu("HIVEFarmRareMenu")
+        local pad, width = UI.BOX_PAD, drops.inner
+        local inner = width - 2 * pad
+        m:SetSize(width, 174)
+        local function choices(y, icon, title, key, values, names)
+            local mark = UI.Unsnap(m:CreateTexture(nil, "ARTWORK"))
+            mark:SetSize(14, 14)
+            mark:SetPoint("TOPLEFT", pad, -y + 1)
+            ns.Media.SetIcon(mark, icon)
+            UI.Tint(mark, C.text2)
+            UI.Caption(m, title):SetPoint("LEFT", mark, "RIGHT", 5, 0)
+            local opts = {}
+            for i, v in ipairs(values) do opts[i] = { value = v, label = names[v] } end
+            local seg = UI.Segmented(m, inner, 28, opts, function() return ns.db.hud[key] end, function(v)
+                ns.db.hud[key] = v
+                syncRareButton()
+                ns.Rares.PlaySound()
+            end)
+            seg:SetPoint("TOPLEFT", pad, -y - 18)
+            return seg
+        end
+        m.rareTone = choices(12, "bell", L.RARE_TONE, "rareTone", { "chime", "double", "tick" }, tones)
+        m.rareVolume = choices(70, "volume", L.RARE_VOLUME, "rareVolume", { "soft", "normal", "off" }, volumes)
+        local function position(center)
+            m:Hide()
+            ns.Rares.Preview(center)
+        end
+        m.move = UI.Button(m, inner / 2 + 4, 28, L.RARE_MOVE, "stone", function() position(false) end)
+        m.move:SetPoint("BOTTOMLEFT", pad, pad)
+        m.center = UI.Button(m, inner / 2 - 12, 28, L.RARE_CENTER, "stone", function() position(true) end)
+        m.center:SetPoint("BOTTOMRIGHT", -pad, pad)
+        return m
+    end
+    local switchSpace = 46
+    p.rareSettings = UI.ActionButton(p.tRare, 174, 26, "chevron-down", "", "stone", function(owner)
+        if owner._dismissing or UI.InputLocked() then return end
+        hideTip()
+        if rareMenu and rareMenu:IsShown() then return rareMenu:Hide() end
+        rareMenu = rareMenu or buildRareMenu()
+        rareMenu.rareTone:Sync()
+        rareMenu.rareVolume:Sync()
+        rareMenu:Present(owner, syncRareButton, switchSpace)
+        syncRareButton()
+    end)
+    p.rareSettings:SetPoint("RIGHT", -switchSpace, 0)
     p.tDrop = drops:Add(UI.Toggle(drops, drops.inner, L.PART_DROP_ALERT, nil,
         function() return ns.db.hud.dropAlert end,
         function(v) ns.db.hud.dropAlert = v; changed() end))
-    local dropRow = drops:Add(UI.Row(drops, drops.inner, L.PART_DROP_FROM, 40))
+    local dropRow = drops:Add(UI.Row(drops, drops.inner, L.PART_DROP_FROM, 36))
     p.dropRow = dropRow
     local dropUnit = UI.Text(dropRow, 13, C.gold, "strong")
     dropUnit:SetPoint("RIGHT", 0, 0)
@@ -1006,6 +1076,8 @@ function Window.Pages.hud(parent)
 
     p:SetScript("OnHide", function()
         dropEb:ClearFocus()
+        ns.Rares.EndPreview()
+        if rareMenu then rareMenu:Hide() end
         if isFontMenuOpen() then fontMenu:Hide() end
     end)
 
@@ -1036,7 +1108,7 @@ function Window.Pages.hud(parent)
         local def = parts[i]
         p.partToggles[i] = moreBox:Add(UI.Toggle(moreBox, moreBox.inner, def.label, nil,
             function() return ns.db.hud[def.key] end,
-            function(v) ns.db.hud[def.key] = v; changed() end, 30))
+            function(v) ns.db.hud[def.key] = v; changed() end, 28))
     end
 
     local lastMicro, lastFrame, lastDrop, lastMoreOpen, lastEnch
@@ -1077,6 +1149,12 @@ function Window.Pages.hud(parent)
         p.lockSeg:Sync()
         p.tDrop:Sync()
         local inC = UI.InputLocked()
+        p.tRare:Sync()
+        local hud = ns.db.hud
+        p.rareSettings:SetShown(hud.rareAlert)
+        p.rareSettings:SetSoftDisabled(inC)
+        if rareMenu and (inC or not hud.rareAlert) then rareMenu:Hide() end
+        syncRareButton()
         if dropEb:HasFocus() and (inC or dropEb._initialDrop ~= ns.db.hud.dropAlertGold or not drop) then
             dropEb:ClearFocus()
         end

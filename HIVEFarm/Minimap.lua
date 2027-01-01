@@ -211,7 +211,7 @@ local function build()
     button.icon = icon
     button.hoverGlow = hoverGlow
 
-    -- Round live session status dot strictly inside ring (r = 15.5px < 18px) and well clear of logo (+2.5px gap)
+    -- Session status inside the ring, beside the horse.
     local statusKey = UI.Unsnap(button:CreateTexture(nil, "OVERLAY"))
     statusKey:SetSize(5, 5)
     statusKey:SetPoint("TOPRIGHT", button, "TOPRIGHT", -3, -12)
@@ -231,11 +231,14 @@ local function build()
     button._pressed = false
     button._texMode = nil
 
-    local function syncVisuals()
+    local function syncVisuals(resized)
+        -- Collectors set their own crop and anchors after sizing the button.
+        -- Leave those in place through hover, clicks and reopening the flyout.
+        if not resized and (button._compact or ownedByCollector()) then return end
         local w = button.GetWidth and button:GetWidth() or 36
         local h = button.GetHeight and button:GetHeight() or 36
         local size = math.min(w, h)
-        local compact = (size < 30) or ownedByCollector()
+        local compact = size < 30
         button._compact = compact
         local pressY = button._pressed and -1 or 0
         local mode = compact and "compact" or "standalone"
@@ -246,7 +249,7 @@ local function build()
             ring:SetShown(not compact)
             hoverGlow:ClearAllPoints()
             if compact then
-                ns.Media.SetTex(icon, ns.Media.ICON_FRAMELESS)
+                ns.Media.SetTex(icon, ns.Media.CHAT_ICON)
                 hoverGlow:SetAllPoints(button)
                 hoverGlow:SetColorTexture(1, 1, 1, 0)
                 hoverGlow:SetVertexColor(1, 1, 1, 1)
@@ -255,12 +258,10 @@ local function build()
                 statusKey:SetPoint("TOPRIGHT", button, "TOPRIGHT", -2, -6)
                 statusDot:SetSize(3, 3)
             else
-                -- Strictly circular-masked medallion (r=55.5 < ring inner r=57.5 -> 0 pixels outside circle)
                 ns.Media.SetTex(icon, ns.Media.ICON_ROUND)
                 hoverGlow:SetAllPoints(icon)
                 ns.Media.SetTex(hoverGlow, ns.Media.CIRCLE)
                 hoverGlow:SetVertexColor(1, 1, 1, 0.08)
-                -- Keep dot cleanly inside circular ring (r=15.5px < 16.2px inner edge) with +2.5px logo clearance
                 statusKey:SetSize(5, 5)
                 statusKey:ClearAllPoints()
                 statusKey:SetPoint("TOPRIGHT", button, "TOPRIGHT", -3, -12)
@@ -268,14 +269,13 @@ local function build()
             end
         end
 
+        -- Same artwork bounds as HIVE Combat and Guild Tools at every size.
+        local inset = compact and math.max(1, math.floor(size * 0.06 + 0.5)) or math.floor(size / 18)
+        if resized then icon:SetTexCoord(0, 1, 0, 1) end
         icon:ClearAllPoints()
-        if compact then
-            local inset = math.max(3, math.floor(size * 0.125 + 0.5))
-            icon:SetPoint("TOPLEFT", inset, -inset + pressY)
-            icon:SetPoint("BOTTOMRIGHT", -inset, inset + pressY)
-        else
-            icon:SetPoint("TOPLEFT", 0, pressY)
-            icon:SetPoint("BOTTOMRIGHT", 0, pressY)
+        icon:SetPoint("TOPLEFT", inset, -inset + pressY)
+        icon:SetPoint("BOTTOMRIGHT", -inset, inset + pressY)
+        if not compact then
             if button._hovered then
                 plate:SetVertexColor(C.stone[1], C.stone[2], C.stone[3], 0.98)
                 ring:SetVertexColor(C.ember[1], C.ember[2], C.ember[3], 0.95)
@@ -286,9 +286,9 @@ local function build()
         end
         hoverGlow:SetShown((not compact) and button._hovered)
     end
-    function button:Fit() syncVisuals() end
-    button:SetScript("OnSizeChanged", function() syncVisuals() end)
-    syncVisuals()
+    function button:Fit() syncVisuals(true) end
+    button:SetScript("OnSizeChanged", button.Fit)
+    button:Fit()
 
     -- Keep EllesmereUI flyout child boxes behind our icon after clicks (prevents grayed-out icon bug)
     button:SetScript("PostClick", function(self)
@@ -361,10 +361,7 @@ end
 function M.Refresh()
     if not button or not ns.db then return end
     button:SetShown(ns.db.minimap.show and true or false)
-    if ns.db.minimap.show then
-        placeButton()
-        if button.Fit then button:Fit() end
-    end
+    if ns.db.minimap.show then placeButton() end
     syncStatusDot()
 end
 

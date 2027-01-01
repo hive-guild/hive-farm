@@ -5,6 +5,13 @@ return function(test, eq, boot)
         end
     end
 
+    local function lockTime(hud)
+        local clock, parts = hud.lockClock, {}
+        assert(clock:IsVisible())
+        for i, digit in ipairs(clock.digits) do parts[i] = digit:GetText() end
+        return table.concat(parts)
+    end
+
     test("Both languages can set the first goal from the micro bar or slash command without starting a session", function()
         for _, locale in ipairs({ "deDE", "enUS" }) do
             local e, n = boot({ locale = locale })
@@ -1176,9 +1183,22 @@ return function(test, eq, boot)
         end
     end)
 
-    test("The count alone warns at four entries, nothing repeats it in words", function()
-        for _, locale in ipairs({ "deDE", "enUS" }) do
+    local function lockPoint(region, point, parent, anchor, x, y)
+        local p, owner, relative, dx, dy = region:GetPoint()
+        eq(#region._points, 1)
+        eq(p, point)
+        eq(owner, parent)
+        eq(relative, anchor)
+        eq(dx, x)
+        eq(dy, y)
+    end
+
+    test("Below the cap the visit count and five marks share one line in both layouts", function()
+        for _, locale in ipairs({ "deDE", "enUS", "koKR" }) do
             local e, n = boot({ locale = locale })
+            e.UIParent:SetScale(768 / 1080)
+            local c = n.UI.COLOR
+            n.db.hud.lockoutDisplay = "always"
             n.HUD.SetShown(true)
             n.Window.Show("session")
             for count = 0, 4 do
@@ -1186,18 +1206,46 @@ return function(test, eq, boot)
                 eq(n.Lockouts.StartText(count, 240), "")
                 eq(n.Lockouts.CountText(count, 240), count .. "/5")
                 eq(n.Lockouts.StartText(count, 240, true), count .. "/5")
+                for _, mode in ipairs({ "compact", "micro" }) do
+                    n.HUD.SetMode(mode)
+                    local micro = mode == "micro"
+                    local box = micro and find(e, "runFs") or n.HUD.View.compact
+                    eq(box.lockMeta:IsShown(), false)
+                    eq(box.lockGlyph:IsShown(), false)
+                    eq(box.lockClock, nil)
+                    eq(box.lockCountFs:IsVisible(), true)
+                    eq(box.lockCountFs:GetText(), count .. "/5")
+                    eq(box.lockCountFs._font[2], micro and 12 or 13)
+                    local color = count == 4 and c.amber or c.text2
+                    for j = 1, 3 do eq(box.lockCountFs._textColor[j], color[j]) end
+                    if micro then
+                        lockPoint(box.pipBox, "RIGHT", box.resetBtn, "LEFT", -6, 0)
+                        lockPoint(box.lockCountFs, "RIGHT", box.pipBox, "RIGHT", 0, 0)
+                        eq(box.pipBox:GetWidth(), 80)
+                    else
+                        lockPoint(box.lockCountFs, "LEFT", box.lockBlock, "TOPLEFT", 2, -18)
+                    end
+                    for i, mark in ipairs(box.pips) do
+                        eq(mark:IsVisible(), true)
+                        eq(mark:GetWidth(), micro and 9 or 21)
+                        eq(mark:GetHeight(), micro and 4 or 6)
+                        if micro then
+                            lockPoint(mark, "LEFT", box.pipBox, "LEFT", (i - 1) * 11, 0)
+                        else
+                            lockPoint(mark, "LEFT", box.lockBlock, "TOPLEFT", 32 + (i - 1) * 24, -18)
+                        end
+                        local ink = i > count and c.edge2 or count == 4 and c.amber or c.gold
+                        for j = 1, 3 do eq(mark._color[j], ink[j]) end
+                    end
+                end
             end
-            local hud, session = find(e, "lockMeta"), find(e, "slotRows")
-            eq(hud.lockMeta:IsShown(), false)
-            eq(hud.lockCountFs:GetText(), "4/5")
-            eq(hud.lockCountFs._textColor[1], n.UI.COLOR.amber[1], "four of five is amber")
+            n.HUD.SetMode("compact")
+            local hud, session = n.HUD.View.compact, find(e, "slotRows")
             eq(session.lockCount:GetText(), "")
             eq(session.slotRows[4]:IsShown(), true)
             eq(session.slotRows[5]:IsShown(), false, "no filler for a visit that did not happen")
             n.Lockouts.ShowLockoutTooltip(hud)
             assert(table.concat(e.GameTooltip.lines):find(n.L.TIP_LOCKOUT_EST, 1, true))
-            n.HUD.SetMode("micro")
-            eq(find(e, "runFs").lockTxt:GetText(), "4/5")
             e.SlashCmdList.HIVEFARM("status")
             assert(e.state.chat[#e.state.chat]:find("4/5", 1, true))
         end
@@ -1999,7 +2047,9 @@ return function(test, eq, boot)
         eq(free, 1)
         eq(#slots, 4)
         eq(nextIn, 192, "03:12 is when the oldest observed entry expires")
+        eq(hud.lockCountFs:GetText(), "4/5")
         eq(hud.lockMeta:IsShown(), false)
+        eq(hud.lockGlyph:IsShown(), false)
         e.FireEvent("CHAT_MSG_SYSTEM", "Zul'Farrak has been reset.")
         local lines = #e.state.chat
         e.FireEvent("CHAT_MSG_SYSTEM", "You have entered too many instances recently.")
@@ -2020,7 +2070,11 @@ return function(test, eq, boot)
         n.Lockouts.ShowLockoutTooltip(hud)
         assert(table.concat(e.GameTooltip.lines):find(n.L.TIP_LOCKOUT_SERVER, 1, true))
         n.HUD.SetMode("micro")
-        eq(find(e, "runFs").lockTxt:GetText(), "5/5 · " .. n.L.DENIED_BRIEF)
+        local micro = find(e, "runFs")
+        eq(micro.lockCountFs:GetText(), "5/5")
+        eq(micro.lockMeta:GetText(), n.L.DENIED_BRIEF)
+        eq(micro.lockGlyph:IsShown(), false)
+        eq(micro.pips[1]:IsShown(), false)
         local f, m = boot({ locale = "enUS", savedDB = n.db, now = now + 4 })
         eq(select(5, m.Lockouts.GetSlots()), true)
         f.state.now = now + 192
@@ -2374,11 +2428,12 @@ return function(test, eq, boot)
         local micro = find(e, "runFs")
         local _, _, _, wait = n.Lockouts.GetSlots()
         eq(wait, 3000)
-        eq(micro.lockTxt:GetText(), n.L.MICRO_FULL:format(n.FormatDuration(wait)))
-        eq(micro.pips[1]:IsShown(), false)
+        eq(lockTime(micro), "50:00")
+        eq(micro.lockCountFs:GetText(), "5/5")
+        eq(micro.pips[5]:IsShown(), true)
         e.state.now = e.state.now + 1
         n.HUD.Refresh(true)
-        eq(micro.lockTxt:GetText(), n.L.MICRO_FULL:format("49:59"))
+        eq(lockTime(micro), "49:59")
         eq(n.Lockouts.StartText(5, 3600 - 750), n.L.LOCKOUTS_FULL_IN:format(n.FormatDuration(3600 - 750)))
         eq(n.Lockouts.StartText(5, 0), n.L.LOCKOUTS_FULL)
         eq(n.Lockouts.StartText(5, nil), n.L.START_DENIED)
@@ -2399,6 +2454,131 @@ return function(test, eq, boot)
         eq(session.pbRows[1].gold:GetText(), "5g 00s")
     end)
 
+    test("Lockout rows restore their spacing after a countdown or refusal, even with a wide font", function()
+        for _, mode in ipairs({ "compact", "micro" }) do
+            local e, n = boot()
+            e.UIParent:SetScale(768 / 1080)
+            n.db.hud.frameless, n.db.hud.showResetBtn = true, false
+            n.HUD.SetMode(mode)
+            n.HUD.SetShown(true)
+            n.Lockouts.RecordSlot("Stratholme", 329, e.state.now - 3599)
+            for _ = 1, 3 do n.Lockouts.RecordSlot("Stratholme", 329) end
+            local micro = mode == "micro"
+            local box = micro and find(e, "runFs") or n.HUD.View.compact
+            if micro then
+                box.lockCountFs.GetUnboundedStringWidth = function() return 33.5 end
+            end
+            n.SetHudFont("Arial Narrow")
+            local function checkFour()
+                eq(box.lockCountFs:GetText(), "4/5")
+                eq(box.lockCountFs:GetFont(), n.Media.HudFontPath())
+                eq(box.lockCountFs._shadow[1], 1)
+                eq(box.lockCountFs._textColor[2], n.UI.COLOR.amber[2])
+                eq(box.lockMeta:IsShown(), false)
+                eq(box.lockGlyph:IsShown(), false)
+                eq(box.pips[5].edge:IsVisible(), true)
+                eq(box.pips[5]._color[4], 0.65)
+                if micro then
+                    eq(box.pipBox:GetWidth(), 93)
+                    lockPoint(box.pipBox, "RIGHT", box.row2, "RIGHT", -8, 0)
+                    lockPoint(box.lockCountFs, "RIGHT", box.pipBox, "RIGHT", 0, 0)
+                    lockPoint(box.pips[5], "LEFT", box.pipBox, "LEFT", 44, 0)
+                else
+                    lockPoint(box.lockCountFs, "LEFT", box.lockBlock, "TOPLEFT", 2, -18)
+                    lockPoint(box.pips[5], "LEFT", box.lockBlock, "TOPLEFT", 128, -18)
+                end
+            end
+            checkFour()
+            n.Lockouts.RecordSlot("Stratholme", 329)
+            eq(lockTime(box), "00:01")
+            eq(box.lockGlyph._farmGlyph, "lock")
+            eq(box.lockGlyph._vertexColor[2], n.UI.COLOR.emberRim[2])
+            eq(box.lockGlyph._farmShade:IsVisible(), true)
+            eq(box.pips[5]:GetWidth(), micro and 3 or 8)
+            eq(box.pips[5]:GetHeight(), 4)
+            if micro then
+                lockPoint(box.pipBox, "LEFT", box.row2, "LEFT", 8, 0)
+                lockPoint(box.lockCountFs, "CENTER", box.pipBox, "RIGHT", -12, 4)
+                lockPoint(box.pips[5], "LEFT", box.pipBox, "RIGHT", -3, -7)
+            else
+                lockPoint(box.lockCountFs, "CENTER", box.lockBlock, "TOPLEFT", 137, -13)
+                lockPoint(box.pips[5], "LEFT", box.lockBlock, "TOPLEFT", 156, -26)
+            end
+            e.state.now = e.state.now + 1
+            n.HUD.Refresh(true)
+            eq(box.lockClock:IsVisible(), false)
+            eq(box.lockGlyph._farmShade:IsVisible(), false)
+            checkFour()
+            n.db.entryDeniedUntil = e.state.now + 1
+            n.HUD.Refresh(true)
+            eq(box.lockMeta:IsVisible(), true)
+            eq(box.pips[5]:IsVisible(), false)
+            e.state.now = e.state.now + 1
+            n.HUD.Refresh(true)
+            checkFour()
+            eq(next(n.Diagnostics), nil)
+        end
+    end)
+
+    test("Lockout digits hold their positions and only changed digits repaint", function()
+        for _, mode in ipairs({ "compact", "micro" }) do
+            local e, n = boot({ locale = "deDE" })
+            n.db.hud.frameless = true
+            n.HUD.SetMode(mode)
+            n.HUD.SetShown(true)
+            for _ = 1, 4 do n.Lockouts.RecordSlot("Zul'Farrak", 209) end
+            local box = mode == "compact" and n.HUD.View.compact or find(e, "runFs")
+            local width = box:GetWidth()
+            n.Lockouts.RecordSlot("Zul'Farrak", 209)
+            eq(lockTime(box), "60:00")
+            eq(box:GetWidth(), width)
+            eq(box.lockClock.estimate._shadow[1], 1)
+            eq(box.lockGlyph._farmShade:IsVisible(), true)
+            eq(box.pips[5].edge:IsVisible(), true)
+            local writes, anchors = 0, {}
+            for i, digit in ipairs(box.lockClock.digits) do
+                eq(digit._font[2], mode == "micro" and 14 or 18)
+                eq(digit._shadow[1], 1)
+                anchors[i] = digit._points[1]
+                local write = digit.SetText
+                digit.SetText = function(self, text)
+                    writes = writes + 1
+                    write(self, text)
+                end
+            end
+            e.state.now = e.state.now + 1
+            n.HUD.Refresh(true)
+            eq(lockTime(box), "59:59")
+            eq(writes, 4)
+            e.state.now = e.state.now + 1
+            n.HUD.Refresh(true)
+            n.HUD.Refresh()
+            eq(lockTime(box), "59:58")
+            eq(writes, 5)
+            for i, digit in ipairs(box.lockClock.digits) do eq(digit._points[1], anchors[i]) end
+            n.SetHudFont("Arial Narrow")
+            eq(lockTime(box), "59:58")
+            for _, digit in ipairs(box.lockClock.digits) do eq(digit:GetFont(), n.Media.HudFontPath()) end
+            e.state.now = e.state.now + 3597
+            n.HUD.Refresh(true)
+            eq(lockTime(box), "00:01")
+            eq(box:GetWidth(), width)
+            n.db.hud.frameless = false
+            n.db.hud.lockoutDisplay = "always"
+            e.state.now = e.state.now + 1
+            n.HUD.Refresh(true)
+            eq(box.lockClock:IsVisible(), false)
+            eq(box.lockMeta:IsShown(), false)
+            eq(box.lockGlyph:IsShown(), false)
+            eq(box.lockGlyph._farmShade:IsVisible(), false)
+            eq(box.lockCountFs._shadow[1], 0)
+            eq(box.lockCountFs:GetFont(), n.Media.HudFontPath())
+            eq(box.pips[5].edge:IsVisible(), false)
+            eq(box.lockCountFs:GetText(), "0/5")
+            eq(next(n.Diagnostics), nil)
+        end
+    end)
+
     test("Capped lockouts label the next free slot as an estimate in every language", function()
         for locale, pattern in pairs({ enUS = "free in ~%s", deDE = "frei in ca. %s", koKR = "약 %s 후 해제" }) do
             local e, n = boot({ locale = locale })
@@ -2414,19 +2594,39 @@ return function(test, eq, boot)
             local session = find(e, "slotRows")
             local expected1 = pattern:format("17:56")
             local expected2 = pattern:format("17:55")
-            eq(hud.lockMeta:GetText(), expected1)
+            eq(lockTime(hud), "17:56")
+            eq(hud.lockClock.estimate:GetText(), locale == "koKR" and "약" or "~")
+            eq(hud.lockMeta:IsShown(), false)
+            eq(hud.lockGlyph._farmGlyph, "lock")
+            eq(hud.lockCountFs:GetText(), "5/5")
+            eq(hud.pips[5]._color[2], n.UI.COLOR.emberRim[2])
             eq(session.lockCount:GetText(), expected1)
             n.Lockouts.ShowLockoutTooltip(hud)
             assert(table.concat(e.GameTooltip.lines):find(expected1, 1, true))
             e.state.now = e.state.now + 1
             n.HUD.Refresh(true, e.state.now)
             n.Window.Refresh(true, e.state.now)
-            eq(hud.lockMeta:GetText(), expected2)
+            eq(lockTime(hud), "17:55")
             eq(session.lockCount:GetText(), expected2)
-            -- Server refusal without observed countdown keeps Entry denied untouched
+            n.HUD.SetMode("micro")
+            local micro = find(e, "runFs")
+            eq(lockTime(micro), "17:55")
+            eq(micro.lockClock.estimate:GetText(), hud.lockClock.estimate:GetText())
+            -- A refusal takes priority even when the displayed count stays 5/5.
             n.db.entryDeniedUntil = e.state.now + 1800
-            n.HUD.Refresh()
+            n.HUD.Refresh(true)
+            eq(micro.lockMeta:GetText(), n.L.DENIED_BRIEF)
+            eq(micro.lockClock:IsVisible(), false)
+            n.HUD.SetMode("compact")
             eq(hud.lockMeta:GetText(), n.L.START_DENIED)
+            eq(hud.lockMeta:IsVisible(), true)
+            eq(hud.lockClock:IsVisible(), false)
+            eq(hud.lockGlyph:IsVisible(), false)
+            eq(hud.pips[1]:IsVisible(), false)
+            n.db.entryDeniedUntil = nil
+            n.HUD.Refresh(true)
+            eq(lockTime(hud), "17:55")
+            eq(hud.pips[5]:IsVisible(), true)
         end
     end)
 
@@ -2762,7 +2962,8 @@ return function(test, eq, boot)
         e.UIParent:SetScale(768 / 1080)
         local tex = e.CreateFrame("Frame", nil, e.UIParent):CreateTexture()
         -- Positions from locate() in tools/pixel_icons.py, which lays out the sheet.
-        for _, c in ipairs({ { "bag", 10, 0, 34 }, { "pause", 12, 247, 57 }, { "trophy", 13, 434, 70 }, { "disc", 7, 264, 7 }, { "chart", 18, 19, 201 }, { "disc", 23, 288, 435 } }) do
+        for _, c in ipairs({ { "bag", 10, 0, 34 }, { "pause", 12, 247, 57 }, { "trophy", 13, 434, 70 }, { "disc", 7, 264, 7 }, { "chart", 18, 19, 201 }, { "disc", 23, 288, 435 },
+            { "bell", 10, 0, 488 }, { "bell", 14, 50, 488 }, { "volume", 14, 306, 488 }, { "volume", 23, 477, 488 } }) do
             local size = c[2]
             tex:SetSize(size, size)
             n.Media.SetIcon(tex, c[1])

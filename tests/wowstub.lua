@@ -131,6 +131,9 @@ local function makeWidget(kind, name, parent, template, state)
     function w:SetVertexColor(r, g, b, a) self._vertexColor = { r, g, b, a } end
     function w:SetTexture(tex) self._texture = tex; return true end
     function w:GetTexture() return self._texture end
+    function w:SetAtlas(atlas) self._atlas = atlas end
+    function w:GetTexCoord() return 0, 0, 0, 1, 1, 0, 1, 1 end
+    function w:SetGradient(direction, from, to) self._gradient = { direction, from, to } end
     function w:SetTexCoord(...) self._texCoord = { ... } end
     function w:SetSnapToPixelGrid() end
     function w:SetTexelSnappingBias() end
@@ -198,6 +201,7 @@ local function makeWidget(kind, name, parent, template, state)
     function w:GetValue() return self._value end
     function w:GetCenter() return 500, 500 end
     function w:RegisterEvent(ev) self._events[ev] = true end
+    function w:RegisterUnitEvent(ev, unit) self._events[ev] = unit end
     function w:UnregisterEvent(ev) self._events[ev] = nil end
     function w:SetScript(ev, fn) self._scripts[ev] = fn end
     function w:HookScript(ev, fn)
@@ -212,7 +216,7 @@ local function makeWidget(kind, name, parent, template, state)
         if self._scripts.PreClick then self._scripts.PreClick(self, b) end
         if b == "LeftButton" and self._attrs.type1 then
             state.secureClicks[#state.secureClicks + 1] = {
-                action = self._attrs.type1, spell = self._attrs.spell1, macro = self._attrs.macrotext1,
+                action = self._attrs.type1, spell = self._attrs.spell1, macro = self._attrs.macrotext1, unit = self._attrs.unit,
                 bag = self._attrs["target-bag1"], slot = self._attrs["target-slot1"],
             }
         end
@@ -410,6 +414,8 @@ function M.CreateEnv(opts)
     env.time = function() return state.now end
     env.date = function(fmt, t) return os.date("!" .. fmt, t or state.now) end
     env.GetTime = function() return state.now - 1700000000 end
+    env.CreateColor = function(...) return { ... } end
+    env.UnitClassification = function() return "normal" end
     env.GetPhysicalScreenSize = function() return 1920, 1080 end
     env.GetCursorPosition = function() return 550, 550 end
     env.UnitName = function(unit)
@@ -786,7 +792,8 @@ function M.CreateEnv(opts)
     env.FireEvent = function(event, ...)
         for i = 1, #state.frames do
             local f = state.frames[i]
-            if f._events[event] and f._scripts.OnEvent then
+            local filter = f._events[event]
+            if filter and (filter == true or filter == (...)) and f._scripts.OnEvent then
                 f._scripts.OnEvent(f, event, ...)
             end
         end

@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.16.0
+
+### English
+
+- A silver dragon and a chime alert you to nearby rares in dungeons, raids and the open world. Click the alert to target the rare. If the dragon appears on a health bar, click the bar. The portrait stays with your target.
+- Drag the alert to move it. Farm remembers the spot. Under **Options → Alerts → Rare mobs**, you can place it before you find a rare, change the sound or mute it.
+- At 5/5, the larger timer shows the estimated wait. When a slot opens, a quiet tone plays and a single line shows the change from 5/5 to 4/5.
+- A delayed vendor confirmation no longer triggers a false “Nothing sold” message.
+- The minimap icon now matches the size of HIVE Combat and Guild Tools, including in EllesmereUI.
+
+### Deutsch
+
+- Ein silberner Drache und ein heller Ton weisen dich in Instanzen und in der offenen Welt auf Rares hin. Klick auf den Hinweis, um den Rare ins Ziel zu nehmen. Siehst du den Drachen an einer Lebensleiste, klick auf die Leiste. Das Porträt bleibt am Ziel.
+- Zieh den Hinweis dorthin, wo du ihn haben möchtest. Farm merkt sich die Position. Unter **Optionen → Hinweise → Rare Mobs** kannst du ihn vorab platzieren und den Ton ändern oder ausschalten.
+- Bei 5/5 zeigt ein größerer Timer die geschätzte Wartezeit. Wird ein Platz frei, hörst du einen kurzen, leisen Ton und siehst den Wechsel von 5/5 auf 4/5 in einer Zeile.
+- Bestätigt der Händler den Verkauf mit etwas Verzögerung, bleibt die falsche Meldung „Nichts verkauft“ aus.
+- Das Minimap-Symbol ist wieder so groß wie bei HIVE Combat und Guild Tools, auch in EllesmereUI.
+
+### 한국어
+
+- 던전, 공격대, 야외에서 근처에 희귀 몬스터가 있으면 은빛 용 문양과 함께 맑은 알림음이 울립니다. 알림을 클릭해 대상을 지정하세요. 용 문양이 생명력 막대 옆에 뜨면 막대를 클릭하세요. 선택한 대상의 생명력 막대에는 초상화가 남습니다.
+- 알림을 드래그하면 다음에도 그 위치에 표시됩니다. **옵션 → 알림 → 희귀 몬스터**에서 미리 위치를 정하거나 알림음을 바꾸고 끌 수 있습니다.
+- 입장 횟수가 5/5에 도달하면 예상 대기 시간이 더 크게 표시됩니다. 다시 입장할 수 있게 되면 작은 소리와 함께 5/5에서 4/5로 바뀐 횟수가 한 줄로 표시됩니다.
+- 상점 판매 확인이 늦어져도 아무것도 판매하지 않았다는 잘못된 메시지가 뜨지 않습니다.
+- EllesmereUI에서도 미니맵 아이콘 크기가 HIVE Combat 및 Guild Tools와 같아졌습니다.
+
 ## 1.15.1
 
 ### English

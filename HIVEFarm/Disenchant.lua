@@ -717,7 +717,7 @@ function DE.SyncSecureOverlay(btn, slot, visible, strata, label, valText, valCol
     return DE.SyncSecureMacro(btn, slot, true, strata, overlaySpec)
 end
 
-function DE.CreateSecureButton(name, width, height, hudFont)
+function DE.CreateSecureButton(name, width, height, hudFont, actionOnly)
     if inCombat() then return nil end
     local UI = ns.UI
     local C = UI.COLOR
@@ -736,6 +736,8 @@ function DE.CreateSecureButton(name, width, height, hudFont)
         btn:SetAttribute("useOnKeyDown", false)
     end
     btn:Hide()
+    -- A standalone click surface can supply its own unprotected visuals.
+    if actionOnly then return btn end
 
     btn.bg = btn:CreateTexture(nil, "BACKGROUND")
     btn.bg:SetAllPoints(btn)

@@ -3349,7 +3349,19 @@ test("visual tuning pass: locale formatting, MoneyColor, Toast DE source, /hf st
     eq(mm:GetWidth(), 36, "minimap button uses HIVE-standard 36x36 standalone size")
     eq(mm.plate:IsShown(), true, "standalone minimap button shows round plate")
     eq(mm.ring:IsShown(), true, "standalone minimap button shows smooth ring")
-    eq(mm.icon._texture, nsDE.Media.ICON_ROUND, "standalone minimap uses circular-masked icon-round (0 overhang)")
+    local function checkFit(texture, inset)
+        eq(mm.icon._texture, texture)
+        local a, x, y = mm.icon:GetPoint(1)
+        local b, u, v = mm.icon:GetPoint(2)
+        eq(a, "TOPLEFT")
+        eq(x, inset)
+        eq(y, -inset)
+        eq(b, "BOTTOMRIGHT")
+        eq(u, -inset)
+        eq(v, inset)
+        eq(table.concat(mm.icon._texCoord, ","), "0,1,0,1")
+    end
+    checkFit(nsDE.Media.ICON_ROUND, 2)
     eq(mm.hoverGlow._texture, nsDE.Media.CIRCLE, "standalone minimap hover highlight is circular (not square)")
     eq(mm.statusDot:IsShown(), true, "minimap status dot shown while running")
     nsDE.Tracker.TogglePause()
@@ -3362,18 +3374,22 @@ test("visual tuning pass: locale formatting, MoneyColor, Toast DE source, /hf st
     mm._scripts.OnLeave(mm)
     eq(mm.ring._vertexColor[4], 0.92, "minimap OnLeave restores exact 0.92 ring alpha")
     eq(mm.hoverGlow:IsShown(), false, "standalone minimap hoverGlow hidden on OnLeave")
-    -- Collector/EllesmereUI shrink (< 30px): hides plate & ring cleanly, switches to frameless icon, full hover alpha, omits Drag hint
+    -- Collectors use the shared 64px square mark with its own dark background.
     mm:SetSize(24, 24)
     mm:Fit()
     eq(mm.plate:IsShown(), false, "collector dock hides round plate")
     eq(mm.ring:IsShown(), false, "collector dock hides ring (zero border clash)")
-    eq(mm.icon._texture, nsDE.Media.ICON_FRAMELESS, "collector dock uses frameless Brand\\icon-frameless (no side bar)")
+    checkFit(nsDE.Media.CHAT_ICON, 1)
     eq(mm.hoverGlow._vertexColor[4], 1, "collector dock hoverGlow resets vertex alpha to 1 (no alpha multiplication bug)")
     eq(mm.hoverGlow:IsShown(), false, "collector dock hoverGlow hidden at rest")
     -- Dock status dot stays cleanly inside the 24x24 button bounds (-2, -6, well clear of the logo ear)
     local skPt = mm.statusKey._points and mm.statusKey._points[#mm.statusKey._points]
     assert(skPt and skPt[4] == -2 and skPt[5] == -6, "collector dock status dot stays cleanly inside button bounds (-2, -6)")
-    -- Hovering must NOT redundantly call SetTex on icon/hoverGlow when mode did not change
+    -- EllesmereUI lays out the icon after resizing the button.
+    mm.icon:ClearAllPoints()
+    mm.icon:SetPoint("TOPLEFT", mm, "TOPLEFT", 3, -3)
+    mm.icon:SetPoint("BOTTOMRIGHT", mm, "BOTTOMRIGHT", -3, 3)
+    mm.icon:SetTexCoord(0.05, 0.95, 0.05, 0.95)
     local texCalls = 0
     local origSetTex = nsDE.Media.SetTex
     nsDE.Media.SetTex = function(...) texCalls = texCalls + 1; return origSetTex(...) end
@@ -3385,12 +3401,21 @@ test("visual tuning pass: locale formatting, MoneyColor, Toast DE source, /hf st
         if tostring(envDE.GameTooltip.lines[i]):find("Ziehen", 1, true) then sawDrag = true end
     end
     eq(sawDrag, false, "collector dock tooltip omits Drag hint")
+    mm._scripts.OnMouseDown(mm)
+    mm._scripts.OnMouseUp(mm)
     mm._scripts.OnLeave(mm)
+    mm:Hide()
+    mm:Show()
+    nsDE.MinimapButton.Refresh()
+    eq(select(4, mm.icon:GetPoint(1)), 3, "collector owns the left inset")
+    eq(select(4, mm.icon:GetPoint(2)), -3, "collector owns the right inset")
+    eq(mm.icon._texCoord[1], 0.05, "collector crop survives hover, press, reopen and refresh")
     eq(mm.hoverGlow:IsShown(), false, "collector dock hoverGlow stays hidden on OnLeave")
     nsDE.Media.SetTex = origSetTex
     eq(texCalls, 0, "minimap hover/leave performs zero redundant SetTex calls")
     mm:SetSize(36, 36)
-    mm:Fit()
+    mm._scripts.OnSizeChanged(mm, 36, 36)
+    checkFit(nsDE.Media.ICON_ROUND, 2)
 
     -- Live HUD + Window currency-color & width-stability guards (11s silver, 45c copper, >=1g gold across Split/Total/KPIs)
     local skStandalone = mm.statusKey._points and mm.statusKey._points[#mm.statusKey._points]
@@ -7500,6 +7525,7 @@ test("AHDB direct pricing (Forever v2.x, suffixes, DE, live refresh, legacy) & T
 end)
 
 dofile("tests/modern.lua")(test, eq, boot, stub, addonDir)
+dofile("tests/rares.lua")(test, eq, boot, addonDir)
 dofile("tests/combine.lua")(test, eq, boot, registerSulthrazeItems)
 dofile("tests/bag_safety.lua")(test, eq, boot)
 dofile("tests/receipts.lua")(test, eq, boot)

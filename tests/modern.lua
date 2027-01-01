@@ -10,6 +10,10 @@ return function(test, eq, boot, stub, addonDir)
     test("Drop alerts distinguish price sources and keep the total visible through a mixed queue", function()
         for _, locale in ipairs({ "enUS", "deDE", "koKR" }) do
             local e, n = boot({ locale = locale })
+            local sounds = {}
+            e.PlaySoundFile = function(path, channel)
+                sounds[#sounds + 1] = { path, channel }
+            end
             local function item(source, name)
                 n.HUD.ShowDropAlert({ name = name or "Stone", quality = 3, source = source,
                     qty = 4, totalValue = 531200, icon = 132535 })
@@ -31,14 +35,40 @@ return function(test, eq, boot, stub, addonDir)
             item("EST-DE")
             item("CUSTOM")
             item("VND")
+            eq(#sounds, 0, "play the slot sound when it appears")
+            eq(#e.state.sounds, 1)
             t.anim:Finish()
+            eq(t.name:GetText(), "5/5")
             eq(t.val:GetText(), "4/5")
-            eq(t.name._font[2], 18)
+            eq(t:GetHeight(), 32)
+            assert(t:GetWidth() < 160)
+            eq(t.name._font[2], 16)
+            eq(t.val._font[2], 16)
+            eq(t.name:GetFont(), t.val:GetFont())
+            local leftPoint, rightPoint = t.name._points[1], t.val._points[1]
+            eq(leftPoint[2], t.arrow)
+            eq(rightPoint[2], t.arrow)
+            eq(leftPoint[4], -rightPoint[4])
+            eq(leftPoint[5], rightPoint[5])
+            eq(t.arrow._points[1][2], t)
+            eq(t.arrow._points[1][5], 0)
             eq(t.detail:IsShown(), false)
-            eq(t.addonIcon._farmGlyph, "dungeon")
-            eq(t.glyphBg:IsShown(), true)
+            eq(t.icon._farmGlyph, "dungeon")
+            eq(t.iconBox:IsShown(), false)
+            eq(t.arrow:IsShown(), true)
+            eq(t.stateLine:IsShown(), false)
+            eq(t:IsMouseClickEnabled(), false)
+            n.Emit("FONTS_CHANGED")
+            eq(#sounds, 1)
+            eq(sounds[1][1], "Interface\\AddOns\\HIVEFarm\\Media\\Sounds\\SlotReady.ogg")
+            eq(sounds[1][2], "SFX")
+            eq(#e.state.sounds, 1, "no coin sound for a slot")
             for _, value in ipairs({ n.L.DROP_MATERIALS, n.L.RULE_MODE_CUSTOM, n.L.RULE_MODE_VENDOR }) do
                 t.anim:Finish()
+                eq(t:GetHeight(), 66)
+                eq(t.iconBox:IsShown(), true)
+                eq(t.arrow:IsShown(), false)
+                eq(t.stateLine:IsShown(), true)
                 eq(t.icon, t.itemIcon)
                 eq(t.name:GetText(), "Stone")
                 eq(t.itemIcon.keyline:IsShown(), true)
@@ -48,6 +78,9 @@ return function(test, eq, boot, stub, addonDir)
             end
             t.anim:Finish()
             eq(t:IsShown(), false)
+            eq(#sounds, 1)
+            eq(#e.state.sounds, 4)
+            for _, sound in ipairs(e.state.sounds) do eq(sound, e.SOUNDKIT.LOOT_WINDOW_COIN_SOUND) end
             eq(t.current, nil)
             eq(next(n.Diagnostics), nil)
         end
@@ -118,40 +151,51 @@ return function(test, eq, boot, stub, addonDir)
         eq(n.HUD.View.compact.gphBlock:IsMouseClickEnabled(), true)
     end)
 
-    test("Instance marks return after the countdown and respect both HUD layouts", function()
+    test("Five marks stay under the count during an estimate and disappear on refusal", function()
         local e, n = boot()
         local view, c = n.HUD.View, n.UI.COLOR
         for _, micro in ipairs({ false, true }) do
-            local marks = view.makePips(e.UIParent, micro, "LEFT", 0, 0)
+            local marks = view.makePips(e.UIParent, micro)
             local before = #e.state.frames
             eq(#marks, 5)
             for _, scale in ipairs({ 0.7, 0.85, 1, 1.15, 1.5 }) do
                 e.UIParent:SetScale(768 / 1080 * scale)
-                view.fitPips(marks)
                 local function pixels(v) return v * scale end
-                for i, mark in ipairs(marks) do
-                    local w, h, x = pixels(mark:GetWidth()), pixels(mark:GetHeight()), pixels(mark._points[1][4])
-                    for _, v in ipairs({ w, h / 2, x }) do assert(math.abs(v - math.floor(v + 0.5)) < 1e-6, "whole pixels at " .. scale) end
-                    eq(mark:GetWidth(), marks[1]:GetWidth())
-                    eq(#mark._points, 1, "refitting never piles up anchors " .. i)
+                for _, used in ipairs({ 4, 5 }) do
+                    view.updatePips(marks, used, false)
+                    view.fitPips(marks)
+                    local origin = used == 5 and (micro and -23 or 112) or (micro and 0 or 32)
+                    for i, mark in ipairs(marks) do
+                        local w, h = pixels(mark:GetWidth()), pixels(mark:GetHeight())
+                        local x = pixels(mark._points[1][4] - origin)
+                        for _, v in ipairs({ w, h / 2, x }) do assert(math.abs(v - math.floor(v + 0.5)) < 1e-6, "whole pixels at " .. scale) end
+                        eq(mark:GetWidth(), marks[1]:GetWidth())
+                        eq(#mark._points, 1, "refitting never piles up anchors " .. i)
+                    end
                 end
             end
             e.UIParent:SetScale(1)
-            for _, used in ipairs({ 0, 2, 4, 5, 6, 0 }) do
+            for _, used in ipairs({ 0, 1, 2, 3, 4, 5, 6, 0 }) do
                 for _, bare in ipairs({ false, true }) do
                     view.updatePips(marks, used, bare)
                     for i, mark in ipairs(marks) do
-                        eq(mark:IsShown(), used < 5)
-                        eq(mark.edge:IsShown(), bare and used < 5)
-                        if used < 5 then
-                            local color = i <= used and (used == 4 and c.amber or c.gold) or (bare and c.text2 or c.edge2)
-                            eq(mark._color[1], color[1])
-                            eq(mark._color[4], bare and i > used and 0.65 or 1)
-                        end
+                        eq(mark:IsShown(), true)
+                        eq(mark.edge:IsShown(), bare)
+                        local ink = used >= 5 and c.emberRim or used == 4 and c.amber or c.gold
+                        local color = i <= used and ink or (bare and c.text2 or c.edge2)
+                        for j = 1, 3 do eq(mark._color[j], color[j]) end
+                        eq(mark._color[4], bare and i > used and 0.65 or 1)
                     end
                     local last = marks[1]._color
                     view.updatePips(marks, used, bare)
                     eq(marks[1]._color, last)
+                    if used == 5 then
+                        view.updatePips(marks, used, bare, true)
+                        for _, mark in ipairs(marks) do
+                            eq(mark:IsShown(), false)
+                            eq(mark.edge:IsShown(), false)
+                        end
+                    end
                 end
             end
             eq(#e.state.frames, before)
@@ -406,6 +450,7 @@ return function(test, eq, boot, stub, addonDir)
         observe(tile.runZone, "SetPoint")
         observe(tile.runTime, "SetText")
         observe(tile.lockCountFs, "SetText")
+        observe(tile.pips[1], "SetPoint")
         observe(page.slotRows[1].name, "SetText")
         observe(page.slotRows[1].timer, "SetText")
         observe(page.goalInput, "SetText")
@@ -456,7 +501,9 @@ return function(test, eq, boot, stub, addonDir)
         n.HUD.SetMode("micro")
         local bar = frames(e)("runFs")
         observe(bar.runFs, "SetText")
-        observe(bar.lockTxt, "SetText")
+        observe(bar.lockCountFs, "SetText")
+        observe(bar.pips[1], "SetPoint")
+        observe(bar.pipBox, "SetWidth")
         observe(bar.pipBox, "SetPoint")
         observe(bar.pipBox, "SetShown")
         observe(bar.runHit, "SetShown")

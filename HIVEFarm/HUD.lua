@@ -20,16 +20,27 @@ local FRAMELESS_META_COL = { 0.82, 0.86, 0.92 }
 local statsBuf, runBuf = {}, {}
 local hudCache = {}
 
+local TILE_MARKS = { anchor = "TOPLEFT", x = 32, y = -18, step = 24, gap = 3, height = 6 }
+local MICRO_MARKS = { anchor = "LEFT", x = 0, y = 0, step = 11, gap = 2, height = 4 }
+local TILE_CLOCK_MARKS = { anchor = "TOPLEFT", x = 112, y = -26, step = 11, gap = 3, height = 4, center = true }
+local MICRO_CLOCK_MARKS = { anchor = "RIGHT", x = -23, y = -7, step = 5, gap = 2, height = 4, center = true }
+
 -- Whole pixels at any scale. Otherwise marks in one row differ by a pixel in width and gap.
 function view.fitPips(marks)
     local unit = UI.Pixel(marks.owner)
     local function whole(v) return math.max(1, math.floor(v / unit + 0.5)) * unit end
-    local step, gap = whole(marks.micro and 11 or 24), whole(marks.micro and 2 or 3)
-    local height = 2 * whole(marks.micro and 2 or 3)
+    local layout = marks.layout
+    local step, gap = whole(layout.step), whole(layout.gap)
+    local height = 2 * whole(layout.height / 2)
+    local x = layout.x
+    if layout.center then
+        local shift = ((layout.step - step) * CAP - layout.gap + gap) / 2
+        x = x + math.floor(shift / unit + 0.5) * unit
+    end
     for i, mark in ipairs(marks) do
         mark:SetSize(step - gap, height)
         mark:ClearAllPoints()
-        mark:SetPoint("LEFT", marks.owner, marks.anchor, marks.x + (i - 1) * step, marks.y)
+        mark:SetPoint("LEFT", marks.owner, layout.anchor, x + (i - 1) * step, layout.y)
         mark.edge:ClearAllPoints()
         mark.edge:SetPoint("TOPLEFT", mark, "TOPLEFT", -unit, unit)
         mark.edge:SetPoint("BOTTOMRIGHT", mark, "BOTTOMRIGHT", unit, -unit)
@@ -37,7 +48,11 @@ function view.fitPips(marks)
 end
 
 local function makePips(parent, micro, anchor, x, y)
-    local marks = { owner = parent, micro = micro, anchor = anchor, x = x, y = y }
+    local row = micro and MICRO_MARKS or TILE_MARKS
+    if anchor then -- The tour places its own sample strip.
+        row = { anchor = anchor, x = x, y = y, step = 11, gap = micro and 2 or 3, height = 4, center = true }
+    end
+    local marks = { owner = parent, row = row, layout = row, clock = micro and MICRO_CLOCK_MARKS or TILE_CLOCK_MARKS }
     for i = 1, CAP do
         -- Plain rectangles with an even height sit on whole pixels. A slanted
         -- texture this small only ever shows half-covered edges.
@@ -648,8 +663,8 @@ local RUN_SLOT_SAMPLES = {
     d4     = { "+00:00:00", "+44:44:44", "+88:88:88" },
 }
 
-local function clearRunSlotCache(f)
-    if f then f._zoneWidth = nil end
+local function clearHudMetrics(f)
+    if f then f._zoneWidth, f._lockCount = nil, nil end
     local cache = f and f._runSlotCache
     if not cache then return end
     for k in pairs(cache) do cache[k] = nil end
@@ -759,7 +774,7 @@ local function applyFloatingLegibility(frameless)
         end
         UI.SetFloatingShadow(cf.splitLbl2, frameless)
         UI.SetFloatingLegibility(cf.splitVal2, frameless, 13, "num")
-        clearRunSlotCache(cf)
+        clearHudMetrics(cf)
         UI.SetFloatingLegibility(cf.lootTitle, frameless, 13, "strong")
         UI.SetFloatingShadow(cf.lootEmpty, frameless)
         for i = 1, #cf.lootRows do
@@ -796,27 +811,193 @@ local function applyFloatingLegibility(frameless)
         UI.SetFloatingLegibility(mf.total, frameless, 12, "num")
         UI.SetFloatingLegibility(mf.runFs, frameless, 12, "num")
         UI.SetFloatingLegibility(mf.runMeasure, frameless, 12, "num")
-        clearRunSlotCache(mf)
+        clearHudMetrics(mf)
         UI.SetFloatingLegibility(mf.bagFs, frameless, 12, "strong")
-        UI.SetFloatingLegibility(mf.lockTxt, frameless, 12, "num")
     end
 end
 
-local function updatePips(pips, count, frameless)
-    if pips._lastCount == count and pips._lastFl == frameless then return end
-    pips._lastCount, pips._lastFl = count, frameless
-    local used = count >= CAP - 1 and C.amber or C.gold
+local function lockColor(count)
+    return count >= CAP and C.emberRim or count == CAP - 1 and C.amber or C.gold
+end
+
+local function updatePips(pips, count, frameless, denied)
+    if pips._lastCount == count and pips._lastFl == frameless and pips._denied == denied then return end
+    pips._lastCount, pips._lastFl, pips._denied = count, frameless, denied
+    local layout = count >= CAP and pips.clock or pips.row
+    if not denied and pips.layout ~= layout then
+        pips.layout = layout
+        view.fitPips(pips)
+    end
+    local used = lockColor(count)
     for i = 1, CAP do
         local mark = pips[i]
-        mark:SetShown(count < CAP)
-        mark.edge:SetShown(frameless and count < CAP)
-        if count < CAP then
+        mark:SetShown(not denied)
+        mark.edge:SetShown(frameless and not denied)
+        if not denied then
             if i <= count then
                 UI.SetColor(mark, used)
             else
                 UI.SetColor(mark, frameless and C.text2 or C.edge2, frameless and 0.65 or 1)
             end
         end
+    end
+end
+
+function view.buildLockStatus(f, parent, micro)
+    f.lockCountFs = UI.Text(parent, micro and 12 or 13, C.text2, "num")
+    f.lockMeta = UI.Text(parent, micro and 12 or 13, C.text, "strong")
+    f.lockMeta:SetWordWrap(false)
+    f.lockGlyph = UI.Unsnap(parent:CreateTexture(nil, "ARTWORK"))
+    local size = micro and 14 or 16
+    f.lockGlyph:SetSize(size, size)
+    f.pips = makePips(parent, micro)
+    if not micro then f.lockGlyph:SetPoint("LEFT", parent, "TOPLEFT", 2, -18) end
+end
+
+local function makeLockClock(parent, micro)
+    local clock = CreateFrame("Frame", nil, parent)
+    clock.estimate = UI.Text(clock, micro and 12 or 14, C.text2, "strong")
+    ns.Media.SetText(clock.estimate, ns.isKorean and "약" or "~")
+    clock.digits = {}
+    for i = 1, 5 do
+        clock.digits[i] = UI.Text(clock, micro and 14 or 18, C.text, "num")
+    end
+    ns.Media.SetText(clock.digits[3], ":")
+    return clock
+end
+
+-- Each digit owns its centre even in proportional fonts. Measure custom
+-- faces only when laying out the clock, never during the countdown.
+local function fitLockClock(clock, parent, micro, fl)
+    local size = micro and 14 or 18
+    local step = micro and (ns.isKorean and 8 or 9) or 11
+    local colon = micro and 5 or 6
+    local prefix = ns.isKorean and (micro and 12 or 14) or (micro and 8 or 9)
+    local digits = clock.digits
+    if ns.Media.HudFontPath() then
+        prefix = measureTextW(clock.estimate, prefix)
+        local sample = digits[1]
+        repeat
+            ns.Media.SetFont(sample, size, "num")
+            step = 0
+            for i = 0, 9 do
+                ns.Media.SetText(sample, tostring(i))
+                step = math.max(step, measureTextW(sample, 8))
+            end
+            ns.Media.SetText(sample, ":")
+            colon = measureTextW(sample, 5)
+            if prefix + 1 + 4 * step + colon <= (micro and 51 or 80) or size <= 12 then break end
+            size = size - 2
+        until false
+        sample._digit, clock.seconds = nil, nil
+    end
+    local x = prefix + 1
+    clock.estimate:ClearAllPoints()
+    clock.estimate:SetPoint("RIGHT", clock, "LEFT", prefix, 0)
+    UI.SetFloatingShadow(clock.estimate, fl)
+    for i, fs in ipairs(digits) do
+        local width = i == 3 and colon or step
+        UI.SetFloatingLegibility(fs, fl, size, "num")
+        fs:ClearAllPoints()
+        fs:SetPoint("CENTER", clock, "LEFT", x + width / 2, 0)
+        x = x + width
+    end
+    clock:SetSize(x, 20)
+    clock:ClearAllPoints()
+    if micro then
+        clock:SetPoint("RIGHT", parent, "RIGHT", -29, 0)
+    else
+        clock:SetPoint("RIGHT", parent, "TOPLEFT", math.max(88, 24 + x), -18)
+    end
+    return x
+end
+
+local function setDigit(fs, value)
+    if fs._digit ~= value then
+        fs._digit = value
+        ns.Media.SetText(fs, tostring(value))
+    end
+end
+
+local function tickLockClock(clock, wait)
+    local seconds = math.floor(wait + 0.5)
+    if clock.seconds == seconds then return end
+    clock.seconds = seconds
+    -- Keep the first second of a full hour in the same four cells (60:00).
+    local digits = clock.digits
+    setDigit(digits[1], math.floor(seconds / 600))
+    setDigit(digits[2], math.floor(seconds / 60) % 10)
+    setDigit(digits[4], math.floor(seconds / 10) % 6)
+    setDigit(digits[5], seconds % 10)
+end
+
+function view.updateLockStatus(f, count, nextIn, fl)
+    local full = count >= CAP
+    local denied = full and not nextIn
+    local timed = full and not denied
+    if f._lockCount == count and f._lockDenied == denied and f._lockFl == fl then
+        if timed then tickLockClock(f.lockClock, nextIn) end
+        return
+    end
+    f._lockCount, f._lockDenied, f._lockFl = count, denied, fl
+    local micro = f.pipBox ~= nil
+    local parent = f.pipBox or f.lockBlock
+    local counter, label, icon = f.lockCountFs, f.lockMeta, f.lockGlyph
+    local color = denied and C.emberRim or count == CAP - 1 and C.amber or C.text2
+    UI.SetFloatingLegibility(counter, fl, micro and 12 or (denied and 14 or 13), "num")
+    ns.Media.SetText(counter, ("%d/%d"):format(count, CAP))
+    counter:SetTextColor(color[1], color[2], color[3], 1)
+    counter:ClearAllPoints()
+    updatePips(f.pips, count, fl, denied)
+    UI.ShowWhen(label, denied)
+    if f.lockClock then UI.ShowWhen(f.lockClock, timed) end
+    if not timed then
+        f._lockIconWidth = nil
+        UI.ShowWhen(icon, false)
+        UI.FloatingShade(parent, icon, false)
+    end
+    if not full then
+        if micro then
+            counter:SetPoint("RIGHT", parent, "RIGHT", 0, 0)
+            f._lockWidth = math.max(80, CAP * MICRO_MARKS.step + 4 + measureTextW(counter, 22))
+        else
+            counter:SetPoint("LEFT", parent, "TOPLEFT", 2, -18)
+        end
+        return
+    end
+    if denied then
+        counter:SetPoint("LEFT", parent, "LEFT", micro and 0 or 2, 0)
+        local x = math.max(micro and 0 or 37, measureTextW(counter) + (micro and 7 or 10))
+        UI.SetFloatingLegibility(label, fl, micro and 12 or 13, "strong")
+        ns.Media.SetText(label, micro and ns.L.DENIED_BRIEF or ns.L.START_DENIED)
+        if micro then
+            f._lockWidth = math.max(80, x + measureTextW(label))
+        elseif x + measureTextW(label) > 166 then
+            ns.Media.SetFont(label, 12, "strong")
+            if x + measureTextW(label) > 166 then ns.Media.SetText(label, ns.L.DENIED_BRIEF) end
+        end
+        label:ClearAllPoints()
+        label:SetPoint("LEFT", parent, "LEFT", x, 0)
+        return
+    end
+    if micro then
+        counter:SetPoint("CENTER", parent, "RIGHT", -12, 4)
+    else
+        counter:SetPoint("CENTER", parent, "TOPLEFT", 137, -13)
+    end
+    ns.Media.SetIcon(icon, "lock")
+    UI.Tint(icon, C.emberRim)
+    f.lockClock = f.lockClock or makeLockClock(parent, micro)
+    local width = fitLockClock(f.lockClock, parent, micro, fl)
+    tickLockClock(f.lockClock, nextIn)
+    if micro then
+        icon:ClearAllPoints()
+        icon:SetPoint("RIGHT", f.lockClock, "LEFT", -4, 0)
+        f._lockWidth = math.max(80, 29 + width)
+        f._lockIconWidth = 29 + width + 18
+    else
+        UI.ShowWhen(icon, true)
+        UI.FloatingShade(parent, icon, fl)
     end
 end
 
@@ -1098,13 +1279,6 @@ local function tickHUD(now, knownInside)
             end
             hudCache.runElapsed = runElapsed
         end
-        if hudCache.showInst and lockCount >= CAP and nextFreeIn then
-            local seconds = math.floor(nextFreeIn + 0.5)
-            if seconds ~= hudCache.lockNextSec then
-                hudCache.lockNextSec = seconds
-                microBox.lockTxt:SetText(ns.Lockouts.StartText(lockCount, seconds, true))
-            end
-        end
         if hudCache.showInst and cfg.showResetBtn then
             local canR = ns.Lockouts.CanReset(false, lockCount, nextFreeIn, knownInside)
             if canR ~= hudCache.canReset then
@@ -1175,19 +1349,15 @@ local function tickHUD(now, knownInside)
             end
             hudCache.runElapsed = runElapsed
         end
-        if hudCache.showInst then
-            local nextSec = (lockCount >= CAP and ns.PlainNum(nextFreeIn)) and math.floor(nextFreeIn + 0.5) or nil
-            if nextSec ~= hudCache.lockNextSec then
-                hudCache.lockNextSec = nextSec
-                compactBox.lockMeta:SetText(ns.Lockouts.StartText(lockCount, nextFreeIn))
-            end
-            if cfg.showResetBtn then
-                local canR = ns.Lockouts.CanReset(false, lockCount, nextFreeIn, knownInside)
-                if canR ~= hudCache.canReset then
-                    hudCache.canReset = styleResetButton(compactBox.resetBtn, false, fl, lockCount, nextFreeIn, knownInside)
-                end
+        if hudCache.showInst and cfg.showResetBtn then
+            local canR = ns.Lockouts.CanReset(false, lockCount, nextFreeIn, knownInside)
+            if canR ~= hudCache.canReset then
+                hudCache.canReset = styleResetButton(compactBox.resetBtn, false, fl, lockCount, nextFreeIn, knownInside)
             end
         end
+    end
+    if hudCache.showInst and lockCount >= CAP and nextFreeIn then
+        tickLockClock(activeBox.lockClock, nextFreeIn)
     end
     return true
 end
@@ -1253,11 +1423,11 @@ function HUD.Refresh(clockOnly, now, knownInside, lootOnly)
         lastEffScale = effScale
         ns.Media.Refit()
         if compactBox and compactBox.pips then view.fitPips(compactBox.pips) end
-        if microBox then view.fitPips(microBox.pips) end
+        if microBox and microBox.pips then view.fitPips(microBox.pips) end
         if compactBox then ns.Media.SetHeader(root, compactBox.icon, compactBox.title, "compact") end
         if microBox then ns.Media.SetHeader(root, microBox.icon, nil, "micro") end
-        clearRunSlotCache(compactBox)
-        clearRunSlotCache(microBox)
+        clearHudMetrics(compactBox)
+        clearHudMetrics(microBox)
         applyFloatingLegibility(floating)
     end
     HUD.ApplyCombatMouse()
@@ -1275,11 +1445,10 @@ function HUD.Refresh(clockOnly, now, knownInside, lootOnly)
     local sameRun = burst and cfg.showRunTimer and hudCache.showRun and run.active and hudCache.runActive
         and hudCache.runName == run.name and hudCache.runKey == run.key
         and hudCache.runElapsed == run.elapsed and hudCache.runPb == run.pb and hudCache.runPaused == run.paused
-    local sameCount = burst and hudCache.showInst and hudCache.lockCount == lockCount
     if isMicro then
-        view.layoutMicro(microBox, stats, run, lockCount, nextFreeIn, t, sameRun, sameCount)
+        view.layoutMicro(microBox, stats, run, lockCount, nextFreeIn, t, sameRun)
     else
-        view.layoutCompact(compactBox, stats, run, lockCount, nextFreeIn, t, sameRun, sameCount)
+        view.layoutCompact(compactBox, stats, run, lockCount, nextFreeIn, t, sameRun)
     end
     hudCache.valid = true
     hudCache.shown = true
@@ -1296,7 +1465,6 @@ function HUD.Refresh(clockOnly, now, knownInside, lootOnly)
     hudCache.ahEst = stats.ahEstCopper
     hudCache.lockCount = lockCount
     hudCache.lockLen = #lockSlots
-    hudCache.lockNextSec = (lockCount >= CAP and ns.PlainNum(nextFreeIn)) and math.floor(nextFreeIn + 0.5) or nil
     hudCache.denied = denied
     hudCache.unreset = ns.Lockouts.HasUnresetInstance(t)
     hudCache.runActive = run.active
@@ -1409,8 +1577,8 @@ ns.On("FONTS_CHANGED", function()
         if microBox.junkBtn and microBox.junkBtn.RefreshLayout then microBox.junkBtn:RefreshLayout() end
     end
     if deBtn then deBtn._specReady = nil end
-    clearRunSlotCache(compactBox)
-    clearRunSlotCache(microBox)
+    clearHudMetrics(compactBox)
+    clearHudMetrics(microBox)
     HUD.Refresh()
 end)
 ns.On("TRACKER_UPDATED", function(reason)

@@ -1,7 +1,6 @@
 local _, ns = ...
 local HUD, UI, C = ns.HUD, ns.UI, ns.UI.COLOR
 local view = HUD.View
-local CAP = view.CAP
 local FRAMELESS_META_COL = view.FRAMELESS_META_COL
 local TILE_W = view.TILE_W
 local applyRunIcon = view.applyRunIcon
@@ -12,7 +11,6 @@ local goalProgress = view.goalProgress
 local handleNewSessionClick = view.handleNewSessionClick
 local hideTip = view.hideTip
 local hudCache = view.hudCache
-local makePips = view.makePips
 local measureTextW = UI.TextWidth
 local resetTooltip = view.resetTooltip
 local runDeltaClass = view.runDeltaClass
@@ -28,7 +26,6 @@ local startRootDrag = view.startRootDrag
 local stopRootDrag = view.stopRootDrag
 local styleResetButton = view.styleResetButton
 local totalText = view.totalText
-local updatePips = view.updatePips
 local wireTip = view.wireTip
 
 local lootExpanded = false
@@ -504,16 +501,7 @@ local function buildLockouts(f)
     f.lockTipHit:SetScript("OnEnter", showLockoutTooltip)
     f.lockTipHit:SetScript("OnLeave", hideTip)
 
-    -- One line: the count, its five marks, Reset. At the limit the wait takes the marks' place.
-    f.lockCountFs = UI.Text(f.lockBlock, 12, C.text2, "num")
-    f.lockCountFs:SetPoint("LEFT", f.lockBlock, "TOPLEFT", 2, -18)
-    f.lockMeta = UI.Text(f.lockBlock, 12, C.text3, "body")
-    f.lockMeta:SetPoint("LEFT", f.lockBlock, "TOPLEFT", 32, -18)
-    f.lockMeta:SetWidth(132)
-    f.lockMeta:SetJustifyH("LEFT")
-    f.lockMeta:SetWordWrap(false)
-
-    f.pips = makePips(f.lockBlock, false, "TOPLEFT", 32, -18)
+    view.buildLockStatus(f, f.lockBlock, false)
 
     f.resetBtn = UI.ActionButton(f.lockBlock, 90, 24, "reset", L.RESET_BTN, "stone", function()
         ns.Lockouts.TriggerReset(false)
@@ -855,7 +843,7 @@ local function activeRun(f, run, fl, metaCol)
     return tall and 48 or 30
 end
 
-function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun, sameCount)
+function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun)
     local cfg = ns.db.hud
     local L = ns.L
     local fl = cfg.frameless and true or false
@@ -1174,29 +1162,14 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun, 
     UI.ShowWhen(f.lockBlock, showInst)
     if showInst then
         if not f.lockMeta then buildLockouts(f) end
-        if f._lockFl ~= fl then
-            f._lockFl = fl
-            UI.SetFloatingLegibility(f.lockCountFs, fl, 13, "num")
-            UI.SetFloatingLegibility(f.lockMeta, fl, 12, "body")
-        end
         if f._yLock ~= y then
             f._yLock = y
             f.lockBlock:ClearAllPoints()
             f.lockBlock:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -y)
             f.lockBlock:SetHeight(36)
         end
-        if not sameCount then
-            f.lockLine:SetShown(not fl)
-            f.lockCountFs:SetText(("%d/%d"):format(lockCount, CAP))
-            local lc = (lockCount >= CAP and C.emberRim) or (lockCount >= CAP - 1 and C.amber) or C.text2
-            f.lockCountFs:SetTextColor(lc[1], lc[2], lc[3], 1)
-            f.lockMeta:SetTextColor(lc[1], lc[2], lc[3], 1)
-            f.lockMeta:SetShown(lockCount >= CAP)
-            updatePips(f.pips, lockCount, fl)
-        end
-        if not sameCount or (lockCount >= CAP and hudCache.lockNextSec ~= nextFreeIn) then
-            f.lockMeta:SetText(ns.Lockouts.StartText(lockCount, nextFreeIn))
-        end
+        UI.ShowWhen(f.lockLine, not fl)
+        view.updateLockStatus(f, lockCount, nextFreeIn, fl)
         UI.ShowWhen(f.resetBtn, cfg.showResetBtn)
         if cfg.showResetBtn then
             hudCache.canReset = styleResetButton(f.resetBtn, false, fl, lockCount, nextFreeIn)

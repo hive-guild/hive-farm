@@ -60,7 +60,6 @@ local function buildDropToast()
     t.itemIcon:SetPoint("CENTER", 0, 0)
 
     t.val = UI.Text(t, 23, C.gold, "num")
-    t.val:SetPoint("RIGHT", -16, 0)
     t.val:SetWordWrap(false)
 
     t.name = UI.Text(t, 18, C.text, "strong")
@@ -70,6 +69,17 @@ local function buildDropToast()
     t.detail:SetJustifyH("LEFT")
     t.detail:SetWordWrap(false)
     t.detail:SetPoint("LEFT", t.iconBox, "RIGHT", 14, -12)
+
+    t.slotIcon = UI.Unsnap(t:CreateTexture(nil, "ARTWORK"))
+    t.slotIcon:SetSize(16, 16)
+    -- The arch has a solid sill below the centre of its texture.
+    t.slotIcon:SetPoint("LEFT", t, "LEFT", 10, 1)
+    ns.Media.SetIcon(t.slotIcon, "dungeon")
+    UI.Tint(t.slotIcon, C.text2)
+    t.arrow = UI.Unsnap(t:CreateTexture(nil, "ARTWORK"))
+    t.arrow:SetSize(14, 14)
+    ns.Media.SetIcon(t.arrow, "chevron-right")
+    UI.Tint(t.arrow, C.text3)
 
     if t.CreateAnimationGroup then
         local ag = t:CreateAnimationGroup()
@@ -82,7 +92,6 @@ local function buildDropToast()
         local hold = ag:CreateAnimation("Alpha")
         hold:SetFromAlpha(1)
         hold:SetToAlpha(1)
-        hold:SetDuration(3.8)
         hold:SetOrder(2)
 
         local fadeOut = ag:CreateAnimation("Alpha")
@@ -93,7 +102,7 @@ local function buildDropToast()
 
         ag:SetScript("OnFinished", function() finish(t, false) end)
         ag:SetScript("OnStop", function() finish(t, true) end)
-        t.anim = ag
+        t.anim, t.hold = ag, hold
     end
     t:SetScript("OnHide", function() finish(t, true) end)
     return t
@@ -164,9 +173,39 @@ local function layoutToast(t, color, detail, provider)
 end
 
 local function paint(t, entry)
-    ns.Media.SetFont(t.name, 18, "strong")
-    ns.Media.SetFont(t.val, 23, "num")
+    local slot = entry.kind == "slot"
+    t.keyline:SetShown(not slot)
+    t.sheen:SetShown(not slot)
+    t.border:SetShown(not slot)
+    t.stateLine:SetShown(not slot)
+    t.iconBox:SetShown(not slot)
+    t.slotIcon:SetShown(slot)
+    t.arrow:SetShown(slot)
+    ns.Media.SetFont(t.name, slot and 16 or 18, slot and "num" or "strong")
+    ns.Media.SetFont(t.val, slot and 16 or 23, "num")
+    t.val:ClearAllPoints()
     t.val:SetWidth(0)
+    if slot then
+        t.icon = t.slotIcon
+        t.detail:Hide()
+        t.name:ClearAllPoints()
+        t.name:SetWidth(0)
+        ns.Media.SetText(t.name, entry.title)
+        t.name:SetTextColor(C.text2[1], C.text2[2], C.text2[3], 1)
+        ns.Media.SetText(t.val, entry.rightText)
+        t.val:SetTextColor(C.okText[1], C.okText[2], C.okText[3], 1)
+        -- Equal columns keep the arrow centred even when the new count is 1/5.
+        local column = math.max(measureTextW(t.name), measureTextW(t.val))
+        local y = ns.isKorean and 1 or 0
+        t:SetSize(35 + 2 * column + 26 + 10, 32)
+        t.arrow:ClearAllPoints()
+        t.arrow:SetPoint("CENTER", t, "LEFT", 35 + column + 13, 0)
+        t.name:SetPoint("CENTER", t.arrow, "CENTER", -13 - column / 2, y)
+        t.val:SetPoint("CENTER", t.arrow, "CENTER", 13 + column / 2, y)
+        return
+    end
+    t.val:SetPoint("RIGHT", -16, 0)
+    t:SetHeight(66)
     if entry.kind == "notice" then
         local ac = entry.accentColor or C.ok
         local tc = entry.titleColor or C.text
@@ -222,18 +261,22 @@ showNext = function()
     t.since, t.current = now, entry
     t:SetAlpha(1)
     t:Show()
-    UI.ReflectOnce(t.stateLine)
+    local slot = entry.kind == "slot"
+    if not slot then UI.ReflectOnce(t.stateLine) end
     if t.anim then
+        t.hold:SetDuration(slot and 1.56 or 3.8)
         t.anim:Play()
     elseif C_Timer and C_Timer.After then
         -- Timestamps can match for two shows in a single frame.
         local ticket = (t.ticket or 0) + 1
         t.ticket = ticket
-        C_Timer.After(4.2, function()
+        C_Timer.After(slot and 2 or 4.2, function()
             if ticket == t.ticket then finish(t, false) end
         end)
     end
-    if entry.sound ~= false and type(PlaySound) == "function" then
+    if slot then
+        if type(PlaySoundFile) == "function" then pcall(PlaySoundFile, ns.Media.SLOT_SOUND, "SFX") end
+    elseif entry.sound ~= false and type(PlaySound) == "function" then
         local sid = (type(entry.sound) == "number" and entry.sound)
             or (type(SOUNDKIT) == "table" and SOUNDKIT.LOOT_WINDOW_COIN_SOUND) or 8959
         pcall(PlaySound, sid)
@@ -366,11 +409,10 @@ ns.On("LATE_RESET", function(count)
 end)
 ns.On("BIG_DROP", HUD.ShowDropAlert)
 ns.On("LOCKOUT_SLOT_FREED", function(count, cap)
-    HUD.ShowNoticeToast({
-        title = ns.L.NOTICE_SLOT_FREED,
-        rightText = ("%d/%d"):format(count or 0, cap or HUD.View.CAP),
-        accentColor = C.amber,
-        titleColor = C.text,
-        glyph = "dungeon",
+    cap = cap or HUD.View.CAP
+    enqueue({
+        kind = "slot",
+        title = ("%d/%d"):format(cap, cap),
+        rightText = ("%d/%d"):format(count or 0, cap),
     })
 end)
