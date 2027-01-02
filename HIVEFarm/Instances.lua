@@ -67,15 +67,15 @@ add(429, { icon = 132767, portrait = 11583 }, "Dire Maul", "Düsterbruch", "혈�
 
 -- Forever dungeons. The second image for a live model is a fallback, never
 -- another model request. No client lookup or journal addon is needed at login.
-add(2959, { icon = 237509, portrait = 130061 }, "City of Dalaran", "Dalaran", "Stadt Dalaran")
-add(2970, { icon = 135861, portrait = 142286 }, "The Drowned City", "Drowned City", "Die Versunkene Stadt", "Versunkene Stadt")
-add(2974, { zone = "blackmaw-hold", portrait = 130436 }, "Blackmaw Hold", "The Blackmaw Hold", "Die Schwarzschlundfeste", "Schwarzschlundfeste")
-add(2994, { icon = 134237, portrait = 140092 }, "Alcaz Prison", "Gefängnis von Alcaz")
-add(2998, { icon = 134708, portrait = 144224 }, "Excavation Site: Wetlands", "Excavation Site", "Ausgrabungsstätte: Sumpfland")
-add(2999, { icon = 136187, portrait = 144175 }, "Ruins of Lordaeron", "Ruinen von Lordaeron")
-add(3001, { icon = 134419, portrait = 143832 }, "The Shaper's Terrace", "Shaper's Terrace", "Die Terrasse des Formers", "Terrasse des Formers")
-add(3039, { icon = 132400, portrait = 141218 }, "Krol'dok Stronghold", "Krol'dok", "Feste Krol'dok")
-add(3065, { icon = 133038, portrait = 142837 }, "Hall of Thanes", "Halle der Thanen")
+add(2959, { icon = 237509, portrait = 130061 }, "City of Dalaran", "Dalaran", "Stadt Dalaran", "달라란")
+add(2970, { icon = 135861, portrait = 142286 }, "The Drowned City", "Drowned City", "Die Versunkene Stadt", "Versunkene Stadt", "가라앉은 도시")
+add(2974, { zone = "blackmaw-hold", portrait = 130436 }, "Blackmaw Hold", "The Blackmaw Hold", "Die Schwarzschlundfeste", "Schwarzschlundfeste", "검은아귀 요새")
+add(2994, { icon = 134237, portrait = 140092 }, "Alcaz Prison", "Gefängnis von Alcaz", "알카즈 감옥")
+add(2998, { icon = 134708, portrait = 144224 }, "Excavation Site: Wetlands", "Excavation Site", "Ausgrabungsstätte: Sumpfland", "발굴 현장: 저습지")
+add(2999, { icon = 136187, portrait = 144175 }, "Ruins of Lordaeron", "Ruinen von Lordaeron", "로데론의 폐허")
+add(3001, { icon = 134419, portrait = 143832 }, "The Shaper's Terrace", "Shaper's Terrace", "Die Terrasse des Formers", "Terrasse des Formers", "구체자의 정원")
+add(3039, { icon = 132400, portrait = 141218 }, "Krol'dok Stronghold", "Krol'dok", "Feste Krol'dok", "크롤도크 보루")
+add(3065, { icon = 133038, portrait = 142837 }, "Hall of Thanes", "Halle der Thanen", "영주의 전당")
 
 -- Raids. Keep the two Ahn'Qiraj instances distinct. The Forever Hyjal raid
 -- is 2981, while open-world Mount Hyjal never counts as a raid.
@@ -87,7 +87,7 @@ add(509, { icon = 236428 }, "Ruins of Ahn'Qiraj", "Ruinen von Ahn'Qiraj", "안�
 add(531, { icon = 236407 }, "Temple of Ahn'Qiraj", "Ahn'Qiraj", "Tempel von Ahn'Qiraj", "안퀴라즈 사원")
 add(533, { icon = 254094 }, "Naxxramas", "낙스라마스")
 add(2981, { zone = "hyjal-summit" }, "Hyjal Summit", "Mount Hyjal", "Hyjalgipfel", "Gipfel des Hyjal", "Berg Hyjal", "Hyjal", "하이잘 정상")
-add(3052, { zone = "barrow-deeps" }, "The Barrow Deeps", "Barrow Deeps", "Die Barrow Deeps")
+add(3052, { zone = "barrow-deeps" }, "The Barrow Deeps", "Barrow Deeps", "Die Barrow Deeps", "지하굴")
 
 -- Short display names only. Keys, history and tooltips keep the original.
 local shortRunNames = {

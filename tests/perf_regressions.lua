@@ -521,4 +521,381 @@ return function(test, eq, boot)
             eq(#n.Disenchant.GetQueue(), 0, "EQUIPMENT_SETS_CHANGED invalidates DE.Scan(false) fast-path and drops protected gear")
         end
     end)
+
+    test("Loot burst of 56 events coalesces HUD, Window and DataBroker repaints to 1 per frame and clears on sync", function()
+        local brokerObj
+        local ldb = {
+            NewDataObject = function(_, _, vals)
+                brokerObj = vals
+                return vals
+            end,
+        }
+        local e, n = boot({
+            locale = "enUS",
+            globals = { LibStub = function(name) return name == "LibDataBroker-1.1" and ldb or nil end },
+        })
+        n.HUD.SetShown(true)
+        n.Window.Show("session")
+        n.Tracker.StartSession()
+        local hudCalls, winCalls, brokerCalls = 0, 0, 0
+        local origHud, origWin, origBroker = n.HUD.Refresh, n.Window.Refresh, n.MinimapButton.RefreshBroker
+        n.HUD.Refresh = function(...) hudCalls = hudCalls + 1; return origHud(...) end
+        n.Window.Refresh = function(...) winCalls = winCalls + 1; return origWin(...) end
+        n.MinimapButton.RefreshBroker = function(...) brokerCalls = brokerCalls + 1; return origBroker(...) end
+
+        local function flush()
+            local idx = 1
+            while idx <= #e.state.timers do
+                local t = e.state.timers[idx]
+                idx = idx + 1
+                if t.delay == 0 and not t.done then t.done = true; t.cb() end
+            end
+        end
+        for i = 1, 50 do
+            local id = 41000 + i
+            local link = ("|cffffffff|Hitem:%d::::::::60:::::::|h[Burst %d]|h|r"):format(id, i)
+            e.state.items[id] = { id = id, name = "Burst " .. i, link = link, quality = 1, sellPrice = 100 * i, classID = 7, bindType = 0 }
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(link))
+        end
+        for _ = 1, 6 do
+            e.FireEvent("CHAT_MSG_MONEY", "You loot 1 Silver.")
+        end
+        eq(hudCalls, 0, "56 burst events defer HUD repaint")
+        eq(winCalls, 0, "56 burst events defer Session Window repaint")
+        eq(brokerCalls, 0, "56 burst events defer DataBroker repaint")
+
+        flush()
+        eq(hudCalls, 1, "56 burst events coalesce to 1 HUD repaint")
+        eq(winCalls, 1, "56 burst events coalesce to 1 Session Window repaint")
+        eq(brokerCalls, 1, "56 burst events coalesce to 1 DataBroker repaint")
+        assert(brokerObj and brokerObj.text ~= n.L.READY, "DataBroker text updated after burst flush")
+
+        -- Synchronous refresh before timer fires clears dirty flags so queued timer does not double-paint
+        hudCalls, winCalls, brokerCalls = 0, 0, 0
+        e.FireEvent("CHAT_MSG_MONEY", "You loot 5 Silver.")
+        n.HUD.Refresh()
+        n.Window.Refresh()
+        n.MinimapButton.RefreshBroker()
+        eq(hudCalls, 1)
+        eq(winCalls, 1)
+        eq(brokerCalls, 1)
+        flush()
+        eq(hudCalls, 1, "queued HUD timer skips after synchronous refresh")
+        eq(winCalls, 1, "queued Window timer skips after synchronous refresh")
+        eq(brokerCalls, 1, "queued DataBroker timer skips after synchronous refresh")
+
+        -- Non-session tab StatusPill also coalesces bursts
+        n.Window.Show("prices")
+        local pillSets = 0
+        local pillFs = e.HIVEFarmWindow.statusPill.fs
+        local origSetText = pillFs.SetText
+        pillFs.SetText = function(self, ...) pillSets = pillSets + 1; return origSetText(self, ...) end
+        for _ = 1, 10 do e.FireEvent("CHAT_MSG_MONEY", "You loot 2 Silver.") end
+        eq(pillSets, 0, "StatusPill defers coin burst on Prices tab")
+        flush()
+        eq(pillSets, 1, "StatusPill repaints once after 10-event burst")
+        eq(next(n.Diagnostics), nil)
+    end)
+
+    test("HUDMicro caches text widths, bag anchor and goal track layout; 1s tick measures GPH only on length change", function()
+        local e, n = boot({ locale = "enUS" })
+        e.state.bags[0] = { slots = 4, bagType = 0, items = {} }
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        n.HUD.SetShown(true)
+        n.HUD.SetMode("micro")
+        n.SetGoldGoal(100)
+        n.Tracker.StartSession()
+        e.state.now = e.state.now + 60
+        e.FireEvent("CHAT_MSG_MONEY", "You loot 2 Gold.")
+        n.HUD.Refresh()
+
+        local micro = findWidget(e, "gphHit")
+        assert(micro and micro.goalTrack:IsShown() and micro.bagFs:IsShown())
+
+        local anchors, measures = 0, 0
+        for _, w in ipairs({ micro.bagIco, micro.bagHit, micro.goalTrack }) do
+            local origClear = w.ClearAllPoints
+            w.ClearAllPoints = function(self) anchors = anchors + 1; return origClear(self) end
+        end
+        for _, fs in ipairs({ micro.gph, micro.gphUnit, micro.total, micro.bagFs }) do
+            local origW = fs.GetStringWidth
+            fs.GetStringWidth = function(self) measures = measures + 1; return origW(self) end
+        end
+
+        -- Repeated unchanged layoutMicro calls perform zero re-anchoring and zero text measurements
+        for _ = 1, 5 do n.HUD.Refresh() end
+        eq(anchors, 0, "HUDMicro performs 0 ClearAllPoints on unchanged refreshes")
+        eq(measures, 0, "HUDMicro performs 0 text width reads on unchanged refreshes")
+
+        -- 1s tick where GPH changes value with same string length (e.g. 120g -> 118g -> 116g) skips measureTextW(micro.gph)
+        measures = 0
+        e.state.now = e.state.now + 1
+        n.HUD.Refresh(true, e.state.now)
+        eq(measures, 0, "Micro 1s tick skips measureTextW when #gphStr is unchanged")
+
+        -- When #gphStr changes (3 digits -> 2 digits: 100g -> 99g), measureTextW runs once
+        e.state.now = e.state.now + 20
+        n.HUD.Refresh(true, e.state.now)
+        eq(measures, 1, "Micro 1s tick re-measures GPH when #gphStr changes")
+        eq(next(n.Diagnostics), nil)
+    end)
+
+    test("Media reuses one probe FontString across 64 LSM fonts, cleans up on menu close and protects foreign non-ASCII", function()
+        local lsmFonts = {}
+        local brokenSet = {}
+        for i = 1, 64 do
+            local path = ("Interface\\AddOns\\FontPack\\Font%02d.ttf"):format(i)
+            lsmFonts[("LSMFont%02d"):format(i)] = path
+            if i > 56 then brokenSet[path] = true end
+        end
+        local fakeLSM = {
+            List = function(_, kind)
+                if kind ~= "font" then return {} end
+                local out = {}
+                for k in pairs(lsmFonts) do out[#out + 1] = k end
+                return out
+            end,
+            HashTable = function(_, kind) return kind == "font" and lsmFonts or {} end,
+            Fetch = function(_, kind, name) return kind == "font" and lsmFonts[name] or nil end,
+            RegisterCallback = function() end,
+        }
+        local function hookFont(fs)
+            local origW = fs.GetStringWidth
+            fs.GetStringWidth = function(self)
+                if self._font and brokenSet[self._font[1]] then return 0 end
+                return origW(self)
+            end
+        end
+        local e, n = boot({
+            locale = "enUS",
+            onFontString = hookFont,
+            globals = { LibStub = function(name) return name == "LibSharedMedia-3.0" and fakeLSM or nil end },
+        })
+        n.Window.Show("hud")
+        local page = findWidget(e, "fontBtn")
+        local uiParentFSBefore = 0
+        for _, child in ipairs(e.UIParent._children) do
+            if child._kind == "FontString" then uiParentFSBefore = uiParentFSBefore + 1 end
+        end
+        page.fontBtn:Click()
+        local menu = e.HIVEFarmFontMenu
+        for step = 0, 64, 2 do
+            menu._offset = step
+            menu._scripts.OnMouseWheel(menu, 0)
+        end
+        local uiParentFSAfter = 0
+        for _, child in ipairs(e.UIParent._children) do
+            if child._kind == "FontString" then uiParentFSAfter = uiParentFSAfter + 1 end
+        end
+        eq(uiParentFSAfter, uiParentFSBefore, "scrolling 64 LSM fonts creates 0 extra probe FontStrings")
+
+        -- Closing menu detaches broken preview fonts so queued retry timers do not reschedule
+        menu:Hide()
+        local beforeTimers = #e.state.timers
+        for i = 1, beforeTimers do
+            local t = e.state.timers[i]
+            if not t.done and t.delay >= 0.1 and t.delay <= 60 then t.done = true; t.cb() end
+        end
+        eq(#e.state.timers, beforeTimers, "closed font menu leaves no live retry timers for broken LSM fonts")
+
+        -- Media.SetText fast-path: skips width check on loaded bundled font and pure ASCII,
+        -- but ALWAYS runs Stands()/width check on foreign LSM font with non-ASCII text
+        local bundledFS = e.UIParent:CreateFontString(nil, "OVERLAY")
+        n.Media.SetFont(bundledFS, 13, "body")
+        local bundledReads = 0
+        local origBundledW = bundledFS.GetStringWidth
+        bundledFS.GetStringWidth = function(self) bundledReads = bundledReads + 1; return origBundledW(self) end
+        eq(n.Media.SetText(bundledFS, "Händler-Übersicht"), true)
+        eq(bundledReads, 0, "bundled HIVE font skips GetUnboundedStringWidth fast-path")
+
+        local foreignFS = e.UIParent:CreateFontString(nil, "OVERLAY")
+        n.Media.SetFont(foreignFS, 13, "body", "", lsmFonts.LSMFont01)
+        local foreignReads = 0
+        local origForeignW = foreignFS.GetStringWidth
+        foreignFS.GetStringWidth = function(self) foreignReads = foreignReads + 1; return origForeignW(self) end
+        eq(n.Media.SetText(foreignFS, "123g 45s"), true)
+        eq(foreignReads, 0, "foreign LSM font skips width probe on pure ASCII")
+        eq(n.Media.SetText(foreignFS, "Händler"), true)
+        assert(foreignReads > 0, "foreign LSM font NEVER skips Stands() on non-ASCII text")
+        local afterNonAscii = foreignReads
+        eq(n.Media.SetText(foreignFS, "Händler"), true)
+        eq(foreignReads, afterNonAscii, "identical verified text hits _farmLastText cache")
+        eq(next(n.Diagnostics), nil)
+    end)
+
+    test("StatsPage scroll uses DrawRows without GetLifetimeStats, header re-anchoring or bar cache kill", function()
+        local e, n = boot({ locale = "enUS" })
+        for i = 1, 14 do
+            n.db.lifetime.zones["world:Spot" .. i] = {
+                name = "Spot " .. i, isInstance = false, elapsed = 600,
+                rawCopper = 50000, vendorCopper = 0, ahEstCopper = 50000, runs = 0,
+            }
+            n.db.sessionLog[i] = {
+                at = e.state.now - i * 3600, elapsed = 1200, copper = 100000, confirmed = 50000,
+                received = 50000, spots = { { key = "world:Spot" .. i, name = "Spot " .. i, sec = 1200 } },
+            }
+        end
+        n.Window.Show("stats")
+        local p = findWidget(e, "colHeads")
+        assert(p and p.pager and #p.rows == 7)
+
+        local lifeCalls, headClears, safeWidths = 0, 0, 0
+        local origLife = n.Tracker.GetLifetimeStats
+        n.Tracker.GetLifetimeStats = function(...) lifeCalls = lifeCalls + 1; return origLife(...) end
+        local origHeadClear = p.colHeads[4].ClearAllPoints
+        p.colHeads[4].ClearAllPoints = function(self) headClears = headClears + 1; return origHeadClear(self) end
+        for i = 1, #p.rows do
+            local fill = p.rows[i].fillSafe
+            local origW = fill.SetWidth
+            fill.SetWidth = function(self, w) safeWidths = safeWidths + 1; return origW(self, w) end
+        end
+
+        -- Scroll spots down and back up: 0 GetLifetimeStats, 0 header ClearAllPoints, 0 fillSafe:SetWidth (all spots equal)
+        p.pager.down:Click()
+        p.pager.up:Click()
+        eq(lifeCalls, 0, "scrolling spots never calls GetLifetimeStats")
+        eq(headClears, 0, "scrolling spots never re-anchors headers")
+        eq(safeWidths, 0, "scrolling identical-bar spots preserves bar width cache")
+
+        -- Switch to Sessions log and scroll: 0 GetLifetimeStats and cached RunReview.When
+        p.SetView("log")
+        lifeCalls = 0
+        local whenCalls = 0
+        local origWhen = n.RunReview.When
+        n.RunReview.When = function(...) whenCalls = whenCalls + 1; return origWhen(...) end
+        p.pager.down:Click()
+        local firstScrollWhen = whenCalls
+        p.pager.up:Click()
+        p.pager.down:Click()
+        eq(lifeCalls, 0, "scrolling sessions never calls GetLifetimeStats")
+        eq(whenCalls, firstScrollWhen, "scrolling back over visited sessions reuses cached When strings")
+        eq(next(n.Diagnostics), nil)
+    end)
+
+    test("LootTip ignores non-Shift modifiers, HUD combat hygiene skips overlay thrashing and frameless skips Media.Refit", function()
+        local e, n = boot({ locale = "enUS", enchanter = true, skipWorld = true })
+        local bag = { slots = 16, bagType = 0, items = {} }
+        e.state.bags[0] = bag
+        e.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+        local link = "|cnIQ2:|Hitem:41901::::::::60:::::::|h[Shift Blade]|h|r"
+        e.state.items[41901] = { id = 41901, name = "Shift Blade", link = link, quality = 2, itemLevel = 55,
+            sellPrice = 4000, bindType = 2, classID = 2 }
+        e.Auctionator = { API = { v1 = {
+            GetDisenchantPriceByItemLink = function() return 25000 end,
+            GetAuctionPriceByItemLink = function() return 3000 end,
+        } } }
+        bag.items[1] = { itemID = 41901, stackCount = 1, hyperlink = link, isBound = false }
+        n.HUD.SetShown(true)
+        n.Tracker.StartSession()
+        e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(link))
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        n.HUD.Refresh()
+        n.Window.Show("session")
+
+        -- 1. LootTip MODIFIER_STATE_CHANGED only reacts to LSHIFT/RSHIFT
+        local tile = findWidget(e, "lootBlock")
+        local row = tile.lootRows[1]
+        row._scripts.OnEnter(row)
+        local refreshes = 0
+        local origTipRefresh = n.LootTip.Refresh
+        n.LootTip.Refresh = function(...) refreshes = refreshes + 1; return origTipRefresh(...) end
+        e.FireEvent("MODIFIER_STATE_CHANGED", "LALT", 1)
+        e.FireEvent("MODIFIER_STATE_CHANGED", "RCTRL", 1)
+        eq(refreshes, 0, "Alt/Ctrl modifier changes do not rebuild LootTip")
+        e.FireEvent("MODIFIER_STATE_CHANGED", "LSHIFT", 1)
+        eq(refreshes, 1, "LSHIFT refreshes LootTip")
+        e.FireEvent("MODIFIER_STATE_CHANGED", "RSHIFT", 0)
+        eq(refreshes, 2, "RSHIFT refreshes LootTip")
+        row._scripts.OnLeave(row)
+
+        -- 2. Entering combat stops drag on HUD root and does NOT enqueue HideSecureOverlay for state-driver-hidden overlays
+        local stops, hides = 0, 0
+        local origStop = e.HIVEFarmHUD.StopMovingOrSizing
+        e.HIVEFarmHUD.StopMovingOrSizing = function(self) stops = stops + 1; return origStop(self) end
+        local origHide = n.Disenchant.HideSecureOverlay
+        n.Disenchant.HideSecureOverlay = function(...) hides = hides + 1; return origHide(...) end
+        e.state.combat = true
+        e.FireEvent("PLAYER_REGEN_DISABLED")
+        n.HUD.Refresh()
+        n.Window.Refresh()
+        eq(stops, 1, "PLAYER_REGEN_DISABLED stops active HUD drag")
+        eq(hides, 0, "combat HUD/SessionPage refreshes do not enqueue HideSecureOverlay thrashing")
+        e.state.combat = false
+        e.FireEvent("PLAYER_REGEN_ENABLED")
+
+        -- 3. Pure frameless toggle does not call global Media.Refit()
+        local refits = 0
+        local origRefit = n.Media.Refit
+        n.Media.Refit = function(...) refits = refits + 1; return origRefit(...) end
+        n.db.hud.frameless = true
+        n.HUD.Refresh()
+        n.db.hud.frameless = false
+        n.HUD.Refresh()
+        eq(refits, 0, "pure frameless toggle skips global Media.Refit")
+
+        -- 4. DE and KO goal/drop input tooltips drop obsolete Enter requirement
+        for _, loc in ipairs({ "deDE", "koKR" }) do
+            local _, nl = boot({ locale = loc })
+            assert(not nl.L.TIP_GOAL_INPUT:find("Enter", 1, true), loc .. " TIP_GOAL_INPUT omits Enter")
+            assert(not nl.L.TIP_DROP_INPUT:find("Enter", 1, true), loc .. " TIP_DROP_INPUT omits Enter")
+        end
+
+        -- 5. HUDCompact loot row skips redundant icon/name writes on stack update and coalesces LootTip.Show in bursts
+        local row1 = tile.lootRows[1]
+        row1._scripts.OnEnter(row1)
+        local texCalls, nameTextCalls, tipShowCalls = 0, 0, 0
+        local origTex, origNameSet, origTipShow = n.Media.SetTex, n.Media.SetText, n.LootTip.Show
+        n.Media.SetTex = function(t, ...)
+            if t == row1.icon then texCalls = texCalls + 1 end
+            return origTex(t, ...)
+        end
+        n.Media.SetText = function(fs, ...)
+            if fs == row1.name then nameTextCalls = nameTextCalls + 1 end
+            return origNameSet(fs, ...)
+        end
+        n.LootTip.Show = function(...) tipShowCalls = tipShowCalls + 1; return origTipShow(...) end
+        for _ = 1, 10 do
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(link))
+        end
+        local ti = 1
+        while ti <= #e.state.timers do
+            local job = e.state.timers[ti]
+            ti = ti + 1
+            if job.delay == 0 and not job.done then job.done = true; job.cb() end
+        end
+        n.Media.SetTex, n.Media.SetText, n.LootTip.Show = origTex, origNameSet, origTipShow
+        eq(texCalls, 0, "existing loot row skips Media.SetTex when only quantity/value changes")
+        eq(nameTextCalls, 0, "existing loot row skips Media.SetText on name when only quantity/value changes")
+        eq(tipShowCalls, 1, "hovered loot row rebuilds LootTip at most once per burst")
+        eq(row1._cQty, 11, "loot row quantity updated after burst flush")
+        eq(next(n.Diagnostics), nil)
+    end)
+
+    test("StatsPage live rate tick keeps maxMetric in sync when scrolling", function()
+        local e, n = boot({ locale = "enUS", zone = "Winterspring" })
+        for i = 1, 8 do
+            n.db.lifetime.zones["world:Other" .. i] = {
+                name = "Other " .. i, isInstance = false, elapsed = 600,
+                rawCopper = 30000, vendorCopper = 0, ahEstCopper = 0, runs = 0,
+            }
+        end
+        n.Tracker.StartSession()
+        e.FireEvent("CHAT_MSG_MONEY", "You loot 5 Gold.")
+        e.state.now = e.state.now + 60
+        n.Window.Show("stats")
+        local p = findWidget(e, "colHeads")
+        assert(p and p.pager and p.sortSeg and p.sortSeg.buttons[2])
+        p.sortSeg.buttons[2]:Click()
+        assert(p.rows[1]._zone and p.rows[1]._zone.key == "world:Winterspring")
+        -- Advance 30s so live GPH drops from 300g/h to 200g/h while staying #1; tick updates bar & maxMetric
+        for _ = 1, 30 do
+            e.state.now = e.state.now + 1
+            e.state.tickers[1].cb()
+        end
+        local wAfterTick = p.rows[1].fillSafe:GetWidth()
+        p.pager.down:Click()
+        p.pager.up:Click()
+        eq(p.rows[1].fillSafe:GetWidth(), wAfterTick, "scrolling back keeps live top-spot bar width stable")
+        eq(next(n.Diagnostics), nil)
+    end)
 end

@@ -53,6 +53,8 @@ local pendingStandaloneAlerts = {}
 local openLoot
 state.rolls = {}
 local pendingCombine, recentCombine = nil, nil
+local consumableBufA = { items = {}, pool = {} }
+local consumableBufB = { items = {}, pool = {} }
 local consumableSnap = nil
 local lastShareSentAt = -1000
 local SHARE_COOLDOWN_SEC = 5
@@ -282,7 +284,7 @@ local function restoreLooters(s)
         local entry = s.items[key]
         -- A legacy name without a realm can be shared by two characters.
         -- Leave that row intact for the exact GUID check at bag restore.
-        if ns.PlainStr(who) and who ~= "" and who:sub(-1) ~= "-" and entry.key == key
+        if ns.PlainStr(who) and who ~= "" and who:sub(-1) ~= "-" and who:find("-", 1, true) and entry.key == key
             and Tracker.ItemKey(entry.link, entry.id) == key then
             local canDisenchant = entry.hadDE == true
             if who == ns.CharKey() then canDisenchant = ns.Disenchant.IsEnchanter() end
@@ -424,7 +426,7 @@ function state.rememberPriceData(s, entry, meta)
     entry.looter, entry.canDisenchant = nil, nil
 end
 
-local function addConsumableSlot(snap, info, sales, guid, bag, slot, row)
+local function addConsumableSlot(dst, info, sales, guid, bag, slot, row)
     local readable
     if row and row.readable ~= nil then
         readable = row.readable
@@ -440,9 +442,17 @@ local function addConsumableSlot(snap, info, sales, guid, bag, slot, row)
     if CONSUMABLE_CLASS[cid] then
         local id, stack = info.itemID, info.stackCount
         local isBound = (row and row.bound ~= nil) and row.bound or info.isBound
+        local snap = dst.items
         local rec = snap[id]
         if not rec then
-            rec = { id = id, link = link, count = stack, isBound = isBound and true or false }
+            rec = dst.pool[id]
+            if not rec then
+                rec = {}
+                dst.pool[id] = rec
+            end
+            rec.id, rec.link, rec.count = id, link, stack
+            rec.isBound = isBound and true or false
+            rec.unknown, rec.sales = nil, nil
             snap[id] = rec
         else
             rec.count = rec.count + stack
@@ -467,14 +477,16 @@ end
 -- Keep the last count on an incomplete scan (nil). A complete empty
 -- table confirms that even the last potion is gone.
 local function scanConsumables()
-    local snap = {}
     if not C_Container or type(C_Container.GetContainerNumSlots) ~= "function" then return end
+    local dst = (consumableSnap == consumableBufA.items) and consumableBufB or consumableBufA
+    local snap = dst.items
+    for k in pairs(snap) do snap[k] = nil end
     local idMod, sales = ns.LootIdentity, ns.BagActions.GetPendingSales()
     if idMod.IsSnapshotFresh() then
         for guid, row in pairs(idMod.BagRows()) do
-            if not idMod.IsRowFresh(row) or not addConsumableSlot(snap, row.info, sales, guid, nil, nil, row) then return end
+            if not idMod.IsRowFresh(row) or not addConsumableSlot(dst, row.info, sales, guid, nil, nil, row) then return end
         end
-        return snap
+        return snap, dst
     end
     for bag = 0, idMod.LastBag do
         local okN, numSlots = pcall(idMod.BagSize, bag)
@@ -485,18 +497,18 @@ local function scanConsumables()
                 local okI, info = pcall(C_Container.GetContainerItemInfo, bag, slot)
                 if not okI or ns.IsSecret(info) then return end
                 if not info then empty = empty + 1
-                elseif not addConsumableSlot(snap, info, sales, nil, bag, slot) then return end
+                elseif not addConsumableSlot(dst, info, sales, nil, bag, slot) then return end
             end
             local ok, free = pcall(C_Container.GetContainerNumFreeSlots, bag)
             if not ok or not ns.PlainNum(free) or free ~= empty then return end
         end
     end
-    return snap
+    return snap, dst
 end
 
 function Tracker.SnapshotConsumables()
     local db = ns.db
-    consumableSnap = db and db.prices.deductConsumables and db.session and db.session.running and scanConsumables() or nil
+    consumableSnap = db and db.prices.deductConsumables and db.session and db.session.running and (scanConsumables()) or nil
 end
 
 local function newSession(startRunning, now)
@@ -811,6 +823,9 @@ local function resumeActiveRunForSession(now)
     if r.sessionPaused then
         r.sessionPaused = false
         if not r.corpsePaused and not r.resumedAt and not r.loggedOutAt then
+            if r.pausedInCombat then
+                r.missedActivity, r.measured, r.pausedInCombat = true, false, nil
+            end
             r.resumedAt = now or ns.Now()
         end
     end
@@ -829,6 +844,10 @@ function Tracker.StartSession(auto)
         local paused = math.max(0, now - state.pendingMap.pausedAt)
         state.pendingMap.pausedSec = (state.pendingMap.pausedSec or 0) + paused
         state.pendingMap.pausedAt = nil
+        if state.pendingMap.pausedInCombat then
+            state.pendingMap.missedActivity, state.pendingMap.measured = true, false
+            state.pendingMap.pausedInCombat = nil
+        end
     end
     if not s.running then
         perf.doorResume = auto and s.inDungeon and s.autoPauseReason and ns.db.hud.autoPauseIdle and now or nil
@@ -876,9 +895,12 @@ function Tracker.PauseSession(autoReason)
     if timer and not timer.corpsePaused and not timer.loggedOutAt and (wasRunning or not autoReason) then
         if state.pendingMap then timer.pausedAt = timer.pausedAt or now end
         -- Pausing during a pull need not produce another combat start.
+        -- Defer disqualification until the run is resumed or paused activity occurs,
+        -- so a suicide exit at the end of a completed run remains measured.
         local engaged = InCombatLockdown and InCombatLockdown()
         if ns.Plain(engaged) and engaged == true then
-            timer.missedActivity, timer.measured, timer.hadActivity = true, false, true
+            timer.pausedInCombat = true
+            timer.hadActivity = true
         end
     end
     if wasRunning or not autoReason then ns.LootIdentity.Pause(BETWEEN_FARMS[autoReason] == true) end
@@ -935,6 +957,12 @@ local CAPITAL_CITIES = {
     ["unterstadt"] = true,
     ["thunder bluff"] = true,
     ["donnerfels"] = true,
+    ["오그리마"] = true,
+    ["스톰윈드"] = true,
+    ["아이언포지"] = true,
+    ["다르나서스"] = true,
+    ["언더시티"] = true,
+    ["썬더 블러프"] = true,
 }
 
 local lastCityRaw, lastCityResult
@@ -1184,6 +1212,33 @@ function Tracker.ResetSession(startImmediately)
     pendingRepairAmount, repairAllQuote, lastMerchantSpend, repairGraceUntil = 0, 0, nil, nil
     receiptRepairs, earlyRepair = 0, nil
     ns.db.sessionSerial = (ns.db.sessionSerial or 0) + 1
+    if type(ns.db.runHistory) == "table" then
+        for i = 1, #ns.db.runHistory do
+            local hist = ns.db.runHistory[i]
+            if type(hist) == "table" and hist.ledger ~= ns.db.sessionSerial then
+                hist.combineValues, hist.serials = nil, nil
+                if type(hist.missing) == "table" then
+                    local kept = false
+                    for k, part in pairs(hist.missing) do
+                        if type(part) == "table" and part.quote then
+                            kept = true
+                        else
+                            hist.missing[k] = nil
+                            hist.routeMeasured = nil
+                        end
+                    end
+                    if not kept then hist.missing = nil end
+                end
+            end
+        end
+    end
+    if type(ns.db.pendingVendor) == "table" then
+        for who, saved in pairs(ns.db.pendingVendor) do
+            if type(saved) ~= "table" or not next(saved) then
+                ns.db.pendingVendor[who] = nil
+            end
+        end
+    end
     ns.db.session = newSession(startImmediately and true or false, now)
     validatedSession = ns.db.session
     ns.LootIdentity.Start(ns.db.session)
@@ -1679,6 +1734,7 @@ local function resolveMapTime(s, pending, zone, name, run)
     end
     if not run.hadActivity and not run.continuation then run.measured = pending.measured end
     if not pending.doorOnly then run.hadActivity = true end
+    if pending.pausedInCombat then run.pausedInCombat = true end
     if pending.missedActivity then run.missedActivity = true end
     if not pending.measured or run.missedActivity then run.measured = false end
 end
@@ -1965,7 +2021,13 @@ end
 -- Count only differences already confirmed outside trade, mail, bank and
 -- merchant windows. Late prices never inspect a subsequent bag snapshot.
 local pendingCosts = {}
-ns.On("SESSION_RELEASED", function() pendingCosts = {} end)
+ns.On("SESSION_RELEASED", function()
+    pendingCosts = {}
+    for k in pairs(consumableBufA.items) do consumableBufA.items[k] = nil end
+    for k in pairs(consumableBufB.items) do consumableBufB.items[k] = nil end
+    for k in pairs(consumableBufA.pool) do consumableBufA.pool[k] = nil end
+    for k in pairs(consumableBufB.pool) do consumableBufB.pool[k] = nil end
+end)
 
 local function consumptionCost(id, link, used, bound)
     local price, _, _, _, _, meta = ns.Prices.Evaluate(link, id)
@@ -1994,17 +2056,17 @@ local function checkConsumablesDiff()
     if isNonFarmUIActive() then
         -- Transfers can change the whole inventory. A partial read must
         -- invalidate this baseline, or a deposit can look like a drink.
-        consumableSnap = scanConsumables()
+        consumableSnap = (scanConsumables())
         return false
     end
     if not consumableSnap then
-        consumableSnap = scanConsumables()
+        consumableSnap = (scanConsumables())
         return false
     end
     -- Keep the previous counts through a loading screen. Missing identities
     -- alone still permit the live slot fallback in scanConsumables.
     if not ns.LootIdentity.HasCurrentBagScan() then return false end
-    local cur = scanConsumables()
+    local cur, curBuf = scanConsumables()
     if not cur then return false end
     -- A slot can disappear before WoW confirms the item's location.
     -- Wait for that particular sale without suppressing other costs.
@@ -2013,7 +2075,17 @@ local function checkConsumablesDiff()
         for guid, item in pairs(sales) do
             local prev, rec = consumableSnap[item.id], cur[item.id]
             if prev and prev.sales and prev.sales[guid] and not (rec and rec.sales and rec.sales[guid]) then
-                cur[item.id] = prev
+                local copy = curBuf.pool[item.id]
+                if not copy then
+                    copy = {}
+                    curBuf.pool[item.id] = copy
+                end
+                copy.id, copy.link, copy.count = prev.id, prev.link, prev.count
+                copy.isBound, copy.unknown = prev.isBound, prev.unknown
+                local sCopy = {}
+                for sg, sc in pairs(prev.sales) do sCopy[sg] = sc end
+                copy.sales = sCopy
+                cur[item.id] = copy
             end
         end
     end
@@ -2872,7 +2944,7 @@ function Tracker.OnItemDataLoaded(itemID, success)
         local added = consumptionCost(itemID, cost.link, cost.used, cost.bound)
         if added > 0 and s == ns.db.session then
             s.consumableCopper = (s.consumableCopper or 0) + added
-            state.emitTrackerUpdated()
+            state.emitTrackerUpdated("money")
         end
     end
     local waiting = state.hasWaitingRows(itemID) or state.pendingSnapshotLoads[itemID]
@@ -2892,9 +2964,13 @@ function Tracker.OnItemDataLoaded(itemID, success)
         end
     end
     if not waiting and not standalone and not darkProxyRefresh then return end
-    -- TSM, aux and Auctioneer never report new prices. This is when a vendor price
-    -- remembered from before they were ready gets replaced.
-    ns.Prices.InvalidateCache()
+    -- TSM, aux and Auctioneer never report new prices. Evict only pending
+    -- retry entries (or full cache on Dark Rune proxy load) so valid quotes stay warm.
+    if darkProxyRefresh then
+        ns.Prices.InvalidateCache()
+    else
+        ns.Prices.InvalidateRetryCache()
+    end
     if darkProxyRefresh then
         state.pendingSnapshotLoads[itemID] = nil
         Tracker.RevalueAllItems(false)
@@ -3237,7 +3313,8 @@ local function restoreCharacterRun(s)
             end
         end
         local named = ns.legacyCharacter or owner
-        r.owner = r.owner or ((not r.char or r.char == name) and owner or (prefix .. named:sub(#name + 2)))
+        local realm = named:sub(#name + 2)
+        r.owner = r.owner or ((not r.char or r.char == name) and owner or (realm ~= "" and (prefix .. realm) or r.char))
     end
     if r and r.owner ~= owner then
         -- The session stays shared across characters. Keep its references live
@@ -3328,6 +3405,10 @@ end
 local function resumeLegacyVisit(id)
     local legacy, owner, db = ns.legacyCharacter, ns.CharKey(), ns.db
     local cur = legacy and db.activeInstances[legacy]
+    if not cur and legacy and not legacy:find("-", 1, true) then
+        legacy = legacy .. "-"
+        cur = db.activeInstances[legacy]
+    end
     if not cur or not cur.inside or db.activeInstances[owner] or not cur.loggedOutAt or db.run then return end
     if id ~= cur.instanceID then return end
     local parked = db.parkedRuns and db.parkedRuns[legacy]
@@ -3383,6 +3464,9 @@ function Tracker.ReconcileLoginRun(now, checkExit)
             else
                 ns.Mine.Resume(r, now)
                 if not r.sessionPaused and not r.corpsePaused then
+                    if r.pausedInCombat then
+                        r.missedActivity, r.measured, r.pausedInCombat = true, false, nil
+                    end
                     r.resumedAt = now
                 else
                     r.resumedAt = nil
@@ -3673,7 +3757,7 @@ ns.On("LOGIN", function()
     ns.RegisterEvent("PLAYER_ENTERING_WORLD", Tracker.SnapshotConsumables)
     ns.RegisterEvent("BAG_UPDATE_DELAYED", function()
         if checkConsumablesDiff() then
-            state.emitTrackerUpdated()
+            state.emitTrackerUpdated("money")
         end
     end)
 end)

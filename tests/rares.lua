@@ -1777,4 +1777,430 @@ return function(test, eq, boot, addonDir)
         position(f, e.UIParent, 100, -225)
         eq(next(n.Diagnostics), nil)
     end)
+
+    test("Switching target from a target-only rare to a plated rare clears the old alert cleanly", function()
+        local e, n, units, sounds = setup()
+        e.state.inInstance, e.state.instanceType, e.state.instanceID = true, "party", 209
+        e.plate = e.CreateFrame("Frame", nil, e.UIParent)
+        e.plate.IsForbidden = function() return false end
+        e.UnitIsUnit = function(a, b) return units[a] == units[b] end
+        local rareB = mob(2, "Dustwraith")
+        units.nameplate2 = rareB
+        e.FireEvent("NAME_PLATE_UNIT_ADDED", "nameplate2")
+        e.state.now = e.state.now + 11
+        e.state.timers[#e.state.timers].cb()
+        local rareA = mob(1, "Zerillis")
+        units.target = rareA
+        e.FireEvent("PLAYER_TARGET_CHANGED")
+        local f = e.HIVEFarmRareAlert
+        eq(f:IsShown(), true)
+        eq(f.title:GetText(), "Zerillis")
+        eq(f._events.UNIT_HEALTH, "target")
+        -- Switch target directly from target-only Rare A to already plated Rare B.
+        units.target = rareB
+        e.FireEvent("PLAYER_TARGET_CHANGED")
+        local mark = e.HIVEFarmRareMark
+        eq(mark:IsShown(), true)
+        eq(mark.unit, "nameplate2")
+        eq(f:IsShown(), false, "target-only alert must clear when switching to a plated rare")
+        eq(f._events.UNIT_HEALTH, nil)
+        eq(f._events.UNIT_PORTRAIT_UPDATE, nil)
+        -- Rare B dying must clear Rare B's mark without forgetting Rare A.
+        rareB.dead = true
+        e.FireEvent("UNIT_HEALTH", "target")
+        eq(mark:IsShown(), false)
+        units.nameplate2 = nil
+        e.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate2")
+        e.state.secretValues["Creature-1"] = true
+        units.nameplate3 = rareA
+        e.FireEvent("NAME_PLATE_UNIT_ADDED", "nameplate3")
+        eq(f:IsShown(), false, "Rare A stays remembered even after Rare B died")
+        eq(#sounds, 2)
+        eq(next(n.Diagnostics), nil)
+    end)
+
+    test("Direct token switch onto an already seen or targeted rare clears the previous alert instead of mixing mobs", function()
+        for _, scenario in ipairs({ "duplicate", "targeted", "displayOnly" }) do
+            for _, source in ipairs({ "focus", "party1target", "softenemy", "mouseover", "target" }) do
+                local e, n, units = setup()
+                e.state.inInstance, e.state.instanceType, e.state.instanceID = true, "party", 209
+                e.UnitIsUnit = function(a, b) return units[a] == units[b] end
+                local rareB = mob(46, "Dustwraith")
+                if scenario == "targeted" then
+                    if source == "target" then rareB = nil end
+                end
+                if rareB then
+                    units.nameplate4 = rareB
+                    e.FireEvent("NAME_PLATE_UNIT_ADDED", "nameplate4")
+                    e.state.now = e.state.now + 11
+                    e.state.timers[#e.state.timers].cb()
+                    if scenario == "targeted" then
+                        units.target = rareB
+                        e.FireEvent("PLAYER_TARGET_CHANGED")
+                    else
+                        units.nameplate4 = nil
+                        e.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate4")
+                    end
+                    local rareA = mob(45, "Zerillis")
+                    if scenario == "displayOnly" then
+                        e.state.secretValues.Zerillis = true
+                        e.state.secretValues.Dustwraith = true
+                    end
+                    units[source] = rareA
+                    local fire = function()
+                        if source == "focus" then e.FireEvent("PLAYER_FOCUS_CHANGED")
+                        elseif source == "party1target" then e.FireEvent("UNIT_TARGET", "party1")
+                        elseif source == "softenemy" then e.FireEvent("PLAYER_SOFT_ENEMY_CHANGED")
+                        elseif source == "mouseover" then e.FireEvent("UPDATE_MOUSEOVER_UNIT")
+                        else e.FireEvent("PLAYER_TARGET_CHANGED") end
+                    end
+                    fire()
+                    local f, b = e.HIVEFarmRareAlert, e.HIVEFarmRareTarget
+                    eq(f:IsShown(), true, scenario .. " " .. source)
+                    eq(f.title:GetText(), "Zerillis", scenario .. " " .. source)
+                    units[source] = rareB
+                    fire()
+                    eq(f:IsShown(), false, "previous alert cleared on token switch: " .. scenario .. " " .. source)
+                    if b then eq(b:IsShown(), false) end
+                    eq(f._events.UNIT_HEALTH, nil)
+                    eq(f._events.UNIT_PORTRAIT_UPDATE, nil)
+                    e.FireEvent("UI_SCALE_CHANGED")
+                    eq(f:IsShown(), false, "repaint never paints rare B onto rare A")
+                    eq(next(n.Diagnostics), nil)
+                end
+            end
+        end
+    end)
+
+    test("Targeting a rare in combat dismisses an alert first spotted out of combat via mouseover or party target", function()
+        for _, source in ipairs({ "mouseover", "mouseover_goblin", "party1target" }) do
+            local e, n, units = setup()
+            e.state.inInstance, e.state.instanceType, e.state.instanceID = true, "party", 209
+            local rareA = mob(45, "Zerillis")
+            local rareB = mob(46, "Dustwraith")
+            e.UnitIsUnit = function(a, b)
+                if a == "party1target" and e.state.combat then error("restricted") end
+                return units[a] == units[b]
+            end
+            if source == "party1target" then
+                units.party1target = rareA
+                e.FireEvent("UNIT_TARGET", "party1")
+            else
+                units.mouseover = rareA
+                e.FireEvent("UPDATE_MOUSEOVER_UNIT")
+                units.mouseover = source == "mouseover_goblin"
+                    and { id = "Creature-99", name = "Goblin", rank = "normal" } or nil
+                e.FireEvent("UPDATE_MOUSEOVER_UNIT")
+            end
+            local f = e.HIVEFarmRareAlert
+            eq(f:IsShown(), true, source)
+            e.state.combat = true
+            e.FireEvent("PLAYER_REGEN_DISABLED")
+            -- Combat hides target GUID while name may remain readable (or hidden).
+            e.state.secretValues["Creature-45"] = true
+            e.state.secretValues["Creature-46"] = true
+            units.target = rareB
+            e.FireEvent("PLAYER_TARGET_CHANGED")
+            eq(f:IsShown(), true, source .. " must not dismiss when targeting a different rare")
+            units.target = rareA
+            e.FireEvent("PLAYER_TARGET_CHANGED")
+            eq(f:IsShown(), false, source .. " must dismiss when targeting the alerted rare in combat")
+            eq(next(n.Diagnostics), nil)
+        end
+    end)
+
+    test("A second already seen rare plate disarms a display-only click alert and PreClick repaints on mismatch", function()
+        for _, alreadyTargeted in ipairs({ false, true }) do
+            local e, n, units, sounds = setup()
+            e.state.inInstance, e.state.instanceType, e.state.instanceID = true, "party", 209
+            e.state.secretValues.Zerillis, e.state.secretValues.Dustwraith = true, true
+            e.state.secretValues["Creature-45"], e.state.secretValues["Creature-46"] = true, true
+            e.UnitIsUnit = function(a, b) return units[a] == units[b] end
+            e.UnitLevel = function(u) return units[u] and units[u].level or 45 end
+            local plates = {}
+            for _, uid in ipairs({ "nameplate2", "nameplate4" }) do
+                local p = e.CreateFrame("Frame", nil, e.UIParent)
+                p.IsForbidden = function() return false end
+                plates[uid] = p
+            end
+            e.C_NamePlate.GetNamePlateForUnit = function(u) return plates[u] end
+            -- First see Dustwraith (level 46) so it becomes a duplicate on return.
+            local dust = mob(46, "Dustwraith")
+            dust.level = 46
+            units.nameplate4 = dust
+            e.FireEvent("NAME_PLATE_UNIT_ADDED", "nameplate4")
+            e.state.now = e.state.now + 11
+            e.state.timers[#e.state.timers].cb()
+            units.nameplate4 = nil
+            e.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate4")
+            if alreadyTargeted then
+                units.target = dust
+                e.FireEvent("PLAYER_TARGET_CHANGED")
+            end
+            -- Now Zerillis (level 45) appears alone -> clickable display-only alert.
+            local f, b = spawn(e, units, 45, "Zerillis")
+            eq(b:IsShown(), true)
+            eq(f.title:IsShown(), true)
+            -- Dustwraith's plate returns (duplicate / already targeted) -> must disarm click and move to plate!
+            units.nameplate4 = dust
+            e.FireEvent("NAME_PLATE_UNIT_ADDED", "nameplate4")
+            eq(b:IsShown(), false, "dead display-only button disarmed immediately")
+            eq(select(2, f:GetPoint()), plates.nameplate2, "alert moved onto Zerillis plate")
+            eq(f.title:IsShown(), false)
+            -- When Dustwraith leaves again, Zerillis becomes clickable again.
+            units.nameplate4 = nil
+            e.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate4")
+            eq(b:IsShown(), true)
+            -- Also verify PreClick repaints and stays disarmed if exactMacro mismatches at click time.
+            e.state.instanceID = 99999
+            press(b)
+            eq(#e.state.secureClicks, 0)
+            eq(b:IsShown(), false, "PreClick disarms mismatched display-only button")
+            eq(b:GetAttribute("type1"), nil, "PostClick does not re-arm a hidden button")
+            eq(select(2, f:GetPoint()), plates.nameplate2)
+            eq(#sounds, 2)
+            eq(next(n.Diagnostics), nil)
+        end
+    end)
+
+    test("A dungeon rare stays muted beyond a minute when combat toggles GUID visibility until death or reset", function()
+        for _, combatFirst in ipairs({ false, true }) do
+            local e, n, units, sounds = setup()
+            e.state.inInstance, e.state.instanceType, e.state.instanceID = true, "party", 209
+            e.state.instanceName = "Zul'Farrak"
+            e.FireEvent("PLAYER_ENTERING_WORLD", false, true)
+            e.state.secretValues["Creature-45"] = combatFirst
+            local f = spawn(e, units, 45, "Zerillis")
+            eq(#sounds, 1)
+            e.state.now = e.state.now + 11
+            e.state.timers[#e.state.timers].cb()
+            if combatFirst then
+                -- Sighted OOC once (readable GUID must not downgrade math.huge back to now + 60)
+                e.state.secretValues["Creature-45"] = false
+                e.FireEvent("UNIT_NAME_UPDATE", "nameplate2")
+            end
+            units.nameplate2 = nil
+            e.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate2")
+            e.state.now = e.state.now + 120
+            e.state.secretValues["Creature-45"] = true
+            units.nameplate3 = mob(45, "Zerillis")
+            e.FireEvent("NAME_PLATE_UNIT_ADDED", "nameplate3")
+            eq(#sounds, 1, "no re-alert after 120s in same dungeon when GUID turns secret")
+            eq(f:IsShown(), false)
+            -- Death clears the mute (and reset also clears the mute)
+            units.nameplate3.dead = true
+            e.FireEvent("UNIT_FLAGS", "nameplate3")
+            units.nameplate3 = nil
+            e.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate3")
+            units.nameplate4 = mob(45, "Zerillis")
+            e.FireEvent("NAME_PLATE_UNIT_ADDED", "nameplate4")
+            eq(#sounds, 2, "fresh spawn after death alerts again")
+            n.Emit("INSTANCES_RESET")
+            units.nameplate4 = mob(45, "Zerillis")
+            e.FireEvent("NAME_PLATE_UNIT_ADDED", "nameplate4")
+            eq(#sounds, 3, "instance reset clears dungeon mute")
+            eq(next(n.Diagnostics), nil)
+        end
+    end)
+
+    test("Disabling rare alerts unregisters every rare event and re-enabling in combat syncs lockdown state", function()
+        local rareEvents = {
+            "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED",
+            "UNIT_CLASSIFICATION_CHANGED", "UNIT_NAME_UPDATE",
+            "UNIT_FLAGS", "UNIT_PORTRAIT_UPDATE", "UNIT_TARGET",
+            "PLAYER_TARGET_CHANGED", "PLAYER_FOCUS_CHANGED",
+            "UPDATE_MOUSEOVER_UNIT", "PLAYER_SOFT_ENEMY_CHANGED",
+        }
+        local function listenersFor(env, ev)
+            local found = {}
+            for _, frame in ipairs(env.state.frames) do
+                if frame._events[ev] ~= nil then found[#found + 1] = frame._events[ev] end
+            end
+            return found
+        end
+
+        -- 1. Starting with rareAlert = false registers zero rare events.
+        local eOff = setup("enUS", { hud = { rareAlert = false } })
+        for _, ev in ipairs(rareEvents) do
+            eq(#listenersFor(eOff, ev), 0, "boot disabled: " .. ev)
+        end
+
+        -- 2. Active -> disabled unregisters everything; re-enabling in combat syncs fighting flag safely.
+        local e, n, units = setup()
+        e.plate = e.CreateFrame("Frame", nil, e.UIParent)
+        e.plate.IsForbidden = function() return false end
+        local f, b = spawn(e, units, 1)
+        eq(f:IsShown(), true)
+        eq(b:IsShown(), true)
+        n.Rares.SetEnabled(false)
+        for _, ev in ipairs(rareEvents) do
+            eq(#listenersFor(e, ev), 0, "disabled: " .. ev)
+        end
+        -- Enter combat while disabled, then re-enable while still in combat.
+        e.state.combat = true
+        e.FireEvent("PLAYER_REGEN_DISABLED")
+        n.Rares.SetEnabled(true)
+        eq(#listenersFor(e, "NAME_PLATE_UNIT_ADDED"), 1)
+        eq(#listenersFor(e, "UNIT_FLAGS"), 0, "UNIT_FLAGS stays off until a rare is active or on a plate")
+        -- Spawning a rare now must treat combat as active and never touch the protected button.
+        spawn(e, units, 2, "Dustwraith")
+        eq(select(2, f:GetPoint()), e.plate)
+        eq(b:IsShown(), false)
+        e.state.combat = false
+        e.FireEvent("PLAYER_REGEN_ENABLED")
+        eq(b:IsShown(), true)
+        eq(b:GetAttribute("macrotext1"), "/targetexact [nocombat] Dustwraith")
+        eq(next(n.Diagnostics), nil)
+    end)
+
+    test("Rare alerts scope UNIT_FLAGS, UNIT_PORTRAIT_UPDATE and party UNIT_TARGET for raid performance", function()
+        local e, n, units, sounds = setup()
+        local function countEvent(ev)
+            local globalCount, unitsList = 0, {}
+            for _, frame in ipairs(e.state.frames) do
+                local flt = frame._events[ev]
+                if flt == true then
+                    globalCount = globalCount + 1
+                elseif type(flt) == "string" then
+                    unitsList[flt] = (unitsList[flt] or 0) + 1
+                end
+            end
+            return globalCount, unitsList
+        end
+
+        -- Idle state: no UNIT_FLAGS, no global UNIT_PORTRAIT_UPDATE, party1..4 only for UNIT_TARGET.
+        eq(select(1, countEvent("UNIT_FLAGS")), 0, "UNIT_FLAGS unregistered when idle")
+        eq(select(1, countEvent("UNIT_PORTRAIT_UPDATE")), 0, "UNIT_PORTRAIT_UPDATE never global")
+        local globalUT, unitUT = countEvent("UNIT_TARGET")
+        eq(globalUT, 0, "UNIT_TARGET never global")
+        for i = 1, 4 do eq(unitUT["party" .. i], 1, "party" .. i .. " unit event registered") end
+
+        -- Preview does not register UNIT_FLAGS, and building the card sets its title font once.
+        local titleFonts, origSetFont = 0, n.Media.SetFont
+        n.Media.SetFont = function(fs, sz, ...)
+            if sz == 24 then titleFonts = titleFonts + 1 end
+            return origSetFont(fs, sz, ...)
+        end
+        n.Rares.Preview(false)
+        eq(titleFonts, 1, "card title sets its font once without double SetFont")
+        eq(select(1, countEvent("UNIT_FLAGS")), 0, "preview does not need UNIT_FLAGS")
+        n.Rares.EndPreview()
+
+        -- Raid unit traffic causes zero UnitClassification lookups.
+        local checks = 0
+        local origClass = e.UnitClassification
+        e.UnitClassification = function(u)
+            checks = checks + 1
+            return origClass(u)
+        end
+        for i = 1, 40 do
+            e.FireEvent("UNIT_TARGET", "raid" .. i)
+            e.FireEvent("UNIT_TARGET", "raidpet" .. i)
+            e.FireEvent("UNIT_NAME_UPDATE", "raid" .. i)
+            e.FireEvent("UNIT_CLASSIFICATION_CHANGED", "raid" .. i)
+            e.FireEvent("UNIT_FLAGS", "raid" .. i)
+            e.FireEvent("UNIT_PORTRAIT_UPDATE", "raid" .. i)
+        end
+        eq(checks, 0, "raid events trigger zero rare classification checks")
+
+        -- All four party members still detect rares cleanly.
+        for i = 1, 4 do
+            units["party" .. i .. "target"] = mob(100 + i, "PartyRare" .. i)
+            e.FireEvent("UNIT_TARGET", "party" .. i)
+            eq(e.HIVEFarmRareAlert.title:GetText(), "PartyRare" .. i)
+            units["party" .. i .. "target"] = nil
+            e.FireEvent("UNIT_TARGET", "party" .. i)
+        end
+        eq(#sounds, 4)
+        eq(select(1, countEvent("UNIT_FLAGS")), 0, "UNIT_FLAGS unregistered again after party rares leave")
+
+        -- Active plate registers UNIT_FLAGS and card-scoped UNIT_PORTRAIT_UPDATE, and cleans both up.
+        local portraitCalls = 0
+        local origPortrait = e.SetPortraitTexture
+        e.SetPortraitTexture = function(tex, u)
+            portraitCalls = portraitCalls + 1
+            return origPortrait(tex, u)
+        end
+        local f = spawn(e, units, 55, "Zerillis")
+        eq(select(1, countEvent("UNIT_FLAGS")), 1, "UNIT_FLAGS active while rare plate is visible")
+        eq(f._events.UNIT_PORTRAIT_UPDATE, "nameplate2", "UNIT_PORTRAIT_UPDATE scoped to active unit")
+        local beforePortrait = portraitCalls
+        e.FireEvent("UNIT_PORTRAIT_UPDATE", "raid1")
+        eq(portraitCalls, beforePortrait, "unrelated portrait update ignored")
+        e.FireEvent("UNIT_PORTRAIT_UPDATE", "nameplate2")
+        eq(portraitCalls, beforePortrait + 1, "active unit portrait update runs")
+        -- After timeout, plate stays tracked so UNIT_FLAGS stays active until plate leaves.
+        e.state.now = e.state.now + 11
+        e.state.timers[#e.state.timers].cb()
+        eq(f:IsShown(), false)
+        eq(f._events.UNIT_PORTRAIT_UPDATE, nil, "card unregisters UNIT_PORTRAIT_UPDATE on clear")
+        eq(select(1, countEvent("UNIT_FLAGS")), 1, "UNIT_FLAGS stays active while rare plate remains")
+        units.nameplate2 = nil
+        e.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate2")
+        eq(select(1, countEvent("UNIT_FLAGS")), 0, "UNIT_FLAGS unregisters once last rare plate leaves")
+        eq(next(n.Diagnostics), nil)
+    end)
+
+    test("Media.SetText after a restricted combat rare title never compares a secret GetText value", function()
+        local e, n, units = setup()
+        -- First sighting outside combat primes Media._farmReady and _farmLastText on card.title.
+        local f = spawn(e, units, 71, "Dustwraith")
+        eq(f.title:GetText(), "Dustwraith")
+        units.nameplate2 = nil
+        e.FireEvent("NAME_PLATE_UNIT_REMOVED", "nameplate2")
+        e.state.now = e.state.now + 70
+        e.state.timers[#e.state.timers].cb()
+
+        -- Combat sighting without a plate writes a restricted name directly to card.title.
+        local secretName = "Dustwraith"
+        e.state.secretValues[secretName] = true
+        e.state.combat = true
+        e.FireEvent("PLAYER_REGEN_DISABLED")
+        units.mouseover = { guid = "Creature-0-0-0-0-7274-000072", name = secretName, rank = "rareelite", level = 48 }
+        e.FireEvent("UPDATE_MOUSEOVER_UNIT")
+        eq(f:IsShown(), true)
+        eq(f.title._farmLastText, nil, "displayOnly clears cached Media text")
+
+        -- Even if another caller had left _farmLastText set, Media.SetText guards both input and GetText against secrets.
+        local plainCurChecked, secretTextChecked, setCalls = 0, 0, 0
+        local origPlainStr, origIsSecret, origSetText = n.PlainStr, n.IsSecret, f.title.SetText
+        local secretCur = "<secret-title>"
+        e.state.secretValues[secretCur] = true
+        n.PlainStr = function(v)
+            if v == secretCur then plainCurChecked = plainCurChecked + 1 end
+            return origPlainStr(v)
+        end
+        n.IsSecret = function(v)
+            if v == secretCur then secretTextChecked = secretTextChecked + 1 end
+            return origIsSecret(v)
+        end
+        f.title.SetText = function(self, value)
+            setCalls = setCalls + 1
+            return origSetText(self, value)
+        end
+        f.title._text = secretCur
+        f.title._farmReady = true
+        f.title._farmLastText = "Dustwraith"
+        e.state.secretValues[secretName] = nil
+        eq(n.Media.SetText(f.title, "Dustwraith"), true)
+        assert(plainCurChecked > 0, "Media.SetText checks PlainStr on GetText before comparing")
+        assert(setCalls > 0, "Media.SetText rewrites instead of trusting a secret GetText hit")
+        eq(f.title:GetText(), "Dustwraith")
+
+        -- Secret input value is checked via ns.IsSecret before any nil/string comparison.
+        secretTextChecked = 0
+        f.title._farmReady = true
+        f.title._farmLastText = "Dustwraith"
+        n.Media.SetText(f.title, secretCur)
+        assert(secretTextChecked > 0, "Media.SetText checks IsSecret on input text before comparing")
+        n.PlainStr, n.IsSecret, f.title.SetText = origPlainStr, origIsSecret, origSetText
+
+        -- Combat ends and the same readable name is written via Media.SetText cleanly.
+        f.title._text = secretCur
+        e.state.combat = false
+        units.mouseover = { guid = "Creature-0-0-0-0-7274-000072", name = "Dustwraith", rank = "rareelite", level = 48 }
+        e.FireEvent("PLAYER_REGEN_ENABLED")
+        eq(f.title:GetText(), "Dustwraith")
+        eq(next(n.Diagnostics), nil)
+    end)
 end

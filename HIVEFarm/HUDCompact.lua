@@ -38,6 +38,33 @@ local NO_ITEMS = {}
 local FRESH_SECONDS = 5
 local freshDrops, freshTimer = {}, false -- entry -> { qty, untilAt }: what just dropped, lit up for a moment
 local bestFresh, bestRevision, bestLimit
+local tipQueued, tipRow, tipItem
+
+local function flushLootTip()
+    tipQueued = false
+    local r, it = tipRow, tipItem
+    tipRow, tipItem = nil, nil
+    if r and it and r._item == it and ns.LootTip.IsOwned(r) then
+        ns.LootTip.Show(r, it)
+    end
+end
+
+local function refreshHoveredTip(row, it, burst)
+    if not burst then
+        tipRow, tipItem = nil, nil
+        ns.LootTip.Show(row, it)
+        return
+    end
+    if not tipQueued then
+        ns.LootTip.Show(row, it)
+        if C_Timer and type(C_Timer.After) == "function" then
+            tipQueued = true
+            C_Timer.After(0, flushLootTip)
+        end
+    else
+        tipRow, tipItem = row, it
+    end
+end
 -- One row per item: the most valuable first, or the newest.
 local function lootItems()
     if ns.db.hud.lootSort == "latest" then return ns.Tracker.GetLatestItems() end
@@ -677,13 +704,18 @@ local function styleCompactButtons(f, stats, confirming, frameless)
 end
 
 local function setSplitValue(fs, copper, whole, idleCol)
+    local c = copper ~= 0 and UI.MoneyColorNum(copper, false) or idleCol
+    if fs._splitCopper == copper and fs._splitWhole == whole and fs._splitCol == c then return end
+    fs._splitCopper, fs._splitWhole, fs._splitCol = copper, whole, c
     local text = UI.PartText(copper, whole)
     -- Near break-even, two large amounts may differ by only a few copper.
     local tight = whole == "coins" and #text >= 11
-    ns.Media.SetFont(fs, tight and 12 or 13, "num")
+    if fs._splitTight ~= tight then
+        fs._splitTight = tight
+        ns.Media.SetFont(fs, tight and 12 or 13, "num")
+    end
     if tight then text = text:gsub(" ", "") end
     fs:SetText(text)
-    local c = copper ~= 0 and UI.MoneyColorNum(copper, false) or idleCol
     fs:SetTextColor(c[1], c[2], c[3], 1)
 end
 
@@ -843,7 +875,7 @@ local function activeRun(f, run, fl, metaCol)
     return tall and 48 or 30
 end
 
-function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun)
+function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun, burst)
     local cfg = ns.db.hud
     local L = ns.L
     local fl = cfg.frameless and true or false
@@ -988,21 +1020,27 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun)
     UI.ShowWhen(f.splitVal2, showSplit)
     local wellH = pendingNote and 70 or 60
     if hint then
-        f.readyHint:SetText(L.HUD_RUN_READY_HINT)
-        f.readyHint:SetTextColor(C.amber[1], C.amber[2], C.amber[3], 1)
+        if not f._readyHintSet then
+            f._readyHintSet = true
+            f.readyHint:SetText(L.HUD_RUN_READY_HINT)
+            f.readyHint:SetTextColor(C.amber[1], C.amber[2], C.amber[3], 1)
+        end
         wellH = 88
     elseif showSplit then
         -- The two parts add up to the value above. Without room for a third number,
         -- repairs and consumables come off the part that is already in the bag.
         local first, second, whole = UI.SplitShown(shownTotal,
             (estimated and stats.confirmed or stats.rawCopper) - stats.deductedCosts)
-        f.splitLbl1:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
-        f.splitLbl2:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
-        local splitDotCol = fl and C.text2 or C.edge2
-        f.splitDot:SetTextColor(splitDotCol[1], splitDotCol[2], splitDotCol[3], 1)
-        f.splitLbl1:SetText(estimated and L.STATS_SORT_SAFE or L.RAW_GOLD)
+        if f._splitEst ~= estimated or f._splitMeta ~= metaCol or f._splitFl ~= fl then
+            f._splitEst, f._splitMeta, f._splitFl = estimated, metaCol, fl
+            f.splitLbl1:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
+            f.splitLbl2:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
+            local splitDotCol = fl and C.text2 or C.edge2
+            f.splitDot:SetTextColor(splitDotCol[1], splitDotCol[2], splitDotCol[3], 1)
+            f.splitLbl1:SetText(estimated and L.STATS_SORT_SAFE or L.RAW_GOLD)
+            f.splitLbl2:SetText(estimated and L.HUD_EST or L.STATS_TIP_VENDOR_LBL)
+        end
         setSplitValue(f.splitVal1, first, whole, metaCol)
-        f.splitLbl2:SetText(estimated and L.HUD_EST or L.STATS_TIP_VENDOR_LBL)
         setSplitValue(f.splitVal2, second, whole, metaCol)
         wellH = 88
     end
@@ -1030,17 +1068,42 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun)
             f.goalRow:ClearAllPoints()
             f.goalRow:SetPoint("TOPLEFT", f.gphBlock, "TOPLEFT", 11, goalY)
         end
-        f.goalIco:SetVertexColor(icoCol[1], icoCol[2], icoCol[3], 1)
+        if f._goalIcoCol ~= icoCol then
+            f._goalIcoCol = icoCol
+            f.goalIco:SetVertexColor(icoCol[1], icoCol[2], icoCol[3], 1)
+        end
         -- The session value stands right above, unless it is switched off.
         local target = ns.FormatGoal(goalGold)
-        f.goalTxt:SetText(cfg.showSessionTotal and target or totalText(shownTotal, stats))
-        f.goalTxt:SetTextColor(txtCol[1], txtCol[2], txtCol[3], 1)
-        f.goalTargetFs:SetText(cfg.showSessionTotal and "" or "/ " .. target)
-        f.goalTargetFs:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
-        hudCache.goalPct, hudCache.goalMinutes = pct, ns.GoalMinutes(shownTotal, shownGph)
-        f.goalPct:SetText(goalProgress(pct, hudCache.goalMinutes))
+        local goalTxt = cfg.showSessionTotal and target or totalText(shownTotal, stats)
+        if f._goalTxt ~= goalTxt then
+            f._goalTxt = goalTxt
+            f.goalTxt:SetText(goalTxt)
+        end
+        if f._goalTxtCol ~= txtCol then
+            f._goalTxtCol = txtCol
+            f.goalTxt:SetTextColor(txtCol[1], txtCol[2], txtCol[3], 1)
+        end
+        local goalTargetTxt = cfg.showSessionTotal and "" or "/ " .. target
+        if f._goalTargetTxt ~= goalTargetTxt then
+            f._goalTargetTxt = goalTargetTxt
+            f.goalTargetFs:SetText(goalTargetTxt)
+        end
+        if f._goalTargetCol ~= metaCol then
+            f._goalTargetCol = metaCol
+            f.goalTargetFs:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
+        end
+        local goalMin = ns.GoalMinutes(shownTotal, shownGph)
+        hudCache.goalPct, hudCache.goalMinutes = pct, goalMin
+        local goalPctTxt = goalProgress(pct, goalMin)
+        if f._goalPctTxt ~= goalPctTxt then
+            f._goalPctTxt = goalPctTxt
+            f.goalPct:SetText(goalPctTxt)
+        end
         local pc = reached and C.okText or metaCol
-        f.goalPct:SetTextColor(pc[1], pc[2], pc[3], 1)
+        if f._goalPctCol ~= pc then
+            f._goalPctCol = pc
+            f.goalPct:SetTextColor(pc[1], pc[2], pc[3], 1)
+        end
         UI.ShowWhen(f.goalTrack, not fl)
         UI.PaintGoal(f.goalFill, TILE_W - 24, shownTotal, goalCopper)
         wellH = wellH + 30
@@ -1246,22 +1309,33 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun)
                 if not (r:IsShown() and prevItem == it and r._cQty == qty and r._cVal == val
                     and r._cSrc == src and r._cFl == fl and r._cName == nm
                     and r._cIcon == ico and r._cQual == qual and r._cAdd == add and r._cPend == pend) then
+                    local wasShown = r:IsShown()
+                    local sameIcon = wasShown and r._cIcon == ico
+                    local ignored = src == "CUSTOM" and val == 0
+                    local nameColKey = ignored and -1 or (fl and qual == 0 and -2) or (fl and qual == 3 and -3) or (qual or 1)
+                    local sameName = wasShown and not r._blank and r._cName == nm and r._cFl == fl and r._nameW ~= nil
+                    local sameNameCol = wasShown and r._cNameCol == nameColKey
                     r._cQty, r._cVal, r._cSrc, r._cFl = qty, val, src, fl
                     r._cName, r._cIcon, r._cQual, r._cAdd, r._cPend = nm, ico, qual, add, pend
-                    r:Show()
-                    ns.Media.SetTex(r.icon, ico)
+                    if not wasShown then r:Show() end
+                    if not sameIcon then ns.Media.SetTex(r.icon, ico) end
                     local hasQty = (qty > 1)
-                    r._blank = not ns.Media.SetText(r.name, nm)
-                    local ignored = src == "CUSTOM" and val == 0
-                    if ignored then
-                        r.name:SetTextColor(C.textDim[1], C.textDim[2], C.textDim[3], 1)
-                    elseif fl and qual == 0 then
-                        r.name:SetTextColor(0.80, 0.83, 0.88, 1)
-                    elseif fl and qual == 3 then
-                        r.name:SetTextColor(0.42, 0.76, 1.0, 1)
-                    else
-                        local qr, qg, qb = UI.QualityTextColor(qual)
-                        r.name:SetTextColor(qr, qg, qb, 1)
+                    if not sameName then
+                        r._blank = not ns.Media.SetText(r.name, nm)
+                        r._nameW = measureTextW(r.name, 60)
+                    end
+                    if not sameNameCol then
+                        r._cNameCol = nameColKey
+                        if ignored then
+                            r.name:SetTextColor(C.textDim[1], C.textDim[2], C.textDim[3], 1)
+                        elseif fl and qual == 0 then
+                            r.name:SetTextColor(0.80, 0.83, 0.88, 1)
+                        elseif fl and qual == 3 then
+                            r.name:SetTextColor(0.42, 0.76, 1.0, 1)
+                        else
+                            local qr, qg, qb = UI.QualityTextColor(qual)
+                            r.name:SetTextColor(qr, qg, qb, 1)
+                        end
                     end
                     r.val:SetText(pend and "–" or ns.FormatGold(val, true))
                     local vc = (ignored or pend) and C.textDim or UI.MoneyColorNum(val, false)
@@ -1285,12 +1359,12 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun)
                         r.add:SetPoint("LEFT", r.qty, "RIGHT", 4, 0)
                         aw = measureTextW(r.add, 18) + 4
                     end
-                    r.name:SetWidth(math.max(60, math.min(measureTextW(r.name, 60) + 1, (TILE_W - 20) - 24 - vw - qw - aw - 10)))
-                    if prevItem == it and lootTip.IsOwned(r) then lootTip.Show(r, it) end
+                    r.name:SetWidth(math.max(60, math.min(r._nameW + 1, (TILE_W - 20) - 24 - vw - qw - aw - 10)))
+                    if prevItem == it and lootTip.IsOwned(r) then refreshHoveredTip(r, it, burst) end
                 end
                 if prevItem ~= it then
                     r._pressedItem = nil
-                    if lootTip.IsOwned(r) then lootTip.Show(r, it) end
+                    if lootTip.IsOwned(r) then refreshHoveredTip(r, it, burst) end
                 end
                 if r._blank then
                     -- Written again at the next refresh
@@ -1339,11 +1413,21 @@ function view.layoutCompact(f, stats, run, lockCount, nextFreeIn, now, sameRun)
         end
         if restLine then
             -- Scrolled, the rest is above and below. Under the last row "more" would point the wrong way.
-            f.lootRestLbl:SetText((lootOffset > 0 and L.LOOT_HIDDEN_N or L.LOOT_MORE_N):format(f._lootRest))
-            f.lootRestLbl:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
-            f.lootRestVal:SetText(ns.FormatGold(f._lootRestValue, true))
-            local rc = UI.MoneyColorNum(f._lootRestValue, false)
-            f.lootRestVal:SetTextColor(rc[1], rc[2], rc[3], 1)
+            local restLbl = (lootOffset > 0 and L.LOOT_HIDDEN_N or L.LOOT_MORE_N):format(f._lootRest)
+            if f._restLbl ~= restLbl then
+                f._restLbl = restLbl
+                f.lootRestLbl:SetText(restLbl)
+            end
+            if f._restLblCol ~= metaCol then
+                f._restLblCol = metaCol
+                f.lootRestLbl:SetTextColor(metaCol[1], metaCol[2], metaCol[3], 1)
+            end
+            if f._restValAmt ~= f._lootRestValue then
+                f._restValAmt = f._lootRestValue
+                f.lootRestVal:SetText(ns.FormatGold(f._lootRestValue, true))
+                local rc = UI.MoneyColorNum(f._lootRestValue, false)
+                f.lootRestVal:SetTextColor(rc[1], rc[2], rc[3], 1)
+            end
         end
         UI.ShowWhen(f.lootEmpty, totalDrops == 0)
         if totalDrops == 0 then
@@ -1380,7 +1464,7 @@ end
 ns.On("LOOT_ADDED", markFresh)
 
 ns.On("SESSION_RELEASED", function()
-    bestFresh = nil
+    bestFresh, tipRow, tipItem = nil, nil, nil
     freshDrops, lootOffset, lootHeld, lootSeen, lootLastRow = {}, 0, false, 0, nil
     ns.LootTip.Hide()
     local f = view.compact

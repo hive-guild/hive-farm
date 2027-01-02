@@ -19,6 +19,7 @@ local lastEffScale = nil
 local FRAMELESS_META_COL = { 0.82, 0.86, 0.92 }
 local statsBuf, runBuf = {}, {}
 local hudCache = {}
+local hudQueued, hudDirty, hudLootOnly = false, false, true
 
 local TILE_MARKS = { anchor = "TOPLEFT", x = 32, y = -18, step = 24, gap = 3, height = 6 }
 local MICRO_MARKS = { anchor = "LEFT", x = 0, y = 0, step = 11, gap = 2, height = 4 }
@@ -664,7 +665,13 @@ local RUN_SLOT_SAMPLES = {
 }
 
 local function clearHudMetrics(f)
-    if f then f._zoneWidth, f._lockCount = nil, nil end
+    if f then
+        f._zoneWidth, f._lockCount = nil, nil
+        f._gphTxtW, f._unitW, f._totTxtW, f._bagTxtW, f._recordW = nil, nil, nil, nil, nil
+        f._splitEst = nil
+        if f.splitVal1 then f.splitVal1._splitTight = nil end
+        if f.splitVal2 then f.splitVal2._splitTight = nil end
+    end
     local cache = f and f._runSlotCache
     if not cache then return end
     for k in pairs(cache) do cache[k] = nil end
@@ -1050,7 +1057,7 @@ end
 local function syncHudActionButton(f, hudAct, frameless)
     local L = ns.L
     if hudAct and hudAct.kind == "junk" then
-        if deBtn then ns.Disenchant.HideSecureOverlay(deBtn) end
+        if deBtn and not UI.InputLocked() then ns.Disenchant.HideSecureOverlay(deBtn) end
         local junkIco = (hudAct.item and hudAct.item.icon)
             or (ns.Media and ns.Media.ICON_JUNK)
             or "Interface\\Icons\\INV_Misc_Bag_08"
@@ -1097,7 +1104,7 @@ local function syncHudActionButton(f, hudAct, frameless)
         end
     else
         f.junkBtn:Hide()
-        if deBtn then ns.Disenchant.HideSecureOverlay(deBtn) end
+        if deBtn and not UI.InputLocked() then ns.Disenchant.HideSecureOverlay(deBtn) end
     end
 end
 
@@ -1226,18 +1233,25 @@ local function tickHUD(now, knownInside)
         local unit = ns.L.GPH_SUFFIX .. (ahEst > 0 and "*" or "")
         if cfg.mode == "micro" then
             microBox.gphUnit:SetText(unit)
-            hudCache.microUnitW = measureTextW(microBox.gphUnit, 14)
+            microBox._unitStr = unit
+            local uw = measureTextW(microBox.gphUnit, 14)
+            microBox._unitW = uw
+            hudCache.microUnitW = uw
+            microBox._gphTxtW = nil
         else
             compactBox.gphUnit:SetText(unit)
             compactBox._unitStr = unit
             UI.ShowWhen(compactBox.totalVal, cfg.showSessionTotal)
         end
-        hudCache.shownGph, hudCache.gphKey = nil, nil
+        hudCache.shownGph, hudCache.gphKey, hudCache.gphStr = nil, nil, nil
     end
     if cfg.mode == "micro" then
         if (running or hasData or autoPause) and elapsed < 60 and elapsed ~= hudCache.elapsed then
             hudCache.elapsed = elapsed
-            microBox.gph:SetText(UI.TickDuration(elapsed, false))
+            local dStr = UI.TickDuration(elapsed, false)
+            microBox.gph:SetText(dStr)
+            microBox._gphStr = dStr
+            microBox._gphTxtW = nil
         end
         hudCache.elapsed = elapsed
         if shownGph ~= hudCache.shownGph then
@@ -1245,14 +1259,22 @@ local function tickHUD(now, knownInside)
             local gphKey = UI.GphDisplayKey(shownGph)
             if gphKey ~= hudCache.gphKey then
                 local gphStr = UI.TickGPH(shownGph, gphKey)
+                local prevLen = hudCache.gphStr and #hudCache.gphStr
                 microBox.gph:SetText(gphStr)
+                microBox._gphStr = gphStr
                 local isLiveOrData = running or hasData
                 local gc = (isLiveOrData and shownGph ~= 0) and UI.MoneyColorNum(shownGph, true) or (fl and C.text2 or C.textDim)
                 if gc ~= hudCache.gphCol then
                     hudCache.gphCol = gc
+                    microBox._gphCol = gc
                     microBox.gph:SetTextColor(gc[1], gc[2], gc[3], 1)
                 end
-                local gphW = measureTextW(microBox.gph, 24) + 1 + (hudCache.microUnitW or 14)
+                local gphTxtW = microBox._gphTxtW
+                if not gphTxtW or #gphStr ~= prevLen or ns.Media.HudFontPath() ~= nil then
+                    gphTxtW = measureTextW(microBox.gph, 24)
+                    microBox._gphTxtW = gphTxtW
+                end
+                local gphW = gphTxtW + 1 + (hudCache.microUnitW or 14)
                 local totSlotW = hudCache.microTotSlotW or 0
                 local row1MinW = 66 + gphW + totSlotW + 10 + 76
                 local rawW = math.max(MICRO_BASE_W, row1MinW, hudCache.microRow2MinW or 0)
@@ -1264,7 +1286,8 @@ local function tickHUD(now, knownInside)
                 end
                 if gphW ~= hudCache.microGphW then
                     hudCache.microGphW = gphW
-                    microBox.gphHit:SetWidth(gphW + totSlotW + 6)
+                    microBox._gphHitW = gphW + totSlotW + 6
+                    microBox.gphHit:SetWidth(microBox._gphHitW)
                 end
                 hudCache.gphKey, hudCache.gphStr = gphKey, gphStr
             end
@@ -1315,7 +1338,9 @@ local function tickHUD(now, knownInside)
                 local minutes = ns.GoalMinutes(useNet and net or gross, shownGph)
                 if minutes ~= hudCache.goalMinutes then
                     hudCache.goalMinutes = minutes
-                    compactBox.goalPct:SetText(goalProgress(hudCache.goalPct, minutes))
+                    local gp = goalProgress(hudCache.goalPct, minutes)
+                    compactBox._goalPctTxt = gp
+                    compactBox.goalPct:SetText(gp)
                 end
             end
         end
@@ -1393,6 +1418,14 @@ function HUD.Refresh(clockOnly, now, knownInside, lootOnly)
     if not built or not ns.db then return end
     local t = now or ns.Now()
     if view.confirmResetUntil > 0 and t >= view.confirmResetUntil then view.confirmResetUntil = 0 end
+    if hudDirty then
+        hudDirty = false
+        if clockOnly then
+            clockOnly = false
+            lootOnly = hudLootOnly
+        end
+        hudLootOnly = true
+    end
     if clockOnly and tickHUD(t, knownInside) then return end
     local cfg = ns.db.hud
     if view.lit and (cfg.frameless or not cfg.shown or (cfg.bgAlpha or 0.9) < 0.4) then clearTarget(view.lit) end
@@ -1418,14 +1451,17 @@ function HUD.Refresh(clockOnly, now, knownInside, lootOnly)
     end
     local effScale = (root.GetEffectiveScale and root:GetEffectiveScale()) or scale
     local floating = cfg.frameless and true or false
-    if effScale ~= lastEffScale or floating ~= view.lastFrameless then
+    local scaleChanged = effScale ~= lastEffScale
+    if scaleChanged or floating ~= view.lastFrameless then
         lootOnly = false
         lastEffScale = effScale
-        ns.Media.Refit()
-        if compactBox and compactBox.pips then view.fitPips(compactBox.pips) end
-        if microBox and microBox.pips then view.fitPips(microBox.pips) end
-        if compactBox then ns.Media.SetHeader(root, compactBox.icon, compactBox.title, "compact") end
-        if microBox then ns.Media.SetHeader(root, microBox.icon, nil, "micro") end
+        if scaleChanged then
+            ns.Media.Refit()
+            if compactBox and compactBox.pips then view.fitPips(compactBox.pips) end
+            if microBox and microBox.pips then view.fitPips(microBox.pips) end
+            if compactBox then ns.Media.SetHeader(root, compactBox.icon, compactBox.title, "compact") end
+            if microBox then ns.Media.SetHeader(root, microBox.icon, nil, "micro") end
+        end
         clearHudMetrics(compactBox)
         clearHudMetrics(microBox)
         applyFloatingLegibility(floating)
@@ -1448,7 +1484,7 @@ function HUD.Refresh(clockOnly, now, knownInside, lootOnly)
     if isMicro then
         view.layoutMicro(microBox, stats, run, lockCount, nextFreeIn, t, sameRun)
     else
-        view.layoutCompact(compactBox, stats, run, lockCount, nextFreeIn, t, sameRun)
+        view.layoutCompact(compactBox, stats, run, lockCount, nextFreeIn, t, sameRun, burst)
     end
     hudCache.valid = true
     hudCache.shown = true
@@ -1544,6 +1580,7 @@ end
 ns.On("LOGIN_UI", function()
     build()
     ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
+        if root then root:StopMovingOrSizing() end
         closeGoalEditor(compactBox)
         closeGoalEditor(microBox)
         HUD.ApplyCombatMouse()
@@ -1559,7 +1596,10 @@ end)
 ns.On("FONTS_CHANGED", function()
     if not built then return end
     if compactBox then
-        for i = 1, #compactBox.lootRows do compactBox.lootRows[i]._cQty = nil end
+        for i = 1, #compactBox.lootRows do
+            compactBox.lootRows[i]._cQty = nil
+            compactBox.lootRows[i]._nameW = nil
+        end
         compactBox._lootRest = nil
         compactBox._fitRate = nil
         compactBox._zoneWidth = nil
@@ -1581,9 +1621,34 @@ ns.On("FONTS_CHANGED", function()
     clearHudMetrics(microBox)
     HUD.Refresh()
 end)
+
+local function flushHUD()
+    hudQueued = false
+    if not hudDirty then return end
+    local lootOnly = hudLootOnly
+    hudDirty, hudLootOnly = false, true
+    if built and ns.db and ns.db.hud.shown then
+        HUD.Refresh(false, nil, nil, lootOnly)
+    end
+end
+
 ns.On("TRACKER_UPDATED", function(reason)
     if not ns.db.hud.shown then return view.checkGoldGoalAlert() end
-    HUD.Refresh(false, nil, nil, reason == "loot" or reason == "money")
+    if reason == "loot" or reason == "money" or reason == "itemData" then
+        view.checkGoldGoalAlert()
+        hudDirty = true
+        hudLootOnly = hudLootOnly and (reason == "loot" or reason == "money")
+        if not hudQueued then
+            if C_Timer and type(C_Timer.After) == "function" then
+                hudQueued = true
+                C_Timer.After(0, flushHUD)
+            else
+                flushHUD()
+            end
+        end
+        return
+    end
+    HUD.Refresh(false, nil, nil, false)
 end)
 ns.On("LOCKOUTS_CHANGED", function() HUD.Refresh() end)
 local function refreshBagActions()

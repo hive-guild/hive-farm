@@ -980,10 +980,12 @@ local function handleDenial(msg)
     -- difficulty/level/raid lock messages out of the hourly counter.
     if msg ~= ERR_TOO_MANY_INSTANCES and msg ~= _G.TRANSFER_ABORT_TOO_MANY_INSTANCES then
         if #msg < 18 then return false end
-        if not msg:find("nstan", 1, true) and not msg:find("NSTAN", 1, true) then return false end
-        local lower = msg:lower()
-        if not lower:find("too many instances", 1, true)
-            and not lower:find("zu viele instanzen", 1, true) then return false end
+        if not msg:find("너무 많은 인스턴스", 1, true) then
+            if not msg:find("nstan", 1, true) and not msg:find("NSTAN", 1, true) then return false end
+            local lower = msg:lower()
+            if not lower:find("too many instances", 1, true)
+                and not lower:find("zu viele instanzen", 1, true) then return false end
+        end
     end
     local now = ns.Now()
     if lastDenial == now then return true end -- chat and UI error can report the same refusal

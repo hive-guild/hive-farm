@@ -173,7 +173,7 @@ function BA.ShowMerchantTooltip(owner)
     if not tip or not owner or not L or not C then return end
     local chatIcon = (ns.Media and ns.Media.CHAT_ICON) or "Interface\\AddOns\\HIVEFarm\\Media\\Brand\\icon-64"
     local rightTag, rightCol
-    if merchantBatchCount > 0 then
+    if not merchant.awaitingSale and not owner._review and merchantBatchCount > 0 then
         if #merchantQueue > MAX_SELL_BATCH then
             rightTag = ("%d / %d"):format(merchantBatchCount, #merchantQueue)
             rightCol = C.amber
@@ -235,7 +235,7 @@ function BA.ShowMerchantTooltip(owner)
     else
         tip:AddLine(L.MERCHANT_SELL_TIP_NO_SESSION, C.text2[1], C.text2[2], C.text2[3], true)
     end
-    if soldThisVisit > 0 or next(held) then UI.TipSpacer(tip) end
+    if soldThisVisit > 0 or (not merchant.awaitingSale and next(held)) then UI.TipSpacer(tip) end
     if soldThisVisit > 0 then
         UI.TipRow(tip, L.MERCHANT_COMPLETED, tostring(soldThisVisit), C.text2, C.okText)
     end
@@ -854,12 +854,16 @@ function BA.RefreshMerchantButton()
         return false
     end
     merchant.settleSales(false)
-    local _, _, batchCount, batchVal = BA.ScanMerchant()
+    local batchCount, batchVal = 0, 0
+    if not merchant.awaitingSale then
+        local _, _, c, v = BA.ScanMerchant()
+        batchCount, batchVal = c, v
+    end
     merchant.lastSeq = (ID.IsSnapshotFresh() and ID.SnapshotSeq and not merchant.awaitingSale) and ID.SnapshotSeq() or nil
     local btn = ensureMerchantButton()
     if not btn then return false end
     local L = ns.L
-    btn._offer, btn._offerCount = merchantQueue, batchCount
+    btn._offer, btn._offerCount = not merchant.awaitingSale and merchantQueue or nil, batchCount
     btn._unpriced = not merchant.awaitingSale and hasUnpricedGear()
     btn._review = batchCount == 0 and not merchant.awaitingSale and #forReview > 0
     if reviewPanel and reviewPanel:IsShown() and (not btn._review or BA.inCombat() or not reviewUnchanged(reviewPanel)) then
@@ -916,54 +920,59 @@ function BA.SellBatch(pressedOffer, pressedCount)
     end
     if ID.CursorBusy() then return sayUnsold("CURSOR") end
     if ID.Blocked(true) then return sayUnsold("WINDOW") end
-    local preview = pressedOffer or (merchantBtn and merchantBtn._offer) or merchantQueue
-    local limit = pressedCount or (merchantBtn and merchantBtn._offerCount) or merchantBatchCount
-    local cands = BA.ScanMerchant()
-    if limit ~= merchantBatchCount then
-        BA.RefreshMerchantButton()
-        return sayUnsold("CHANGED")
-    end
-    for i = 1, limit do
-        local before, now = preview[i], cands[i]
-        if not sameOffer(before, now) then
-            BA.RefreshMerchantButton()
-            return sayUnsold("CHANGED")
-        end
-    end
-    local submitted, balance = nil, ns.VendorReceipts.Balance()
-    for i = 1, limit do
-        local c = cands[i]
-        if not merchant.open or BA.inCombat() or ID.Blocked(true) or ID.CursorBusy() then break end
-        local info = ID.Live(c)
-        if not info or info.hasLoot or info.hasNoValue or ID.QuestProtected(c.bag, c.slot) then break end
-        if (c.manualReview == "bound" or c.bopRecipe) and info.isBound ~= true then break end
-        if c.manualReview == "price" and info.isBound then break end
-        if c.gear and (info.hyperlink ~= c.link or ID.GearProtected(c.bag, c.slot, info.hyperlink, c.manualReview)) then break end
-        if c.fromSession or c.manualReview == "bound" then c.entry = ns.db.session.items[c.key] end
-        if c.fromSession then
-            c.origin = ID.Origin(c)
-            if not c.origin then break end
-        end
-        if not ns.BootyBay.Allows(c.bag, c.slot) then break end
-        local ok = pcall(C_Container.UseContainerItem, c.bag, c.slot)
-        if ok then
-            submitted = submitted or {}
-            submitted[c.guid] = c
-        end
-    end
     local sold, soldValue = 0, 0
-    if submitted then
-        merchant.awaitingSale, saleClosed, saleBalance = submitted, not merchant.open, balance
-        sold, soldValue = merchant.settleSales(false, true)
-    elseif limit > 0 then
-        sayUnsold("CHANGED")
-    end
-    BA.PrunePendingVendor()
-    if ns.Tracker and ns.Tracker.RefreshBagSpace then
-        ns.Tracker.RefreshBagSpace()
-    end
-    BA.RefreshMerchantButton()
-    BA.ScanHudActions()
+    ID.WithBagScan(function()
+        local preview = pressedOffer or (merchantBtn and merchantBtn._offer) or merchantQueue
+        local limit = pressedCount or (merchantBtn and merchantBtn._offerCount) or merchantBatchCount
+        local cands = BA.ScanMerchant()
+        if limit ~= merchantBatchCount then
+            BA.RefreshMerchantButton()
+            sold, soldValue = sayUnsold("CHANGED")
+            return
+        end
+        for i = 1, limit do
+            local before, now = preview[i], cands[i]
+            if not sameOffer(before, now) then
+                BA.RefreshMerchantButton()
+                sold, soldValue = sayUnsold("CHANGED")
+                return
+            end
+        end
+        local submitted, balance = nil, ns.VendorReceipts.Balance()
+        for i = 1, limit do
+            local c = cands[i]
+            if not merchant.open or BA.inCombat() or ID.Blocked(true) or ID.CursorBusy() then break end
+            local info = ID.Live(c)
+            if not info or info.hasLoot or info.hasNoValue or ID.QuestProtected(c.bag, c.slot) then break end
+            if (c.manualReview == "bound" or c.bopRecipe) and info.isBound ~= true then break end
+            if c.manualReview == "price" and info.isBound then break end
+            if c.gear and (info.hyperlink ~= c.link or ID.GearProtected(c.bag, c.slot, info.hyperlink, c.manualReview)) then break end
+            if c.fromSession or c.manualReview == "bound" then c.entry = ns.db.session.items[c.key] end
+            if c.fromSession then
+                c.origin = ID.Origin(c)
+                if not c.origin then break end
+            end
+            if not ns.BootyBay.Allows(c.bag, c.slot) then break end
+            local ok = pcall(C_Container.UseContainerItem, c.bag, c.slot)
+            if ok then
+                submitted = submitted or {}
+                submitted[c.guid] = c
+            end
+        end
+        if submitted then
+            merchant.awaitingSale, saleClosed, saleBalance = submitted, not merchant.open, balance
+            sold, soldValue = merchant.settleSales(false, true)
+            ID.Refresh()
+        elseif limit > 0 then
+            sayUnsold("CHANGED")
+        end
+        BA.PrunePendingVendor()
+        if ns.Tracker and ns.Tracker.RefreshBagSpace then
+            ns.Tracker.RefreshBagSpace()
+        end
+        BA.RefreshMerchantButton()
+        BA.ScanHudActions()
+    end)
     return sold, soldValue
 end
 

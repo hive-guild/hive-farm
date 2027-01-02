@@ -136,14 +136,14 @@ end
 
 -- Timers and button handlers run outside Core's protected event dispatch.
 -- Do not leave a snapshot marked as current when a callback fails.
-local function refreshAndRun(fn)
-    ID.Refresh()
+local function refreshAndRun(fn, fromBagEvent)
+    ID.Refresh(fromBagEvent)
     fn()
 end
 
-function ID.WithBagScan(fn)
+function ID.WithBagScan(fn, fromBagEvent)
     ID.BeginSnapshotScope()
-    local ok, err = pcall(refreshAndRun, fn)
+    local ok, err = pcall(refreshAndRun, fn, fromBagEvent)
     ID.EndSnapshotScope()
     if not ok then error(err, 0) end
 end
@@ -1354,6 +1354,7 @@ ns.On("LOGIN_DATA", function()
     local function markBagLockDirty(_, bag, slot)
         if slot == nil and ns.PlainNum(bag) then return end
         if ns.PlainNum(bag) and bag >= 0 and bag <= ID.LastBag then
+            cache.sawBagUpdate = true
             cache.dirtyBags[bag] = true
         else
             cache.allDirty = true
@@ -1369,7 +1370,6 @@ ns.On("LOGIN_DATA", function()
         cache.allDirty = true
         markApprovedDirty(false)
     end)
-    ns.RegisterEvent("PLAYER_REGEN_ENABLED", markAllDirty)
     ns.RegisterEvent("BAG_UPDATE_DELAYED", function() ID.Refresh(true) end)
     ns.RegisterEvent("PLAYER_EQUIPMENT_CHANGED", function()
         cache.allDirty = true

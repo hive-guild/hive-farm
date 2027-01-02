@@ -20,6 +20,7 @@ Restart WoW once, then press **Start** before your first pull. HIVE Farm follows
 - **Loot list:** one row per item, worth most first, with WoW's own tooltip.
 - **Dungeon routes:** click a dungeon in Stats to compare your shortcuts and longer runs at five entries per hour.
 - **Instance limit:** account-wide 5/hour counter with one-click reset and wait countdown at 5/5.
+- **Rare mobs:** silver dragon alert for nearby rares in dungeons, raids and the open world, with click-to-target outside combat.
 - **Bag actions & vendor:** one-click disenchant and clam opening in the HUD, plus 12-stack vendor previews (includes grey items already in your bags).
 
 Works with vendor prices alone, or reads TradeSkillMaster, Auctionator, BootyBayBroker and five more auction addons. Mail and AH payouts aren't tracked. [Everything in detail](docs/guide.md)

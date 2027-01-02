@@ -655,20 +655,31 @@ return function(test, eq, boot)
         local e, n = boot()
         local link = "|cffffffff|Hitem:7973::::::::60:::::::|h[Big-mouth Clam]|h|r"
         e.state.items[7973] = { id = 7973, name = "Big-mouth Clam", link = link, quality = 1, sellPrice = 20 }
+        local function flush()
+            local i = 1
+            while i <= #e.state.timers do
+                local t = e.state.timers[i]
+                if t.delay == 0 and not t.done then t.done = true; t.cb() end
+                i = i + 1
+            end
+        end
         n.HUD.SetShown(true)
         n.Tracker.StartSession()
         n.Tracker.AddLootedItem(link, 7973, 1)
+        flush()
         local row = find(e, "runBlock").lootRows[1]
         local before = row._item
         row._mouseOver = true
         row._scripts.OnMouseDown(row, "RightButton")
         n.Tracker.RemoveItem(before.key)
         n.Tracker.AddLootedItem(link, 7973, 1)
+        flush()
         assert(before ~= row._item and before.key == row._item.key)
         row._scripts.OnMouseUp(row, "RightButton")
         eq(e.HIVEFarmItemPriceMenu, nil)
         row._scripts.OnMouseDown(row, "RightButton")
         n.Tracker.AddLootedItem(link, 7973, 1)
+        flush()
         row._scripts.OnMouseUp(row, "RightButton")
         eq(e.HIVEFarmItemPriceMenu._target.entry, row._item)
         eq(next(n.Diagnostics), nil)
@@ -683,6 +694,10 @@ return function(test, eq, boot)
         n.Emit("HUD_CHANGED")
         n.Tracker.StartSession()
         e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(clamLink))
+        for i = 1, #e.state.timers do
+            local t = e.state.timers[i]
+            if t.delay == 0 and not t.done then t.done = true; t.cb() end
+        end
 
         local hud = find(e, "runBlock")
         local row = hud.lootRows[1]

@@ -571,6 +571,24 @@ function M.CreateEnv(opts)
         end,
     }
 
+    env.Enum = {
+        TooltipDataLineType = {
+            SellPrice = 11,
+        },
+    }
+
+    local function itemSellPrice(info)
+        if not info then return nil end
+        if info.tooltipSellPrice ~= nil then return info.tooltipSellPrice end
+        local meta = state.items[info.hyperlink] or state.items[info.itemID]
+        local base = meta and meta.sellPrice or nil
+        if not base then return nil end
+        if info.maxDurability and info.maxDurability > 0 and info.durability ~= nil and info.durability < info.maxDurability then
+            return math.floor(base * (info.durability / info.maxDurability))
+        end
+        return base
+    end
+
     env.C_TooltipInfo = {
         GetBagItem = function(bag, slot)
             local b = state.bags[bag]
@@ -579,6 +597,16 @@ function M.CreateEnv(opts)
             local lines = {}
             if info.tooltipLocked then
                 lines[#lines + 1] = { leftText = env.LOCKED }
+            end
+            if info.tooltipSellPrice ~= nil
+                or (info.maxDurability and info.maxDurability > 0 and info.durability ~= nil and info.durability < info.maxDurability) then
+                local price = itemSellPrice(info)
+                if price ~= nil then
+                    lines[#lines + 1] = {
+                        type = env.Enum.TooltipDataLineType.SellPrice,
+                        price = price * (info.stackCount or 1),
+                    }
+                end
             end
             return { lines = lines }
         end,
@@ -611,6 +639,14 @@ function M.CreateEnv(opts)
             local it = b and b.items and b.items[slot]
             return it and it.itemID
         end,
+        GetContainerItemDurability = function(bag, slot)
+            local b = state.bags[bag]
+            local it = b and b.items and b.items[slot]
+            if it and it.maxDurability then
+                return it.durability or it.maxDurability, it.maxDurability
+            end
+            return nil, nil
+        end,
         GetContainerItemEquipmentSetInfo = function(bag, slot)
             local it = state.bags[bag].items[slot]
             return (it and it.inSet == true) or false, ""
@@ -631,8 +667,8 @@ function M.CreateEnv(opts)
                 stackCount = it.stackCount or 1,
                 hyperlink = it.hyperlink,
             }
-            local meta = state.items[it.hyperlink] or state.items[it.itemID]
-            local price = (meta and meta.sellPrice or 0) * (it.stackCount or 1)
+            local unitPrice = itemSellPrice(it) or 0
+            local price = unitPrice * (it.stackCount or 1)
             state.money = state.money + price
             if state.buyback then
                 if #state.buyback == 12 then table.remove(state.buyback, 1) end

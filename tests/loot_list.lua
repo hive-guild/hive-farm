@@ -18,11 +18,20 @@ return function(test, eq, boot)
         end
         n.HUD.SetShown(true)
         n.Tracker.StartSession()
+        local function flush()
+            local i = 1
+            while i <= #e.state.timers do
+                local t = e.state.timers[i]
+                if t.delay == 0 and not t.done then t.done = true; t.cb() end
+                i = i + 1
+            end
+        end
         local function loot(id, qty, later)
             e.state.now = e.state.now + (later or 0)
             local link = e.state.items[id].link
             e.FireEvent("CHAT_MSG_LOOT", qty and qty > 1 and e.LOOT_ITEM_SELF_MULTIPLE:format(link, qty)
                 or e.LOOT_ITEM_SELF:format(link))
+            flush()
         end
         local tile = find(e, "lootBlock")
         local function names()
@@ -673,6 +682,9 @@ return function(test, eq, boot)
         e.state.items[5555] = nil
         loot(14047, 2)
         e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format("|cffffffff|Hitem:5555::::::::60:::::::|h[Unknown]|h|r"))
+        for _, t in ipairs(e.state.timers) do
+            if t.delay == 0 and not t.done then t.done = true; t.cb() end
+        end
         local row
         for _, r in ipairs(tile.lootRows) do if r:IsShown() and r._item.id == 5555 then row = r end end
         assert(row, "listed")
@@ -862,6 +874,9 @@ return function(test, eq, boot)
         local e, n, tile = setup()
         local link = "|cnIQ3:|Hitem:9477::::::::60:::::::|h[The Chief's Enforcer]|h|r"
         e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(link))
+        for _, t in ipairs(e.state.timers) do
+            if t.delay == 0 and not t.done then t.done = true; t.cb() end
+        end
         eq(tile.lootRows[1].name:GetText(), "The Chief's Enforcer")
         n.Tracker.PauseSession()
         e.FireEvent("PLAYER_LOGOUT")

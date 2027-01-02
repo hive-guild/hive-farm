@@ -438,4 +438,179 @@ return function(test, eq, boot)
         end
     end)
 
+    test("Pausing in combat for a suicide exit keeps a completed run measured, while resuming or paused activity disqualifies it", function()
+        local BOSSES = { 600, 601, 602, 603, 604, 605 }
+        local function setupRun(mineOut)
+            local e, n = boot({ locale = "enUS", playerGUID = "Player-1-A1001" })
+            if mineOut then
+                local _, first = e.HIVEFarmAPI.v1.SubscribeZF("guild", function(s) mineOut.now = s end)
+                mineOut.now = first
+            end
+            n.Tracker.StartSession()
+            zone(e, "Zul'Farrak", 209)
+            e.FireEvent("PLAYER_REGEN_DISABLED")
+            e.FireEvent("CHAT_MSG_MONEY", "You loot 15 Gold.")
+            for _, id in ipairs(BOSSES) do e.FireEvent("ENCOUNTER_END", id, "Boss " .. id, 1, 5, 1) end
+            e.state.now = e.state.now + 420
+            e.state.combat = true
+            n.Tracker.PauseSession()
+            eq(n.db.run.pausedInCombat, true)
+            eq(n.db.run.missedActivity, nil)
+            eq(n.db.run.measured, true)
+            return e, n
+        end
+
+        -- 1. Legitimate suicide exit: die in combat, release as ghost, reset outside -> PB & Mine keep the run
+        do
+            local book = {}
+            local e, n = setupRun(book)
+            e.state.combat = false
+            e.state.deadOrGhost = true
+            zone(e, "Tanaris")
+            eq(n.db.run.corpsePaused, true)
+            eq(n.db.run.missedActivity, nil)
+            e.FireEvent("CHAT_MSG_SYSTEM", e.INSTANCE_RESET_SUCCESS:format("Zul'Farrak"))
+            eq(n.db.run, nil)
+            local h = n.Tracker.GetRunHistory()[1]
+            eq(h.duration, 420)
+            eq(h.measured, true)
+            eq(h.missedActivity, nil)
+            eq(n.Tracker.GetBestRuns()[1].bestSec, 420)
+            eq(book.now.runs, 1)
+            eq(book.now.copper, 150000)
+        end
+
+        -- 2. Reload while paused in combat preserves pausedInCombat; exiting without resuming stays measured
+        do
+            local e, n = setupRun()
+            e.C_UI.Reload()
+            e.FireEvent("PLAYER_LOGOUT")
+            local f, m = boot({ locale = "enUS", playerGUID = "Player-1-A1001", savedDB = n.db,
+                now = e.state.now + 15, skipWorld = true })
+            f.state.inInstance, f.state.instanceType, f.state.instanceID, f.state.instanceName = true, "party", 209, "Zul'Farrak"
+            f.FireEvent("PLAYER_ENTERING_WORLD", false, true)
+            eq(m.db.run.pausedInCombat, true)
+            eq(m.db.run.missedActivity, nil)
+            zone(f, "Tanaris")
+            eq(m.Tracker.GetRunHistory()[1].measured, true)
+            eq(m.Tracker.GetRunHistory()[1].missedActivity, nil)
+            eq(m.Tracker.GetBestRuns()[1].bestSec, 420)
+        end
+
+        -- 3. Exploit: pause in combat, then resume via StartSession (direct or after reload) -> disqualified
+        for _, withReload in ipairs({ false, true }) do
+            local book = {}
+            local e, n = setupRun(book)
+            if withReload then
+                e.C_UI.Reload()
+                e.FireEvent("PLAYER_LOGOUT")
+                e, n = boot({ locale = "enUS", playerGUID = "Player-1-A1001", savedDB = n.db,
+                    now = e.state.now + 15, skipWorld = true })
+                local _, first = e.HIVEFarmAPI.v1.SubscribeZF("guild", function(s) book.now = s end)
+                book.now = first
+                e.state.inInstance, e.state.instanceType, e.state.instanceID, e.state.instanceName = true, "party", 209, "Zul'Farrak"
+                e.FireEvent("PLAYER_ENTERING_WORLD", false, true)
+            end
+            e.state.now = e.state.now + 30
+            n.Tracker.StartSession()
+            eq(n.db.run.missedActivity, true, tostring(withReload))
+            eq(n.db.run.measured, false, tostring(withReload))
+            eq(n.db.run.pausedInCombat, nil, tostring(withReload))
+            zone(e, "Tanaris")
+            local h = n.Tracker.GetRunHistory()[1]
+            eq(h.measured, false, tostring(withReload))
+            eq(h.missedActivity, true, tostring(withReload))
+            eq(#n.Tracker.GetBestRuns(), 0, tostring(withReload))
+            eq(book.now.runs, 0, tostring(withReload))
+        end
+
+        -- 4. Exploit: pause in combat, die/corpse-pause, then re-enter and resume -> disqualified
+        do
+            local e, n = setupRun()
+            e.state.combat = false
+            e.state.deadOrGhost = true
+            zone(e, "Tanaris")
+            n.Tracker.StartSession()
+            e.state.deadOrGhost = false
+            zone(e, "Zul'Farrak", 209)
+            eq(n.db.run.missedActivity, true)
+            eq(n.db.run.measured, false)
+            eq(n.db.run.pausedInCombat, nil)
+            zone(e, "Tanaris")
+            eq(n.Tracker.GetRunHistory()[1].measured, false)
+            eq(#n.Tracker.GetBestRuns(), 0)
+        end
+
+        -- 5. Exploit: real activity (boss kill or loot) while paused in combat -> disqualified
+        for _, kind in ipairs({ "boss", "loot" }) do
+            local e, n = setupRun()
+            if kind == "boss" then
+                e.FireEvent("ENCOUNTER_END", 606, "Boss 606", 1, 5, 1)
+            else
+                e.FireEvent("CHAT_MSG_MONEY", "You loot 1 Gold.")
+            end
+            eq(n.db.run.missedActivity, true, kind)
+            eq(n.db.run.measured, false, kind)
+            eq(n.db.run.pausedInCombat, nil, kind)
+            zone(e, "Tanaris")
+            eq(n.Tracker.GetRunHistory()[1].measured, false, kind)
+            eq(#n.Tracker.GetBestRuns(), 0, kind)
+        end
+    end)
+
+    test("Empty realm omits trailing dash while keeping legacy blank-realm safety and PLAYER_REGEN_ENABLED price scope", function()
+        local e, n = boot({ charName = "Leysah", realm = "" })
+        local key, name = n.CharKey()
+        eq(key, "Leysah")
+        eq(name, "Leysah")
+        -- With UnitGUID present and blank realm, legacyCharacter has no trailing dash and bags stay unmigrated
+        local f, m = boot({ charName = "Leysah", realm = "", playerGUID = "Player-1-CAFE", savedDB = {
+            session = { startedAt = 100, running = false, items = {}, recent = {},
+                lootGuids = { ["Leysah-"] = { old = { key = "item:4338:0", count = 1 } } } },
+        } })
+        eq(m.CharKey(), "Player-1-CAFE")
+        eq(m.legacyCharacter, "Leysah")
+        eq(m.db.session.lootGuids["Player-1-CAFE"].old, nil, "blank-realm ledger is never copied blindly")
+
+        -- PLAYER_REGEN_ENABLED wraps listeners in a price event scope
+        local id = 42999
+        local link = "|cffffffff|Hitem:42999::::::::60:::::::|h[Cloth]|h|r"
+        f.state.items[id] = { id = id, name = "Cloth", link = link, quality = 1, sellPrice = 100, bindType = 0, classID = 7 }
+        local m1, m2
+        m.RegisterEvent("PLAYER_REGEN_ENABLED", function()
+            m1 = m.Prices.GetItemMeta(link, id)
+            f.state.items[id].sellPrice = 500
+            m2 = m.Prices.GetItemMeta(link, id)
+        end)
+        f.FireEvent("PLAYER_REGEN_ENABLED")
+        assert(m1 and m1 == m2, "within PLAYER_REGEN_ENABLED price scope reuses metadata")
+        eq(m.Prices.GetItemMeta(link, id).sellPrice, 500, "after PLAYER_REGEN_ENABLED scope closes")
+        assert(e ~= nil)
+    end)
+
+    test("ResetSession cleans dead runHistory fields and empty pendingVendor tables while preserving live data", function()
+        local e, n = boot({ locale = "enUS", playerGUID = "Player-1-D001" })
+        local sword = "|cff0070dd|Hitem:9379::::::::60:::::::|h[Sang'thraze]|h|r"
+        e.state.items[9379] = { id = 9379, name = "Sang'thraze", link = sword, quality = 3, sellPrice = 10000, bindType = 1, classID = 2 }
+        e.TSM_API = { GetCustomPriceValue = function() return nil end }
+        n.Tracker.StartSession()
+        zone(e, "Zul'Farrak", 209)
+        e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(sword))
+        e.state.now = e.state.now + 120
+        zone(e, "Tanaris")
+        local hist = n.db.runHistory[1]
+        assert(hist.combineValues and hist.combineValues["item:9379:0"])
+        hist.serials = { [1] = true }
+        hist.missing = { ["item:99999:0"] = { count = 1, total = 100, fixed = 100 } }
+        n.db.pendingVendor["Player-1-EMPTY"] = {}
+        n.db.pendingVendor["Player-1-KEEP"] = { g1 = { guid = "g1", key = "item:9379:0", id = 9379, stackCount = 1 } }
+        n.Tracker.ResetSession(false)
+        eq(hist.combineValues, nil)
+        eq(hist.serials, nil)
+        eq(hist.missing, nil)
+        eq(hist.routeMeasured, nil)
+        eq(n.db.pendingVendor["Player-1-EMPTY"], nil)
+        assert(n.db.pendingVendor["Player-1-KEEP"] ~= nil)
+    end)
+
 end

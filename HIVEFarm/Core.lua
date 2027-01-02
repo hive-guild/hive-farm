@@ -4,7 +4,7 @@ local ADDON_NAME, ns = ...
 
 ns.NAME = ADDON_NAME or "HIVEFarm"
 ns.TITLE = "HIVE Farm"
-ns.VERSION = "1.16.0"
+ns.VERSION = "1.17.0"
 ns.FOREVER_CAP = 5
 ns.LOCKOUT_WINDOW = 3600
 ns.DEFAULT_MIN_PROFIT_PCT = 5
@@ -68,17 +68,19 @@ local function namedCharacter()
     local realm = type(GetRealmName) == "function" and GetRealmName() or "Forever"
     if not ns.PlainStr(name) then name = "Player" end
     if not ns.PlainStr(realm) then realm = "Forever" end
-    return name .. "-" .. realm, name
+    if realm ~= "" then return name .. "-" .. realm, name, true end
+    return name, name, false
 end
 
 ---@return string, string
 function ns.CharKey()
     if character then return character, characterName end
-    return namedCharacter()
+    local key, name = namedCharacter()
+    return key, name
 end
 
 local function bindCharacter()
-    local legacy, name = namedCharacter()
+    local legacy, name, hasRealm = namedCharacter()
     character, characterName = legacy, name
     if type(UnitGUID) ~= "function" then return end
     local ok, guid = pcall(UnitGUID, "player")
@@ -88,7 +90,7 @@ local function bindCharacter()
     ns.legacyCharacter = legacy
     -- A missing realm is ambiguous. Keep those permissions separate and
     -- let the bag scan recognise only exact GUIDs from the old ledger.
-    if legacy:sub(-1) == "-" or name == "Player" or name == "" then return end
+    if not hasRealm or legacy:sub(-1) == "-" or name == "Player" or name == "" then return end
     local db, s = ns.db, ns.db.session
     local function move(t)
         if type(t) == "table" and t[legacy] and not t[guid] then t[guid], t[legacy] = t[legacy], nil end
@@ -585,7 +587,15 @@ function ns.InitDB()
     HIVEFarmDB.hud.goldGoal = max(0, math.min(100000, floor(gg + 0.5)))
     if type(HIVEFarmDB.lockouts) ~= "table" then HIVEFarmDB.lockouts = {} end
     if type(HIVEFarmDB.activeInstances) ~= "table" then HIVEFarmDB.activeInstances = {} end
-    if type(HIVEFarmDB.pendingVendor) ~= "table" then HIVEFarmDB.pendingVendor = {} end
+    if type(HIVEFarmDB.pendingVendor) ~= "table" then
+        HIVEFarmDB.pendingVendor = {}
+    else
+        for who, saved in pairs(HIVEFarmDB.pendingVendor) do
+            if type(saved) ~= "table" or not next(saved) then
+                HIVEFarmDB.pendingVendor[who] = nil
+            end
+        end
+    end
     HIVEFarmDB.activeInstance = nil
     HIVEFarmDB.lastResetAt = nil
     HIVEFarmDB.lastResetAtByChar = nil
@@ -709,6 +719,7 @@ for _, close in pairs(ns.BagContexts) do SNAPSHOT_SCOPED_EVENTS[close] = true en
 local PRICE_SCOPED_EVENTS = {
     BAG_UPDATE_DELAYED = true,
     PLAYER_ENTERING_WORLD = true,
+    PLAYER_REGEN_ENABLED = true,
     MERCHANT_SHOW = true,
     CHAT_MSG_LOOT = true,
     ITEM_DATA_LOAD_RESULT = true,

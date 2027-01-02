@@ -32,8 +32,13 @@ function Tracker.MarkRunActivity()
         r.hadActivity = true
         -- Ready times the entire dungeon. A stopped clock during a pull
         -- cannot supply a full run time even if the player resumes later.
-        if r.sessionPaused then r.missedActivity = true end
-        if not (ns.db.session and ns.db.session.running) then r.measured = false end
+        if r.sessionPaused or r.pausedInCombat then
+            r.missedActivity = true
+            r.measured = false
+            r.pausedInCombat = nil
+        elseif not (ns.db.session and ns.db.session.running) then
+            r.measured = false
+        end
     end
 end
 
@@ -93,6 +98,9 @@ function Tracker.ResumeRun(now)
     r.loggedOutAt = nil
     r.corpsePaused = false
     if not r.resumedAt and not r.sessionPaused then
+        if r.pausedInCombat then
+            r.missedActivity, r.measured, r.pausedInCombat = true, false, nil
+        end
         r.resumedAt = now or ns.Now()
     end
     state.emitTrackerUpdated()
@@ -196,6 +204,7 @@ function Tracker.FinishRun(now, forceIfActivity)
     local t = now or ns.Now()
     local live = (ns.PlainNum(run.resumedAt) and t >= run.resumedAt) and (t - run.resumedAt) or 0
     local duration = math.floor((run.elapsed or 0) + live + 0.5)
+    run.pausedInCombat = nil
     ns.Mine.Leave(run, t)
     ns.db.run = nil
 

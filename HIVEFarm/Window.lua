@@ -13,7 +13,12 @@ local CAP = ns.FOREVER_CAP or 5
 local frame, body, pages, tabButtons, winDeBtn, statusPill, shareBtn
 local activeTab = "session"
 local built = false
-local statsQueued, statsDirty = false, false
+local burstQueued, burstDirty = false, false
+local burstTab, burstReason, burstItem, burstMulti
+
+local function clearBurst()
+    burstDirty, burstTab, burstReason, burstItem, burstMulti = false, nil, nil, nil, false
+end
 
 -- Window geometry. The body lies between the 53px topbar and the 29px footer.
 local WIN_W, WIN_H = 752, 596
@@ -271,7 +276,7 @@ function Window.SelectTab(id, target)
     if ns.ItemRules then ns.ItemRules.HidePopover() end
     if not pages[id] then pages[id] = pageBuilders[id](body) end
     activeTab = id
-    statsDirty = false
+    clearBurst()
     if id ~= "session" and winDeBtn then
         ns.Disenchant.HideSecureOverlay(winDeBtn)
     end
@@ -313,7 +318,7 @@ local function build()
         if winDeBtn then ns.Disenchant.HideSecureOverlay(winDeBtn) end
     end)
     frame:HookScript("OnHide", function()
-        statsDirty = false
+        clearBurst()
         if ns.ItemRules then ns.ItemRules.HidePopover() end
         if pages and pages[activeTab] then pages[activeTab]:Hide() end
         if winDeBtn then ns.Disenchant.HideSecureOverlay(winDeBtn) end
@@ -626,9 +631,17 @@ end
 
 function Window.Refresh(clockOnly, now, knownInside, reason, changedItem)
     if not built or not frame or not frame:IsShown() then return end
-    -- A manual refresh or the clock may get here before the queued paint.
-    if activeTab == "stats" and statsDirty then
-        statsDirty, clockOnly = false, false
+    -- A manual refresh or the clock may get here before the queued burst paint.
+    if burstDirty then
+        local tab, bReason, bItem, bMulti = burstTab, burstReason, burstItem, burstMulti
+        clearBurst()
+        if tab == activeTab and clockOnly then
+            clockOnly = false
+            if activeTab == "session" then
+                reason = bMulti and (bReason == "money" and "money" or nil) or bReason
+                changedItem = bMulti and nil or bItem
+            end
+        end
     end
     local t = now or ns.Now()
     refreshStatusPill(clockOnly, t)
@@ -641,6 +654,7 @@ local function refreshIfTabs(t1, t2, pillOnlyOther)
     if activeTab == t1 or (t2 and activeTab == t2) then
         Window.Refresh()
     elseif pillOnlyOther then
+        if burstDirty and burstTab == activeTab then clearBurst() end
         refreshStatusPill(false, ns.Now())
     end
 end
@@ -650,26 +664,42 @@ ns.On("LOGIN_UI", function()
     ns.RegisterEvent("PLAYER_REGEN_ENABLED", function() refreshIfTabs("session", "hud") end)
 end)
 
--- Loot, coins and delayed item data often arrive in the same frame. Only
--- statistics may wait. Session rows and secure buttons stay synchronous.
-local function paintStats()
-    statsQueued = false
-    if statsDirty then refreshIfTabs("stats") end
+-- Loot, coins and delayed item data often arrive in the same frame. Coalesce
+-- visual repaints across all tabs (Session, Stats, StatusPill) to once per frame.
+local function paintBurst()
+    burstQueued = false
+    if not burstDirty then return end
+    local tab, reason, item, multi = burstTab, burstReason, burstItem, burstMulti
+    clearBurst()
+    if not built or not frame or not frame:IsShown() or tab ~= activeTab then return end
+    if activeTab == "session" then
+        Window.Refresh(false, nil, nil, multi and (reason == "money" and "money" or nil) or reason, multi and nil or item)
+    elseif activeTab == "stats" then
+        Window.Refresh()
+    else
+        refreshStatusPill(false, ns.Now())
+    end
 end
 
 ns.On("TRACKER_UPDATED", function(reason, changedItem)
-    if (reason == "loot" or reason == "money" or reason == "itemData") and frame and frame:IsShown() then
-        if activeTab == "session" then
-            Window.Refresh(false, nil, nil, reason, changedItem)
-            return
-        elseif activeTab == "stats" then
-            statsDirty = true
-            if not statsQueued then
-                statsQueued = true
-                C_Timer.After(0, paintStats)
-            end
-            return
+    if reason == "loot" or reason == "money" or reason == "itemData" then
+        if not built or not frame or not frame:IsShown() then return end
+        if not burstDirty or burstTab ~= activeTab then
+            burstDirty, burstTab = true, activeTab
+            burstReason, burstItem, burstMulti = reason, changedItem, false
+        elseif not (reason == "money" and burstReason == "money") then
+            burstMulti = true
+            burstReason, burstItem = nil, nil
         end
+        if not burstQueued then
+            if C_Timer and type(C_Timer.After) == "function" then
+                burstQueued = true
+                C_Timer.After(0, paintBurst)
+            else
+                paintBurst()
+            end
+        end
+        return
     end
     refreshIfTabs("session", "stats", true)
 end)

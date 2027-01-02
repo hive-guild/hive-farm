@@ -134,7 +134,8 @@ end
 
 local function build()
     events = CreateFrame("Frame")
-    events:SetScript("OnEvent", function()
+    events:SetScript("OnEvent", function(_, _, key)
+        if not ns.PlainStr(key) or (key ~= "LSHIFT" and key ~= "RSHIFT") then return end
         if LootTip.IsOwned(owner) then LootTip.Refresh() else LootTip.Hide() end
     end)
     local processor = _G.TooltipDataProcessor

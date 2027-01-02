@@ -912,4 +912,18 @@ return function(test, eq, boot)
             eq(answer and answer.msg, guid == "Player-1-BEEF" and "DONE:209:1700000000" or nil)
         end
     end)
+
+    test("Pausing in combat before logout stays measured across a kept visit when left without resuming", function()
+        local e, n = relog({ before = function(x, m)
+            x.state.combat = true
+            m.Tracker.PauseSession()
+            x.state.combat = false
+        end })
+        wait(e, 5)
+        n.Lockouts.AnswerLateReset(false)
+        leave(e, 10)
+        eq(#n.Tracker.GetRunHistory(), 1)
+        eq(n.Tracker.GetRunHistory()[1].measured, true)
+        eq(n.Tracker.GetRunHistory()[1].missedActivity, nil)
+    end)
 end

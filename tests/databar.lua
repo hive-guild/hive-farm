@@ -22,6 +22,15 @@ return function(test, eq, boot)
         end, objects
     end
 
+    local function flush(e)
+        local i = 1
+        while i <= #e.state.timers do
+            local t = e.state.timers[i]
+            if t.delay == 0 and not t.done then t.done = true; t.cb() end
+            i = i + 1
+        end
+    end
+
     local function tick(e, seconds)
         e.state.now = e.state.now + seconds
         for _, t in ipairs(e.state.tickers) do t.cb() end
@@ -40,6 +49,7 @@ return function(test, eq, boot)
             n.Tracker.StartSession()
             e.state.now = e.state.now + 1800
             e.FireEvent("CHAT_MSG_MONEY", locale == "deDE" and "Ihr plündert 30 Gold." or "You loot 30 Gold.")
+            flush(e)
             eq(obj.text, "60g" .. L.GPH_SUFFIX)
             tick(e, 1800)
             eq(obj.text, "30g" .. L.GPH_SUFFIX, "and moves with the clock")

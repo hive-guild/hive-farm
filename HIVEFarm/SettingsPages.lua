@@ -232,6 +232,7 @@ local function ensureFontMenu()
                 row:Show()
             else
                 row._key = nil
+                ns.Media.UnwatchFont(row.fs)
                 row:Hide()
             end
         end
@@ -280,6 +281,12 @@ local function ensureFontMenu()
         end)
         m.rows[i] = row
     end
+
+    m:HookScript("OnHide", function(self)
+        for i = 1, #self.rows do
+            ns.Media.UnwatchFont(self.rows[i].fs)
+        end
+    end)
 
     m:SetScript("OnMouseWheel", function(_, delta)
         if not ns.PlainNum(delta) or #m._entries <= FONT_VISIBLE then return end

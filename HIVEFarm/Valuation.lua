@@ -2,6 +2,56 @@
 local _, ns = ...
 local Tracker, state = ns.Tracker, ns.TrackerState
 
+local itemsTimerArmed, itemsBurstActive = false, false
+local pendingItemsEmit, pendingItemsSession, pendingItemsOnlyMaterials = false, nil, nil
+
+local function flushItemsChanged()
+    itemsTimerArmed, itemsBurstActive = false, false
+    local emit, sess, onlyMats = pendingItemsEmit, pendingItemsSession, pendingItemsOnlyMaterials
+    pendingItemsEmit, pendingItemsSession, pendingItemsOnlyMaterials = false, nil, nil
+    if emit and sess and sess == (ns.db and ns.db.session) then
+        ns.Emit("SESSION_ITEMS_CHANGED", onlyMats and "materials" or nil)
+    end
+end
+
+ns.On("SESSION_RELEASED", function()
+    itemsBurstActive = false
+    pendingItemsEmit, pendingItemsSession, pendingItemsOnlyMaterials = false, nil, nil
+end)
+
+local function emitSessionItemsChanged(s, reason, refresh, itemID)
+    local canDefer = refresh and C_Timer and type(C_Timer.After) == "function"
+    if not canDefer then
+        pendingItemsEmit, pendingItemsSession, pendingItemsOnlyMaterials = false, nil, nil
+        ns.Emit("SESSION_ITEMS_CHANGED", reason)
+        return
+    end
+    local approved = itemID and ns.LootIdentity and ns.LootIdentity.HasApprovedID
+        and ns.LootIdentity.HasApprovedID(itemID)
+    if approved and not itemsBurstActive and reason ~= "materials" then
+        itemsBurstActive = true
+        pendingItemsEmit, pendingItemsSession, pendingItemsOnlyMaterials = false, nil, nil
+        if not itemsTimerArmed then
+            itemsTimerArmed = true
+            C_Timer.After(0, flushItemsChanged)
+        end
+        ns.Emit("SESSION_ITEMS_CHANGED", reason)
+        return
+    end
+    if not pendingItemsEmit then
+        pendingItemsEmit = true
+        pendingItemsSession = s
+        pendingItemsOnlyMaterials = (reason == "materials")
+    else
+        pendingItemsSession = s
+        if reason ~= "materials" then pendingItemsOnlyMaterials = false end
+    end
+    if not itemsTimerArmed then
+        itemsTimerArmed = true
+        C_Timer.After(0, flushItemsChanged)
+    end
+end
+
 function state.maybeEmitBigDrop(name, quality, icon, qty, dropValue, source)
     if not ns.db or not ns.db.hud or not ns.db.hud.dropAlert then return end
     local minCopper = (tonumber(ns.db.hud.dropAlertGold) or 20) * 10000
@@ -308,10 +358,73 @@ function Tracker.RevalueAllItems(pendingOnly, itemID)
         if pendingOnly or toRemove then
             -- Trade goods cannot be disenchanted. Only their advisory
             -- scan can wait for the other item events in this frame.
-            ns.Emit("SESSION_ITEMS_CHANGED", materialsOnly and changed and not toRemove and "materials" or nil)
+            local reason = materialsOnly and changed and not toRemove and "materials" or nil
+            emitSessionItemsChanged(s, reason, refresh, itemID)
         end
         -- A single item event can be one of many prices arriving together.
         -- Full revaluations from an explicit change still paint immediately.
         state.emitTrackerUpdated(refresh and "itemData" or nil)
     end
+end
+
+-- Pull a freshly refreshed quote (for example from a live DE scan) into the
+-- active session row without re-triggering SESSION_ITEMS_CHANGED.
+function Tracker.SyncEntryPrice(key, scan)
+    local s = ns.db and ns.db.session
+    local entry = type(s) == "table" and type(s.items) == "table" and s.items[key]
+    if not entry or entry.pendingQualityCheck or ns.LootIdentity.LootedCount(entry) <= 0 then return false end
+    local looter = s.looters and s.looters[ns.CharKey()]
+    if looter and entry.looter == looter then entry.canDisenchant = ns.Disenchant.IsEnchanter() end
+    local unitVal, src, stale, saleRate, meta, quote =
+        state.sessionPrice(entry, entry.link, entry.id, scan, entry.canDisenchant, false)
+    if not meta then return false end
+    local nextMissing = quote and quote.retryAt and quote.priceRule ~= "vendor" or nil
+    if entry.unitValue == unitVal and entry.source == src and entry.stale == stale
+        and entry.saleRate == saleRate and entry.missingPrice == nextMissing then
+        return false
+    end
+    local canInc = type(s.vendorCopper) == "number" and type(s.ahEstCopper) == "number"
+        and type(s.pendingCount) == "number" and type(s.valuedSalesCopper) == "number"
+        and type(s.demonicRuneCount) == "number" and type(s.demonicRuneCopper) == "number"
+    local oldFixed, oldEst, oldRecv, oldRC, oldRV = 0, 0, 0, 0, 0
+    if canInc then
+        oldFixed, oldEst, oldRecv = state.splitValue(entry, entry.count or 0, entry.soldCount, entry.soldCopper)
+        oldRC, oldRV = state.demonicRunePart(entry, oldEst)
+    end
+    state.rememberPriceData(s, entry, meta)
+    if quote and quote.priceRule and entry.forcedVendor then
+        entry.forcedVendor, entry.autoVendor = nil, nil
+    end
+    entry.name, entry.quality, entry.icon = meta.name, meta.quality, meta.icon
+    entry.unitValue, entry.source, entry.stale, entry.saleRate = unitVal, src, stale, saleRate
+    if quote then ns.Prices.RememberQuotes(entry, quote) end
+    if canInc then
+        local newFixed, newEst, newRecv = state.splitValue(entry, entry.count or 0, entry.soldCount, entry.soldCopper)
+        local newRC, newRV = state.demonicRunePart(entry, newEst)
+        entry.totalValue = newFixed + newEst
+        state.rowChanged(entry)
+        s.vendorCopper = s.vendorCopper + (newFixed - oldFixed)
+        s.ahEstCopper = s.ahEstCopper + (newEst - oldEst)
+        s.valuedSalesCopper = s.valuedSalesCopper + (newRecv - oldRecv)
+        s.itemCopper = s.vendorCopper + s.ahEstCopper
+        s.demonicRuneCount = s.demonicRuneCount + (newRC - oldRC)
+        s.demonicRuneCopper = s.demonicRuneCopper + (newRV - oldRV)
+        if ns.db.run then ns.db.run.liveItems = nil end
+        if ns.db.parkedRuns then
+            for _, run in pairs(ns.db.parkedRuns) do run.liveItems = nil end
+        end
+    else
+        state.recomputeItemTotal(s)
+        state.clearLists()
+    end
+    state.settleVisit(ns.db.run)
+    for i = 1, #s.recent do
+        local r = s.recent[i]
+        if r.key == key then
+            r.name, r.quality, r.icon = entry.name, entry.quality, entry.icon
+            state.updateRecentPrice(r, entry)
+        end
+    end
+    state.emitTrackerUpdated("itemData")
+    return true
 end

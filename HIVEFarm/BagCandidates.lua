@@ -120,6 +120,35 @@ function BA.PrunePendingVendor()
     return removedSword
 end
 
+local function liveSellPrice(bag, slot, basePrice, gear)
+    if gear == false or not C_Container or type(C_Container.GetContainerItemDurability) ~= "function" then
+        return basePrice
+    end
+    local ok, dur, maxDur = pcall(C_Container.GetContainerItemDurability, bag, slot)
+    if not ok or not ns.PlainNum(dur) or not ns.PlainNum(maxDur) or maxDur <= 0 or dur >= maxDur then
+        return basePrice
+    end
+    if not C_TooltipInfo or type(C_TooltipInfo.GetBagItem) ~= "function" then
+        return basePrice
+    end
+    local okT, data = pcall(C_TooltipInfo.GetBagItem, bag, slot)
+    if not okT or ns.IsSecret(data) or type(data) ~= "table"
+        or ns.IsSecret(data.lines) or type(data.lines) ~= "table" then
+        return basePrice
+    end
+    local sellType = (_G.Enum and _G.Enum.TooltipDataLineType and _G.Enum.TooltipDataLineType.SellPrice) or 11
+    for i = 1, #data.lines do
+        local line = data.lines[i]
+        if not ns.IsSecret(line) and type(line) == "table"
+            and ns.PlainNum(line.type) and line.type == sellType
+            and ns.PlainNum(line.price) and line.price >= 0 then
+            return line.price
+        end
+    end
+    return basePrice
+end
+candidates.liveSellPrice = liveSellPrice
+
 function candidates.isRuleProtected(id, key)
     local p = ns.db and ns.db.prices
     if not p then return false end
@@ -293,10 +322,12 @@ function candidates.checkSlot(bag, slot, info, session, saved, used, copies, ref
         end
         if owned then used[key] = (used[key] or 0) + count end
     end
+    local unitPrice = gear and liveSellPrice(bag, slot, meta.sellPrice, true) or meta.sellPrice
+    if not unitPrice or unitPrice <= 0 then return nil, "protected" end
     return {
         guid = guid, bag = bag, slot = slot, key = key, link = link, id = id,
         name = meta.name or ("Item #" .. tostring(id)), quality = meta.quality, icon = meta.icon or 134400,
-        stackCount = count, unitPrice = meta.sellPrice, totalValue = meta.sellPrice * count,
+        stackCount = count, unitPrice = unitPrice, totalValue = unitPrice * count,
         isGray = gray, isBoP = bound, fromSession = owned and true or false, fromPending = pending ~= nil,
         manualReview = manualReview, gear = gear, bopRecipe = bopRecipe,
     }

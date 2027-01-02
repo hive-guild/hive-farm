@@ -1,10 +1,10 @@
 ## Interface: 16001
 ## Title: HIVE |cff949dacFarm|r
-## Notes: Gold per hour, run timer and 5/h instance limit. Open with /hf.
-## Notes-deDE: Gold pro Stunde, Run-Timer und 5/h-Instanzlimit. Menü mit /hf.
-## Notes-koKR: 시간당 골드, 회차 타이머, 시간당 5회 인던 제한. /hf로 열기.
+## Notes: Gold per hour, run timer, 5/h instance limit and rare alerts. Open with /hf.
+## Notes-deDE: Gold pro Stunde, Run-Timer, 5/h-Instanzlimit und Rare-Warnungen. Menü mit /hf.
+## Notes-koKR: 시간당 골드, 회차 타이머, 시간당 5회 인던 제한, 희귀 몬스터 알림. /hf로 열기.
 ## Category: Gold
-## Version: 1.16.0
+## Version: 1.17.0
 ## Author: HIVE Guild
 ## X-License: MIT
 ## X-Curse-Project-ID: 1863739

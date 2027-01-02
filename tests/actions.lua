@@ -695,4 +695,224 @@ return function(test, eq, boot, registerSulthrazeItems)
             eq(worn, not shielded and 16 or nil, shielded and "the shield stays on" or "the two-hander returns")
         end
     end)
+
+    test("Fast-loot clams decrement on LOOT_READY without double-decrement or mob-loot misfire", function()
+        local function clamSetup()
+            local e, n = boot({ locale = "enUS" })
+            n.HUD.SetShown(true)
+            local clam = item(e, 7973, { name = "Big-mouth Clam", quality = 1, sellPrice = 46, bindType = 0, classID = 15 })
+            local meat = item(e, 7974, { name = "Zesty Clam Meat", quality = 1, sellPrice = 50, bindType = 0, classID = 7 })
+            e.Auctionator = { API = { v1 = {
+                GetAuctionPriceByItemLink = function(_, l) if l == meat then return 5000 end end,
+            } } }
+            n.Prices.InvalidateCache()
+            e.state.bags[0] = { slots = 16, bagType = 0, items = {} }
+            dungeon(e, n)
+            return e, n, clam, meat, e.HIVEFarmHUDDisenchantBtn
+        end
+
+        -- 1. Fast-loot (LOOT_READY only, no LOOT_OPENED): slot locked or already emptied
+        for _, mode in ipairs({ "locked", "consumed" }) do
+            local e, n, clam, meat, btn = clamSetup()
+            local b = e.state.bags[0].items
+            b[1] = { itemID = 7973, stackCount = 1, hyperlink = clam, quality = 1, hasLoot = true, guid = "Clam-1" }
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(clam))
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(n.BagActions.GetHudAction().kind, "open", mode)
+            btn:Click()
+            eq(#e.state.secureClicks, 1, mode)
+            if mode == "locked" then
+                b[1].isLocked = true
+            else
+                b[1] = nil
+            end
+            e.FireEvent("LOOT_READY", true)
+            b[2] = { itemID = 7974, stackCount = 1, hyperlink = meat, quality = 1, guid = "Meat-1" }
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(meat))
+            e.FireEvent("LOOT_CLOSED")
+            b[1] = nil
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(rows(n)[7973], nil, mode .. ": clam removed so it is not double-counted")
+            eq(rows(n)[7974], 1, mode .. ": clam meat recorded once")
+            eq(n.Tracker.GetStats().pendingCount, 0, mode .. ": no missingPrice left behind")
+            e.state.now = e.state.now + 120
+            n.Tracker.ResetSession(false)
+            assert(n.RunReview.SessionRow(n.db.sessionLog[1]).effectiveGph ~= nil, mode .. ": effectiveGph stays valid")
+        end
+
+        -- 2. Both LOOT_READY and LOOT_OPENED(_, true) fire (including in resting town): decrement exactly once
+        do
+            local e, n, clam, meat, btn = clamSetup()
+            local b = e.state.bags[0].items
+            b[1] = { itemID = 7973, stackCount = 1, hyperlink = clam, quality = 1, hasLoot = true, guid = "Clam-1" }
+            b[2] = { itemID = 7973, stackCount = 1, hyperlink = clam, quality = 1, hasLoot = true, guid = "Clam-2" }
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(clam))
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(clam))
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.state.inInstance, e.state.instanceType, e.state.resting = false, "none", true
+            e.FireEvent("PLAYER_ENTERING_WORLD")
+            btn:Click()
+            b[1].isLocked = true
+            e.FireEvent("LOOT_READY", true)
+            e.FireEvent("LOOT_OPENED", true, true)
+            b[3] = { itemID = 7974, stackCount = 1, hyperlink = meat, quality = 1, guid = "Meat-1" }
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(meat))
+            e.FireEvent("LOOT_CLOSED")
+            b[1] = nil
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(rows(n)[7973], 1, "exactly one of the two clams decremented")
+            eq(rows(n)[7974], 1, "clam contents still credited in resting town")
+        end
+
+        -- 3. Parallel mob loot must never claim an untouched clam or decrement it
+        for _, mode in ipairs({ "mobFast", "mobOpen", "foreignAlreadyOpen" }) do
+            local e, n, clam, meat, btn = clamSetup()
+            local b = e.state.bags[0].items
+            b[1] = { itemID = 7973, stackCount = 1, hyperlink = clam, quality = 1, hasLoot = true, guid = "Clam-1" }
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(clam))
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            if mode == "foreignAlreadyOpen" then
+                e.FireEvent("LOOT_OPENED", true, false)
+            end
+            btn:Click()
+            if mode == "foreignAlreadyOpen" then b[1].isLocked = true end
+            e.FireEvent("LOOT_READY", true)
+            if mode == "mobOpen" then e.FireEvent("LOOT_OPENED", true, false) end
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(meat))
+            e.FireEvent("LOOT_CLOSED")
+            if mode == "foreignAlreadyOpen" then b[1].isLocked = false end
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(rows(n)[7973], 1, mode .. ": untouched clam stays in session")
+            eq(rows(n)[7974], 1, mode .. ": mob loot still counted normally")
+        end
+    end)
+
+    test("Secure overlay keeps scale across hide without global Media.Refit and throttles DE live probes", function()
+        local e, n, helm = enchanter()
+        n.HUD.SetShown(true)
+        dungeon(e, n)
+        bag(e, 1, 30001, helm, "Item-Helm")
+        e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(helm))
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        local btn = e.HIVEFarmHUDDisenchantBtn
+        eq(btn:IsShown(), true)
+        assert(btn._lastScale ~= nil, "initial sync sets _lastScale")
+
+        local globalRefits = 0
+        local origRefit = n.Media.Refit
+        n.Media.Refit = function(...) globalRefits = globalRefits + 1; return origRefit(...) end
+
+        local savedScale = btn._lastScale
+        n.Disenchant.HideSecureOverlay(btn)
+        eq(btn._lastScale, savedScale, "HideSecureOverlay preserves _lastScale")
+
+        -- Re-showing after combat and even changing HUD scale never invokes global Media.Refit
+        e.state.combat = true
+        e.FireEvent("PLAYER_REGEN_DISABLED")
+        e.state.combat = false
+        e.FireEvent("PLAYER_REGEN_ENABLED")
+        n.HUD.Refresh()
+        eq(globalRefits, 0, "combat end overlay restore triggers 0 global Media.Refit calls")
+        n.db.hud.scale = 1.2
+        n.Emit("HUD_CHANGED")
+        n.HUD.Refresh()
+        eq(btn:IsShown(), true)
+        assert(btn.label:GetFont() ~= nil, "button font remains set after local refit")
+        -- HUD scale change itself calls Media.Refit once; reset and test direct SyncSecureMacro scale change
+        globalRefits = 0
+        btn._lastScale = 0.5
+        n.HUD.Refresh()
+        eq(globalRefits, 0, "SyncSecureMacro scale change refits button locally, never global Media.Refit")
+
+        -- Throttled BAG_UPDATE_DELAYED / PLAYER_REGEN_ENABLED & BootyBayBroker combat fast-path
+        local ahCalls, bbbCalls = 0, 0
+        local origAH = e.Auctionator.API.v1.GetAuctionPriceByItemLink
+        e.Auctionator.API.v1.GetAuctionPriceByItemLink = function(...) ahCalls = ahCalls + 1; return origAH(...) end
+        for _ = 1, 5 do e.FireEvent("BAG_UPDATE_DELAYED") end
+        eq(ahCalls, 0, "repeated OOC BAG_UPDATE_DELAYED within throttle window avoids live AH probes")
+
+        -- Quick combat with no bag updates triggers 0 live AH probes on PLAYER_REGEN_ENABLED
+        e.state.combat = true
+        e.FireEvent("PLAYER_REGEN_DISABLED")
+        e.state.combat = false
+        e.FireEvent("PLAYER_REGEN_ENABLED")
+        eq(ahCalls, 0, "combat without bag changes triggers 0 live AH probes")
+
+        -- After >= 10s interval, OOC BAG_UPDATE_DELAYED refreshes live once
+        e.state.now = e.state.now + 11
+        e.FireEvent("BAG_UPDATE_DELAYED")
+        assert(ahCalls > 0, "stale interval refreshes live quote once")
+
+        -- BootyBayBroker: fast-path stays active in combat, live locks remain enforced out of combat
+        local locked = false
+        e.BootyBayBrokerAPI = { VERSION = 1, IsPlayerLocked = function()
+            bbbCalls = bbbCalls + 1
+            return locked
+        end }
+        e.FireEvent("BAG_UPDATE_DELAYED") -- establish OOC baseline with BBB present
+        ahCalls, bbbCalls = 0, 0
+        e.state.combat = true
+        e.FireEvent("PLAYER_REGEN_DISABLED")
+        for _ = 1, 5 do e.FireEvent("BAG_UPDATE_DELAYED") end
+        eq(bbbCalls, 0, "BootyBayBroker combat fast-path skips BBB probes in combat")
+        eq(ahCalls, 0, "BootyBayBroker combat fast-path skips AH probes in combat")
+
+        e.state.combat = false
+        locked = true
+        e.FireEvent("PLAYER_REGEN_ENABLED")
+        eq(#n.Disenchant.GetQueue(), 0, "OOC BBB lock still removes locked item immediately")
+        assert(bbbCalls > 0, "OOC checks BBB live")
+    end)
+
+    test("Simultaneous ITEM_UNLOCKED and GET_ITEM_INFO_RECEIVED refreshes newly available DE prices", function()
+        for _, bound in ipairs({ false, true }) do
+            local e, n = boot({ locale = "enUS", enchanter = true, now = 1700000000 })
+            local itemID = bound and 14902 or 14901
+            local link = item(e, itemID, {
+                name = "Late DE Gear", quality = 2, itemLevel = 55,
+                sellPrice = 5000, bindType = bound and 1 or 2, classID = 4,
+            })
+            local dePrice = nil
+            e.Auctionator = { API = { v1 = {
+                GetAuctionPriceByItemLink = function() return 4000 end,
+                GetDisenchantPriceByItemLink = function() return dePrice end,
+                GetAuctionAgeByItemLink = function() return 0 end,
+            } } }
+            n.Prices.OnAddonLoaded("Auctionator")
+            e.state.bags[0] = { slots = 16, bagType = 0, items = {} }
+            e.FireEvent("BAG_UPDATE", 0)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            n.Tracker.StartSession()
+            e.state.bags[0].items[1] = { guid = "late-de-" .. itemID, itemID = itemID, stackCount = 1,
+                hyperlink = link, quality = 2, isBound = bound, isLocked = true }
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(link))
+            e.FireEvent("BAG_UPDATE", 0)
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(#n.Disenchant.GetQueue(), 0, "locked item with no DE price yet has no candidate")
+
+            -- Price becomes available while ITEM_UNLOCKED and GET_ITEM_INFO_RECEIVED arrive in the same frame
+            dePrice = 25000
+            e.state.bags[0].items[1].isLocked = false
+            e.FireEvent("ITEM_UNLOCKED", 0, 1)
+            e.FireEvent("GET_ITEM_INFO_RECEIVED", itemID, true)
+            for i = 1, #e.state.timers do
+                local t = e.state.timers[i]
+                if t.delay == 0 and not t._ran then t._ran = true; t.cb() end
+            end
+            eq(#n.Disenchant.GetQueue(), 1, "DE candidate appears immediately for bound=" .. tostring(bound))
+            eq(n.Disenchant.GetQueue()[1].deValue, 23750)
+            if bound then
+                -- Session value, share output and archived effectiveGph reflect the refreshed DE price cleanly
+                eq(n.Tracker.GetStats().itemCopper, 23750, "BoP session value updates to refreshed DE estimate")
+                e.state.now = e.state.now + 121
+                local shared = n.Tracker.FormatShareText("session")
+                assert(not shared:find("missing", 1, true), "BoP share line does not claim missing prices: " .. tostring(shared))
+                n.Tracker.ResetSession()
+                local saved = n.db.sessionLog[1]
+                assert(saved and saved.pending == 0, "archived BoP session has 0 pending prices")
+                assert(n.RunReview.SessionRow(saved).effectiveGph ~= nil, "archived BoP session keeps effectiveGph")
+            end
+            eq(next(n.Diagnostics), nil)
+        end
+    end)
 end

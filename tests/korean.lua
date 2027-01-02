@@ -81,8 +81,14 @@ return function(test, eq, boot)
             sellPrice = 250, bindType = 0, classID = 7 }
         n.HandleSlash("start")
         n.HUD.SetShown(true)
+        local nextTimer = #e.state.timers + 1
         e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF_MULTIPLE:format(link, 34))
         e.FireEvent("CHAT_MSG_MONEY", "획득: 12골드 34실버 56코퍼")
+        while nextTimer <= #e.state.timers do
+            local job = e.state.timers[nextTimer]
+            nextTimer = nextTimer + 1
+            if job.delay == 0 then job.cb() end
+        end
         local stats = n.Tracker.GetStats()
         eq(stats.rawCopper, 123456)
         eq(stats.gross, 131956)
@@ -103,5 +109,46 @@ return function(test, eq, boot)
         eq(n.Instances.ID("줄파락"), 209)
         eq(n.Instances.ID("아탈학카르 신전"), 109)
         eq(n.Media.ZoneIcon("여명의 설원"), n.Media.ZoneIcon("Winterspring"))
+    end)
+
+    test("Korean Forever instances, capital cities and lockout denial fallback work cleanly", function()
+        local e, n = boot({ locale = "koKR" })
+        local foreverInstances = {
+            [2959] = "달라란",
+            [2970] = "가라앉은 도시",
+            [2974] = "검은아귀 요새",
+            [2994] = "알카즈 감옥",
+            [2998] = "발굴 현장: 저습지",
+            [2999] = "로데론의 폐허",
+            [3001] = "구체자의 정원",
+            [3039] = "크롤도크 보루",
+            [3065] = "영주의 전당",
+            [3052] = "지하굴",
+        }
+        for id, koName in pairs(foreverInstances) do
+            eq(n.Instances.ID(koName), id, koName)
+            eq(n.Media.ZoneIcon(koName), n.Media.ZoneIcon("Instance", id), koName)
+        end
+        eq(n.Instances.Find("달라란", "world:달라란"), nil, "open-world Dalaran never maps to dungeon 2959")
+
+        -- All six Korean capital cities trigger city/resting detection without IsResting()
+        e.state.inInstance, e.state.instanceType, e.state.resting = false, "none", false
+        for _, city in ipairs({ "오그리마", "스톰윈드", "아이언포지", "다르나서스", "언더시티", "썬더 블러프" }) do
+            e.state.zoneName = city
+            eq(n.Tracker.InCityOrResting(false), true, city)
+        end
+        e.state.zoneName = "타나리스"
+        eq(n.Tracker.InCityOrResting(false), false, "non-capital zone stays active")
+
+        -- Substring fallback matches Korean too-many-instances message even when globals differ
+        e.ERR_TOO_MANY_INSTANCES = "DIFFERENT_GLOBAL"
+        e.TRANSFER_ABORT_TOO_MANY_INSTANCES = nil
+        e.FireEvent("CHAT_MSG_SYSTEM", "인스턴스가 초기화되었습니다.")
+        eq(n.db.entryDeniedUntil, nil, "unrelated Korean system line does not trigger denial")
+        e.FireEvent("UI_ERROR_MESSAGE", 1, "최근 너무 많은 인스턴스에 입장했습니다.")
+        assert(n.db.entryDeniedUntil ~= nil, "Korean denial substring sets entryDeniedUntil")
+        local _, count, _, _, denied = n.Lockouts.GetSlots()
+        eq(count, 5)
+        eq(denied, true)
     end)
 end

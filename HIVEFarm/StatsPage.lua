@@ -12,6 +12,34 @@ local kpiPanel = Window.Layout.kpiPanel
 local pageTitle = Window.Layout.pageTitle
 local sectionCard = Window.Layout.sectionCard
 
+local VISIBLE_ROWS = 7
+local ROW_W = CONTENT_W - 2
+
+local whenCache, whenCount = {}, 0
+local whenToday, whenCheckMin, whenLocale
+local function sessionWhen(rec, now)
+    local t = now or ns.Now()
+    local min = math.floor(t / 60)
+    if min ~= whenCheckMin or ns.L ~= whenLocale then
+        local locChanged = ns.L ~= whenLocale
+        whenCheckMin, whenLocale = min, ns.L
+        local today = type(date) == "function" and date("%Y%m%d", t) or ""
+        if today ~= whenToday or locChanged then
+            whenToday = today
+            whenCache, whenCount = {}, 0
+        end
+    end
+    local at = rec.at
+    local hit = whenCache[at]
+    if not hit then
+        if whenCount >= 64 then whenCache, whenCount = {}, 0 end
+        hit = ns.RunReview.When(at)
+        whenCache[at] = hit
+        whenCount = whenCount + 1
+    end
+    return hit
+end
+
 function Window.Pages.stats(parent)
     local L = ns.L
     local p = CreateFrame("Frame", nil, parent)
@@ -21,7 +49,6 @@ function Window.Pages.stats(parent)
     -- Sessions run from new to old and compare by rate. Keep the order picked
     -- for the spots so it is still there on the way back.
     local byRate, safeSpots = false, false
-    local VISIBLE_ROWS = 7
     local function spotMetric()
         if byRate then return safeSpots and "safeGph" or "gph" end
         return safeSpots and "confirmed" or "total"
@@ -31,16 +58,18 @@ function Window.Pages.stats(parent)
     local confirmSpotUntil = 0
     local statsOffset = 0
     local dungeon
-    local UPPER_KPI_NET = ns.Upper(L.KPI_NET)
-    local UPPER_STATS_TOTAL = ns.Upper(L.STATS_TOTAL)
-    local UPPER_SESSIONS_HEAD = ns.Upper(L.SESSIONS_HEAD)
-    local UPPER_STATS_BY_ZONE = ns.Upper(L.STATS_BY_ZONE)
-    local UPPER_SPOTS_GROSS = UPPER_STATS_BY_ZONE .. " · " .. ns.Upper(L.STATS_BEFORE_COSTS)
+    local labels = {
+        net = ns.Upper(L.KPI_NET),
+        total = ns.Upper(L.STATS_TOTAL),
+        sessions = ns.Upper(L.SESSIONS_HEAD),
+        byZone = ns.Upper(L.STATS_BY_ZONE),
+        gross = ns.Upper(L.STATS_BY_ZONE) .. " · " .. ns.Upper(L.STATS_BEFORE_COSTS),
+    }
     local function average(rate, key, costs)
         if rate == 0 then return "" end
         return (costs > 0 and L.STATS_AVG_NET or L.STATS_AVG_GPH):format(UI.TickGPH(rate, key))
     end
-    local stc = {}
+    local stc = { barWidth = 114 }
     p:SetScript("OnHide", function() confirmSpotKey, confirmClearUntil, confirmSpotUntil = nil, 0, 0 end)
 
     local title = pageTitle(p, L.TAB_STATS)
@@ -70,7 +99,7 @@ function Window.Pages.stats(parent)
         if nextOff ~= statsOffset then
             confirmSpotKey = nil
             statsOffset = nextOff
-            p:Refresh()
+            p:DrawRows(ns.Now())
         end
     end
     zBox:SetScript("OnMouseWheel", function(_, delta)
@@ -166,7 +195,6 @@ function Window.Pages.stats(parent)
     p.filterSeg:SetPoint("TOPRIGHT", 0, 0)
 
     -- The heading supplies the unit so the numbers leave room for long spot names.
-    local barWidth, ROW_W = 114, CONTENT_W - 2
     local function heading(label, offset)
         local fs = UI.Text(zBox, 12, C.text3, "body")
         if offset < 0 then fs:SetPoint("RIGHT", zBox, "TOPRIGHT", offset, -HEAD_H - 16)
@@ -174,11 +202,9 @@ function Window.Pages.stats(parent)
         fs:SetText(label)
         return fs
     end
-    local colSplit = heading(L.STATS_COL_SPLIT, 270)
-    local colTotal = heading(L.STATS_COL_TOTAL, -26)
     p.colHeads = {
-        heading(L.STATS_COL_SPOT, 10), heading(L.STATS_COL_RUNS, 229), colSplit,
-        heading(L.STATS_COL_TYPICAL, -225), heading(L.STATS_COL_RATE, -126), colTotal,
+        heading(L.STATS_COL_SPOT, 10), heading(L.STATS_COL_RUNS, 229), heading(L.STATS_COL_SPLIT, 270),
+        heading(L.STATS_COL_TYPICAL, -225), heading(L.STATS_COL_RATE, -126), heading(L.STATS_COL_TOTAL, -26),
     }
 
     -- The headers change only the order. The estimate filter applies to both
@@ -396,7 +422,7 @@ function Window.Pages.stats(parent)
             tip:SetOwner(self, UI.TipAnchor(self, "SIDE"))
             tip:ClearLines()
             local zTex = ns.Media.ZoneIcon(z.name, z.key)
-            UI.TipHeader(tip, z.name, C.gold, ns.RunReview.When(rec.at), C.text3, zTex, zTex ~= nil)
+            UI.TipHeader(tip, z.name, C.gold, sessionWhen(rec), C.text3, zTex, zTex ~= nil)
             UI.TipRow(tip, L.GOLD_RECEIVED, ns.FormatCoins(rec.received or 0), C.text2, C.okText)
             UI.TipSpacer(tip)
             UI.AddBreakdown(tip, z, true)
@@ -512,14 +538,16 @@ function Window.Pages.stats(parent)
     local estNote = UI.Text(zBox, 12, C.text3, "body")
     estNote:SetPoint("BOTTOMLEFT", 10, 11)
     estNote:SetText("* " .. L.STATS_LEGEND_AH:gsub("%*$", ""))
+    p.legend = { dotSafe = dotSafe, lblSafe = lblSafe, dotAH = dotAH, lblAH = lblAH, estNote = estNote }
 
     local function updateRowBars(r, z, maxMetric)
+        local bw = stc.barWidth
         local safeMetric = byRate and z.safeGph or z.confirmed
         local ahMetric = safeSpots and 0 or (byRate and math.max(0, z.gph - safeMetric) or z.ahEstCopper)
-        local safeW = math.floor(barWidth * (safeMetric / maxMetric) + 0.5)
-        local ahW = math.floor(barWidth * (ahMetric / maxMetric) + 0.5)
-        if safeW > barWidth then safeW = barWidth end
-        if safeW + ahW > barWidth then ahW = math.max(0, barWidth - safeW) end
+        local safeW = math.floor(bw * (safeMetric / maxMetric) + 0.5)
+        local ahW = math.floor(bw * (ahMetric / maxMetric) + 0.5)
+        if safeW > bw then safeW = bw end
+        if safeW + ahW > bw then ahW = math.max(0, bw - safeW) end
         if safeW ~= r._lastSafeW then
             r._lastSafeW = safeW
             if safeW > 0 then
@@ -624,6 +652,7 @@ function Window.Pages.stats(parent)
             if byRate then
                 local topMetric = zones[1][spotMetric()]
                 local maxMetric = (topMetric > 0) and topMetric or 1
+                stc.maxMetric = maxMetric
                 if idx == 1 then
                     for i = 1, #p.rows do
                         local r = p.rows[i]
@@ -637,129 +666,20 @@ function Window.Pages.stats(parent)
         return true
     end
 
-    function p:Refresh(clockOnly, nowArg)
+    function p:DrawRows(nowArg)
+        local st = stc.snap
+        if not st or not st.zones then return end
         local now = nowArg or ns.Now()
-        if clockOnly and (dungeon or tickStats(now)) then return end
-        layoutDetail(dungeon ~= nil)
-        if dungeon then
-            local hasRuns = p.routes:Refresh(dungeon.key:match("^inst:(.*)$"), dungeon.name, safeSpots)
-            p.spotBasis:SetShown(hasRuns)
-            p.spotBasis:Sync()
-            return
-        end
-        if confirmClearUntil > 0 and now >= confirmClearUntil then
-            confirmClearUntil = 0
-        end
-        if confirmSpotKey and now >= confirmSpotUntil then
-            confirmSpotKey = nil
-            confirmSpotUntil = 0
-        end
-
-        local isLog = view == "log"
-        local safeOnly = not isLog and safeSpots
-        local sortBy = isLog and "gph" or spotMetric()
-        local st = ns.Tracker.GetLifetimeStats(now, view == "inst", sortBy, true)
-        local spotCount = st.spotCount
-        if isLog then st.zones = ns.RunReview.SessionRows() end
         local zones = st.zones
-        local hasAny = #zones > 0 or not isLog and ((st.total or 0) > 0 or (st.elapsed or 0) > 0)
-        local peak, sumZone = 0, 0
-        for i = 1, #zones do
-            local z = zones[i]
-            sumZone = sumZone + (safeOnly and z.confirmed or z.total)
-            peak = math.max(peak, math.abs(safeOnly and z.safeGph or z.gph))
-        end
-        local rateWidth = UI.RateColumnWidth(peak, 90)
-        stc.rateWidth = rateWidth
-        local extra = rateWidth - 90
-        local splitRight = -225 - extra
-        local typicalRight = splitRight
-        barWidth = 114 - extra
+        local isLog = stc.isLog
+        local safeOnly = stc.safeOnly
+        local sortBy = stc.sortBy
+        local sumZone = stc.sumZone or 0
+        local maxMetric = stc.maxMetric or 1
+        local rateWidth = stc.rateWidth or 90
+        local typicalRight = stc.typicalRight or -225
+        local bw = stc.barWidth or 114
 
-        local clearArmed = now < confirmClearUntil
-        UI.SyncClearButton(p.clearBtn, clearArmed,
-            isLog and L.SESSIONS_RESET_CONFIRM or L.STATS_RESET_CONFIRM, not hasAny)
-        p.clearBtn:SetShown(hasAny or clearArmed)
-
-        -- Safe + AH/DE always adds up to Total, less the costs named under it.
-        -- One tile without silver means all of them go without.
-        local wholeStats = math.max(math.abs(st.total or 0), st.confirmed or 0, st.ahEstCopper or 0, st.costs or 0) >= 10000000
-        local dispTotal, dispSafe, dispAH, costs, precision = UI.FitTiles(st.confirmed, st.ahEstCopper, st.costs, wholeStats)
-
-        p.kpis[1]:SetAmount(UI.PartText(dispTotal, precision))
-        p.kpis[1].lbl:SetText(st.costs > 0 and UPPER_KPI_NET or UPPER_STATS_TOTAL)
-        local totCol = (st.total ~= 0) and UI.MoneyColorNum(st.total, true) or C.textDim
-        p.kpis[1].val:SetTextColor(totCol[1], totCol[2], totCol[3], 1)
-        local spotSub = (spotCount == 0 and "") or (spotCount == 1 and L.STATS_SPOT_ONE or L.STATS_SPOTS_FMT:format(spotCount))
-        if st.costs > 0 then
-            spotSub = L.STATS_COSTS_NOTE:format(UI.PartText(costs, precision))
-        end
-        p.kpis[1].sub:SetText(spotSub)
-
-        p.kpis[2]:SetAmount(UI.PartText(dispSafe, precision))
-        local safePct = (st.gross > 0) and math.floor(st.confirmed * 100 / st.gross + 0.5) or 0
-        p.kpis[2].sub:SetText(st.gross > 0 and L.STATS_SHARE_SUB:format(safePct) or "")
-
-        p.kpis[3]:SetAmount(UI.PartText(dispAH, precision))
-        local ahCol = (st.ahEstCopper > 0) and UI.MoneyColorNum(st.ahEstCopper, false) or C.textDim
-        p.kpis[3].val:SetTextColor(ahCol[1], ahCol[2], ahCol[3], 1)
-        local ahPct = 100 - safePct
-        -- Same place as in the Session tab, so the costs above stay readable.
-        p.kpis[3].sub:SetText(st.pendingCount > 0 and (L.PRICE_PENDING .. " · " .. st.pendingCount)
-            or (st.gross > 0 and L.STATS_SHARE_SUB:format(ahPct) or ""))
-
-        p.kpis[4].val:SetText(UI.TickDuration(st.elapsed, true))
-        local avgKey = UI.GphDisplayKey(st.avgGph)
-        local avgStr = average(st.avgGph, avgKey, st.costs)
-        p.kpis[4].sub:SetText(avgStr)
-        local avgCol = (st.avgGph ~= 0) and UI.MoneyColorNum(st.avgGph, false) or C.text3
-        p.kpis[4].sub:SetTextColor(avgCol[1], avgCol[2], avgCol[3], 1)
-
-        local empty = #zones == 0
-        Window.Layout.emptyList(p, zBox, empty,
-            isLog and L.SESSIONS_EMPTY or view == "inst" and L.STATS_EMPTY_INST or L.STATS_EMPTY)
-        for i = 1, #p.colHeads do p.colHeads[i]:SetShown(#zones > 0 and (not isLog or i ~= 3)) end
-        zBox.head:SetText(isLog and UPPER_SESSIONS_HEAD or (st.costs > 0 and UPPER_SPOTS_GROSS or UPPER_STATS_BY_ZONE))
-        p.colHeads[1]:SetText(isLog and L.SESSION_LABEL or L.STATS_COL_SPOT)
-        p.colHeads[4]:SetText(isLog and L.GOLD_RECEIVED or L.STATS_COL_TYPICAL)
-        p.colHeads[5]:SetText(L.STATS_COL_RATE)
-        p.colHeads[4]:ClearAllPoints()
-        p.colHeads[4]:SetPoint("RIGHT", zBox, "TOPRIGHT", typicalRight, -HEAD_H - 16)
-        colSplit:ClearAllPoints()
-        colSplit:SetPoint("LEFT", zBox, "TOPLEFT", 270, -HEAD_H - 16)
-        estNote:SetShown(isLog and not empty)
-        dotSafe:SetShown(not isLog and not empty)
-        dotAH:SetShown(not isLog and not empty and not safeOnly)
-        lblSafe:SetShown(not isLog and not empty)
-        lblAH:SetShown(not isLog and not empty and not safeOnly)
-        p.sortSeg:SetShown(not isLog and not empty)
-        p.filterSeg:SetShown(not isLog)
-
-        p.spotBasis:SetShown(not isLog and not empty)
-        p.spotBasis:Sync()
-        local valueHeading = L.STATS_COL_TOTAL
-        if isLog and (ns.db.prices.deductRepairs or ns.db.prices.deductConsumables) then
-            valueHeading = L.NET_VALUE
-        end
-        colTotal:SetText(valueHeading)
-        colSplit:SetText(isLog and L.EFFECTIVE or safeOnly and L.STATS_CONFIRMED or L.STATS_COL_SPLIT)
-        local topMetric = zones[1] and (zones[1][sortBy] or 0) or 0
-        if isLog then
-            topMetric = 0
-            local best
-            for i = 1, #zones do
-                -- Half a minute with one lucky drop is not a record.
-                if (zones[i].log.pending or 0) == 0 and zones[i].elapsed >= 600 and (not best or zones[i].gph > best.gph) then best = zones[i] end
-                if (zones[i].log.pending or 0) == 0 then
-                    topMetric = math.max(topMetric, zones[i].gph)
-                end
-            end
-            footnote:SetText(best and best.gph > 0 and #zones > 1
-                and L.SESSIONS_BEST:format(ns.FormatGPH(best.gph) .. L.GPH_UNIT_SHORT, best.name) or "")
-        else
-            footnote:SetText("")
-        end
-        local maxMetric = (topMetric > 0) and topMetric or 1
         for i = #p.rows + 1, math.min(VISIBLE_ROWS, #zones) do buildRow(i) end
         local maxStatsOff = math.max(0, #zones - VISIBLE_ROWS)
         if statsOffset > maxStatsOff then statsOffset = maxStatsOff end
@@ -773,20 +693,6 @@ function Window.Pages.stats(parent)
             p.pager:Sync(statsOffset, maxStatsOff)
             p.range:SetShown(maxStatsOff > 0)
             if maxStatsOff > 0 then p.range:SetText(L.LOOT_RANGE_FMT:format(statsOffset + 1, statsOffset + VISIBLE_ROWS, #zones)) end
-        end
-
-        local sess = ns.db and ns.db.session
-        local running = (type(sess) == "table" and sess.running == true)
-        local activeKey = (running and sess.activeZoneKey) or nil
-        local activeIdx = nil
-        if activeKey and not isLog then
-            for i = 1, #zones do
-                if zones[i].key == activeKey then
-                    activeIdx = i
-                    zones[i]._baseElapsed = zones[i].elapsed or 0
-                    break
-                end
-            end
         end
 
         for i = 1, #p.rows do
@@ -831,8 +737,12 @@ function Window.Pages.stats(parent)
                     r.name:SetWordWrap(not isLog)
                 end
                 if isLog then
-                    local duration = z.elapsed < 60 and ns.FormatDuration(z.elapsed) or ns.FormatMinutes(math.floor(z.elapsed / 60 + 0.5))
-                    r.when:SetText(ns.RunReview.When(z.log.at) .. " · " .. duration)
+                    local whenStr = sessionWhen(z.log, now)
+                    if r._whenStr ~= whenStr or r._whenEl ~= z.elapsed then
+                        r._whenStr, r._whenEl = whenStr, z.elapsed
+                        local duration = z.elapsed < 60 and ns.FormatDuration(z.elapsed) or ns.FormatMinutes(math.floor(z.elapsed / 60 + 0.5))
+                        r.when:SetText(whenStr .. " · " .. duration)
+                    end
                 end
                 r.name:SetText(z.name or "?")
                 local routes = not isLog and z.isInstance
@@ -844,10 +754,10 @@ function Window.Pages.stats(parent)
                     r.meta:SetText(z.isInstance and L.STATS_TAG_INST or L.STATS_TAG_WORLD)
                 end
 
-                r._lastSafeW, r._lastAhW, r._lastAhOff = nil, nil, nil
                 if r._typicalRight ~= typicalRight then
                     r._typicalRight = typicalRight
-                    r.barBg:SetWidth(barWidth)
+                    r._lastSafeW, r._lastAhW, r._lastAhOff = nil, nil, nil
+                    r.barBg:SetWidth(bw)
                     r.gph:SetWidth(rateWidth)
                     r.typical:ClearAllPoints()
                     r.typical:SetPoint("RIGHT", typicalRight, 0)
@@ -859,6 +769,7 @@ function Window.Pages.stats(parent)
                 if isLog then
                     r.fillAH:Hide()
                     r.fillSafe:Hide()
+                    r._lastSafeW, r._lastAhW, r._lastAhOff = 0, 0, 0
                 else
                     updateRowBars(r, z, maxMetric)
                 end
@@ -904,9 +815,157 @@ function Window.Pages.stats(parent)
                 r:Hide()
             end
         end
+    end
+
+    function p:Refresh(clockOnly, nowArg)
+        local now = nowArg or ns.Now()
+        if clockOnly and (dungeon or tickStats(now)) then return end
+        layoutDetail(dungeon ~= nil)
+        if dungeon then
+            local hasRuns = p.routes:Refresh(dungeon.key:match("^inst:(.*)$"), dungeon.name, safeSpots)
+            p.spotBasis:SetShown(hasRuns)
+            p.spotBasis:Sync()
+            return
+        end
+        if confirmClearUntil > 0 and now >= confirmClearUntil then
+            confirmClearUntil = 0
+        end
+        if confirmSpotKey and now >= confirmSpotUntil then
+            confirmSpotKey = nil
+            confirmSpotUntil = 0
+        end
+
+        local isLog = view == "log"
+        local safeOnly = not isLog and safeSpots
+        local sortBy = isLog and "gph" or spotMetric()
+        local st = ns.Tracker.GetLifetimeStats(now, view == "inst", sortBy, true)
+        local spotCount = st.spotCount
+        if isLog then st.zones = ns.RunReview.SessionRows() end
+        local zones = st.zones
+        local hasAny = #zones > 0 or not isLog and ((st.total or 0) > 0 or (st.elapsed or 0) > 0)
+        local peak, sumZone = 0, 0
+        for i = 1, #zones do
+            local z = zones[i]
+            sumZone = sumZone + (safeOnly and z.confirmed or z.total)
+            peak = math.max(peak, math.abs(safeOnly and z.safeGph or z.gph))
+        end
+        local rateWidth = UI.RateColumnWidth(peak, 90)
+        local extra = rateWidth - 90
+        local typicalRight = -225 - extra
+        local bw = 114 - extra
+
+        local clearArmed = now < confirmClearUntil
+        UI.SyncClearButton(p.clearBtn, clearArmed,
+            isLog and L.SESSIONS_RESET_CONFIRM or L.STATS_RESET_CONFIRM, not hasAny)
+        p.clearBtn:SetShown(hasAny or clearArmed)
+
+        -- Safe + AH/DE always adds up to Total, less the costs named under it.
+        -- One tile without silver means all of them go without.
+        local wholeStats = math.max(math.abs(st.total or 0), st.confirmed or 0, st.ahEstCopper or 0, st.costs or 0) >= 10000000
+        local dispTotal, dispSafe, dispAH, costs, precision = UI.FitTiles(st.confirmed, st.ahEstCopper, st.costs, wholeStats)
+
+        p.kpis[1]:SetAmount(UI.PartText(dispTotal, precision))
+        p.kpis[1].lbl:SetText(st.costs > 0 and labels.net or labels.total)
+        local totCol = (st.total ~= 0) and UI.MoneyColorNum(st.total, true) or C.textDim
+        p.kpis[1].val:SetTextColor(totCol[1], totCol[2], totCol[3], 1)
+        local spotSub = (spotCount == 0 and "") or (spotCount == 1 and L.STATS_SPOT_ONE or L.STATS_SPOTS_FMT:format(spotCount))
+        if st.costs > 0 then
+            spotSub = L.STATS_COSTS_NOTE:format(UI.PartText(costs, precision))
+        end
+        p.kpis[1].sub:SetText(spotSub)
+
+        p.kpis[2]:SetAmount(UI.PartText(dispSafe, precision))
+        local safePct = (st.gross > 0) and math.floor(st.confirmed * 100 / st.gross + 0.5) or 0
+        p.kpis[2].sub:SetText(st.gross > 0 and L.STATS_SHARE_SUB:format(safePct) or "")
+
+        p.kpis[3]:SetAmount(UI.PartText(dispAH, precision))
+        local ahCol = (st.ahEstCopper > 0) and UI.MoneyColorNum(st.ahEstCopper, false) or C.textDim
+        p.kpis[3].val:SetTextColor(ahCol[1], ahCol[2], ahCol[3], 1)
+        local ahPct = 100 - safePct
+        -- Same place as in the Session tab, so the costs above stay readable.
+        p.kpis[3].sub:SetText(st.pendingCount > 0 and (L.PRICE_PENDING .. " · " .. st.pendingCount)
+            or (st.gross > 0 and L.STATS_SHARE_SUB:format(ahPct) or ""))
+
+        p.kpis[4].val:SetText(UI.TickDuration(st.elapsed, true))
+        local avgKey = UI.GphDisplayKey(st.avgGph)
+        local avgStr = average(st.avgGph, avgKey, st.costs)
+        p.kpis[4].sub:SetText(avgStr)
+        local avgCol = (st.avgGph ~= 0) and UI.MoneyColorNum(st.avgGph, false) or C.text3
+        p.kpis[4].sub:SetTextColor(avgCol[1], avgCol[2], avgCol[3], 1)
+
+        local empty = #zones == 0
+        Window.Layout.emptyList(p, zBox, empty,
+            isLog and L.SESSIONS_EMPTY or view == "inst" and L.STATS_EMPTY_INST or L.STATS_EMPTY)
+        for i = 1, #p.colHeads do p.colHeads[i]:SetShown(#zones > 0 and (not isLog or i ~= 3)) end
+        zBox.head:SetText(isLog and labels.sessions or (st.costs > 0 and labels.gross or labels.byZone))
+        p.colHeads[1]:SetText(isLog and L.SESSION_LABEL or L.STATS_COL_SPOT)
+        p.colHeads[4]:SetText(isLog and L.GOLD_RECEIVED or L.STATS_COL_TYPICAL)
+        p.colHeads[5]:SetText(L.STATS_COL_RATE)
+        if stc.headRight ~= typicalRight then
+            stc.headRight = typicalRight
+            p.colHeads[4]:ClearAllPoints()
+            p.colHeads[4]:SetPoint("RIGHT", zBox, "TOPRIGHT", typicalRight, -HEAD_H - 16)
+        end
+        local leg = p.legend
+        leg.estNote:SetShown(isLog and not empty)
+        leg.dotSafe:SetShown(not isLog and not empty)
+        leg.dotAH:SetShown(not isLog and not empty and not safeOnly)
+        leg.lblSafe:SetShown(not isLog and not empty)
+        leg.lblAH:SetShown(not isLog and not empty and not safeOnly)
+        p.sortSeg:SetShown(not isLog and not empty)
+        p.filterSeg:SetShown(not isLog)
+
+        p.spotBasis:SetShown(not isLog and not empty)
+        p.spotBasis:Sync()
+        local valueHeading = L.STATS_COL_TOTAL
+        if isLog and (ns.db.prices.deductRepairs or ns.db.prices.deductConsumables) then
+            valueHeading = L.NET_VALUE
+        end
+        p.colHeads[6]:SetText(valueHeading)
+        p.colHeads[3]:SetText(isLog and L.EFFECTIVE or safeOnly and L.STATS_CONFIRMED or L.STATS_COL_SPLIT)
+        local topMetric = zones[1] and (zones[1][sortBy] or 0) or 0
+        if isLog then
+            topMetric = 0
+            local best
+            for i = 1, #zones do
+                -- Half a minute with one lucky drop is not a record.
+                if (zones[i].log.pending or 0) == 0 and zones[i].elapsed >= 600 and (not best or zones[i].gph > best.gph) then best = zones[i] end
+                if (zones[i].log.pending or 0) == 0 then
+                    topMetric = math.max(topMetric, zones[i].gph)
+                end
+            end
+            p.footnote:SetText(best and best.gph > 0 and #zones > 1
+                and L.SESSIONS_BEST:format(ns.FormatGPH(best.gph) .. L.GPH_UNIT_SHORT, best.name) or "")
+        else
+            p.footnote:SetText("")
+        end
+        local maxMetric = (topMetric > 0) and topMetric or 1
+
+        local sess = ns.db and ns.db.session
+        local running = (type(sess) == "table" and sess.running == true)
+        local activeKey = (running and sess.activeZoneKey) or nil
+        local activeIdx = nil
+        if activeKey and not isLog then
+            for i = 1, #zones do
+                if zones[i].key == activeKey then
+                    activeIdx = i
+                    zones[i]._baseElapsed = zones[i].elapsed or 0
+                    break
+                end
+            end
+        end
+
         stc.valid = true
         stc.snap = st
         stc.snapAt = now
+        stc.isLog = isLog
+        stc.safeOnly = safeOnly
+        stc.sortBy = sortBy
+        stc.sumZone = sumZone
+        stc.maxMetric = maxMetric
+        stc.rateWidth = rateWidth
+        stc.typicalRight = typicalRight
+        stc.barWidth = bw
         stc.baseElapsed = st.elapsed
         stc.lastElapsed = st.elapsed
         stc.lastAvgGph = st.avgGph
@@ -920,6 +979,8 @@ function Window.Pages.stats(parent)
         stc.itemCopper = sess and sess.itemCopper
         stc.repairCopper = sess and sess.repairCopper
         stc.consumableCopper = sess and sess.consumableCopper
+
+        p:DrawRows(now)
         p.sortSeg:Sync()
         p.viewSeg:Sync()
         p.filterSeg:Sync()

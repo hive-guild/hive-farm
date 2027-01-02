@@ -2156,6 +2156,10 @@ test("consumable cost deduction and 2px gold goal bar with one-shot toast", func
     eq(ns.db.session.goalAlerted, true, "goalAlerted set at 100%")
     eq(env.HIVEFarmDropToast:IsShown(), true, "gold goal notice toast shown at 100%")
     eq(env.HIVEFarmDropToast.val:GetText(), "100g", "toast shows 100g goal")
+    for i = 1, #env.state.timers do
+        local t = env.state.timers[i]
+        if t.delay == 0 and not t.done then t.done = true; t.cb() end
+    end
     eq(compactBox.goalFill:GetWidth(), 262, "goalFill spans full 262px track at 100%")
     ns.HUD.SetMode("micro")
     local microBox = env.HIVEFarmHUD._children[2]

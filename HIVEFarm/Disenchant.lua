@@ -26,10 +26,12 @@ local pendingCast, completedCast
 local suppressScan = false
 local FRAMELESS_SKIP_COL = { 0.86, 0.90, 0.96 }
 local FRAMELESS_COUNT_COL = { 0.82, 0.86, 0.92 }
+local LIVE_REFRESH_INTERVAL = 10
 local opt = {
     cands = {},
     used = {},
     quotes = {},
+    liveQuoteAt = {},
     pricesVer = 0,
     skipVer = 0,
     lastAppVer = -1,
@@ -37,6 +39,9 @@ local opt = {
     lastSkipVer = -1,
     lastSession = nil,
     lastEnch = nil,
+    lastLiveAt = nil,
+    hadPendingQuote = false,
+    combatDirty = false,
 }
 local function wipeTable(t)
     for k in pairs(t) do t[k] = nil end
@@ -78,6 +83,8 @@ function DE.RefreshSpellCache()
     cachedEnchanter = known
     if prev ~= nil and prev ~= known then
         opt.pricesVer = opt.pricesVer + 1
+        wipeTable(opt.liveQuoteAt)
+        opt.lastLiveAt = nil
         ns.Prices.Refresh()
     end
 
@@ -161,19 +168,25 @@ end
 local function quote(link, id, bound, record, refresh, scan)
     if not record then return end
     local q = ns.Prices.GetQuote(link, id, refresh, scan)
-    if not q or not q.meta.saleDataReady or (bound and q.meta.bindType == 2) then return end
+    if not q or not q.meta.saleDataReady then return nil, nil, nil, true end
+    if bound and q.meta.bindType == 2 then return end
     ns.Prices.RememberQuotes(record, q)
-    if q.stale or q.marketStale or q.deStatus == "stale" then return end
+    if q.stale or q.marketStale or q.deStatus == "stale" then return nil, nil, nil, true end
     if q.priceRule == "custom" then
         if (q.customCopper or 0) <= 0 then return end
     elseif not bound and q.meta.bindType ~= 1 and not q.hasQuote then
-        return
+        return nil, nil, nil, true
     end
     -- The known part of a fresh material estimate is a lower bound. It can
     -- justify keeping the gear for disenchanting, never selling it for less.
     if ns.Prices.MeetsMinProfit(q.deValue, q.saleValue) then
         return q.meta, q.deValue, q.saleValue
     end
+    if q.deStatus then return nil, nil, nil, true end
+end
+
+local function inCombat()
+    return type(InCombatLockdown) == "function" and InCombatLockdown()
 end
 
 function DE.Scan(refresh)
@@ -187,6 +200,10 @@ function DE.Scan(refresh)
         or type(C_Container.GetContainerNumSlots) ~= "function" then
         opt.lastSession = nil
         opt.lastAppVer = -1
+        opt.lastLiveAt = nil
+        opt.hadPendingQuote = false
+        opt.combatDirty = false
+        wipeTable(opt.liveQuoteAt)
         if #queue > 0 then
             queue, byKey, totalGain = {}, {}, 0
             ns.Emit("DISENCHANT_UPDATED")
@@ -194,10 +211,33 @@ function DE.Scan(refresh)
         return queue, 0
     end
 
+    local combat = inCombat()
+    local now = type(GetTime) == "function" and GetTime() or nil
+    if not ns.PlainNum(now) then now = nil end
+    if session ~= opt.lastSession then
+        wipeTable(opt.liveQuoteAt)
+        opt.lastLiveAt = nil
+        opt.hadPendingQuote = false
+        opt.combatDirty = false
+    end
+    local liveRefresh = refresh == true
+    if refresh == false and not combat then
+        if opt.combatDirty then
+            liveRefresh = true
+            opt.combatDirty = false
+        elseif now and (not opt.lastLiveAt or now - opt.lastLiveAt >= LIVE_REFRESH_INTERVAL) then
+            liveRefresh = true
+        end
+    elseif liveRefresh and not combat then
+        opt.combatDirty = false
+    end
+
     local freshSnap = ID.IsSnapshotFresh()
     local appVer = ID.ApprovedVersion and ID.ApprovedVersion() or -1
     local hasRecipes = ns.Tracker and ns.Tracker.GetSessionCombineRecipes and ns.Tracker.GetSessionCombineRecipes()
-    if refresh == false and freshSnap and not ns.BootyBay.Present() and not hasRecipes and not opt.hadCombineInput
+    if refresh == false and not liveRefresh and freshSnap
+        and (combat or not ns.BootyBay.Present())
+        and not hasRecipes and not opt.hadCombineInput and not opt.hadPendingQuote
         and session == opt.lastSession and opt.lastEnch == true
         and appVer == opt.lastAppVer and opt.pricesVer == opt.lastPricesVer and opt.skipVer == opt.lastSkipVer then
         return DE.GetQueue()
@@ -238,11 +278,12 @@ function DE.Scan(refresh)
         table.sort(candidates, byBagSlot)
     end
 
+    local hadPendingQuote, didLive = false, false
     if candCount > 0 then
         local usedPerKey = wipeTable(opt.used)
         local combineHold, combineWaiting, savedHold
         if hasCombineInput and ns.BagActions and ns.BagActions.GetCombineHold then
-            combineHold, combineWaiting, savedHold = ns.BagActions.GetCombineHold(true, refresh)
+            combineHold, combineWaiting, savedHold = ns.BagActions.GetCombineHold(true, refresh == true or (refresh == false and not combat))
         end
         local scan = candCount > 1 and wipeTable(opt.quotes) or nil
         local getInfo = C_Container.GetContainerItemInfo
@@ -285,9 +326,25 @@ function DE.Scan(refresh)
                     and (sameAsRow or (not skips[key] and not isSkippedByPriceRule(itemID, key) and isEquippableGear(link, itemID)))
                     and not ID.QuestProtected(bag, slot) and not ID.GearProtected(bag, slot, link) then
                     local qKey = link or itemID
-                    local doRefresh = refresh and not (scan and scan[qKey])
+                    local prevLive = opt.liveQuoteAt[qKey]
+                    local wantLive = refresh == true or (refresh == false and not combat and (
+                        liveRefresh
+                        or prevLive == nil
+                        or (now ~= nil and (now - prevLive) >= LIVE_REFRESH_INTERVAL)
+                    ))
+                    local doRefresh = wantLive and not (scan and scan[qKey])
                     if doRefresh and scan then scan[qKey] = true end
-                    local meta, deVal, altVal = quote(link, itemID, isBound, record, doRefresh, scan)
+                    local meta, deVal, altVal, pendingQuote = quote(link, itemID, isBound, record, doRefresh, scan)
+                    if doRefresh and sessEntry and ns.Tracker.SyncEntryPrice then
+                        ns.Tracker.SyncEntryPrice(key, scan)
+                    end
+                    if pendingQuote then
+                        hadPendingQuote = true
+                        opt.liveQuoteAt[qKey] = nil
+                    elseif doRefresh then
+                        didLive = true
+                        opt.liveQuoteAt[qKey] = now or 0
+                    end
                     if meta then
                         local gain = deVal - altVal
                         local gainPct = (altVal > 0) and math.floor((gain * 100) / altVal + 0.5) or nil
@@ -330,6 +387,10 @@ function DE.Scan(refresh)
     opt.lastAppVer = freshSnap and appVer or -1
     opt.lastPricesVer = opt.pricesVer
     opt.lastSkipVer = opt.skipVer
+    opt.hadPendingQuote = hadPendingQuote
+    if didLive or (liveRefresh and not combat and candCount == 0) then
+        opt.lastLiveAt = now
+    end
 
     if offersChanged(previous) then ns.Emit("DISENCHANT_UPDATED") end
     return DE.GetQueue()
@@ -413,12 +474,22 @@ local function castTarget(cast)
     return true
 end
 
-local function inCombat()
-    return type(InCombatLockdown) == "function" and InCombatLockdown()
-end
-
 local function approxEq(a, b)
     return a ~= nil and b ~= nil and math.abs(a - b) <= 1e-4
+end
+
+local function refitFont(fs)
+    if fs and fs._farmSz then
+        ns.Media.SetFont(fs, fs._farmSz, fs._farmStyle, fs._farmFlags, fs._farmCustomFace)
+    end
+end
+
+local function refitButton(btn)
+    if btn.vecIco then ns.Media.FitIcon(btn.vecIco) end
+    if btn.skipBtn and btn.skipBtn.ico then ns.Media.FitIcon(btn.skipBtn.ico) end
+    refitFont(btn.label)
+    refitFont(btn.valFs)
+    refitFont(btn.countFs)
 end
 
 local function skipButtonTarget(b)
@@ -470,7 +541,6 @@ function DE.HideSecureOverlay(btn)
     btn._onSkip = nil
     btn._onSkipTooltip = nil
     btn._hovered = false
-    btn._lastScale = nil
     btn._lastW = nil
     btn._lastH = nil
     btn._lastLeft = nil
@@ -534,7 +604,7 @@ function DE.SyncSecureMacro(btn, slot, visible, strata, spec, retried)
     if relScale > 0 and btn.SetScale and not approxEq(btn._lastScale, relScale) then
         btn:SetScale(relScale)
         btn._lastScale = relScale
-        ns.Media.Refit()
+        refitButton(btn)
     end
 
     local w = (slot.GetWidth and slot:GetWidth()) or btn._defaultW or 200
@@ -1097,6 +1167,7 @@ function DE.CreateSecureButton(name, width, height, hudFont, actionOnly)
         local bagAct = self._mode == "open" or self._mode == "combine"
         local combine = self._mode == "combine"
         self._cancelClick = true
+        opt.skipVer = opt.skipVer + 1
         DE.HideSecureOverlay(self)
         -- Refresh the relevant queue after the cancelled hardware event.
         -- Even an unchanged target needs its hidden overlay back.
@@ -1255,6 +1326,8 @@ ns.On("BAG_CONTEXT_CHANGED", function()
 end)
 ns.On("PRICES_UPDATED", function()
     opt.pricesVer = opt.pricesVer + 1
+    wipeTable(opt.liveQuoteAt)
+    opt.lastLiveAt = nil
     DE.Scan()
 end)
 ns.On("SESSION_ITEMS_CHANGED", function(reason)
@@ -1281,7 +1354,9 @@ ns.On("LOGIN_DATA", function()
         suppressScan = false
         -- The button is hidden in combat and checks its price again before a
         -- click, so a bag change mid-fight needs no fresh auction quotes.
-        DE.Scan(not inCombat())
+        local combat = inCombat()
+        if combat then opt.combatDirty = true end
+        DE.Scan(false)
     end)
     ns.RegisterEvent("SPELLS_CHANGED", function()
         DE.RefreshSpellCache()
@@ -1335,6 +1410,6 @@ ns.On("LOGIN_DATA", function()
                 DE.HideSecureOverlay(btn)
             end
         end
-        if not ns.BagActions then DE.Scan(true) end
+        if not ns.BagActions then DE.Scan(false) end
     end)
 end)

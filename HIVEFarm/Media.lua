@@ -411,11 +411,22 @@ end
 
 -- The client reads a font file only once a text stands in it (measured in game). Until then SetFont says no, or
 -- it says yes and the text has no width: it stays blank even once the file is there, because nothing writes it
--- again (the item names after a login). So every face has a text of its own that nobody sees, and a text that is
+-- again (the item names after a login). One hidden probe checks each face on demand, and a text that is
 -- blank stands in another face until the client has the right one. It is asked for a few times, for two minutes at
 -- most: a file new since the client's start does not come before the next one.
+local FONTS_PREFIX = BASE .. "Fonts\\"
 local ASK_AGAIN = { 0.1, 0.5, 1, 3, 8, 20, 30, 60 }
 local faces = {}
+local sharedProbe
+
+local function getProbe()
+    if not sharedProbe then
+        sharedProbe = UIParent:CreateFontString(nil, "BACKGROUND")
+        sharedProbe:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 0, 0)
+        sharedProbe:SetAlpha(0)
+    end
+    return sharedProbe
+end
 
 local function Stands(fs)
     local text = fs.GetText and fs:GetText()
@@ -449,17 +460,16 @@ end
 local function FaceReady(face)
     local wait = faces[face]
     if not wait then
-        local probe = UIParent:CreateFontString(nil, "BACKGROUND")
-        probe:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", 0, 0)
-        probe:SetAlpha(0)
-        wait = { probe = probe, tries = 0, texts = setmetatable({}, { __mode = "k" }) }
+        wait = { tries = 0, texts = setmetatable({}, { __mode = "k" }) }
         faces[face] = wait
     end
     if not wait.ready then
+        local probe = getProbe()
         -- The text comes after the face, even a refused one: it is what makes the client read the file.
-        pcall(wait.probe.SetFont, wait.probe, face, 12, "")
-        Write(wait.probe, "")
-        wait.ready = Write(wait.probe, korean and "전리품" or "HIVE Farm")
+        local ok, applied = pcall(probe.SetFont, probe, face, 12, "")
+        Write(probe, "")
+        local wrote = Write(probe, korean and "전리품" or "HIVE Farm")
+        wait.ready = ok and applied ~= false and wrote
     end
     return wait.ready
 end
@@ -490,24 +500,29 @@ end
 
 local function AskAgain(face)
     local wait = faces[face]
-    if wait.due then return end
+    if wait.due or not next(wait.texts) then return end
     wait.tries = wait.tries + 1
     local delay = ASK_AGAIN[wait.tries]
     if not delay or not _G.C_Timer then return end
     wait.due = true
     _G.C_Timer.After(delay, function()
         wait.due = false
+        if not next(wait.texts) then return end
         local ready, changed = FaceReady(face), false
         for fs, want in pairs(wait.texts) do
             if ready and Lay(fs, face, want[1], want[2]) then
                 fs._farmNoHangul = nil
+                fs._farmReady = true
+                fs._farmLastText = nil
                 wait.texts[fs] = nil
                 changed = true
             elseif (fs._farmNoHangul or not Stands(fs)) and StandIn(fs, face, want[1], want[2]) then
+                fs._farmReady = nil
+                fs._farmLastText = nil
                 changed = true
             end
         end
-        if not ready or next(wait.texts) then AskAgain(face) end
+        if next(wait.texts) then AskAgain(face) end
         -- Other faces have other widths
         if changed then ns.Emit("FONTS_CHANGED") end
     end)
@@ -667,6 +682,17 @@ end
 
 local texts = setmetatable({}, { __mode = "k" })
 
+-- Detach temporary preview FontStrings (e.g. font picker rows on close) so broken
+-- third-party LSM faces do not keep retry timers or refit entries alive.
+function Media.UnwatchFont(fs)
+    if not fs then return end
+    for _, wait in pairs(faces) do
+        wait.texts[fs] = nil
+    end
+    texts[fs] = nil
+    fs._farmFace, fs._farmLastText, fs._farmReady = nil, nil, nil
+end
+
 function Media.SetFont(fs, size, style, flags, customFace)
     if not fs or not fs.SetFont then return end
     local sz = math.max(12, size or 13)
@@ -678,11 +704,17 @@ function Media.SetFont(fs, size, style, flags, customFace)
     texts[fs] = true
     if fs._farmFace == face and fs._farmSz == sz and fs._farmFlags == fl then return end
     fs._farmFace, fs._farmSz, fs._farmFlags = face, sz, fl
+    fs._farmBundled = (not korean) and (face:find(FONTS_PREFIX, 1, true) == 1)
+    fs._farmLastText, fs._farmReady = nil, nil
     for _, wait in pairs(faces) do wait.texts[fs] = nil end
     local ready = FaceReady(face)
     fs._farmNoHangul = nil
     local laid = ready and Lay(fs, face, sz, fl)
-    if not laid then StandIn(fs, face, sz, fl) end
+    if laid and not fs._farmNoHangul then
+        fs._farmReady = true
+    elseif not laid then
+        StandIn(fs, face, sz, fl)
+    end
     if not laid or not ready then WaitFor(fs, face, sz, fl) end
 end
 
@@ -715,7 +747,31 @@ end
 
 -- For a text that must not go missing: false if the client cannot draw it in any face right now.
 function Media.SetText(fs, text)
-    if Write(fs, text) and not fs._farmNoHangul then return true end
+    local plainText = not ns.IsSecret(text) and (text == nil or type(text) == "string" or ns.PlainNum(text))
+    if plainText and fs._farmReady and not fs._farmNoHangul then
+        if fs._farmLastText == text then
+            if not fs.GetText then return true end
+            local cur = fs:GetText()
+            if ns.PlainStr(cur) and cur == text then return true end
+        end
+        -- Skip glyph width probing only when the face is already verified: bundled HIVE fonts
+        -- (not koKR) or pure printable ASCII. Never skip Stands() on foreign LSM faces with non-ASCII.
+        if not korean and (not fs.GetFont or fs:GetFont()) then
+            local fast = text == nil or text == "" or fs._farmBundled
+                or (ns.PlainStr(text) and not text:find("[^\32-\126]"))
+            if fast and pcall(fs.SetText, fs, text) then
+                fs._farmLastText = text
+                return true
+            end
+        end
+    end
+    if Write(fs, text) and not fs._farmNoHangul then
+        fs._farmLastText = plainText and text or nil
+        local face = fs._farmFace
+        if face and faces[face] and faces[face].ready then fs._farmReady = true end
+        return true
+    end
+    fs._farmLastText, fs._farmReady = nil, nil
     local face, sz, fl = fs._farmFace, fs._farmSz, fs._farmFlags
     if not face then return false end
     WaitFor(fs, face, sz, fl)

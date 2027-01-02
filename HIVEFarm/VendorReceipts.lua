@@ -100,6 +100,14 @@ local function account()
     return readBuyback(Receipts.Balance(), buybackCount())
 end
 
+local function itemSellPrice(bag, slot, basePrice, link, id, count)
+    if count ~= 1 then return basePrice end
+    local class = ns.Prices and ns.Prices.GetItemClassID and ns.Prices.GetItemClassID(link, id)
+    if class ~= nil and class ~= 2 and class ~= 4 then return basePrice end
+    local live = ns.BagActions and ns.BagActions.Candidates and ns.BagActions.Candidates.liveSellPrice
+    return live and live(bag, slot, basePrice, true) or basePrice
+end
+
 -- Reuse the existing bag scan. A mixed or divided stack has no proof for
 -- the whole quantity. Never infer ownership from a name or price alone.
 local function snapshot(old)
@@ -117,7 +125,8 @@ local function snapshot(old)
         if origin and not ID.Loading(guid) and not (previousSession and previousSession[guid]) then
             local e = s.items[key]
             if e and e.vendorPrice and e.vendorPrice > 0 and not e.pendingQualityCheck then
-                matchedOrigin, entry, unitPrice = origin, e, e.vendorPrice
+                matchedOrigin, entry = origin, e
+                unitPrice = itemSellPrice(row.bag, row.slot, e.vendorPrice, row.link, row.id, count)
                 eligible = true
             end
         end
@@ -170,7 +179,7 @@ local function same(a, b)
     return a.key == b.key and a.price == b.price and a.qty == b.qty
 end
 
-local function matchedPrice(prev, now, sales)
+local function matchedPrice(prev, now, sales, merchantUpdated)
     local nPrev, nNow, nSales = #prev, #now, #sales
     -- New sales append to the right, displacing the oldest rows at 12.
     if nNow ~= min(CAP, nPrev + nSales) then return false end
@@ -179,7 +188,7 @@ local function matchedPrice(prev, now, sales)
         for i = 1, CAP do
             if not same(prev[i], now[i]) then changed = true; break end
         end
-        if not changed then return false end
+        if not changed and not merchantUpdated then return false end
     end
     local kept = nNow - nSales
     for i = 1, kept do
@@ -223,7 +232,7 @@ local function settle(now, alreadyMatched)
             -- already witnessed for these exact departures during this visit.
             now = Receipts.Balance()
         elseif now then
-            local price = matchedPrice(pending.history, now, pending.sales)
+            local price = matchedPrice(pending.history, now, pending.sales, pending.merchantUpdated)
             pending.price = price
             pending.matchedHistory = price and now or nil
         end
@@ -268,7 +277,15 @@ local function accountChanged(event)
                 return
             end
         end
-        settle(account())
+        local now = account()
+        if event == "MERCHANT_UPDATE" and now then
+            if #now < #pending.history then
+                pending.merchantUpdated = nil
+            elseif #now >= #pending.history then
+                pending.merchantUpdated = true
+            end
+        end
+        settle(now)
     elseif before then
         -- Repairs don't necessarily trigger another bag notification.
         -- Don't consume a positive change that may precede the bag event.
@@ -281,12 +298,29 @@ local function accountChanged(event)
             local count = buybackCount()
             if count and count < #history and readBuyback(balance, count) then
                 for i = 1, #history do history[i] = balance[i] end
+                before.merchantUpdatedAt = nil
+            elseif count and count >= #history then
+                before.merchantUpdatedAt = GetTime()
             end
         end
         restoreRepair(history, balance)
         if balance.money < history.money then
             history.priorAt, history.priorRepairs = GetTime(), balance.repairs
             history.prior, history.money, history.debit = history.money, balance.money, balance.debit
+        end
+    end
+    if event == "UPDATE_INVENTORY_DURABILITY" and open and before then
+        for guid, item in pairs(before.items) do
+            if item.entry and item.stackCount == 1 and ID.GUID(item.bag, item.slot) == guid then
+                local price = itemSellPrice(item.bag, item.slot, item.entry.vendorPrice, nil, item.id, 1)
+                if price ~= item.unitPrice then
+                    before.items[guid] = {
+                        guid = guid, key = item.key, bag = item.bag, slot = item.slot,
+                        stackCount = 1, id = item.id, unitPrice = price,
+                        origin = item.origin, entry = item.entry,
+                    }
+                end
+            end
         end
     end
 end
@@ -310,6 +344,10 @@ local function observe()
         return
     end
     old.price, old.matchedHistory = nil, nil
+    if not old.merchantUpdated and old.merchantUpdatedAt then
+        old.merchantUpdated = GetTime() - old.merchantUpdatedAt <= Receipts.WINDOW
+    end
+    old.merchantUpdatedAt = nil
     -- Bags can arrive before either vendor update. Wait for those events,
     -- never poll or resubmit the click.
     old.at = old.at or GetTime()

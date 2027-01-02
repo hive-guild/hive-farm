@@ -20,6 +20,8 @@ local function newCache()
     return { values = {}, keys = {}, cursor = 1 }
 end
 local cache, otherProfession = newCache(), newCache()
+local hasRetryEntries = false
+local brokerSeenInCache = false
 
 local function remember(bucket, key, value)
     local values = bucket.values
@@ -31,6 +33,7 @@ local function remember(bucket, key, value)
         bucket.cursor = slot == CACHE_LIMIT and 1 or slot + 1
     end
     values[key] = value
+    if type(value) == "table" and (value.retryAt or value.deRetryAt) then hasRetryEntries = true end
 end
 
 local function instantClasses(fn, item)
@@ -56,7 +59,15 @@ function Prices.GetItemClassID(link, id)
 end
 
 local priceRevision = 0
+local evtScope = { revision = 0 }
+local evtScopeDirty = false
 local evtState = { depth = 0, scope = nil }
+
+local function clearScope(scope)
+    scope.auctionator, scope.goldwright, scope.materials = nil, nil, nil
+    scope.meta, scope.avail, scope.tsmSrc, scope.ahdbHouse, scope.auxReady, scope.now = nil, nil, nil, nil, nil, nil
+    scope.bbbApi, scope.bbbReady, scope.bbbGet, scope.bbbQuotes, scope.bbbQuotesOther = nil, nil, nil, nil, nil
+end
 local function safeNum(v)
     if ns.PlainNum(v) and v > 0 then
         return floor(v + 0.5)
@@ -133,8 +144,26 @@ end
 function Prices.InvalidateCache()
     if cache.keys[1] then cache = newCache() end
     if otherProfession.keys[1] then otherProfession = newCache() end
+    hasRetryEntries = false
     priceRevision = priceRevision + 1
-    if evtState.scope then evtState.scope = { revision = priceRevision } end
+    if evtState.scope then
+        if evtScopeDirty or evtScope.bbbApi ~= nil then
+            clearScope(evtScope)
+            evtScopeDirty = false
+        end
+        evtScope.revision = priceRevision
+    end
+end
+
+function Prices.InvalidateRetryCache()
+    if not hasRetryEntries then return end
+    hasRetryEntries = false
+    for k, v in pairs(cache.values) do
+        if type(v) == "table" and (v.retryAt or v.deRetryAt) then cache.values[k] = false end
+    end
+    for k, v in pairs(otherProfession.values) do
+        if type(v) == "table" and (v.retryAt or v.deRetryAt) then otherProfession.values[k] = false end
+    end
 end
 
 ns.On("SESSION_RELEASED", Prices.InvalidateCache)
@@ -146,7 +175,8 @@ end
 function Prices.BeginEventScope()
     evtState.depth = evtState.depth + 1
     if evtState.depth == 1 then
-        evtState.scope = { revision = priceRevision }
+        evtScope.revision = priceRevision
+        evtState.scope = evtScope
     end
 end
 
@@ -154,6 +184,10 @@ function Prices.EndEventScope()
     if evtState.depth > 0 then
         evtState.depth = evtState.depth - 1
         if evtState.depth == 0 then
+            if evtScopeDirty or evtScope.bbbApi ~= nil then
+                clearScope(evtScope)
+                evtScopeDirty = false
+            end
             evtState.scope = nil
         end
     end
@@ -163,16 +197,19 @@ end
 -- no subsequent click or nested scan can inherit its prices.
 local function resetScopeIfStale(scope)
     if scope.revision ~= priceRevision then
+        clearScope(scope)
         scope.revision = priceRevision
-        scope.auctionator, scope.goldwright, scope.materials = nil, nil, nil
-        scope.meta, scope.avail, scope.tsmSrc, scope.ahdbHouse, scope.auxReady, scope.now = nil, nil, nil, nil, nil, nil
+        if scope == evtScope then evtScopeDirty = false end
     end
 end
 
 local function scanCache(scan, source)
     if not scan then return end
     resetScopeIfStale(scan)
-    if not scan[source] then scan[source] = {} end
+    if not scan[source] then
+        scan[source] = {}
+        if scan == evtScope then evtScopeDirty = true end
+    end
     return scan[source]
 end
 
@@ -181,9 +218,10 @@ local function isAvailableScoped(key, scope)
         resetScopeIfStale(scope)
         local av = scope.avail
         if av and av[key] ~= nil then return av[key] end
-        local res = Prices.IsAvailable(key)
+        local res = key == "bbb" and Broker.Available(scope) or Prices.IsAvailable(key)
         if not av then av = {}; scope.avail = av end
         av[key] = res
+        if scope == evtScope then evtScopeDirty = true end
         return res
     end
     return Prices.IsAvailable(key)
@@ -192,7 +230,10 @@ end
 local function scopeNow(scope)
     if scope then
         resetScopeIfStale(scope)
-        if not scope.now then scope.now = ns.Now() end
+        if not scope.now then
+            scope.now = ns.Now()
+            if scope == evtScope then evtScopeDirty = true end
+        end
         return scope.now
     end
     return ns.Now()
@@ -403,7 +444,7 @@ end
 
 local function revokePendingVendor(id, rule)
     if not ns.db or type(ns.db.pendingVendor) ~= "table" then return end
-    for _, saved in pairs(ns.db.pendingVendor) do
+    for who, saved in pairs(ns.db.pendingVendor) do
         if type(saved) == "table" then
             for guid, record in pairs(saved) do
                 if type(record) == "table" and record.id == id and overrideKey(id, record.key) == rule then
@@ -412,6 +453,7 @@ local function revokePendingVendor(id, rule)
                     else saved[guid] = nil end
                 end
             end
+            if not next(saved) then ns.db.pendingVendor[who] = nil end
         end
     end
 end
@@ -920,6 +962,7 @@ local function getItemInfoSafe(itemLink, itemID, scope)
     if active and mkey ~= nil then
         if not metaTbl then metaTbl = {}; active.meta = metaTbl end
         metaTbl[mkey] = res
+        if active == evtScope then evtScopeDirty = true end
     end
     return res
 end
@@ -966,6 +1009,7 @@ local function queryTSM(itemLink, itemID, tsmSource, scope)
                     if scope then
                         if not scope.tsmSrc then scope.tsmSrc = {} end
                         scope.tsmSrc[rawSrc] = false
+                        if scope == evtScope then evtScopeDirty = true end
                     end
                     return nil
                 end
@@ -974,6 +1018,7 @@ local function queryTSM(itemLink, itemID, tsmSource, scope)
             if scope then
                 if not scope.tsmSrc then scope.tsmSrc = {} end
                 scope.tsmSrc[rawSrc] = src
+                if scope == evtScope then evtScopeDirty = true end
             end
         end
     end
@@ -1094,7 +1139,10 @@ local function ahdbHouse(adb, scope)
         if ok and ns.PlainStr(faction) and faction ~= "" then out = faction end
     end
     out = out or "Neutral"
-    if scope then scope.ahdbHouse = out end
+    if scope then
+        scope.ahdbHouse = out
+        if scope == evtScope then evtScopeDirty = true end
+    end
     return out
 end
 
@@ -1194,7 +1242,10 @@ local function queryAux(itemLink, itemID, staleDays, scope)
             else
                 ready = true
             end
-            if scope then scope.auxReady = ready end
+            if scope then
+                scope.auxReady = ready
+                if scope == evtScope then evtScopeDirty = true end
+            end
         end
         if ready then
             local limit = staleDays or 2
@@ -1362,7 +1413,7 @@ local function queryVariant(link, id, db, scope)
         if key == "vendor" then break end
         if not db.enabled or db.enabled[key] ~= false then
             if key == "bbb" and link and ns.Tracker.HasGearVariant(link) then
-                local v, source, stale = Broker.Price(link, id, db.staleDays)
+                local v, source, stale = Broker.Price(link, id, db.staleDays, scope)
                 if v then return v, source, stale, rank end
             elseif key == "auctionator" and auctionatorVariant(link, id) then
                 local v, stale = queryAuctionator(link, id, db.staleDays, true)
@@ -1388,19 +1439,19 @@ local function queryAuction(itemLink, id, db, limit, scope, first)
         if enabled[srcKey] ~= false then
             if srcKey == "tsm" then
                 local v, stale, rate = queryTSM(itemLink, id, db.tsmSource, scope)
-                if v then return v, "TSM", stale, rate end
+                if v then return v, "TSM", stale, rate, i end
             elseif srcKey == "auctionator" then
                 local v, stale = queryAuctionator(itemLink, id, db.staleDays)
-                if v then return v, "ATR", stale end
+                if v then return v, "ATR", stale, nil, i end
             elseif srcKey == "naowh" then
                 local v, stale = queryNaowh(itemLink, id, db.staleDays, scope)
-                if v then return v, "NF", stale end
+                if v then return v, "NF", stale, nil, i end
             elseif srcKey == "goldwright" then
                 local v, stale = queryGoldwright(itemLink, id, db.staleDays, scope)
-                if v then return v, "GW", stale end
+                if v then return v, "GW", stale, nil, i end
             elseif srcKey == "ahdb" then
                 local v, stale = queryAHDB(itemLink, id, db.staleDays, false, scope)
-                if v then return v, "AHDB", stale end
+                if v then return v, "AHDB", stale, nil, i end
             elseif srcKey == "auctioneer" and isAvailableScoped("auctioneer", scope) then
                 local link = itemLink
                 if not link and id then
@@ -1408,13 +1459,13 @@ local function queryAuction(itemLink, id, db, limit, scope, first)
                     link = (meta and meta.link) or ("item:" .. id)
                 end
                 local v, stale = queryAuctioneer(link)
-                if v then return v, "AUC", stale end
+                if v then return v, "AUC", stale, nil, i end
             elseif srcKey == "bbb" then
-                local v, source, stale = Broker.Price(itemLink, id, db.staleDays)
-                if v then return v, source, stale end
+                local v, source, stale = Broker.Price(itemLink, id, db.staleDays, scope)
+                if v then return v, source, stale, nil, i end
             elseif srcKey == "aux" then
                 local v, stale = queryAux(itemLink, id, db.staleDays, scope)
-                if v then return v, "AUX", stale end
+                if v then return v, "AUX", stale, nil, i end
             end
         end
     end
@@ -1526,7 +1577,7 @@ local function directMaterialStatus(key, meta, staleDays, scan, scope)
     return status
 end
 
-local function materialEstimate(m, db, scan, limit, scope)
+local function materialEstimate(m, db, scan, limit, scope, bbbRank)
     if not m then return nil, nil end
     local mats = lookupDisenchantMats(m.quality, m.classID, m.itemLevel)
     if not mats then return nil, nil end
@@ -1535,6 +1586,8 @@ local function materialEstimate(m, db, scan, limit, scope)
     local pricedCount = 0
     local status
     local bestSrc, bestContrib = nil, -1
+    local canHitBroker = bbbRank ~= nil and (not limit or limit >= bbbRank)
+    local touchedBroker = false
     -- Every Forever DE bracket has at most 3 materials: track per-source sums without a table.
     local s1, t1, s2, t2, t3
     local batchMatAuction = scanCache(scan, "materials")
@@ -1547,15 +1600,19 @@ local function materialEstimate(m, db, scan, limit, scope)
     end
     for i = 1, #mats do
         local matID, expectedQty = mats[i][1], mats[i][2]
-        local matPrice, matSrc, stale
+        local matPrice, matSrc, stale, matRank
         local memo = batchMatAuction and batchMatAuction[matID]
         if memo then
-            matPrice, matSrc, stale = memo[1], memo[2], memo[3]
+            matPrice, matSrc, stale, matRank = memo[1], memo[2], memo[3], memo[4]
         else
-            matPrice, matSrc, stale = queryAuction(nil, matID, db, limit, scope)
+            local _
+            matPrice, matSrc, stale, _, matRank = queryAuction(nil, matID, db, limit, scope)
             if batchMatAuction then
-                batchMatAuction[matID] = { matPrice or false, matSrc, stale }
+                batchMatAuction[matID] = { matPrice or false, matSrc, stale, matRank }
             end
+        end
+        if canHitBroker and (not matPrice or stale or not matRank or matRank >= bbbRank) then
+            touchedBroker = true
         end
         if matPrice then
             if stale then status = "stale" end
@@ -1578,16 +1635,16 @@ local function materialEstimate(m, db, scan, limit, scope)
             end
         end
     end
-    if pricedCount == 0 then return nil, nil end
+    if pricedCount == 0 then return nil, nil, nil, canHitBroker end
     local rounded = safeNum(total)
-    if not rounded then return nil, nil end
+    if not rounded then return nil, nil, nil, canHitBroker end
     if pricedCount < #mats and not status then status = "partial" end
-    return rounded, (bestSrc or "EST") .. "-DE", status
+    return rounded, (bestSrc or "EST") .. "-DE", status, touchedBroker
 end
 
 -- A provider without a direct DE API can still price the whole yield.
 -- Only a complete, current estimate from earlier sources outranks a direct quote.
-local function queryDisenchant(itemLink, itemID, meta, scan, scope)
+local function queryDisenchant(itemLink, itemID, meta, scan, scope, bbbRank)
     local db = ns.db and ns.db.prices or {}
     local activeScope = scope or scan or evtState.scope
     local resolvedID = resolveItemID(itemLink, itemID)
@@ -1600,16 +1657,18 @@ local function queryDisenchant(itemLink, itemID, meta, scan, scope)
                 local v, tag = queryDirectDisenchant(key, itemLink, resolvedID, m, activeScope)
                 if v then
                     if earlier then
-                        local estimate, source, status = materialEstimate(m, db, scan, rank - 1, activeScope)
-                        if estimate and not status then return estimate, source end
+                        local estimate, source, status, matTouched = materialEstimate(m, db, scan, rank - 1, activeScope, bbbRank)
+                        if estimate and not status then return estimate, source, nil, matTouched end
                     end
-                    return v, tag, directMaterialStatus(key, m, db.staleDays, scan, activeScope)
+                    local directStatus = directMaterialStatus(key, m, db.staleDays, scan, activeScope)
+                    local touched = bbbRank ~= nil and (rank >= bbbRank or directStatus ~= nil)
+                    return v, tag, directStatus, touched
                 end
             end
             earlier = earlier or isAvailableScoped(key, activeScope)
         end
     end
-    return materialEstimate(m, db, scan, nil, activeScope)
+    return materialEstimate(m, db, scan, nil, activeScope, bbbRank)
 end
 
 -- Auction prices and the expected material yield are gross. Deduct the cut
@@ -1622,12 +1681,17 @@ local function auctionProceeds(gross)
     return floor((gross * proceedsPct() + 50) / 100)
 end
 
-function Prices.GetDisenchantValue(itemLink, itemID, meta, scan)
-    local deVal, deSrc, status = queryDisenchant(itemLink, itemID, meta, scan, scan or evtState.scope)
+local function evalDisenchant(itemLink, itemID, meta, scan, scope, bbbRank)
+    local deVal, deSrc, status, touched = queryDisenchant(itemLink, itemID, meta, scan, scope, bbbRank)
     if not deVal then
-        return nil, nil, hasMaterialSource(ns.db and ns.db.prices or {}) and "missing" or nil
+        return nil, nil, hasMaterialSource(ns.db and ns.db.prices or {}) and "missing" or nil, bbbRank ~= nil
     end
-    return auctionProceeds(deVal), deSrc, status
+    return auctionProceeds(deVal), deSrc, status, touched or status ~= nil
+end
+
+function Prices.GetDisenchantValue(itemLink, itemID, meta, scan)
+    local val, src, status = evalDisenchant(itemLink, itemID, meta, scan, scan or evtState.scope, nil)
+    return val, src, status
 end
 
 function Prices.GetMinProfitPct()
@@ -1656,6 +1720,28 @@ local function isBaseItemKey(itemKey)
     return n >= 8 and itemKey:byte(n) == 48 and itemKey:byte(n - 1) == 58 and itemKey:find(":", 6, true) == n - 1
 end
 
+local function brokerRank(db)
+    if db.enabled and db.enabled.bbb == false then return nil end
+    for i, key in ipairs(db.priority or DEFAULT_PRIORITY) do
+        if key == "vendor" then return nil end
+        if key == "bbb" then return i end
+    end
+    return nil
+end
+
+local function storeQuote(bucket, key, q, scope, dependsOnBroker)
+    if not dependsOnBroker then
+        remember(bucket, key, q)
+    elseif scope then
+        resetScopeIfStale(scope)
+        local field = bucket == cache and "bbbQuotes" or "bbbQuotesOther"
+        local bq = scope[field]
+        if not bq then bq = {}; scope[field] = bq end
+        bq[key] = q
+        if scope == evtScope then evtScopeDirty = true end
+    end
+end
+
 -- Keep the price for selling the item intact separate from a better material
 -- estimate. The tracker, merchant and disenchant button share this decision.
 function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreRule)
@@ -1669,14 +1755,36 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreR
     local bucket = cache
     if canDisenchant ~= nil and canDisenchant ~= ns.Disenchant.IsEnchanter() then bucket = otherProfession end
     -- PricesReady can turn false without an event. Older versions do not
-    -- offer updates at all. Read through on demand while the broker is active.
+    -- offer updates at all. Only cache non-stale quotes resolved strictly
+    -- before the broker across events; broker-dependent quotes stay within
+    -- the active event scope.
     local db = ns.db and ns.db.prices or {}
-    local liveBroker = Broker.Present() and Prices.UsesSource(db, "bbb")
-    local cached = not liveBroker and bucket.values[key]
-    if not refresh and cached and (not cached.retryAt or ns.Now() < cached.retryAt) then return cached end
+    local bbbRank = Broker.Present() and brokerRank(db) or nil
+    local liveBroker = bbbRank ~= nil
+    if liveBroker and not brokerSeenInCache then
+        brokerSeenInCache = true
+        if cache.keys[1] then cache = newCache() end
+        if otherProfession.keys[1] then otherProfession = newCache() end
+        hasRetryEntries = false
+    end
+    local scope = scan or evtState.scope
+    local cached = bucket.values[key]
+    local cachedRetry = cached and (cached.retryAt or cached.deRetryAt)
+    if not refresh and cached and (not cachedRetry or scopeNow(scope) < cachedRetry) then return cached end
+    if not refresh and liveBroker and scope then
+        resetScopeIfStale(scope)
+        local bq = bucket == cache and scope.bbbQuotes or scope.bbbQuotesOther
+        local sc = bq and bq[key]
+        local scRetry = sc and (sc.retryAt or sc.deRetryAt)
+        if sc and (not scRetry or scopeNow(scope) < scRetry) then return sc end
+    end
     -- A cached or saved estimate is never sufficient for a hardware action.
     if bucket.values[key] then bucket.values[key] = false end
-    local scope = scan or evtState.scope
+    if scope then
+        resetScopeIfStale(scope)
+        local bq = bucket == cache and scope.bbbQuotes or scope.bbbQuotesOther
+        if bq and bq[key] then bq[key] = nil end
+    end
     local matScan = scan or (not refresh and evtState.scope) or nil
     local id = resolveItemID(itemLink, itemID)
     local meta = getItemInfoSafe(itemLink, id, scope)
@@ -1709,22 +1817,24 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreR
         q.priceRule = "custom"
         q.customCopper = c
         q.saleValue = max(vendor, c)
+        local deTouched = false
         if gear and canDisenchant == nil and ns.Disenchant then canDisenchant = ns.Disenchant.IsEnchanter() end
         if gear and canDisenchant and c > 0 then
-            local de, _, status = Prices.GetDisenchantValue(itemLink, id, meta, matScan)
+            local de, _, status, touched = evalDisenchant(itemLink, id, meta, matScan, matScan or scope, bbbRank)
             q.deValue, q.deStatus = de, status
+            deTouched = touched
         end
-        if not liveBroker then remember(bucket, key, q) end
+        storeQuote(bucket, key, q, scope, liveBroker and deTouched)
         return q
     end
     if ruleMode == "vendor" and ruleSell then
         q.priceRule = "vendor_sell"
-        if not liveBroker then remember(bucket, key, q) end
+        remember(bucket, key, q)
         return q
     end
     if meta.bindType == 4 or (meta.quality == 0 and ruleMode ~= "market") then
         if ruleMode == "vendor" then q.priceRule = "vendor" end
-        if not liveBroker then remember(bucket, key, q) end
+        remember(bucket, key, q)
         return q
     end
     local vendorRule = ruleMode == "vendor" and not ruleSell
@@ -1735,23 +1845,28 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreR
     -- Dark Rune AH buy price (no 5% seller cut) while keeping saleValue at vendor.
     if id == Prices.DEMONIC_RUNE_ID and db.demonicRuneAsDarkRune == true and not vendorRule then
         local darkMeta = getItemInfoSafe(nil, Prices.DARK_RUNE_ID, scope)
-        local gross, src, stale, rate = queryAuction(darkMeta and darkMeta.link or nil, Prices.DARK_RUNE_ID, db, nil, scope)
+        local gross, src, stale, rate, srcRank = queryAuction(darkMeta and darkMeta.link or nil, Prices.DARK_RUNE_ID, db, nil, scope)
         if gross and gross > vendor then
             q.value, q.source, q.isAH = gross, src, true
             q.stale, q.saleRate = stale == true, rate
             q.hasQuote = not q.stale
             q.proxyItemID = Prices.DARK_RUNE_ID
         elseif not gross then
-            q.retryAt = ns.Now() + 60
+            q.retryAt = scopeNow(scope) + 60
         end
-        if not liveBroker then remember(bucket, key, q) end
+        local dep = liveBroker and (not gross or stale == true or not srcRank or srcRank >= bbbRank)
+        storeQuote(bucket, key, q, scope, dep)
         return q
     end
     local lowDemand = false
+    local dependsOnBroker = false
     if not bound then
         local variant = equipment and id and not isBaseItemKey(itemKey)
         local gross, src, stale, rate, rank
-        if variant then gross, src, stale, rank = queryVariant(itemLink or meta.link, id, db, scope) end
+        if variant then
+            gross, src, stale, rank = queryVariant(itemLink or meta.link, id, db, scope)
+            if liveBroker and (not gross or stale or not rank or rank >= bbbRank) then dependsOnBroker = true end
+        end
         if stale and rank > 1 then
             -- An earlier estimate may still be useful for GPH. The exact
             -- variant stays stale for both the merchant and disenchant checks.
@@ -1762,7 +1877,9 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreR
             end
         end
         if not gross then
-            gross, src, stale, rate = queryAuction(itemLink, id, db, nil, scope)
+            local srcRank
+            gross, src, stale, rate, srcRank = queryAuction(itemLink, id, db, nil, scope)
+            if liveBroker and (not gross or stale or not srcRank or srcRank >= bbbRank) then dependsOnBroker = true end
             if variant and gross then q.missingAuction = true end
         end
         if gross then
@@ -1798,7 +1915,7 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreR
         -- Some sources have no update event. Retry only this exact link
         -- when it is requested again, never poll the whole loot list.
         if (not gross or q.missingAuction) and not vendorRule then
-            q.retryAt = ns.Now() + 60
+            q.retryAt = scopeNow(scope) + 60
         end
     elseif marketRule then
         q.marketMissing = true
@@ -1809,15 +1926,20 @@ function Prices.GetQuote(itemLink, itemID, refresh, scan, canDisenchant, ignoreR
     -- BoP and low-demand gear keep their configurable material valuations.
     if gear and canDisenchant == nil and ns.Disenchant then canDisenchant = ns.Disenchant.IsEnchanter() end
     if gear and canDisenchant then
-        local de, src, status = Prices.GetDisenchantValue(itemLink, id, meta, matScan)
+        local de, src, status, deTouched = evalDisenchant(itemLink, id, meta, matScan, matScan or scope, bbbRank)
         q.deValue, q.deStatus = de, status
+        if liveBroker and deTouched then dependsOnBroker = true end
+        if bound and db.bopUseDisenchant and not vendorRule and (not de or de <= 0)
+            and lookupDisenchantMats(meta.quality, meta.classID, meta.itemLevel) then
+            q.deRetryAt = scopeNow(scope) + 60
+        end
         if not vendorRule and not (marketRule and q.isAH)
             and (lowDemand or (bound and db.bopUseDisenchant))
             and status ~= "stale" and Prices.MeetsMinProfit(de, vendor) then
             q.value, q.source, q.isAH = de, src, false
         end
     end
-    if not liveBroker then remember(bucket, key, q) end
+    storeQuote(bucket, key, q, scope, liveBroker and dependsOnBroker)
     return q
 end
 

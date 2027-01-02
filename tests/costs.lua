@@ -308,4 +308,151 @@ return function(test, eq, boot)
         n.HUD.Refresh(true)
         assert(headers > 0, "the logo is laid out for the new scale")
     end)
+
+    test("Prices selective retry eviction, pre-broker caching, broker scope memo and zero-alloc event scopes", function()
+        -- 1. Selective retry eviction keeps valid cached quotes warm while evicting retryAt entries
+        do
+            local e, n = boot({ locale = "enUS" })
+            local linkA = "|cffffffff|Hitem:51001::::::::60:::::::|h[Silk Cloth]|h|r"
+            local linkB = "|cffffffff|Hitem:51002::::::::60:::::::|h[Rare Herb]|h|r"
+            local linkC = "|cffffffff|Hitem:51003::::::::60:::::::|h[Cold Drop]|h|r"
+            e.state.items[51001] = { id = 51001, name = "Silk Cloth", link = linkA, quality = 1, sellPrice = 100, bindType = 0, classID = 7 }
+            e.state.items[51002] = { id = 51002, name = "Rare Herb", link = linkB, quality = 1, sellPrice = 100, bindType = 0, classID = 7 }
+            local callsA, callsB, priceB = 0, 0, nil
+            e.TSM_API = {
+                ToItemString = function(l) return "i:" .. l:match("item:(%d+)") end,
+                GetCustomPriceValue = function(src, itemStr)
+                    if src ~= "DBMinBuyout" then return nil end
+                    if itemStr == "i:51001" then callsA = callsA + 1; return 10000 end
+                    if itemStr == "i:51002" then callsB = callsB + 1; return priceB end
+                end,
+            }
+            n.Prices.InvalidateCache()
+            n.Tracker.StartSession()
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(linkA))
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(linkB))
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(linkC))
+            eq(callsA, 1)
+            eq(callsB, 1)
+            priceB = 20000
+            e.state.items[51003] = { id = 51003, name = "Cold Drop", link = linkC, quality = 1, sellPrice = 100, bindType = 0, classID = 7 }
+            local revBefore = n.Prices.PriceRevision()
+            e.FireEvent("ITEM_DATA_LOAD_RESULT", 51003, true)
+            eq(n.Prices.PriceRevision(), revBefore, "selective retry eviction does not bump revision")
+            -- Valid item A stays cached; retry item B is evicted and re-queried
+            eq(n.Prices.GetQuote(linkA, 51001).value, 9500)
+            eq(callsA, 1, "valid cached quote survives ITEM_DATA_LOAD_RESULT")
+            eq(n.Prices.GetQuote(linkB, 51002).value, 19000)
+            eq(callsB, 2, "retryAt entry is evicted and picks up ready source")
+            -- Second selective call when no retry entries exist is a no-op
+            n.Prices.InvalidateRetryCache()
+            eq(n.Prices.GetQuote(linkB, 51002).value, 19000)
+            eq(callsB, 2)
+        end
+
+        -- 2. BootyBayBroker: quotes resolved before bbb cache persistently; bbb quotes cache per event scope only
+        do
+            local tsmCalls, readyCalls, bbbCalls = 0, 0, 0
+            local bbbReady, bbbPrice = true, 30000
+            local api = {
+                VERSION = 1,
+                PricesReady = function() readyCalls = readyCalls + 1; return bbbReady end,
+                GetItemPrice = function() bbbCalls = bbbCalls + 1; return bbbPrice, "scan", 10 end,
+            }
+            local e, n = boot({ locale = "enUS", globals = { BootyBayBrokerAPI = api } })
+            local linkTSM = "|cffffffff|Hitem:51011::::::::60:::::::|h[Mageweave]|h|r"
+            local linkBBB = "|cffffffff|Hitem:51012::::::::60:::::::|h[Broker Item]|h|r"
+            e.state.items[51011] = { id = 51011, name = "Mageweave", link = linkTSM, quality = 1, sellPrice = 100, bindType = 0, classID = 7 }
+            e.state.items[51012] = { id = 51012, name = "Broker Item", link = linkBBB, quality = 1, sellPrice = 100, bindType = 0, classID = 7 }
+            e.TSM_API = {
+                ToItemString = function(l) return "i:" .. l:match("item:(%d+)") end,
+                GetCustomPriceValue = function(src, itemStr)
+                    if src ~= "DBMinBuyout" then return nil end
+                    if itemStr == "i:51011" then tsmCalls = tsmCalls + 1; return 10000 end
+                end,
+            }
+            n.Prices.InvalidateCache()
+            readyCalls, bbbCalls = 0, 0
+            -- Quote from TSM (#1, before bbb #8) caches persistently across scopes
+            eq(n.Prices.GetQuote(linkTSM, 51011).value, 9500)
+            eq(n.Prices.GetQuote(linkTSM, 51011).value, 9500)
+            eq(tsmCalls, 1, "pre-broker fresh quote is persistently cached")
+            eq(readyCalls, 0, "pre-broker hit never polls broker PricesReady")
+            -- Quote falling through to BBB caches within a single event scope and memoizes PricesReady
+            readyCalls, bbbCalls = 0, 0
+            n.Prices.BeginEventScope()
+            eq(n.Prices.GetQuote(linkBBB, 51012).value, 28500)
+            eq(n.Prices.GetQuote(linkBBB, 51012).value, 28500)
+            eq(readyCalls, 1, "PricesReady memoized once within event scope")
+            eq(bbbCalls, 1, "BBB quote reused within event scope")
+            n.Prices.EndEventScope()
+            -- Outside/after event scope, live PricesReady=false is respected immediately
+            bbbReady = false
+            eq(n.Prices.GetQuote(linkBBB, 51012).source, "VND", "BBB quote never persists past event scope")
+            bbbReady, bbbPrice = true, 40000
+            eq(n.Prices.GetQuote(linkBBB, 51012).value, 38000, "live BBB update visible outside scope")
+        end
+
+        -- 3. Zero-alloc BeginEventScope / EndEventScope when untouched
+        do
+            local _, n = boot()
+            n.Prices.BeginEventScope()
+            n.Prices.EndEventScope()
+            collectgarbage("collect")
+            collectgarbage("stop")
+            local before = collectgarbage("count")
+            for _ = 1, 200 do
+                n.Prices.BeginEventScope()
+                n.Prices.EndEventScope()
+            end
+            local delta = collectgarbage("count") - before
+            collectgarbage("restart")
+            eq(delta, 0, "untouched event scopes allocate 0 bytes")
+        end
+    end)
+
+    test("Consumable and ammo diffs reuse buffers, emit money reason and item-load bursts coalesce SESSION_ITEMS_CHANGED", function()
+        -- 1. Ammo (classID 6) deduction emits reason="money", preserves spotLoot, and reuses double buffers
+        do
+            local e, n = boot({ locale = "enUS", skipWorld = true })
+            local arrow = "|cffffffff|Hitem:11285::::::::60:::::::|h[Jagged Arrow]|h|r"
+            e.state.items[11285] = { id = 11285, name = "Jagged Arrow", link = arrow, quality = 1, sellPrice = 5, bindType = 0, classID = 6 }
+            e.state.bags[0] = { slots = 16, bagType = 0, items = { { itemID = 11285, stackCount = 200, hyperlink = arrow } } }
+            e.FireEvent("PLAYER_ENTERING_WORLD", true, false)
+            n.db.prices.deductConsumables = true
+            n.Tracker.StartSession()
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            local reasons = {}
+            n.On("TRACKER_UPDATED", function(reason) reasons[#reasons + 1] = reason or "nil" end)
+            n.Tracker.GetLifetimeStats(e.state.now, false, "gph", true)
+            local spotLoot = n.TrackerState.perf.spotLoot
+            e.state.bags[0].items[1].stackCount = 180
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(n.Tracker.GetStats().consumableCopper, 100)
+            eq(reasons[#reasons], "money")
+            assert(n.TrackerState.perf.spotLoot == spotLoot, "money reason keeps spotLoot cache intact")
+            e.state.bags[0].items[1].stackCount = 160
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(n.Tracker.GetStats().consumableCopper, 200)
+        end
+
+        -- 2. Burst of 20 cold ITEM_DATA_LOAD_RESULT events coalesces SESSION_ITEMS_CHANGED to a single deferred emit
+        do
+            local e, n = boot({ locale = "enUS" })
+            n.Tracker.StartSession()
+            for id = 52001, 52020 do
+                local l = ("|cff1eff00|Hitem:%d::::::::60:::::::|h[Gear %d]|h|r"):format(id, id)
+                n.Tracker.AddLootedItem(l, id, 1)
+                e.state.items[id] = { id = id, name = "Gear " .. id, link = l, quality = 2, sellPrice = 500, bindType = 2, classID = 4 }
+            end
+            local emits, firstTimer = 0, #e.state.timers + 1
+            n.On("SESSION_ITEMS_CHANGED", function() emits = emits + 1 end)
+            for id = 52001, 52020 do e.FireEvent("ITEM_DATA_LOAD_RESULT", id, true) end
+            eq(emits, 0, "unapproved burst defers SESSION_ITEMS_CHANGED to next frame")
+            for i = firstTimer, #e.state.timers do
+                if e.state.timers[i].delay == 0 then e.state.timers[i].cb() end
+            end
+            eq(emits, 1, "20 cold item loads coalesce into 1 SESSION_ITEMS_CHANGED")
+        end
+    end)
 end

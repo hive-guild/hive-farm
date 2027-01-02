@@ -240,6 +240,8 @@ return function(test, eq, boot)
                 if e.state.timers[i].delay == 0 then e.state.timers[i].cb() end
             end
             if mode == "ready" then eq(reads, 0, "no full scan in the next frame")
+            elseif mode == "late" then eq(reads, 8, "incremental unlock scan reads only the dirty bag")
+            elseif mode == "itemData" then assert(reads < 32, "approved item data avoids a full bag scan")
             else assert(reads >= 32, mode) end
             eq(#n.Disenchant.GetQueue(), 1, mode)
             eq(next(n.Diagnostics), nil)
@@ -3100,11 +3102,20 @@ return function(test, eq, boot)
     test("The loot list cannot assign a rule or remove another item after a price or order change", function()
         for _, mode in ipairs({ "override", "value", "remove", "session" }) do
             local e, n, b = setup(false)
+            local nextTimer = 1
+            local function flushZero()
+                while nextTimer <= #e.state.timers do
+                    local t = e.state.timers[nextTimer]
+                    nextTimer = nextTimer + 1
+                    if t.delay == 0 then t.cb() end
+                end
+            end
             n.Tracker.StartSession()
             n.Window.Show("session")
             b[1] = gear()
             receipt(e)
             e.FireEvent("BAG_UPDATE_DELAYED")
+            flushZero()
             local row
             for _, f in ipairs(e.state.frames) do
                 if f.lootRows and f.slotRows then row = f.lootRows[1]; break end
@@ -3117,11 +3128,13 @@ return function(test, eq, boot)
             if mode == "session" then
                 n.Tracker.ResetSession(true)
                 receipt(e)
+                flushZero()
             else
                 local other = link:gsub("10002", "10003")
                 e.state.items[10003] = { id = 10003, name = "Bracers", link = other, quality = 2,
                     icon = 132535, sellPrice = 9000, bindType = 2, classID = 4 }
                 e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(other))
+                flushZero()
                 eq(row._entry.id, 10003)
                 assert(not e.GameTooltip:IsOwned(row) or table.concat(e.GameTooltip.lines):find(other, 1, true))
             end
@@ -3442,6 +3455,14 @@ return function(test, eq, boot)
                 e.FireEvent("PLAYER_ENTERING_WORLD")
             end
             eq(n.Tracker.GetStats().gross, 92, mode)
+            local nextTimer = #e.state.timers + 1
+            local function flushZero()
+                while nextTimer <= #e.state.timers do
+                    local t = e.state.timers[nextTimer]
+                    nextTimer = nextTimer + 1
+                    if t.delay == 0 then t.cb() end
+                end
+            end
             local function open(index)
                 eq(n.BagActions.GetHudAction().item.slot, index)
                 btn:Click()
@@ -3457,6 +3478,7 @@ return function(test, eq, boot)
                 e.FireEvent("CHAT_MSG_MONEY", "You loot 2 Silver.")
                 e.FireEvent("LOOT_CLOSED")
                 e.FireEvent("BAG_UPDATE_DELAYED")
+                flushZero()
             end
             open(1)
             open(2)
@@ -6171,5 +6193,52 @@ return function(test, eq, boot)
         eq(incP, s.pendingCount, "incremental pendingCount matches full recompute")
         eq(s.vendorCopper, 8000, "only overridden baseGear counted in vendorCopper (gray filtered)")
         eq(s.ahEstCopper, 30400, "2x Silk Cloth + suffix Boots counted in ahEstCopper (after 5% AH cut)")
+    end)
+
+    test("Merchant tooltip hides batch tag while awaiting sale, skips rescan and scopes SellBatch", function()
+        for _, total in ipairs({ 4, 14 }) do
+            local e, n, b = setup(false)
+            n.Tracker.StartSession()
+            for slot = 1, total do
+                b[slot] = gear()
+                receipt(e)
+            end
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.MerchantFrame:Show()
+            e.FireEvent("MERCHANT_SHOW")
+            local btn = e.HIVEFarmMerchantSellBtn
+            local wantTag = total > 12 and "12 / 14" or "4×"
+            n.BagActions.ShowMerchantTooltip(btn)
+            local beforeTip = table.concat(e.GameTooltip.lines, "\n")
+            assert(beforeTip:find(wantTag, 1, true), "tag shown before click: " .. beforeTip)
+
+            local scanFresh, scanCalls = nil, 0
+            local origScan = n.BagActions.ScanMerchant
+            n.BagActions.ScanMerchant = function(...)
+                scanCalls = scanCalls + 1
+                scanFresh = n.LootIdentity.IsSnapshotFresh()
+                return origScan(...)
+            end
+            e.C_Container.UseContainerItem = function(_, slot) b[slot].isLocked = true end
+            btn:Click()
+            eq(scanFresh, true, "SellBatch runs ScanMerchant inside ID.WithBagScan")
+            eq(scanCalls, 1, "RefreshMerchantButton skips ScanMerchant while awaitingSale is active")
+
+            n.BagActions.ShowMerchantTooltip(btn)
+            local waitTip = table.concat(e.GameTooltip.lines, "\n")
+            assert(waitTip:find(n.L.MERCHANT_PENDING, 1, true), "pending text shown: " .. waitTip)
+            assert(not waitTip:find(wantTag, 1, true), "batch tag hidden while awaiting sale: " .. waitTip)
+
+            scanCalls = 0
+            n.BagActions.RefreshMerchantButton()
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            eq(scanCalls, 0, "still skips ScanMerchant while awaitingSale holds")
+
+            for slot = 1, math.min(total, 12) do b[slot] = nil end
+            e.state.money = e.state.money + math.min(total, 12) * 8000
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            assert(scanCalls > 0, "rescans once awaitingSale clears")
+            eq(#n.BagActions.GetMerchantQueue(), math.max(0, total - 12), "MAX_SELL_BATCH remains 12")
+        end
     end)
 end

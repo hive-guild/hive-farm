@@ -5,6 +5,15 @@ return function(test, eq, boot)
         end
     end
 
+    local function flushTimers(e)
+        local i = 1
+        while i <= #e.state.timers do
+            local t = e.state.timers[i]
+            if t.delay == 0 and not t.done then t.done = true; t.cb() end
+            i = i + 1
+        end
+    end
+
     local function lockTime(hud)
         local clock, parts = hud.lockClock, {}
         assert(clock:IsVisible())
@@ -656,6 +665,7 @@ return function(test, eq, boot)
             local l = "|cff1eff00|Hitem:12364::::::::60:::::::|h[Emerald]|h|r"
             e.Auctionator = { API = { v1 = { GetAuctionPriceByItemLink = function() return 100000 end } } }
             n.Tracker.AddLootedItem(l, 12364, 1)
+            flushTimers(e)
             n.Window.Show("session")
             local session = find(e, "slotRows")
             local hud = find(e, "runBlock")
@@ -664,6 +674,7 @@ return function(test, eq, boot)
             e.state.items[12364] = { link = l, name = "Emerald", sellPrice = 8000, quality = 2 }
             e.FireEvent("ITEM_DATA_LOAD_RESULT", 12364, true)
             e.FireEvent("CHAT_MSG_MONEY", locale == "deDE" and "Ihr plündert 2 Gold." or "You loot 2 Gold.")
+            flushTimers(e)
             e.state.now = e.state.now + 600
             n.Tracker.AddRepairCost(130000)
             eq(hud.totalVal:GetText(), "-1g 50s*")
@@ -1067,6 +1078,7 @@ return function(test, eq, boot)
             eq(#p.lootRows, 0)
             e.state.bags[0].items[1] = { itemID = 4338, stackCount = 1, hyperlink = link }
             e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(link))
+            flushTimers(e)
             local r = assert(p.lootRows[1])
             e.FireEvent("BAG_UPDATE_DELAYED")
             e.FireEvent("MERCHANT_SHOW")
@@ -1284,8 +1296,9 @@ return function(test, eq, boot)
     end)
 
     test("An older inside logout with a blank realm can resume its own timer and visit without copying its bags", function()
-        local start, owner = 1700000000, "Shared-"
+        local start = 1700000000
         local e, n = boot({ charName = "Shared", realm = "", now = start })
+        local owner = n.CharKey()
         visit(e, 209, "Zul'Farrak")
         n.Tracker.StartSession()
         e.FireEvent("PLAYER_REGEN_DISABLED")
@@ -3261,14 +3274,22 @@ return function(test, eq, boot)
         local coldReady = false
         local coldPath = "Interface\\AddOns\\ColdPack\\Cold.ttf"
         lsmFonts["ColdFont"] = coldPath
-        local origCreateFS = e.UIParent.CreateFontString
-        e.UIParent.CreateFontString = function(...)
-            local probe = origCreateFS(...)
+        local wrappedProbes = {}
+        local function wrapProbe(probe)
             local origWidth = probe.GetStringWidth
+            wrappedProbes[probe] = origWidth
             probe.GetStringWidth = function(self)
                 if self._font and self._font[1] == coldPath and not coldReady then return 0 end
                 return origWidth(self)
             end
+        end
+        for _, child in ipairs(e.UIParent._children) do
+            if child._kind == "FontString" then wrapProbe(child) end
+        end
+        local origCreateFS = e.UIParent.CreateFontString
+        e.UIParent.CreateFontString = function(...)
+            local probe = origCreateFS(...)
+            wrapProbe(probe)
             return probe
         end
         local timerBase = #e.state.timers
@@ -3278,6 +3299,7 @@ return function(test, eq, boot)
         e.state.timers[timerBase + 1].cb()
         eq(hudCompact.gph:GetFont(), coldPath, "switches to cold-start custom font once client loads it")
         e.UIParent.CreateFontString = origCreateFS
+        for probe, origWidth in pairs(wrappedProbes) do probe.GetStringWidth = origWidth end
 
         -- Switching back to default restores Inter
         n.SetHudFont("")

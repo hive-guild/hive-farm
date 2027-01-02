@@ -948,7 +948,7 @@ function Window.Pages.session(parent)
         if wBtn then
             if showDE then
                 ns.Disenchant.SyncSecureOverlay(wBtn, p.deSlot, true, "DIALOG", L.DE_SHORT_NAME, ("%d×"):format(#deQ), C.text2)
-            else
+            elseif not inC or not Window.SessionVisible() then
                 ns.Disenchant.HideSecureOverlay(wBtn)
             end
         end

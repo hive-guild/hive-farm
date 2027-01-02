@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.17.0
+
+### English
+
+- Damaged armor and weapons (for example after a Spirit Healer resurrection) now preview and confirm at their actual reduced vendor sell price instead of failing confirmation.
+- Opening clams and containers from the HUD now deducts the container cleanly even when fast-loot addons empty it right away, preventing duplicate counting and missing effective rates.
+- Pausing in combat before dying to exit a dungeon no longer disqualifies the run from best times, route comparisons and Die Mine unless you resume or gain new activity while paused.
+- Fixed rare alerts getting stuck or mixing units when switching directly between rares, targeting a mouseover rare in combat, seeing a second rare nameplate, or returning to a skipped dungeon rare after a minute.
+- Added Korean names for all Forever dungeons, Barrow Deeps, capital cities and the instance-cap denial message; bossless aborted runs no longer overwrite older best times.
+- Manual vendor sales past a full 12-slot buyback of identical stacks now confirm reliably, and the vendor tooltip hides the leftover stack count while waiting for confirmation.
+- Reduced frame spikes and background work after combat, during large AoE loot bursts, in 40-player raids, while scrolling Stats, and alongside BootyBayBroker.
+
+### Deutsch
+
+- Beschädigte Rüstungen und Waffen (etwa nach einer Wiederbelebung beim Geistheiler) werden beim Händler jetzt mit ihrem tatsächlichen Verkaufspreis angeboten und zuverlässig als verkauft bestätigt.
+- Muscheln und andere Behälter über den HUD-Knopf werden auch mit Fast-Loot-Addons sauber abgezogen, sodass sie nicht doppelt zählen oder die effektive Rate blockieren.
+- Wer im Kampf vor einem Sterbe-Reset pausiert und die Instanz direkt verlässt, verliert den Run nicht mehr für Bestzeiten, Routen und Die Mine, solange er nicht fortgesetzt wird.
+- Fehler bei Rare-Warnungen behoben: direkte Zielwechsel zwischen Rares, Anvisieren im Kampf nach Maus-Sichtung, eine zweite Rare-Plakette und doppelte Alarme für übersprungene Dungeon-Rares.
+- Koreanische Spielnamen für alle Forever-Instanzen, die Barrow Deeps, Hauptstädte und das Instanzlimit ergänzt; abgebrochene Runs ohne Boss überschreiben keine älteren Bestzeiten mehr.
+- Manuelle Verkäufe über zwölf identische Rückkauf-Stapel hinaus werden jetzt erkannt, und der Händler-Tooltip zeigt beim Warten auf die Bestätigung keine irreführende Restzahl mehr.
+- Deutlich weniger Rechenlast nach Kämpfen, bei großem Flächen-Loot, in 40er-Raids, beim Scrollen der Statistik und zusammen mit BootyBayBroker.
+
+### 한국어
+
+- 영혼의 치유사 부활 등으로 내구도가 줄어든 장비도 상점에서 실제 감소된 판매가로 표시되고 정상적으로 판매가 확인됩니다.
+- 빠른 전리품 애드온이 조개나 상자를 바로 비워도 HUD 열기 버튼이 용기를 정확히 차감해 중복 집계와 시간당 효율 누락을 막습니다.
+- 던전 종료를 위해 전투 중 일시 정지한 뒤 바로 퇴장하면 다시 이어서 진행하거나 추가 활동이 생기지 않는 한 최고 기록, 경로 비교, Die Mine 집계에서 제외되지 않습니다.
+- 희귀 몬스터 간 직접 대상 전환, 전투 중 마우스오버 대상 지정, 두 번째 희귀 이름표 등장, 1분 뒤 던전 희귀 재알림에서 발생하던 오류를 수정했습니다.
+- 모든 Forever 던전, 지하굴, 대도시, 입장 제한 메시지의 한국어 이름을 추가했고 보스 없이 중단된 회차가 이전 최고 기록을 덮어쓰지 않도록 고쳤습니다.
+- 동일한 묶음으로 재구매 칸 12개가 가득 찬 뒤의 수동 판매도 정상 확인되며, 상점 확인 대기 중 툴팁에 남은 수량이 잘못 표시되지 않습니다.
+- 전투 종료, 대규모 광역 전리품 획득, 40인 공격대, 통계 스크롤, BootyBayBroker 사용 시 발생하는 프레임 부하를 크게 줄였습니다.
+
 ## 1.16.0
 
 ### English

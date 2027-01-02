@@ -7,6 +7,15 @@ return function(test, eq, boot, stub, addonDir)
             sellPrice = 100, classID = class or 7, icon = 132535, bindType = 2 }
     end
 
+    local function flushTimers(e)
+        local i = 1
+        while i <= #e.state.timers do
+            local t = e.state.timers[i]
+            if t.delay == 0 and not t.done then t.done = true; t.cb() end
+            i = i + 1
+        end
+    end
+
     test("Drop alerts distinguish price sources and keep the total visible through a mixed queue", function()
         for _, locale in ipairs({ "enUS", "deDE", "koKR" }) do
             local e, n = boot({ locale = locale })
@@ -433,7 +442,10 @@ return function(test, eq, boot, stub, addonDir)
         n.Window.Show("session")
         local tile, page = n.HUD.View.compact, frames(e)("slotRows")
         metadata(e, 14110)
-        local function drop() n.Tracker.AddLootedItem(link(14110), 14110, 1) end
+        local function drop()
+            n.Tracker.AddLootedItem(link(14110), 14110, 1)
+            flushTimers(e)
+        end
         s.now = s.now + 100
         drop()
         eq(tile.runTime:GetText(), n.FormatDuration(100))
@@ -915,10 +927,12 @@ return function(test, eq, boot, stub, addonDir)
             metadata(e, 4339)
             t.StartSession()
             t.AddLootedItem(link(4339), 4339, 12345)
+            flushTimers(e)
             eq(#rows, 1)
             rows[1].val.GetUnboundedStringWidth = measure
             t.SetItemRule("item:4338:0", 4338, "custom", 9999999999, false, link(4338))
             t.AddLootedItem(link(4338), 4338, 20)
+            flushTimers(e)
             eq(#rows, 2)
             n.Window.Refresh()
             eq(page.lootEmpty:IsShown(), false)
@@ -1011,6 +1025,7 @@ return function(test, eq, boot, stub, addonDir)
             e.state.items[id].name = "Stack " .. id
             t.AddLootedItem(link(id), id, id - first + 1)
         end
+        flushTimers(e)
         local slots = #e.state.frames
         for round = 1, 200 do
             if round % 25 == 0 then page.lootSortBtn:Click() end
@@ -1020,6 +1035,7 @@ return function(test, eq, boot, stub, addonDir)
                 t.SetItemRule("item:" .. id .. ":0", id, "custom", round * 726, false, link(id))
             else
                 t.AddLootedItem(link(id), id, round % 9 + 1)
+                flushTimers(e)
             end
             local items = page.lootSortBtn.latest and t.GetLatestItems() or t.GetSortedItems()
             local offset = page.pager.offset
@@ -1048,6 +1064,7 @@ return function(test, eq, boot, stub, addonDir)
                 e.state.items[id].sellPrice = id - 10000
                 t.AddLootedItem(link(id), id, 1)
             end
+            flushTimers(e)
             if latest then page.lootSortBtn:Click() end
             page.pager.down:Click()
             local first, held = page.lootRows[1]._entry, page.lootRows[2]._entry
@@ -1055,9 +1072,11 @@ return function(test, eq, boot, stub, addonDir)
             eq(held.id, 10019)
             metadata(e, 10031)
             t.AddLootedItem(link(10031), 10031, 1)
+            flushTimers(e)
             eq(page.lootRows[1]._entry, first, "incoming stack above the page")
             eq(page.pager.offset, 11)
             t.AddLootedItem(link(first.id), first.id, 5)
+            flushTimers(e)
             eq(page.lootRows[2]._entry, held, "first row itself moved")
             t.RemoveItem(first.key)
             eq(page.lootRows[2]._entry, held, "removal above the page")
@@ -1065,6 +1084,7 @@ return function(test, eq, boot, stub, addonDir)
             eq(page.lootRows[1]._entry, held, "wheel still moves one row")
             page.pager.up:Click("RightButton")
             t.AddLootedItem(link(10031), 10031, 3)
+            flushTimers(e)
             eq(page.pager.offset, 0)
             eq(page.lootRows[1]._entry.id, 10031)
             eq(next(n.Diagnostics), nil)
@@ -1082,6 +1102,7 @@ return function(test, eq, boot, stub, addonDir)
             metadata(e, id)
             n.Tracker.AddLootedItem(link(id), id, 1)
         end
+        flushTimers(e)
         local items = n.Tracker.GetSortedItems()
         eq(#page.lootRows, 10)
         local fullPaint = page.Refresh
@@ -1490,6 +1511,7 @@ return function(test, eq, boot, stub, addonDir)
         t.StartSession()
         metadata(e, 10002)
         t.AddLootedItem(link(10002), 10002, 1)
+        flushTimers(e)
         n.Window.Show("session")
         local page
         for _, f in ipairs(e.state.frames) do
@@ -1507,6 +1529,7 @@ return function(test, eq, boot, stub, addonDir)
         collectgarbage("collect")
         eq(next(weak), nil)
         t.AddLootedItem(link(10002), 10002, 1)
+        flushTimers(e)
         row._scripts.OnClick(row, "LeftButton")
         eq(t.GetLatestItems()[1].forcedVendor, nil)
         tile._mouseOver = true
@@ -1567,11 +1590,13 @@ return function(test, eq, boot, stub, addonDir)
         page.kpis[4].sub.SetText = function(...) writes = writes + 1; return set(...) end
         for i = 1, 10 do
             e.FireEvent("CHAT_MSG_MONEY", "You loot 1 Silver")
+            flushTimers(e)
             eq(page.kpis[3]:GetText(), i .. "s")
         end
         eq(reads, 0)
         eq(writes, 0)
         n.Tracker.AddLootedItem(link(10002), 10002, 1)
+        flushTimers(e)
         eq(page.lootRows[1]._cCnt, 2)
         n.Tracker.TogglePause()
         eq(page.kpis[4].sub:GetText(), n.L.PAUSED)
@@ -1651,7 +1676,9 @@ return function(test, eq, boot, stub, addonDir)
         eq(visible, 0, "queued stats never repaint the next tab")
         eq(calls, 2)
         resolve(19)
-        assert(visible > 0, "session rows refresh immediately")
+        eq(visible, 0, "session rows coalesce itemData bursts to the next frame")
+        paint()
+        eq(visible, 1, "session rows refresh once on next frame")
         n.Window.Show("stats")
         eq(calls, 3)
         eq(seen.pendingCount, 1)

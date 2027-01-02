@@ -5,7 +5,8 @@ local Rares = {}
 ns.Rares = Rares
 
 local card, button, active, interrupted, dragging, pressed, fighting
-local lostSource
+local lostSource, syncFlags
+local eventFrame, partyFrames, eventsActive, watchingFlags
 local seen, recent, sources = {}, {}, {}
 local plates, quietUntil = {}, 0
 local DURATION = 10
@@ -14,6 +15,46 @@ local MAX_NAME = 425
 local LEFT_PAD, RIGHT_PAD = PORTRAIT_W + 6, 44
 local TEXT_X = (LEFT_PAD - RIGHT_PAD) / 2
 local DRAGON = "UI-HUD-UnitFrame-Target-PortraitOn-Boss-Rare-Silver-Winged"
+
+local PLATES = {}
+local WATCHED_UNITS = {
+    target = true, focus = true, mouseover = true, softenemy = true,
+    party1target = true, party2target = true, party3target = true, party4target = true,
+}
+for i = 1, 40 do
+    local token = "nameplate" .. i
+    PLATES[token] = true
+    WATCHED_UNITS[token] = true
+end
+
+local PARTY_UNITS = { "party1", "party2", "party3", "party4" }
+local PARTY_TARGETS = {
+    party1 = "party1target",
+    party2 = "party2target",
+    party3 = "party3target",
+    party4 = "party4target",
+}
+
+local BASE_EVENTS = {
+    "NAME_PLATE_UNIT_ADDED",
+    "NAME_PLATE_UNIT_REMOVED",
+    "UNIT_CLASSIFICATION_CHANGED",
+    "UNIT_NAME_UPDATE",
+    "PLAYER_TARGET_CHANGED",
+    "PLAYER_FOCUS_CHANGED",
+    "UPDATE_MOUSEOVER_UNIT",
+    "PLAYER_SOFT_ENEMY_CHANGED",
+    "PLAYER_REGEN_DISABLED",
+    "PLAYER_REGEN_ENABLED",
+    "PLAYER_LEAVING_WORLD",
+    "DISPLAY_SIZE_CHANGED",
+    "UI_SCALE_CHANGED",
+}
+
+local function isPlate(unit)
+    if PLATES[unit] then return true end
+    return #unit > 9 and unit:byte(1) == 110 and unit:find("^nameplate%d+$") ~= nil
+end
 
 -- The combat event can precede lockdown by one frame.
 local function inCombat()
@@ -61,7 +102,7 @@ end
 local function plateToken(unit)
     local plate = plateFor(unit)
     local token = plate and plate.GetUnit and plate:GetUnit()
-    if ns.PlainStr(token) and token:match("^nameplate%d+$") then return token end
+    if ns.PlainStr(token) and isPlate(token) then return token end
 end
 
 local function isTarget(unit, guid)
@@ -71,7 +112,7 @@ local function isTarget(unit, guid)
     -- A party member can report the target before its plate is in range.
     local ok, same = pcall(UnitIsUnit, unit, "target")
     if ok and ns.Plain(same) then return same end
-    local token = unit:match("^nameplate%d+$") or plateToken(unit)
+    local token = isPlate(unit) and unit or plateToken(unit)
     return token and plateToken("target") == token
 end
 
@@ -123,16 +164,24 @@ local function disarm()
     end
 end
 
+local function watchCard(unit)
+    if not card then return end
+    card:RegisterUnitEvent("UNIT_HEALTH", unit)
+    card:RegisterUnitEvent("UNIT_PORTRAIT_UPDATE", unit)
+end
+
 local function clear()
     stopDrag()
     active = nil
     if card then
         card:UnregisterEvent("UNIT_HEALTH")
+        card:UnregisterEvent("UNIT_PORTRAIT_UPDATE")
         card:Hide()
         card:ClearAllPoints()
         card:EnableMouse(false)
     end
     disarm()
+    syncFlags()
 end
 
 local function startDrag()
@@ -180,9 +229,12 @@ local function watchHover(frame)
 end
 
 local function nameLabel(parent)
-    local label = UI.Text(parent, 24, { 1, 0.88, 0.58 }, "strong")
+    local label = parent:CreateFontString(nil, "OVERLAY")
     local face = ns.isKorean and Media.FONT_STRONG or (_G.GameFontNormal and _G.GameFontNormal:GetFont())
     Media.SetFont(label, 24, "strong", "OUTLINE", face)
+    label:SetTextColor(1, 0.88, 0.58, 1)
+    if label.SetJustifyV then label:SetJustifyV("MIDDLE") end
+    label:SetShadowOffset(0, 0)
     label:SetWordWrap(false)
     return label
 end
@@ -252,12 +304,32 @@ local function checkDeath(_, unit)
         and (unit ~= "mouseover" or rareRank(unit)) and UnitIsDead(unit) then lostSource(unit, true) end
 end
 
+local function portrait(unit, frame)
+    frame = frame or card
+    Media.SetTex(frame.face, nil)
+    pcall(SetPortraitTexture, frame.face, unit)
+    local path = frame.face:GetTexture()
+    local missing = not ns.Plain(path) or path == 0 or path == ""
+    frame.level:SetShown(missing)
+    if missing then
+        local level = UnitLevel(unit)
+        Media.SetText(frame.level, ns.PlainNum(level) and level > 0 and tostring(level) or "?")
+    end
+end
+
 local function buildCard()
     local f = CreateFrame("Frame", "HIVEFarmRareAlert", UIParent)
     f:SetFrameStrata("FULLSCREEN_DIALOG")
     f:SetMovable(true)
     f:SetClampedToScreen(true)
-    f:SetScript("OnEvent", function(_, event, unit) checkDeath(event, unit) end)
+    f:SetScript("OnEvent", function(_, event, unit)
+        if event == "UNIT_PORTRAIT_UPDATE" then
+            if active and ns.PlainStr(unit) and unit == active.unit and not active.preview
+                and active.guid and guidOf(unit) == active.guid then portrait(unit) end
+            return
+        end
+        checkDeath(event, unit)
+    end)
     f:EnableMouse(false)
     watchHover(f)
     f:RegisterForDrag("LeftButton")
@@ -291,19 +363,6 @@ local function buildCard()
     return f
 end
 
-local function portrait(unit, frame)
-    frame = frame or card
-    Media.SetTex(frame.face, nil)
-    pcall(SetPortraitTexture, frame.face, unit)
-    local path = frame.face:GetTexture()
-    local missing = not ns.Plain(path) or path == 0 or path == ""
-    frame.level:SetShown(missing)
-    if missing then
-        local level = UnitLevel(unit)
-        Media.SetText(frame.level, ns.PlainNum(level) and level > 0 and tostring(level) or "?")
-    end
-end
-
 -- A confirmed target keeps the same portrait on its native health bar.
 -- A second sighting can use the movable alert without displacing this one.
 local function besidePlate(frame, plate, selected)
@@ -335,7 +394,7 @@ end
 
 local function markTarget(unit)
     if not ns.db.hud.rareAlert then return end
-    local token = unit:match("^nameplate%d+$") or plateToken("target")
+    local token = isPlate(unit) and unit or plateToken("target")
     if not token or not rankOf(token) then return end
     local plate = plateFor(token)
     if not plate then return end
@@ -369,7 +428,7 @@ local function valid()
     local unit = active.unit
     if emptyMouseover(unit) then return true end
     local guid = guidOf(unit)
-    if not active.guid and unit:match("^nameplate%d+$") then
+    if not active.guid and isPlate(unit) then
         -- Nameplate tokens remain assigned until NAME_PLATE_UNIT_REMOVED.
         return rankOf(unit) == active.rank
     end
@@ -377,7 +436,7 @@ local function valid()
         local other = sourceFor(active.guid)
         if not other then return false end
         unit, active.unit = other, other
-        card:RegisterUnitEvent("UNIT_HEALTH", unit)
+        watchCard(unit)
     end
     return rankOf(unit) == active.rank and nameOf(unit) == active.name
 end
@@ -411,6 +470,7 @@ local function exactMacro()
     return cmd .. table.concat(names, "\n" .. cmd)
 end
 
+local paint
 local function arm(macro)
     if inCombat() or not macro then return end
     if not button then
@@ -431,6 +491,7 @@ local function arm(macro)
                 invalidate()
                 self:SetAttribute("type1", nil)
             elseif active.displayOnly and exactMacro() ~= self:GetAttribute("macrotext1") then
+                paint()
                 self:SetAttribute("type1", nil)
             end
         end)
@@ -455,10 +516,10 @@ local function arm(macro)
     return true
 end
 
-local function paint()
+paint = function()
     if dragging or not active then return end
     card = card or buildCard()
-    if not active.preview then card:RegisterUnitEvent("UNIT_HEALTH", active.unit) end
+    if not active.preview then watchCard(active.unit) end
     -- The pointer may have left by the time combat ends and the click is armed.
     if active.displayOnly and active.unit == "mouseover" and rankOf("mouseover") then
         local level = UnitLevel("mouseover")
@@ -468,7 +529,7 @@ local function paint()
     local macro = not combat and not active.preview and exactMacro()
     if not combat and not macro then disarm() end
     local plate
-    if (combat or (active.displayOnly and not macro)) and active.unit:match("^nameplate%d+$") then
+    if (combat or (active.displayOnly and not macro)) and isPlate(active.unit) then
         plate = plateFor(active.unit)
     end
     local full = not plate
@@ -495,6 +556,7 @@ local function paint()
             -- The client can draw a restricted name directly. Never measure,
             -- compare, store or use that string as the text of a macro.
             if active.unit ~= "mouseover" or rankOf("mouseover") then
+                card.title._farmLastText, card.title._farmReady = nil, nil
                 card.title:SetText((UnitName(active.unit)))
             end
             Media.SetText(card.rank, rank)
@@ -520,6 +582,7 @@ local function show(sighting, remaining)
     active = sighting
     local duration = remaining or DURATION
     active.expires = GetTime() + duration
+    syncFlags()
     paint()
     portrait(active.unit)
     if active.preview then return end
@@ -551,17 +614,21 @@ function Rares.EndPreview()
     if active and active.preview then clear() end
 end
 
+local syncEvents
+
 local function reset()
     interrupted = nil
     unmark()
     clear()
     seen, recent, sources = {}, {}, {}
     plates, quietUntil = {}, 0
+    syncFlags()
 end
 
 function Rares.SetEnabled(enabled)
-    ns.db.hud.rareAlert = enabled
+    ns.db.hud.rareAlert = enabled and true or false
     reset()
+    syncEvents()
 end
 
 -- A short quiet period covers plate churn when both name and GUID are hidden.
@@ -605,6 +672,7 @@ local function leavePlate(unit, dead)
     local plate = plates[unit]
     if not plate then return end
     plates[unit] = nil
+    syncFlags()
     if dead then return forgetReport(plate) end
     local now = GetTime()
     remember(plate.guid, plate.name, plate.fallback, now)
@@ -621,10 +689,9 @@ end
 
 local function selectedReport()
     local same = isTarget(active.unit, active.guid)
-    if same or active.guid or active.unit:match("^nameplate%d+$") then return same end
-    -- The pointer is over the button, so comparing an empty mouseover to
-    -- the selected NPC returns false. Party comparisons may be unavailable.
-    if same == nil or emptyMouseover(active.unit) then
+    if same or (active.guid and guidOf("target")) or isPlate(active.unit) then return same end
+    -- The pointer may have left the rare (or party comparisons may be unavailable in combat).
+    if same == nil or (active.unit == "mouseover" and not rareRank("mouseover")) then
         return matchesReport("target")
     end
     return false
@@ -641,6 +708,10 @@ end
 
 lostSource = function(unit, dead, leftAt)
     local wasPlate = plates[unit]
+    if not wasPlate and sources[unit] == nil
+        and (not active or active.unit ~= unit) and (not mark or mark.unit ~= unit) then
+        return
+    end
     if mark and mark.unit == unit then unmark() end
     releaseSource(unit)
     leavePlate(unit, dead)
@@ -674,32 +745,51 @@ lostSource = function(unit, dead, leftAt)
     portrait(other)
 end
 
+local function sameLive(live, unit, guid, name)
+    if not live then return false end
+    if guid and live.guid then return guid == live.guid end
+    return unit == live.unit and (not name or not live.name or live.name == name)
+end
+
 local function sight(unit, newTarget)
     if not ns.db.hud.rareAlert or dragging then return end
     local rank, reason = rankOf(unit)
     if not rank then
+        if not reason and sources[unit] == nil and not plates[unit] and not active and not mark then return end
         if unit == "mouseover" and active and active.unit == unit and not rareRank(unit)
             and (not active.mouseBackup or (not inCombat() and button and button:IsShown())) then
             return leaveMouseover()
         end
         lostSource(unit, reason == "dead")
         -- Recheck an earlier party target or focus when its nearby plate leaves.
-        if reason == "distant" and not unit:match("^nameplate%d+$") then sources[unit] = false end
+        if reason == "distant" and not isPlate(unit) then sources[unit] = false end
         return
     end
-    local guid = guidOf(unit)
-    if sources[unit] and sources[unit] ~= guid then releaseSource(unit) end
     local dungeon, inside = ns.Lockouts.InFarmInstance()
     if not dungeon and inside ~= false then return end
-    if not guid and not unit:match("^nameplate%d+$") then
-        -- Remember the report for this visit even if its GUID is hidden.
-        sources[unit] = false
-        local token = plateToken(unit)
-        if token and rankOf(token) == rank then unit, guid = token, guidOf(token) end
-    end
+    local origUnit = unit
+    local origGuid = guidOf(unit)
+    local guid = origGuid
     local name, displayOnly = nameOf(unit)
+    if not origGuid and not isPlate(origUnit) then
+        local token = plateToken(origUnit)
+        if token and rankOf(token) == rank then
+            unit, guid = token, guidOf(token)
+            name, displayOnly = nameOf(unit)
+        end
+    end
+    local live = active and not active.preview and active
+    if live and live.unit == origUnit and not sameLive(live, origUnit, guid, name) then
+        lostSource(origUnit)
+        live = active and not active.preview and active
+    end
+    if sources[origUnit] and sources[origUnit] ~= origGuid then releaseSource(origUnit) end
+    if not origGuid and not isPlate(origUnit) then
+        -- Remember the report for this visit even if its GUID is hidden.
+        sources[origUnit] = false
+    end
     local now = GetTime()
-    local plate = unit:match("^nameplate%d+$")
+    local plate = isPlate(unit)
     local fallback, key = reportKeys(unit, rank, dungeon, guid, name)
     local resume = remainingTime(guid, name, fallback, now)
     -- Different tokens may expose neither a name nor a comparable identity.
@@ -720,11 +810,10 @@ local function sight(unit, newTarget)
     if plate and (not previous or previous.guid ~= guid or previous.key ~= key
         or previous.name ~= name or previous.fallback ~= fallback) then
         plates[unit] = { guid = guid, key = key, name = name, fallback = fallback }
+        syncFlags()
     end
-    local live = active and not active.preview and active
-    local same = live and ((guid and guid == live.guid) or
-        (unit == live.unit and (not guid or not live.guid) and (not name or not live.name or live.name == name)))
-    local fromReport = plate and live and not live.unit:match("^nameplate%d+$")
+    local same = sameLive(live, unit, guid, name)
+    local fromReport = plate and live and not isPlate(live.unit)
         and sameMob(live, guid, name, fallback)
     local duplicate = (previous and (not guid or not previous.guid or previous.guid == guid))
         or (guid and seen[guid] and seen[guid] > now) or sourceFor(guid) or muted
@@ -740,8 +829,8 @@ local function sight(unit, newTarget)
     -- A second rare can share the level while the first one's GUID becomes hidden.
     if name then
         local entry = last or {}
-        entry.guid, entry.name = guid, name
-        entry.untilTime = dungeon and not guid and math.huge or now + 60
+        entry.guid, entry.name = guid or entry.guid, name
+        entry.untilTime = dungeon and math.huge or now + 60
         recent[key] = entry
     end
     -- Selecting a rare can be its very first report when plates are off.
@@ -749,14 +838,18 @@ local function sight(unit, newTarget)
     local firstReport = unit == "target" and not resume and (newTarget or same)
     if not firstReport and isTarget(unit, guid) then
         if resume then interrupted = nil end
-        if same or (fromReport and selectedReport()) then clear() end
+        if same or (fromReport and selectedReport()) then
+            clear()
+        elseif plate and not previous and live and live.displayOnly and not live.onPlate and not inCombat() then
+            paint()
+        end
         markTarget(unit)
         return
     end
     if same or fromReport then
         live.crossedAt = nil
         -- Prefer a stable plate over a party target or a transient mouseover.
-        if (unit ~= live.unit and (unit:match("^nameplate%d+$") or not guidOf(live.unit)))
+        if (unit ~= live.unit and (plate or not guidOf(live.unit)))
             or (not live.name and (name or (displayOnly and not live.displayOnly)))
             or (not live.guid and guid) or rank ~= live.rank then
             live.unit, live.name, live.displayOnly = unit, name, displayOnly
@@ -768,7 +861,12 @@ local function sight(unit, newTarget)
         end
         return
     end
-    if duplicate and not resume then return end
+    if duplicate and not resume then
+        if plate and not previous and live and live.displayOnly and not live.onPlate and not inCombat() then
+            paint()
+        end
+        return
+    end
     local entry = { unit = unit, rank = rank, name = name, displayOnly = displayOnly,
         guid = guid, key = key, fallback = fallback }
     show(entry, resume)
@@ -786,8 +884,7 @@ end
 
 local function changed(event, unit)
     if not ns.PlainStr(unit) then return end
-    if unit == "target" or unit == "focus" or unit == "mouseover" or unit == "softenemy"
-        or unit:match("^nameplate%d+$") or unit:match("^party[1-4]target$") then sight(unit) end
+    if WATCHED_UNITS[unit] or isPlate(unit) then sight(unit) end
     -- On reappearing, a rare's plate can precede UnitIsVisible. Give the
     -- client one frame update without scanning other plates or polling.
     local pending = interrupted
@@ -802,47 +899,60 @@ local function changed(event, unit)
     C_Timer.After(0.25, retry)
 end
 
-ns.On("LOGIN", function()
-    ns.RegisterEvent("NAME_PLATE_UNIT_ADDED", changed)
-    ns.RegisterEvent("UNIT_CLASSIFICATION_CHANGED", changed)
-    ns.RegisterEvent("UNIT_NAME_UPDATE", changed)
-    ns.RegisterEvent("NAME_PLATE_UNIT_REMOVED", function(_, unit)
-        if not ns.PlainStr(unit) then return end
-        if interrupted then interrupted[unit] = nil end
-        lostSource(unit)
-    end)
-    ns.RegisterEvent("UNIT_FLAGS", checkDeath)
-    ns.RegisterEvent("UNIT_PORTRAIT_UPDATE", function(_, unit)
-        if active and ns.PlainStr(unit) and unit == active.unit and not active.preview
-            and active.guid and guidOf(unit) == active.guid then portrait(unit) end
-    end)
-    ns.RegisterEvent("PLAYER_TARGET_CHANGED", function()
-        unmark()
-        if active and not active.preview and active.unit ~= "target" and selectedReport() then
+local function onTargetChanged()
+    unmark()
+    if active and not active.preview then
+        if active.unit == "target" then
+            lostSource("target")
+        elseif selectedReport() then
             markTarget(active.unit)
             return clear()
         end
-        for token, plate in pairs(plates) do
-            if isTarget(token, plate.guid) then
-                markTarget(token)
-                return
+    end
+    for token, plate in pairs(plates) do
+        if isTarget(token, plate.guid) then
+            if sources.target ~= nil and (not plate.guid or sources.target ~= plate.guid) then
+                releaseSource("target")
             end
+            markTarget(token)
+            return
         end
-        sight("target", true)
-    end)
-    ns.RegisterEvent("PLAYER_FOCUS_CHANGED", function() sight("focus") end)
-    ns.RegisterEvent("UPDATE_MOUSEOVER_UNIT", function() sight("mouseover") end)
-    ns.RegisterEvent("PLAYER_SOFT_ENEMY_CHANGED", function() sight("softenemy") end)
-    ns.RegisterEvent("UNIT_TARGET", function(_, unit)
-        if ns.PlainStr(unit) and unit:match("^party[1-4]$") then sight(unit .. "target") end
-    end)
-    ns.RegisterEvent("PLAYER_REGEN_DISABLED", function()
+    end
+    sight("target", true)
+end
+
+local function handlePartyTarget(unit)
+    local target = ns.PlainStr(unit) and PARTY_TARGETS[unit]
+    if target then sight(target) end
+end
+
+local function onPartyTarget(_, _, unit)
+    ns.Guard("UNIT_TARGET", handlePartyTarget, unit)
+end
+
+local function handleEvent(event, unit)
+    if event == "NAME_PLATE_UNIT_ADDED" or event == "UNIT_CLASSIFICATION_CHANGED" or event == "UNIT_NAME_UPDATE" then
+        changed(event, unit)
+    elseif event == "NAME_PLATE_UNIT_REMOVED" then
+        if not ns.PlainStr(unit) then return end
+        if interrupted then interrupted[unit] = nil end
+        lostSource(unit)
+    elseif event == "UNIT_FLAGS" then
+        checkDeath(event, unit)
+    elseif event == "PLAYER_TARGET_CHANGED" then
+        onTargetChanged()
+    elseif event == "UPDATE_MOUSEOVER_UNIT" then
+        sight("mouseover")
+    elseif event == "PLAYER_FOCUS_CHANGED" then
+        sight("focus")
+    elseif event == "PLAYER_SOFT_ENEMY_CHANGED" then
+        sight("softenemy")
+    elseif event == "PLAYER_REGEN_DISABLED" then
         fighting = true
         if active and active.preview then return clear() end
         stopDrag()
         paint()
-    end)
-    ns.RegisterEvent("PLAYER_REGEN_ENABLED", function()
+    elseif event == "PLAYER_REGEN_ENABLED" then
         fighting = false
         disarm()
         if not active then return end
@@ -853,19 +963,83 @@ ns.On("LOGIN", function()
         if not active.guid or not active.name then sight(active.unit) end
         if not valid() then return invalidate() end
         paint()
-    end)
-    ns.RegisterEvent("PLAYER_LEAVING_WORLD", function()
+    elseif event == "PLAYER_LEAVING_WORLD" then
         fighting = false
         interrupted = nil
         unmark()
         clear()
         -- Stepping out and back in without resetting continues the same visit.
-        for unit in pairs(sources) do releaseSource(unit) end
-        for unit in pairs(plates) do leavePlate(unit) end
-    end)
-    ns.RegisterEvent("DISPLAY_SIZE_CHANGED", paint)
-    ns.RegisterEvent("UI_SCALE_CHANGED", paint)
-end)
+        for token in pairs(sources) do releaseSource(token) end
+        for token in pairs(plates) do leavePlate(token) end
+    elseif event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then
+        paint()
+    end
+end
+
+local function onEvent(_, event, unit)
+    ns.Guard(event, handleEvent, event, unit)
+end
+
+syncFlags = function()
+    if not eventFrame or not eventsActive then return end
+    local need = ((active ~= nil and not active.preview) or next(plates) ~= nil) and true or false
+    if need == watchingFlags then return end
+    watchingFlags = need
+    if need then
+        eventFrame:RegisterEvent("UNIT_FLAGS")
+    else
+        eventFrame:UnregisterEvent("UNIT_FLAGS")
+    end
+end
+
+syncEvents = function()
+    if not ns.loggedIn then return end
+    local enabled = ns.db and ns.db.hud and ns.db.hud.rareAlert and true or false
+    if enabled then
+        fighting = InCombatLockdown() and true or false
+        if eventsActive then return end
+        if not eventFrame then
+            eventFrame = CreateFrame("Frame")
+            eventFrame:SetScript("OnEvent", onEvent)
+        end
+        for i = 1, #BASE_EVENTS do
+            eventFrame:RegisterEvent(BASE_EVENTS[i])
+        end
+        if not partyFrames then
+            partyFrames = {}
+            for i = 1, #PARTY_UNITS do
+                local f = CreateFrame("Frame")
+                f:SetScript("OnEvent", onPartyTarget)
+                partyFrames[i] = f
+            end
+        end
+        for i = 1, #PARTY_UNITS do
+            partyFrames[i]:RegisterUnitEvent("UNIT_TARGET", PARTY_UNITS[i])
+        end
+        eventsActive = true
+        syncFlags()
+    else
+        fighting = false
+        watchingFlags = false
+        if not eventsActive then return end
+        eventsActive = false
+        if eventFrame then
+            if eventFrame.UnregisterAllEvents then
+                eventFrame:UnregisterAllEvents()
+            else
+                for i = 1, #BASE_EVENTS do eventFrame:UnregisterEvent(BASE_EVENTS[i]) end
+                eventFrame:UnregisterEvent("UNIT_FLAGS")
+            end
+        end
+        if partyFrames then
+            for i = 1, #PARTY_UNITS do
+                partyFrames[i]:UnregisterEvent("UNIT_TARGET")
+            end
+        end
+    end
+end
+
+ns.On("LOGIN", syncEvents)
 ns.On("FONTS_CHANGED", paint)
 ns.On("INSTANCES_RESET", reset)
 ns.On("INSTANCE_ENTERED", reset)

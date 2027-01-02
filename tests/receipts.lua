@@ -888,4 +888,180 @@ return function(test, eq, boot)
             eq(n.Tracker.GetStats().receivedCopper, 0, mode)
         end
     end)
+
+    test("Damaged gear sells for tooltip price, refreshes on repair and keeps full vendor value for hold checks", function()
+        local armorLink = "|cff1eff00|Hitem:14551::::::::60:::::::|h[Damaged Plate]|h|r"
+        local function setupArmor(ahPrice)
+            local e, n, bags = setup()
+            e.state.items[14551] = {
+                id = 14551, name = "Damaged Plate", link = armorLink,
+                quality = 2, icon = 132629, sellPrice = 8000, bindType = 2, classID = 4,
+            }
+            if ahPrice then
+                e.Auctionator = { API = { v1 = {
+                    GetAuctionPriceByItemLink = function() return ahPrice end,
+                    IsAuctionDataExactByItemLink = function() return true end,
+                } } }
+            end
+            return e, n, bags
+        end
+
+        -- 1. HIVE button sale with 75/100 durability (6000c) while AH net (7125c) stays below full 8000c vendor price
+        do
+            local e, n, bags = setupArmor(7500)
+            bags[1] = {
+                guid = "damaged-1", itemID = 14551, stackCount = 1, hyperlink = armorLink,
+                quality = 2, isBound = false, durability = 75, maxDurability = 100,
+            }
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(armorLink))
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.MerchantFrame:Show()
+            e.FireEvent("MERCHANT_SHOW")
+            local q = n.BagActions.GetMerchantQueue()
+            eq(#q, 1, "holdForValue still compares against full meta.sellPrice")
+            eq(q[1].unitPrice, 6000, "preview reflects damaged tooltip price")
+            eq(q[1].totalValue, 6000, "total reflects damaged tooltip price")
+            e.HIVEFarmMerchantSellBtn:Click()
+            eq(#e.state.soldItems, 1)
+            eq(n.Tracker.GetStats().salesCopper, 6000, "button sale confirms exact damaged payout")
+            eq(n.Tracker.GetStats().unsoldCopper, 0)
+        end
+
+        -- 2. Repairing at the merchant refreshes preview via UPDATE_INVENTORY_DURABILITY before click
+        do
+            local e, n, bags = setupArmor(3000)
+            bags[1] = {
+                guid = "damaged-2", itemID = 14551, stackCount = 1, hyperlink = armorLink,
+                quality = 2, isBound = false, durability = 75, maxDurability = 100,
+            }
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(armorLink))
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.MerchantFrame:Show()
+            e.FireEvent("MERCHANT_SHOW")
+            eq(n.BagActions.GetMerchantQueue()[1].totalValue, 6000)
+            bags[1].durability = 100
+            e.FireEvent("UPDATE_INVENTORY_DURABILITY")
+            eq(n.BagActions.GetMerchantQueue()[1].totalValue, 8000, "repair refreshes merchant offer to full price")
+            e.HIVEFarmMerchantSellBtn:Click()
+            eq(n.Tracker.GetStats().salesCopper, 8000, "repaired sale confirms full payout")
+        end
+
+        -- 3. Manual sales via VendorReceipts match damaged tooltip price and update after repair
+        for _, order in ipairs({ "bmp", "pmb", "mpb" }) do
+            local e, n, bags = setupArmor(3000)
+            bags[1] = {
+                guid = "damaged-m1", itemID = 14551, stackCount = 1, hyperlink = armorLink,
+                quality = 2, isBound = false, durability = 75, maxDurability = 100, tooltipSellPrice = 5432,
+            }
+            bags[2] = {
+                guid = "damaged-m2", itemID = 14551, stackCount = 1, hyperlink = armorLink,
+                quality = 2, isBound = false, durability = 50, maxDurability = 100,
+            }
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(armorLink))
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(armorLink))
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.FireEvent("MERCHANT_SHOW")
+            for step in order:gmatch(".") do
+                if step == "b" then
+                    bags[1] = nil
+                    e.FireEvent("BAG_UPDATE_DELAYED")
+                elseif step == "m" then
+                    buyback(e, 1, armorLink, 5432)
+                    e.FireEvent("MERCHANT_UPDATE")
+                else
+                    e.state.money = e.state.money + 5432
+                    e.FireEvent("PLAYER_MONEY")
+                end
+            end
+            eq(n.Tracker.GetStats().salesCopper, 5432, "manual damaged sale matches tooltipSellPrice: " .. order)
+
+            -- Repair second piece at vendor before selling manually for full 8000c
+            bags[2].durability = 100
+            e.FireEvent("UPDATE_INVENTORY_DURABILITY")
+            bags[2] = nil
+            buyback(e, 1, armorLink, 8000)
+            e.state.money = e.state.money + 8000
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.FireEvent("MERCHANT_UPDATE")
+            e.FireEvent("PLAYER_MONEY")
+            eq(n.Tracker.GetStats().salesCopper, 5432 + 8000, "repaired manual sale matches full price: " .. order)
+        end
+
+        -- 4. Missing SellPrice tooltip line falls back cleanly to meta.sellPrice
+        do
+            local e, n, bags = setupArmor(3000)
+            e.C_TooltipInfo.GetBagItem = function() return { lines = {} } end
+            bags[1] = {
+                guid = "damaged-fb", itemID = 14551, stackCount = 1, hyperlink = armorLink,
+                quality = 2, isBound = false, durability = 75, maxDurability = 100,
+            }
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(armorLink))
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.FireEvent("MERCHANT_SHOW")
+            eq(n.BagActions.GetMerchantQueue()[1].unitPrice, 8000, "fallback to meta.sellPrice when tooltip has no price line")
+        end
+
+        -- 5. Zero-copper damaged SellPrice is not offered so awaitingSale never stalls on due == 0
+        do
+            local e, n, bags = setupArmor(3000)
+            bags[1] = {
+                guid = "damaged-zero", itemID = 14551, stackCount = 1, hyperlink = armorLink,
+                quality = 2, isBound = false, durability = 0, maxDurability = 100, tooltipSellPrice = 0,
+            }
+            e.FireEvent("CHAT_MSG_LOOT", e.LOOT_ITEM_SELF:format(armorLink))
+            e.FireEvent("BAG_UPDATE_DELAYED")
+            e.FireEvent("MERCHANT_SHOW")
+            eq(#n.BagActions.GetMerchantQueue(), 0, "0-copper damaged gear is withheld instead of offering a 0c batch")
+        end
+    end)
+
+    test("13th identical manual stack matches full buyback list only with a fresh MERCHANT_UPDATE", function()
+        for _, order in ipairs(eventOrders) do
+            local history = {}
+            for i = 1, 12 do history[i] = { link = link, price = unit, qty = 1 } end
+            local e, n = setup({ history = history })
+            loot(e, 1)
+            loot(e, 2)
+            e.FireEvent("MERCHANT_SHOW")
+            manual(e, 1, order)
+            eq(n.Tracker.GetStats().salesCopper, unit, "13th stack matched in order " .. order)
+            manual(e, 2, order)
+            eq(n.Tracker.GetStats().salesCopper, 2 * unit, "14th stack matched in order " .. order)
+        end
+
+        -- Negative guards: stale MERCHANT_UPDATE or buyback shrink must not authorize deletion + unrelated money
+        for _, guard in ipairs({ "staleUpdate", "shrinkBefore", "shrinkPending" }) do
+            local history = {}
+            for i = 1, 12 do history[i] = { link = link, price = unit, qty = 1 } end
+            local e, n, bags = setup({ history = history })
+            loot(e, 1)
+            e.FireEvent("MERCHANT_SHOW")
+            if guard == "staleUpdate" then
+                e.FireEvent("MERCHANT_UPDATE")
+                e.state.now = e.state.now + 2
+                bags[1] = nil
+                e.state.money = e.state.money + unit
+                e.FireEvent("BAG_UPDATE_DELAYED")
+                e.FireEvent("PLAYER_MONEY")
+            elseif guard == "shrinkBefore" then
+                e.FireEvent("MERCHANT_UPDATE")
+                table.remove(e.state.buyback)
+                e.FireEvent("MERCHANT_UPDATE")
+                bags[1] = nil
+                e.state.money = e.state.money + unit
+                e.FireEvent("BAG_UPDATE_DELAYED")
+                e.FireEvent("PLAYER_MONEY")
+            else
+                bags[1] = nil
+                e.FireEvent("BAG_UPDATE_DELAYED")
+                e.FireEvent("MERCHANT_UPDATE")
+                table.remove(e.state.buyback)
+                e.FireEvent("MERCHANT_UPDATE")
+                buyback(e, 1)
+                e.state.money = e.state.money + unit
+                e.FireEvent("PLAYER_MONEY")
+            end
+            eq(n.Tracker.GetStats().receivedCopper, 0, guard)
+        end
+    end)
 end

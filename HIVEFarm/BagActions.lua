@@ -35,6 +35,7 @@ local waitingCombineItems = {}
 actions.combineSwap = { slots = { 16, 17 }, last = {}, pending = nil, lastTryAt = nil }
 local pendingDrop
 local opened = {}
+local readyOpen, foreignLootOpen
 local scanTooltip = nil
 local opt = {
     combineSeq = nil,
@@ -304,17 +305,31 @@ function BA.ScanJunk()
 end
 
 local function finishConsumption(pending, amount)
-    if not pending or pending.session ~= ns.db.session then return end
+    if not pending or pending.decremented or pending.session ~= ns.db.session then return end
     local now = ns.Now()
     if pending.closedAt and now - pending.closedAt > 10 then return end
     if pending.expires and not pending.credited and (pending.closedAt or now) > pending.expires then return end
     if pending.entry and pending.entry ~= pending.session.items[pending.item.key] then return end
     if not pending.success or ID.CursorBusy() or not ID.Consumed(pending.item, amount) then return pending end
+    pending.decremented = true
     -- A pause after receiving the contents cannot make the empty shell valuable again.
     if pending.origin and (pending.credited or (pending.running and pending.session.running)
         or ns.Tracker.IsBetweenFarms(pending.session)) then
         ns.Tracker.DecrementItem(pending.item.key, amount, pending.origin)
     end
+end
+
+local function containerSlotEngaged(item)
+    if not item or not item.guid or not C_Container or type(C_Container.GetContainerItemInfo) ~= "function" then
+        return false
+    end
+    local ok, info = pcall(C_Container.GetContainerItemInfo, item.bag, item.slot)
+    if not ok or ns.IsSecret(info) then return false end
+    if not info then return ID.Consumed(item, 1) end
+    if not ID.Readable(info) then return false end
+    local guid = ID.GUID(item.bag, item.slot)
+    if guid ~= item.guid then return ID.Consumed(item, 1) end
+    return info.isLocked == true or info.stackCount < item.stackCount
 end
 
 function BA.DropJunk(cand)
@@ -517,6 +532,7 @@ function BA.CanOpen(item, info)
     -- LOOT_OPENED identifies an item window but carries no item GUID.
     -- Keep the first click until that window arrives or its claim expires.
     if actions.pendingOpen and ns.Now() - actions.pendingOpen.at <= 3 then return false end
+    if readyOpen and ns.Now() - readyOpen.at <= 3 then return false end
     return ns.BootyBay.Allows(item.bag, item.slot) and actions.openQueue[1] and actions.openQueue[1].guid == item.guid and not ID.Loading(item.guid) and info.hasLoot == true
         and not isContainerLocked(item.bag, item.slot)
 end
@@ -1392,6 +1408,7 @@ local function onDataChanged(reason)
     invalidateCombineCache()
     merchant.lastSeq = nil
     if actions.pendingOpen and actions.pendingOpen.session ~= ns.db.session then actions.pendingOpen = nil end
+    if readyOpen and readyOpen.session ~= ns.db.session then readyOpen = nil end
     for guid, receipt in pairs(opened) do
         if receipt.session ~= ns.db.session then opened[guid] = nil end
     end
@@ -1461,8 +1478,40 @@ ns.On("LOGIN_DATA", function()
         BA.PrunePendingVendor()
         BA.ScanHudActions()
     end)
+    ns.RegisterEvent("LOOT_READY", function(_, autoLoot)
+        if foreignLootOpen or not actions.pendingOpen then return end
+        local receipt = actions.pendingOpen
+        if not containerSlotEngaged(receipt.item) then return end
+        if ns.Tracker.ContainerOpened(receipt, autoLoot) then
+            actions.pendingOpen = nil
+            readyOpen = receipt
+            receipt.success = true
+            opened[receipt.item.guid] = finishConsumption(receipt, 1)
+        end
+    end)
     ns.RegisterEvent("LOOT_OPENED", function(_, autoLoot, fromItem)
-        if actions.pendingOpen and ns.Plain(fromItem) and fromItem == true and ns.Tracker.ContainerOpened(actions.pendingOpen, autoLoot) then
+        if ns.Plain(fromItem) and fromItem == false then
+            foreignLootOpen = true
+            if readyOpen then
+                if not readyOpen.decremented then
+                    readyOpen.success = nil
+                    if opened[readyOpen.item.guid] == readyOpen then opened[readyOpen.item.guid] = nil end
+                end
+                readyOpen = nil
+            end
+            return
+        end
+        if not ns.Plain(fromItem) or fromItem ~= true then return end
+        foreignLootOpen = false
+        if readyOpen then
+            local receipt = readyOpen
+            readyOpen = nil
+            receipt.closedAt = nil
+            ns.Tracker.ContainerOpened(receipt, autoLoot)
+            if not receipt.decremented then
+                opened[receipt.item.guid] = finishConsumption(receipt, 1)
+            end
+        elseif actions.pendingOpen and ns.Tracker.ContainerOpened(actions.pendingOpen, autoLoot) then
             -- A second container can be opened while the first is still
             -- locked. Its loot window and the earlier bag update are independent.
             local receipt = actions.pendingOpen
@@ -1471,11 +1520,23 @@ ns.On("LOGIN_DATA", function()
             opened[receipt.item.guid] = finishConsumption(receipt, 1)
         end
     end)
+    ns.RegisterEvent("LOOT_CLOSED", function()
+        foreignLootOpen = false
+        readyOpen = nil
+    end)
     local pendingRefresh
     local function coveredUnlocks()
         if not pendingRefresh or pendingRefresh.retry or merchant.awaitingSale then return false end
-        for bag in pairs(pendingRefresh) do
-            if not ID.SawUnlock(bag) then return false end
+        if not pendingRefresh.hasBags then return false end
+        for k in pairs(pendingRefresh) do
+            if type(k) == "number" and not ID.SawUnlock(k) then return false end
+        end
+        if pendingRefresh.actionsOnly then
+            for k in pairs(pendingRefresh) do
+                if type(k) == "number" then pendingRefresh[k] = nil end
+            end
+            pendingRefresh.hasBags = nil
+            return false
         end
         return true
     end
@@ -1505,10 +1566,10 @@ ns.On("LOGIN_DATA", function()
     -- Lock and item-cache events can settle *after* the last delayed bag
     -- event. Coalesce bursts, and never retry a click from a callback.
     local function refreshActions()
-        ns.Disenchant.Scan()
+        ns.Disenchant.Scan(false)
         BA.ScanHudActions()
     end
-    local function refreshActionsLive()
+    local function refreshActionsNow()
         ns.Disenchant.Scan(true)
         BA.ScanHudActions()
     end
@@ -1516,30 +1577,42 @@ ns.On("LOGIN_DATA", function()
         refreshActions()
         BA.RefreshMerchantButton()
     end
-    local function refreshMerchantActionsLive()
-        refreshActionsLive()
+    local function refreshMerchantActionsNow()
+        refreshActionsNow()
         BA.RefreshMerchantButton()
     end
-    local function onBagReady(refreshDE)
+    local function onBagReady(incremental, live)
         invalidateCombineCache()
         merchant.lastSeq = nil
         if merchant.open then
             if hasSessionContext() then
-                ID.WithBagScan(refreshDE and refreshMerchantActionsLive or refreshMerchantActions)
+                ID.WithBagScan(live and refreshMerchantActionsNow or refreshMerchantActions, incremental)
             else
-                ID.Refresh()
+                ID.Refresh(incremental)
                 BA.RefreshMerchantButton()
             end
         elseif hasSessionContext() then
-            ID.WithBagScan(refreshDE and refreshActionsLive or refreshActions)
+            ID.WithBagScan(live and refreshActionsNow or refreshActions, incremental)
         end
         reconcileCombineRestore()
     end
     local function retryActions()
         if not pendingRefresh then return end
+        local req = pendingRefresh
         pendingRefresh = nil
         if merchant.awaitingSale then merchant.settleSales(false) end
-        onBagReady(false)
+        if req.retry then
+            onBagReady(false, req.actionsOnly)
+        elseif req.hasBags then
+            onBagReady(true, req.actionsOnly)
+        elseif req.actionsOnly then
+            if merchant.open then
+                refreshMerchantActionsNow()
+            elseif hasSessionContext() then
+                refreshActionsNow()
+            end
+            reconcileCombineRestore()
+        end
     end
     local function queueRefresh(event, bag, slot)
         if not pendingRefresh then
@@ -1549,6 +1622,9 @@ ns.On("LOGIN_DATA", function()
         end
         if event == "ITEM_UNLOCKED" and ns.PlainNum(slot) and ns.PlainNum(bag) then
             pendingRefresh[bag] = true
+            pendingRefresh.hasBags = true
+        elseif event == "ITEM_DATA" then
+            pendingRefresh.actionsOnly = true
         else
             pendingRefresh.retry = true
         end
@@ -1604,8 +1680,10 @@ ns.On("LOGIN_DATA", function()
                 candidates.waitingItems[id] = nil
                 BA.RefreshMerchantButton()
             end
-        elseif hasSessionContext() and (ID.WaitingFor(id) or ID.HasApprovedID(id)) then
+        elseif hasSessionContext() and ID.WaitingFor(id) then
             queueRefresh()
+        elseif hasSessionContext() and ID.HasApprovedID(id) then
+            queueRefresh("ITEM_DATA")
         end
     end
     ns.RegisterEvent("ITEM_DATA_LOAD_RESULT", itemData)
@@ -1631,8 +1709,19 @@ ns.On("LOGIN_DATA", function()
         if merchant.open and not merchant.awaitingSale then BA.RefreshMerchantButton() end
     end
     ns.RegisterEvent("PLAYER_MONEY", onPayment)
-    ns.RegisterEvent("UPDATE_INVENTORY_DURABILITY", onPayment)
-    ns.RegisterEvent("PLAYER_LEAVING_WORLD", merchant.ClearSales)
+    ns.RegisterEvent("UPDATE_INVENTORY_DURABILITY", function()
+        if merchant.awaitingSale then
+            merchant.settleSales(false)
+            if merchant.open and not merchant.awaitingSale then BA.RefreshMerchantButton() end
+        elseif merchant.open then
+            BA.RefreshMerchantButton()
+        end
+    end)
+    ns.RegisterEvent("PLAYER_LEAVING_WORLD", function()
+        foreignLootOpen = false
+        readyOpen = nil
+        merchant.ClearSales()
+    end)
     ns.RegisterEvent("UI_ERROR_MESSAGE", function(_, errType, errMsg)
         if not actions.pendingOpen then return end
         local msg = ns.PlainStr(errMsg) and errMsg or (ns.PlainStr(errType) and errType or nil)

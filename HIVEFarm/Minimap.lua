@@ -398,7 +398,10 @@ local function buildBroker()
 end
 
 -- Gold per hour as the HUD shows it. The library wakes the bars only when the text is a new one.
+local brokerQueued, brokerDirty = false, false
+
 function M.RefreshBroker(now)
+    brokerDirty = false
     if not broker or not ns.db then return end
     local L, state = ns.L, ns.Tracker.GetSessionDotState()
     if state == "ready" then
@@ -415,12 +418,30 @@ function M.RefreshBroker(now)
         .. (state == "paused" and " · " .. L.PAUSED or "")
 end
 
+local function flushBroker()
+    brokerQueued = false
+    if brokerDirty then M.RefreshBroker() end
+end
+
 ns.On("LOGIN", function()
     build()
     buildBroker()
     M.RefreshBroker()
 end)
-ns.On("TRACKER_UPDATED", function()
+ns.On("TRACKER_UPDATED", function(reason)
     syncStatusDot()
+    if reason == "loot" or reason == "money" or reason == "itemData" then
+        if not broker then return end
+        brokerDirty = true
+        if not brokerQueued then
+            if C_Timer and type(C_Timer.After) == "function" then
+                brokerQueued = true
+                C_Timer.After(0, flushBroker)
+            else
+                M.RefreshBroker()
+            end
+        end
+        return
+    end
     M.RefreshBroker()
 end)

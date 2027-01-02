@@ -37,22 +37,55 @@ function Broker.Allows(bag, slot)
     return ok and ns.Plain(locked) and locked == false
 end
 
-local function ready(api)
+local function resetApiScope(api, scope)
+    if not rawequal(scope.bbbApi, api) then
+        scope.bbbApi = api
+        scope.bbbReady, scope.bbbGet = nil, nil
+    end
+end
+
+local function ready(api, scope)
+    local plainApi = type(api) == "table" and ns.Plain(api)
+    if scope and plainApi and rawequal(scope.bbbApi, api) and scope.bbbReady ~= nil then
+        return scope.bbbReady
+    end
     local check, absent = method(api, "PricesReady")
-    if not check then return absent == true end
-    local ok, result = pcall(check)
-    return ok and ns.Plain(result) and result == true
+    local res
+    if not check then
+        res = absent == true
+    else
+        local ok, result = pcall(check)
+        res = ok and ns.Plain(result) and result == true
+    end
+    if scope and plainApi then
+        resetApiScope(api, scope)
+        scope.bbbReady = res
+    end
+    return res
 end
 
-function Broker.Available()
-    local api = _G.BootyBayBrokerAPI
-    return method(api, "GetItemPrice") ~= nil and ready(api)
-end
-
-function Broker.Price(link, id, staleDays)
-    local api = _G.BootyBayBrokerAPI
+local function getter(api, scope)
+    local plainApi = type(api) == "table" and ns.Plain(api)
+    if scope and plainApi and rawequal(scope.bbbApi, api) and scope.bbbGet ~= nil then
+        return scope.bbbGet or nil
+    end
     local get = method(api, "GetItemPrice")
-    if not get or not ready(api) then return end
+    if scope and plainApi then
+        resetApiScope(api, scope)
+        scope.bbbGet = get or false
+    end
+    return get
+end
+
+function Broker.Available(scope)
+    local api = _G.BootyBayBrokerAPI
+    return getter(api, scope) ~= nil and ready(api, scope)
+end
+
+function Broker.Price(link, id, staleDays, scope)
+    local api = _G.BootyBayBrokerAPI
+    local get = getter(api, scope)
+    if not get or not ready(api, scope) then return end
     -- A missing suffix price must not fall through to a second call by ID.
     if ns.IsSecret(link) or ns.IsSecret(id) then return end
     local ok, copper, source, age = pcall(get, link or id)
@@ -80,6 +113,9 @@ function Broker.Connect(lateLoad)
     end
     -- A late load can invalidate bag offers even before prices are ready.
     local repriced = changed()
+    if not repriced and ns.loggedIn and ns.Prices.UsesSource(ns.db.prices, "bbb") then
+        ns.Prices.InvalidateCache()
+    end
     if lateLoad then
         if repriced then
             ns.BagActions.ScanHudActions()

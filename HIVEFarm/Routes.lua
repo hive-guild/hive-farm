@@ -4,6 +4,7 @@ local _, ns = ...
 local Routes = { rev = 0 }
 ns.Routes = Routes
 local KEEP, MAX_OLDER = 20, 40
+local LEGACY_KEY = "legacy"
 local cache = setmetatable({}, { __mode = "k" })
 local function changed(rec)
     cache[rec] = nil
@@ -87,7 +88,7 @@ local function build(rec)
     end
     local legacy = rec.legacy
     if keepLegacy then
-        local row = get("")
+        local row = get(LEGACY_KEY)
         row.legacy = true
         take(row, legacy.bestSec, legacy.bestAt or 0, nil, legacy.count, legacy.totalSec)
     elseif first and (not hasBoss or first.provisional) then
@@ -202,7 +203,9 @@ local function trashAllowed(rec, sec)
         return sec >= (times[middle] + times[#times - middle + 1]) / 4
     end
     local old = rec.legacy
-    return not old or (old.count or 0) < 3 or not old.totalSec or sec >= old.totalSec / old.count / 2
+    if not old then return true end
+    local typical = (old.count or 0) > 0 and old.totalSec and old.totalSec / old.count or old.bestSec
+    return not typical or sec >= typical / 2
 end
 
 -- Three comparable attempts, including the current one. An outlier neither
@@ -235,7 +238,11 @@ local function assign(rec, rows, sample, bosses)
     local main = rows[1]
     if sig == "" then
         local trash = cache[rec].bySig[""]
-        if not trash and main and main.bosses > 0 then
+        local hasBoss = false
+        for _, row in ipairs(rows) do
+            if row.bosses > 0 then hasBoss = true; break end
+        end
+        if not trash and hasBoss then
             if #rows < MAX_OLDER then confirm(rec, sample, true) end
         elseif trashAllowed(rec, sec) then
             sample.route = ""
@@ -264,7 +271,7 @@ local function assign(rec, rows, sample, bosses)
     end
     if match and not match.provisional and sig == match.route then sample.route = sig; return end
     local old = rec.legacy
-    local previous = cache[rec].bySig[""]
+    local previous = cache[rec].bySig[LEGACY_KEY]
     if old and previous and previous.legacy and sec < legacyFloor(old) then short = true end
     if not main or (main.provisional and (sec > main.bestSec * 1.25 or size > main.bosses + 1)) then
         if main then main.sample.provisional = nil end
@@ -289,7 +296,7 @@ local function rowOf(rec, s)
 end
 
 local function updateLegacy(rec, s)
-    if rec.legacy and s.route and s.route ~= "" then
+    if rec.legacy and s.route then
         local threshold = legacyFloor(rec.legacy)
         local qualifying = 0
         for _, other in ipairs(rec.runs) do
@@ -326,6 +333,11 @@ function Routes.Record(rec, run, sec, at)
     if not row then return nil, nil, false end
     for _, prev in ipairs(rows) do
         if prev.route == row.route then return row.bestSec, prev.bestSec, sec < prev.bestSec end
+    end
+    -- A first full-length bossless run still compares against a sole pre-1.6.0 record
+    -- without merging into its bucket; short aborts never beat a legacy time.
+    if row.route == "" and #rows == 1 and rows[1].legacy and rec.legacy and sec >= legacyFloor(rec.legacy) then
+        return row.bestSec, rows[1].bestSec, sec < rows[1].bestSec
     end
     -- Discovering a different route isn't beating a personal best.
     return row.bestSec, nil, not rows[1] or (rows[1].provisional == true and row.provisional == true)
